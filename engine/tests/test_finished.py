@@ -17,17 +17,23 @@ def two(conn):  # noqa: F811
 def test_a_finished_print_counts_only_for_the_one_design_that_went_out_by_that_name(two, monkeypatch):
     project, (bowl, tray) = two
     finished.handed(bowl, project, "fruit_bowl.3mf")
-    assert finished.print_done(["benchy.gcode.3mf", None]) is None and finished.of(bowl) == {}
+    assert finished.print_done(["benchy.gcode.3mf", None]) == [] and finished.of(bowl) == {}
     # As the printer says it, of the second download, with a plate's own file beside it.
-    assert finished.print_done(["fruit_bowl 2", "/data/Metadata/plate_1.gcode"]) == (bowl, project)
+    assert finished.print_done(["fruit_bowl 2", "/data/Metadata/plate_1.gcode"]) == [(bowl, project)]
     assert set(finished.of(bowl)) == {"printed"} and set(finished.every()) == {bowl}
     # Two of one name: nobody knows which it was.
     finished.handed(tray, project, "fruit_bowl.3mf")
-    assert finished.print_done(["fruit_bowl_plate_1"]) is None
+    assert finished.print_done(["fruit_bowl_plate_1"]) == []
+    # On one plate they went out as one file, so both are printed.
+    finished.plate_handed([bowl, tray], project, "kitchen.3mf")
+    assert sorted(finished.print_done(["kitchen"])) == sorted([(bowl, project), (tray, project)]) and "printed" in finished.of(tray)
+    finished.said_printed(tray, False)
+    assert finished.of(tray) == {}
+    finished.handed(bowl, project, "fruit_bowl.3mf")
     publish_desk.forget(tray)
     now = finished._now()
     monkeypatch.setattr(finished, "_now", lambda: now + datetime.timedelta(days=20))
-    assert finished.print_done(["fruit_bowl"]) is None
+    assert finished.print_done(["fruit_bowl"]) == []
 
 
 def test_one_project_is_asked_about_once_and_one_press_ends_it_for_all(conn, client, two):  # noqa: F811

@@ -64,6 +64,7 @@ import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
+import { useSystemPublishing } from "./useSystemPublishing";
 import Find from "./Find";
 import Profile from "./Profile";
 import Face, { OwnFace } from "./Face";
@@ -228,7 +229,8 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, stands);
+  const publishSystem = useSystemPublishing(person);
+  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, `${JSON.stringify(stands)} ${publishSystem?.stands}`);
   // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
@@ -1568,6 +1570,7 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
+          publishSystem={publishSystem}
           marks={marks}
           dragRegion
           header={{
@@ -1587,6 +1590,7 @@ function App() {
                 path={activeDir}
                 // The project name gives part chats a way to point back to Overview.
                 wholeProject={Boolean(project?.folder)}
+                makesFor={project?.system?.theirs?.title}
                 subject={
                   project?.folder
                     ? project.name
@@ -1631,9 +1635,13 @@ function App() {
             tabs={headerTabs}
             onHome={goHome}
             onNewPart={() => void newPart()}
-            onTaken={async (projectId, part) => {
+            onTaken={async (projectId, part, seed) => {
               await loadProjects();
-              openProject(projectId, part);
+              if (seed) {
+                openPart(projectId, null);
+                setPartChatHidden(false);
+                setComposerSeed({ projectId, text: seed });
+              } else openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}

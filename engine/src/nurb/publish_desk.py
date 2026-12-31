@@ -45,7 +45,6 @@ _sending = threading.Lock()  # the yes waits here for what is on its way, so no 
 # --- what would go along ------------------------------------------------------
 
 
-@fit_rooms.as_designed
 def ready(conn, part, run, scan=None):
     """What of this build would go along. Made once for a build, and only for the design looked at last. `scan` is "in" or "out",
     as the person has it on the screen."""
@@ -58,6 +57,10 @@ def ready(conn, part, run, scan=None):
             run, broke = engine_run.as_now(conn, part["id"], run)
             if run is None:
                 raise project_files.Refused(failures.said(broke))
+            # The page goes on showing the build with the person's own fit, and another one goes out.
+            run = fit_rooms.run_for_others(conn, part, json.loads(run["overrides"]), run)
+            if run["glb"] is None:
+                raise project_files.Refused(failures.said(run["error"]))
         held = _held.get(part["id"])
         same = held and held.run == run["id"] and packing.unchanged(conn, held.gathered)
         if not same or held.gathered.scan and held.gathered.scan["in"] != (scan == "in"):
@@ -223,8 +226,8 @@ def public_picture(part_id):
         return None
 
 
-def pack(conn, part_id, run_id, keeps=(), without=None):
-    """`without` is why no video goes along, when somebody would expect one. `keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
+def pack(conn, part_id, run_id, keeps=(), without=None, system=None):
+    """`system` is the id of the system whose page it stands on, where it stays. `without` is why no video goes along, when somebody would expect one. `keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
     one, words = held(part_id, run_id), draft(part_id)
     if not packing.unchanged(conn, one.gathered):
         raise project_files.Refused("The design changed since you opened this. Open it again.")
@@ -235,10 +238,15 @@ def pack(conn, part_id, run_id, keeps=(), without=None):
         page(part_id, run_id)
     sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
     sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}
+    belongs = None
+    if system:
+        from . import system_desk
+
+        belongs = system_desk.belonging(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone(), system)
     # A video says the name of the project, so one with another name in it stays here.
     films = {path: one.films[path][1] for path in FILMS} if words.get("video") is not False and _filmed(one) == (words.get("title") or "").strip() else {}
     one.without = None if films or words.get("video") is False else without
-    one.packed = packing.pack(one.gathered, words, photos=photos, films=films, sources=list(sources.values()), app=__version__)
+    one.packed = packing.pack(one.gathered, words, photos=photos, films=films, sources=list(sources.values()), app=__version__, also=belongs)
     return one.packed.mark
 
 
@@ -382,7 +390,7 @@ def questions(library):
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), **left})
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
         _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:
@@ -397,26 +405,38 @@ def questions(library):
                 raise private_line.No("It isn’t public any more.", "gone")
             run = db.latest_ok_run(conn, part_id)
             glb = run and run["glb"]
+            of = ((told.get("list") or {}).get("for") or {}).get("system")
+            system = of and conn.execute("SELECT l.title, l.project_id, p.name FROM system_links l JOIN projects p ON p.id = l.project_id WHERE l.system = ? AND l.host = ?", (of, host)).fetchone()
         title = (told.get("list") or {}).get("title") or "this"
         from . import share
 
         shows = {
             "account": True, "title": f"Take “{title}” down?" if title != "this" else "Take it down?", "about": _card(title, _plain(told.get("address")) or about["page"], share.cutout(glb)) if glb else None,
             "before": [
-                [["The page is gone at once.", True], [" If it’s open somewhere, it can stay on that screen for five minutes.", False]],
+                *([[[f"It leaves {named(system['title'] or draft(system['project_id']).get('title') or system['name'])} page at once.", True], [" Everything else there stays up.", False]]] if system else []),
+                [["The page is gone at once." if not system else "Its own page is gone too.", True], [" If it’s open somewhere, it can stay on that screen for five minutes.", False]],
                 [["Copies people already have stay with them.", True]],
                 [["Nothing changes on this computer.", True], [" You can publish it again later.", False]],
             ],
             "buttons": [{"act": "leave", "label": "Leave it up", "look": "plain"}, {"act": "yes", "label": "Take it down", "look": "ink", "empty": True}],
         }
-        return shows, {"project": project, "part": part_id, "host": host}
+        return shows, {"project": project, "part": part_id, "host": host, **({"system": system["project_id"]} if system else {})}
 
     def taken_down(that, act, words, stop, thing):
         with library() as conn, _said(UNKNOWN):
             packing.take_down(conn, private_line.ask, that["host"], that["part"], that["project"])
+            if "system" in that:  # it isn't offered as a new one from then on
+                from . import system_desk
+
+                system_desk.stays(that["system"], [that["part"]], True)
         _write(that["part"], "sent.json", {"host": that["host"], "down": True})
 
     return {"publish": (publish, published_, behind), "take-down": (down, taken_down)}
+
+
+def named(name):
+    """Cobble’s, Pegs’"""
+    return f"{name}’" if name.endswith("s") else f"{name}’s"
 
 
 def _plain(address):

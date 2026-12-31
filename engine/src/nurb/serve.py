@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -547,6 +547,8 @@ def _message_payload(conn, row, payload):
         return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
     if payload.get("type") == follow.KIND or payload.get("shared_revisions") and payload.get("checked_parts") and not row["content"]:
         return follow.told(conn, row, payload)
+    if payload.get("type") == from_parts.KIND:
+        return from_parts.line(conn, row, payload)
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -1393,7 +1395,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part),
+                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part) or from_parts.answers(conn, part),
                                          wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"]),
                                                                   message_offer.step((build or {}).get("stats", {}).get("circuit"), db.said_in(conn, part["project_id"]))),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
@@ -1413,6 +1415,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # What an electronics project takes, on the stage until there is a shape.
         # The ways the pieces of a new system could hold each other, until one is picked.
         **({"joints": ways} if (ways := pick_joint.of(conn, part)) else {}),
+        **({"system_offer": asked} if (asked := from_parts.of(conn, part)) else {}),
         **({} if shown is not None else {"base": base} if (base := around.of(conn, part)) else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
@@ -1580,12 +1583,13 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
-        **({"systems": True, **({"system": wholes.told(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
         # Only while there are systems: the first parts of a new one, and a test print that nurb just asked about.
-        **({"first_set": begun} if (begun := first_set.of(conn, project_id, row["folder"])) else {}),
+        # Somebody else's system is no beginning of one's own, although only its first parts are here.
+        **({"first_set": begun} if not system_desk.whose(conn, project_id) and (begun := first_set.of(conn, project_id, row["folder"])) else {}),
         **({"asks_fit": asked} if (asked := system_start.asks(conn, project_id)) else {}),
         "measurements": [
             {
@@ -2930,6 +2934,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 ).fetchall()
             )
             db.delete_project(conn, project_id)
+            publish_desk.forget(project_id)
             on_hand.warm(again=True)
             return {"deleted": project_id}
 
@@ -4840,7 +4845,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
         without = sent.get("without") if sent.get("without") in ("late", "failed", "slow") else None
-        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps, without))})
+        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps, without, sent["system"] if isinstance(sent.get("system"), str) else None))})
 
     async def share_review(request):
         sent = await body_of(request)
@@ -5793,6 +5798,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # make again and stale the moment a part rebuilds, which is when a page asks anew.
     plate_glbs = {}
     PLATE_VERSIONS = 4
+    plate_parts = {}  # {project: {(printer, plate): the parts on it}} of the newest layout
 
     async def plate_layout(project_id, machine_id=None):
         """Keep each machine's plate numbers local to that bed and version."""
@@ -5813,6 +5819,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         kept[version] = {mid: [p["glb"] for p in laid["plates"]] for mid, laid in layouts.items()}
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
+        plate_parts[project_id] = {(mid, i): {piece["name"] for piece in p["pieces"]} for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])}
         drawn = plate.summary(plan, layouts)
         drawn["offers_finer"] = await query(lambda conn: plate.offers_finer(conn, project_id))
         for shown in drawn["plates"]:
@@ -5915,7 +5922,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        if systems.OPEN:
+            await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+
+    def plate_handed(conn, project_id, sent, filename):
+        """Once this file is printed, each part of a system on it is."""
+        if wholes.of(conn, project_id) is None:
+            return
+        index, machine_id = sent.get("plate", 0), sent.get("machine_id")
+        names = set().union(*(parts for (mid, i), parts in plate_parts.get(project_id, {}).items() if index in ("all", i) and machine_id in (None, mid)))
+        if ids := [part["id"] for part in db.parts_of(conn, project_id) if part["name"] in names]:
+            finished.plate_handed(ids, project_id, filename)
 
     async def export_plate(project_id, index, machine_id=None, nozzle=None):
         """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
@@ -6127,6 +6145,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         one, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def system_offer_picture(request):
+        """The parts nurb offers to make a system of, with what they share marked."""
+        dark = request.query_params.get("theme") == "dark"
+        png = await query(lambda conn: from_parts.shown(conn, request.path_params["message_id"], dark))
+        if png is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def first_set_picture(request):
         """The first parts of a new system, together."""
         only = request.query_params.get("part") or None
@@ -6285,8 +6311,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     PRIVATE.update(publish_desk.questions(library))
     PRIVATE.update(others.windows())
+    PRIVATE.update(system_sending.questions(library))
     PRIVATE_NOW.update(publish_desk.answers(library))
     PRIVATE_NOW.update(others.questions(library))
+    PRIVATE_NOW.update(system_sending.answers(library))
 
     def list_told(about):
         on_hand.told(about["state"])
@@ -6529,6 +6557,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
         Route("/api/projects/{project_id}/base.png", endpoint=answering(base_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
+        Route("/api/system-offer/{message_id}.png", endpoint=answering(system_offer_picture)),
         Route("/api/first-set/{project_id}.png", endpoint=answering(first_set_picture)),
         Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
         Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),
@@ -6706,6 +6735,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/copies/export", endpoint=answering(copies_export), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/slice", endpoint=answering(copies_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
+        *system_routes.routes(on_publish_desk, body_of, answering, _Refused),
         Route("/api/parts/{part_id}/publishing", endpoint=answering(publishing), methods=["POST"]),
         Route("/api/others/{project}/{name}", endpoint=answering(others_picture)),
         Route("/api/parts/{part_id}/finished", endpoint=answering(finished_of), methods=["GET", "POST"]),

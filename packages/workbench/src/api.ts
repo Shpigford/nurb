@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3, Told } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, MadeFrom, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3, Told } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -33,6 +33,8 @@ export interface SystemOf {
   /** Its parts by id. The test print isn't one. `needs` is what a part hangs on, by name. */
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
   picture: string | null
+  /** Somebody else's system that the parts here are made for. */
+  theirs?: { title: string; name: string | null; address: string | null }
 }
 
 /** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */
@@ -142,7 +144,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; fits?: FitRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; fits?: FitRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; meshes?: MadeFrom[]; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -215,6 +217,8 @@ export interface Part {
   looked_up?: WhatIsKnown
   /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
   joints?: JointChoice
+  /** nurb asks once whether these parts should become a system, until somebody answers. Older engines send none. */
+  system_offer?: SystemOffer
   /** A thing they have and want their own system around, until there is a shape. */
   base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
@@ -241,6 +245,12 @@ export interface Part {
   which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
+}
+
+/** The picture has the place that is the same in all of the parts marked. */
+export interface SystemOffer {
+  picture: string
+  shared: string
 }
 
 /** One thing to do next. `say` is a request for the chat; without it the page does the step. */
@@ -419,8 +429,6 @@ export interface Project {
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
   unit?: "in"
-  /** While nurb knows systems: see `systems.py`. Left out otherwise. */
-  systems?: boolean
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
@@ -447,6 +455,8 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
+  /** Systems are open in this nurb. */
+  systems?: boolean
   /** This project is one. */
   system?: SystemOf
 }
@@ -2958,7 +2968,7 @@ export async function fetchPublishVideo(partId: string, run: string, dark: boole
   return res.blob()
 }
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow") => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without }).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow", system?: string) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without, system }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

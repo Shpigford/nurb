@@ -61,6 +61,7 @@ import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import CodeChange from "@nurb/workbench/CodeChange";
 import Followed from "@nurb/workbench/Followed";
+import SystemMade from "@nurb/workbench/SystemMade";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
 import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
 import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
@@ -453,7 +454,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || payload?.type === "system_made" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
@@ -479,6 +480,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
       {payload?.type === "followed" && <Followed message={message} />}
+      {payload?.type === "system_made" && <SystemMade message={message} />}
       {payload?.type === "code_change" && <CodeChange message={message} />}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
@@ -499,6 +501,7 @@ function Chat({
   path,
   subject,
   wholeProject,
+  makesFor,
   messages,
   chatId,
   runner,
@@ -538,6 +541,8 @@ function Chat({
   subject: string;
   // In a project the agent also gets the part currently on screen.
   wholeProject: boolean;
+  /** Somebody else's system that the parts here are made for. */
+  makesFor?: string;
   // Only the messages belonging to this chat.
   messages: Message[];
   chatId: string | null;
@@ -945,9 +950,10 @@ function Chat({
     } else if (box) {
       // Idempotent: StrictMode double-runs mount effects, and the clearing of
       // the seed above only lands after this commit.
-      if (box.value !== seed && !box.value.endsWith(`\n${seed}`)) {
-        box.value = box.value.trim() ? `${box.value}\n${seed}` : seed;
-      }
+      // A draft that was kept has lost the space at its end.
+      const had = box.value.trim(), says = seed.trim();
+      if (had === says) box.value = seed;
+      else if (!had.endsWith(`\n${says}`)) box.value = had ? `${box.value}\n${seed}` : seed;
       grow();
       box.focus();
     }
@@ -1786,6 +1792,8 @@ function Chat({
               ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
               ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
+              : makesFor
+              ? <><span className="block font-semibold text-ink">What should it hold?</span>Say it, or add a photo of it. {SPEAKER} makes a part that goes on {makesFor}.</>
               : wholeProject
               ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
               : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}

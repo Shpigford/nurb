@@ -51,7 +51,7 @@ class Mesh:
     `Pos(...) * mesh` or `Rot(...) * mesh`.
     """
 
-    def __init__(self, source, sources=()):
+    def __init__(self, source, sources=(), fixed=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
         self.fits = ()  # the same for `fit_at`
@@ -67,6 +67,7 @@ class Mesh:
         self.moved = None
         if isinstance(source, Mesh):
             self.trimesh, self.sources, self.pegboards, self.fits = source.trimesh, source.sources, source.pegboards, source.fits
+            self.fixed = source.fixed
             self.sculpted, self.fielded = source.sculpted, source.fielded
             return
         if isinstance(source, trimesh.Trimesh):
@@ -77,13 +78,15 @@ class Mesh:
         else:
             self.trimesh = _from_solid(source)
         self.sources = tuple(sources)
+        # (file, sentence) for each file that had small faults when it was opened.
+        self.fixed = tuple(fixed)
 
     # --- booleans -------------------------------------------------------------
 
     def _with(self, other, operation):
         other = other if isinstance(other, Mesh) else Mesh(other)
         # Manifold refuses an empty operand, and a draft build's grip_pattern is one.
-        sources = _merged(self.sources, other.sources)
+        sources, fixed = _merged(self.sources, other.sources), _merged(self.fixed, other.fixed)
         if not len(self.trimesh.faces) or not len(other.trimesh.faces):
             if operation == "intersection" or (operation == "difference" and not len(self.trimesh.faces)):
                 out = Mesh(trimesh.Trimesh(), sources)
@@ -106,6 +109,7 @@ class Mesh:
                     out.fielded = fielded
             else:
                 out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation, check_volume=False), sources)
+        out.fixed = fixed
         out.pegboards = self.pegboards + other.pegboards
         out.fits = self.fits + other.fits
         return out
@@ -132,7 +136,7 @@ class Mesh:
         for row in range(3):
             for column in range(4):
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
-        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources, self.fixed)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
         out.fits = tuple({**spec, "at": location * spec["at"]} for spec in self.fits)
         if hasattr(self, "_nurb_print"):
@@ -151,9 +155,11 @@ class Mesh:
         factors = np.array([x, x if y is None else y, x if z is None else z], dtype=float)
         if not np.all(factors > 0):
             raise ValueError("scale factors must be positive; a negative one turns the mesh inside out")
+        if self.pegboards and not np.all(factors == 1):
+            raise ValueError("scale the mesh before its pegboard hooks or slots go on: scaled with it, they no longer fit the board")
         matrix = np.diag([*factors, 1.0])
-        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
-        out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources, self.fixed)
+        out.pegboards = self.pegboards
         out.sculpted, out.fielded = self.sculpted, self.fielded
         return out
 
@@ -186,7 +192,7 @@ class Mesh:
         """
         if not len(self.trimesh.faces):
             return []
-        pieces = [Mesh(p, self.sources) for p in self.trimesh.split(only_watertight=False)]
+        pieces = [Mesh(p, self.sources, self.fixed) for p in self.trimesh.split(only_watertight=False)]
         return sorted((m for m in pieces if m.volume > 0), key=lambda m: -m.volume)
 
     def __repr__(self):
@@ -205,15 +211,19 @@ class _Box:
         return (self.min + self.max) * 0.5
 
 
-def load_mesh(path, units=None, object=None):
+def load_mesh(path, units=None, object=None, close_openings=False):
     """A mesh file as a Mesh: STL, 3MF, OBJ, PLY, OFF or GLB, any number of triangles.
 
     A relative path is read from the project, where a mesh attached in chat is kept
     under `meshes/`. `units` overrides the file's unit when an STL, which names none,
     would otherwise be guessed wrong. `object` picks one object out of a 3MF that holds
     several, by its name or its 1-based number in the attachment's list.
+
+    Small faults (pinholes, stray triangles, faces turned the wrong way) are fixed as it
+    opens, and the file stays as it is. An opening that may be meant, like the top of a
+    vase, is only closed with `close_openings=True`, after the person said yes.
     """
-    from . import sandbox, scan
+    from . import mend, sandbox, scan
 
     given = pathlib.Path(path)
     root = ROOT.get()
@@ -242,18 +252,12 @@ def load_mesh(path, units=None, object=None):
             f"{given.name} holds {len(objects)} objects ({listed}), so name the one to open: "
             f'load_mesh("{given.as_posix()}", object=1), by number or by name'
         )
-    mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=True)
-    mesh.merge_vertices()
-    if not mesh.is_watertight:
-        raise ValueError(
-            f"{given.name} is not closed: its surface has holes, and a surface with holes has "
-            "no inside to cut or join. Most slicers and mesh tools repair it; re-export the "
-            "repaired file and attach that"
-        )
-    if mesh.volume < 0:
-        # Inside out cuts the wrong way round, and a closed shell has one right winding.
-        trimesh.repair.fix_inversion(mesh)
-    return Mesh(mesh, sources=(given.as_posix(),))
+    try:
+        mesh, fixed = mend.mended(mend.welded(mesh), close_openings)
+    except mend.Broken as broken:
+        raise ValueError(mend.refused(given, broken)) from None
+    source = given.as_posix()
+    return Mesh(mesh, sources=(source,), fixed=((source, fixed),) if fixed else ())
 
 
 def _from_solid(shape, tolerance=SOLID_TOLERANCE):
@@ -306,10 +310,12 @@ def shaded(mesh):
 
 def stats(mesh):
     size = mesh.trimesh.extents if mesh.triangles else np.zeros(3)
+    mended = dict(mesh.fixed)
     return {
         "bbox": [round(float(v), 2) for v in size],
         "volume": round(mesh.volume, 1),
-        "meshes": list(mesh.sources),
+        # A file that had small faults brings the sentence about them.
+        "meshes": [{"path": name, "mended": mended[name]} if name in mended else name for name in mesh.sources],
     }
 
 
@@ -755,6 +761,7 @@ def report(name, mesh, ctx, findings):
     ]
     if mesh.sources:
         lines.append(f"  starts from {', '.join(mesh.sources)}")
+    lines += [f"  fixed in {name} as it opened: {said}" for name, said in mesh.fixed]
     lines.append("")
     if findings:
         lines.append(f"  findings  {len(findings)}")

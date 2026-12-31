@@ -186,6 +186,7 @@ def recording(path):
     from .systems import FITS
     from . import fit_rooms
     from .measurements import STEPPED
+    from .mesh import MENDED
     from .meshpart import ROOT
     from .polish import LOG
     from .printsettings import PRINT, Print
@@ -211,6 +212,7 @@ def recording(path):
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
     fits = FITS.set([])
+    mended = MENDED.set({})
     grid = USED.set([])
     built = BUILT.set([])
     printing = PRINT.set(Print())
@@ -225,6 +227,7 @@ def recording(path):
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
         FITS.reset(fits)
+        MENDED.reset(mended)
         USED.reset(grid)
         BUILT.reset(built)
         HARDWARE.reset(hardware)
@@ -259,6 +262,7 @@ def build(path, overrides=None, draft=False):
     from .pegboards import PEGBOARDS
     from . import fit_rooms
     from .systems import FITS, settled
+    from .mesh import MENDED
     from .polish import LOG
     from .printsettings import PRINT
 
@@ -296,6 +300,8 @@ def build(path, overrides=None, draft=False):
             shape._nurb_pegboards = list(PEGBOARDS.get())
         if FITS.get() and shape is not None:
             shape._nurb_fits = settled(shape, FITS.get())
+        if MENDED.get() and shape is not None:
+            shape._nurb_mended = MENDED.get()
         fit_rooms.keep(shape)
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()

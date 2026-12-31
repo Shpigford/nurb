@@ -1,0 +1,157 @@
+import { absolute, ApiError, type Exposed, type PublishWords } from "./api"
+import type { Reason, SiteProject } from "./publishing"
+
+/** What somebody says about a system, and which of its parts stay home. */
+export interface SystemWords extends PublishWords {
+  /** Parts they took out. */
+  out?: string[]
+  /** Parts they put in although nurb had left them out. */
+  back?: string[]
+}
+/** A part as the list has it. */
+export interface SystemPart {
+  id: string
+  title: string
+  /** "2 × 2 holes" */
+  say: string | null
+  /** Why it can't go, in words for the person. */
+  why: string | null
+  /** What nurb's agent can be asked to do about that. */
+  ask: string | null
+  /** Ticked while nobody said anything about it. */
+  on: boolean
+  built: boolean
+}
+export interface SystemDraft {
+  title: string
+  words: SystemWords
+  found: Exposed[]
+  whole: "wall" | "drawer" | "desk" | "stack"
+  facts: { name: string; say: string }[]
+  parts: SystemPart[]
+  /** What somebody needs first: what everything stands on, and the test print. */
+  first: (SystemPart & { test: boolean; said: { name: string; say: string | null } })[]
+  /** What they buy first. */
+  buy: string | null
+}
+/** One part, once its files are made. */
+export interface ReadyPart {
+  id: string
+  files: { path: string; kind: string; bytes: number }[]
+  /** Why it goes along as a shape only. */
+  fixed: string | null
+  exposed: Exposed[]
+  notes: number
+}
+export type SendState = "next" | "checking" | "held" | "public" | "refused" | "failed"
+export interface Going {
+  rows: { part: string | null; title: string; state: SendState; why: string | null }[]
+  /** How many still have to be sent. */
+  left: number
+  checking: number
+}
+/** Where a system stands on nurb.app. */
+export interface SystemPublication {
+  project: SiteProject | null
+  /** Its parts there, by their id here. */
+  parts: Record<string, SiteProject>
+  /** Parts with a page of their own that don't stand on the system's. */
+  apart: string[]
+  /** Parts that could go up and haven't. */
+  new: string[]
+  /** Parts they keep home, which can still go up by themselves. */
+  rest: string[]
+  /** Parts that are another now than what everybody sees. */
+  changed: string[]
+  /** The system itself has to go again. */
+  whole: boolean
+  /** Fits that no longer go together with what is public. */
+  fits: string[]
+  /** Somebody else's system that parts are made for here. */
+  theirs: { title: string; name: string | null; system: string } | null
+  going: Going | null
+  down: boolean
+}
+export interface SystemAsk { parts: string[]; whole: boolean; stamp: string }
+
+const at = (project: string, tail = "") => absolute(`/api/projects/${encodeURIComponent(project)}/publishing${tail}`)
+async function said<T>(answer: Promise<Response>): Promise<T> {
+  const res = await answer
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(body.error ?? "That didn’t work. Try again.", res.status, undefined, body.ask)
+  return body
+}
+const send = <T,>(url: string, body: unknown, method = "POST") => said<T>(fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))
+export const fetchSystemDraft = (project: string) => said<SystemDraft>(fetch(at(project)))
+export const keepSystemWords = (project: string, words: SystemWords) => send<{ found: Exposed[] }>(at(project, "/words"), words, "PUT").then((kept) => kept.found)
+export const makeReady = (project: string, part: string) => send<ReadyPart>(at(project, "/ready"), { part })
+export const packSystem = (project: string, parts: string[], whole: boolean) => send<{ stamp: string }>(at(project, "/pack"), { parts, whole }).then((packed) => packed.stamp)
+export async function keepSystemVideo(project: string, part: string, dark: boolean, title: string, video: Blob): Promise<void> {
+  await said(fetch(`${at(project, `/videos/${encodeURIComponent(part)}/film${dark ? "-dark" : ""}.mp4`)}?title=${encodeURIComponent(title)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: video }))
+}
+export const systemPicture = (project: string, parts: string[]) => at(project, `/whole.png?parts=${parts.join(",")}`)
+export const systemPhoto = (project: string, name: string) => at(project, `/photos/${name}.jpg`)
+export const addSystemPhoto = (project: string, photo: Blob) => said<{ name: string }>(fetch(at(project, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })).then((kept) => kept.name)
+
+/** Does it go along? What they said last counts, and before that nurb's own tick. */
+export const goes = (part: SystemPart, words: SystemWords) => !part.why && (part.on ? !words.out?.includes(part.id) : !!words.back?.includes(part.id))
+
+/** The words after a tick on some parts. */
+export function ticked(words: SystemWords, parts: SystemPart[], on: boolean): SystemWords {
+  const ids = new Set(parts.map((part) => part.id))
+  const out = (words.out ?? []).filter((id) => !ids.has(id))
+  const back = (words.back ?? []).filter((id) => !ids.has(id))
+  for (const part of parts) if (!part.why) (on === part.on ? [] : on ? back : out).push(part.id)
+  return { ...words, out, back }
+}
+
+/** Before somebody has a profile nurb.app says nothing about them: whatever they made for somebody's system is new there. */
+export const allNew = (theirs: { title: string; name: string | null; own: string[] }): SystemPublication => ({ project: null, parts: {}, apart: [], new: theirs.own, rest: [], changed: [], whole: false, fits: [], theirs: { ...theirs, system: "" }, going: null, down: false })
+
+/** What is left of it once the site takes nothing new: a page that is up can still be looked at and taken down. */
+export const onlyItsPage = (at: SystemPublication | null): SystemPublication | null => (at?.project?.shown || at?.project?.state === "hidden" ? { ...at, new: [], changed: [], whole: false, fits: [] } : null)
+
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+/** "Cobble and 8 parts" */
+export const withParts = (title: string, n: number) => (n ? `${title} and ${many(n, "part")}` : title)
+
+/** What an update holds: "2 new parts and 1 changed part". */
+export function updateSaid(news: number, changed: number, whole: boolean): string {
+  const said = [news ? many(news, "new part") : "", changed ? many(changed, "changed part") : ""].filter(Boolean)
+  return said.join(" and ") || (whole ? "The page and its picture" : "")
+}
+
+export type SystemStanding = "none" | "going" | "stopped" | "new" | "changed" | "public" | "checking" | "held" | "refused" | "hidden" | "removed" | "down"
+/** Where all of it stands. `stopped` is a sending that needs the person: something in it didn't go. */
+export function systemStanding(at: SystemPublication | null): SystemStanding {
+  if (!at) return "none"
+  if (at.going && (at.going.left || at.going.checking)) return "going"
+  if (at.going?.rows.some((row) => row.state === "failed" || row.state === "refused")) return "stopped"
+  if (at.theirs) return at.new.length ? "new" : at.changed.length ? "changed" : Object.keys(at.parts).length ? "public" : "none"
+  const project = at.project
+  if (!project) return at.down ? "down" : "none"
+  if (project.state === "removed" || project.state === "hidden") return project.state
+  if (!project.latest) return project.waiting?.state === "held" ? "held" : project.waiting?.state === "checking" ? "checking" : project.refused ? "refused" : "none"
+  if (at.changed.length || at.whole) return "changed"
+  return at.new.length ? "new" : "public"
+}
+
+/** The button in the header. */
+export function buttonSaid(at: SystemPublication | null): string {
+  switch (systemStanding(at)) {
+    case "going": return !at!.going!.left ? "Being checked…" : `Publishing, ${at!.going!.rows.filter((row) => row.state === "public").length} of ${at!.going!.rows.length}`
+    case "stopped": return "Not everything went"
+    case "new": return `Publish ${many(at!.new.length, "new part")}…`
+    case "changed": return "Update the page…"
+    case "public": return "Public"
+    case "checking": return "Being checked…"
+    case "held": return "Waiting for a look"
+    default: return "Publish…"
+  }
+}
+
+export const STATES: Record<SendState, string> = { next: "Next", checking: "Being checked", held: "A person looks first", public: "Public", refused: "Not published", failed: "Not sent" }
+
+/** Only new parts, and nothing about the page itself: then nobody has to see the whole screen first. */
+export const onlyNew = (at: SystemPublication) => at.new.length > 0 && !at.changed.length && !at.whole
+export type { Reason }
