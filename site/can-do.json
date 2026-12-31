@@ -7,12 +7,13 @@
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
     { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something." },
     { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, and patterns for leather, each checked against your design." },
+    { "id": "set", "name": "Systems", "line": "Parts that all fit together, invented by you or built around something you own." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
   "featured": [
     { "item": "Sliding lids", "picture": "can-do/slide-lid-box.png", "ask": "A box for my SD cards with a lid that slides off" },
     { "item": "Printed threads", "picture": "can-do/bolt-and-nut.png", "ask": "An M10 bolt and nut I can print to test my printer" },
-    { "item": "Gridfinity bins", "picture": "can-do/storage-bin.png", "ask": "A 2 by 1 Gridfinity bin for my drill bits" },
+    { "item": "Custom Gridfinity bins", "picture": "can-do/storage-bin.png", "ask": "A 2 by 1 Gridfinity bin for my drill bits" },
     { "item": "Raised or engraved text", "picture": "can-do/name-tag.png", "ask": "A keychain tag that says Biscuit" },
     { "item": "Change any size", "picture": "can-do/phone-stand.png", "ask": "A phone stand I can resize for my tablet" },
     { "item": "Two-color parts", "picture": "can-do/name-sign.png", "ask": "A sign for the dog bed with a big dark B" }
@@ -48,7 +49,7 @@
     { "section": "hold", "name": "Side-loading nuts", "line": "Slide an M3 nut in from the edge after printing and hold it against the stop while starting the screw.", "add": "a side-loading M3 nut pocket", "topic": "side-nuts", "words": ["nut", "m3", "side", "slot", "hex", "captive", "screw", "pocket"] },
     { "section": "hold", "name": "Magnet pockets", "line": "Press fit or sealed inside, for the magnets you have.", "add": "magnets", "topic": "magnets", "words": ["magnet", "magnets", "magnetic", "fridge", "neodymium", "attach", "snap"] },
     { "section": "hold", "name": "Hidden weights", "line": "A sealed cavity for washers or a steel slug, so it won't tip.", "add": "a hidden weight", "words": ["weight", "heavy", "tip", "stable", "washer", "coins", "base"] },
-    { "section": "hold", "name": "Gridfinity bins", "line": "Any size, with dividers, labels and magnets.", "add": "a Gridfinity bin", "topic": "gridfinity", "words": ["gridfinity", "bin", "bins", "drawer", "organizer", "organiser", "storage", "tray"] },
+    { "section": "hold", "name": "Custom Gridfinity bins", "line": "Any size, with dividers, labels and magnets.", "add": "a Gridfinity bin", "topic": "gridfinity", "words": ["gridfinity", "bin", "bins", "drawer", "organizer", "organiser", "storage", "tray"] },
     { "section": "hold", "name": "Gridfinity baseplates", "line": "Cut to fit the drawer you measured.", "add": "a Gridfinity baseplate", "words": ["gridfinity", "baseplate", "drawer", "grid", "organizer"] },
     { "section": "hold", "name": "Sorting trays and organizer bins", "line": "Say what goes in it, then ask for a wider slot or one more row.", "add": "a sorting tray", "topic": "compartments", "words": ["compartment", "compartments", "sorting", "tray", "divider", "dividers", "organizer", "organiser", "bento", "packout", "tstak", "insert"] },
     { "section": "hold", "name": "IKEA SKÅDIS hooks", "line": "Hooks and holders for the pegboard.", "add": "SKÅDIS pegs", "topic": "pegboards", "words": ["skadis", "skådis", "ikea", "pegboard", "peg", "hook"] },
@@ -121,6 +122,14 @@
     { "section": "make", "name": "Things made of leather", "line": "Belts, wallets, sheaths and bags, with a paper pattern at real size, matching stitching holes and the steps to sew them.", "add": "something made of leather", "topic": "leather", "words": ["leather", "belt", "wallet", "sheath", "key fob", "tool roll", "stitching", "saddle stitch"] },
     { "section": "make", "name": "Metal parts you order", "line": "A DXF to upload to a cutting service, and a page at true size to check on paper first.", "add": "a metal part I can order", "words": ["metal", "sheet metal", "aluminum", "aluminium", "brass", "dxf"] },
     { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and nurb can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
+
+    { "section": "set", "name": "Your own system", "line": "Say what it’s for and pick how the parts hold together. Every new part is made to fit.", "topic": "own-system", "words": ["system", "modular", "own", "invent", "tiles", "grid", "desk", "set"] },
+    { "section": "set", "name": "A choice of ways to join", "line": "Puzzle edges, loose keys, clips, pegs or magnets, drawn for what you’re making.", "topic": "ways-to-hold", "words": ["join", "connect", "connector", "lock", "interlocking", "puzzle", "dovetail", "clip", "peg", "system"] },
+    { "section": "set", "name": "Built around something you own", "line": "A pegboard, a rail, a crate, a drawer or the edge of a table.", "topic": "around-something", "words": ["pegboard", "rail", "crate", "drawer", "table", "slatwall", "panel", "custom", "holder", "holders", "system"] },
+    { "section": "set", "name": "One fit test for all parts", "line": "Print it once, say which number fits best, and all parts follow.", "topic": "systems", "words": ["fit", "test", "tight", "loose", "tolerance", "system", "printer", "filament"] },
+    { "section": "set", "name": "A system from parts you have", "line": "nurb finds what your parts share, writes it down once and keeps their shapes.", "topic": "from-parts", "words": ["existing", "convert", "shared", "matching", "system"] },
+    { "section": "set", "name": "A new fit for all parts", "line": "nurb changes every part at once and says which prints to make again.", "words": ["change", "spacing", "reprint", "all", "system"] },
+    { "section": "set", "name": "Parts for other people’s systems", "line": "Open a system on nurb.app, ask for a part that fits, and put it on its page.", "words": ["community", "others", "contribute", "publish", "share", "system"] },
 
     { "section": "share", "name": "Parts that match each other", "line": "A set of bins and rails that share their sizes.", "add": "sizes shared with my other parts", "topic": "shared-files", "words": ["set", "matching", "system", "series", "family", "together"] },
     { "section": "share", "name": "Project chats", "line": "Ask why a part was designed that way and find the original discussion in your project's chats.", "topic": "project-chats", "words": ["chat", "project", "history", "conversation", "decision", "design", "why"] },

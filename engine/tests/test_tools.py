@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from nurb import db, folder, mcp_server
+from nurb import db, folder, mcp_server, systems
 
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
 BASE = "http://127.0.0.1:7373"
@@ -1075,12 +1075,18 @@ def {name}(width=20.0, height=8.0):
 """
 
 
-def test_a_build_names_what_it_repeats_from_a_sibling(conn):
-    """The moment a system is waiting to be lifted, the build that creates it says so."""
+@pytest.mark.parametrize("opened", [False, True])
+def test_a_build_names_what_it_repeats_from_a_sibling(conn, monkeypatch, opened):
+    """The moment a shared file is waiting to be lifted, the build that creates it says so. While systems are open, the note about
+    nurb's one offer takes its place."""
+    monkeypatch.setattr(systems, "OPEN", opened)
     project_id = new_project(conn)
     first = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "bin_a", "source": TWIN.format(name="bin_a")}))
-    assert "repeats" not in first
+    assert "repeats" not in first and "system_note" not in first
     second = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "bin_b", "source": TWIN.format(name="bin_b")}))
+    if opened:
+        assert "offer_system" in second["system_note"] and "repeats" not in second
+        return
     [repeat] = second["repeats"]
     assert repeat["with"] == ["bin_a"] and repeat["statements"] >= 3
     assert "Box(width, 2.0, height)" in repeat["source"]

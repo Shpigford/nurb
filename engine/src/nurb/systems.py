@@ -8,7 +8,7 @@ uses one, and `goes_on.py` then checks with every build that it really goes on.
 design are an import of their own, `from nurb.systems import fit_at, room, room_steps`: designs from before use `room` for
 other things. They work with the switch closed too, so a design made with them builds in any case.
 
-OPEN is the one switch for all of it, in systems.json. `NURB_SYSTEMS=1` opens it for a try."""
+OPEN is the one switch for all of it, in systems.json. While that is closed, `NURB_SYSTEMS=1` opens it for a try."""
 
 import ast
 import contextvars

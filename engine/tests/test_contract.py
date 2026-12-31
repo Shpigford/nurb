@@ -9,7 +9,7 @@ import time
 import pytest
 from mcp import Client
 
-from nurb import db, going_online, mcp_server
+from nurb import db, going_online, mcp_server, systems
 
 TOOLS_FILE = pathlib.Path(mcp_server.TOOLS_FILE)
 
@@ -37,6 +37,7 @@ def test_every_tool_is_there_once():
 @pytest.mark.anyio
 async def test_the_served_tools_are_the_file(conn, monkeypatch):
     monkeypatch.setattr(going_online, "OPEN", False)  # what a switch adds is in its own tests
+    monkeypatch.setattr(systems, "OPEN", False)
     server = mcp_server.make_server(conn, "http://127.0.0.1:0")
     async with Client(server, raise_exceptions=True) as client:
         result = await client.list_tools()

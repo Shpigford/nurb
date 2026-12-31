@@ -3,21 +3,21 @@ covers: a system of somebody's own around a thing they have, like a panel, a rai
 
 ## Around something they have
 
-They have a thing, and want their own parts for it. Something is on the screen within seconds, and they measure two sizes, three at most:
+They have a thing, and want their own parts for it. They measure two sizes, three at most:
 
 1. **`show_base` with `ready`, first of all.** Name the kind and guess its sizes from their words, their photo or their link. A thing without a maker, like a crate or a table: `ask` for the two sizes that decide, and end your turn. A scan or a STEP file: read its sizes off with `add_object` and `profile_object`, write them down with `record_measurement`, and then draw it.
-2. **A product: then look it up,** and call `ask_found` with the same names for its sizes, `decides_fit` on the one the hook grips. How far apart holes are follows from what is published and from the photo: a panel 16 in wide with 15 slots across has them every inch, because makers take round steps. Nobody measures a whole panel. End your turn. After the yes nurb asks for the size that decides, and draws the thing anew with what they type.
+2. **A product: then look it up,** and call `ask_found` with the same names for its sizes, `decides_fit` on the one the hook grips. How far apart holes are follows from what is published and from the photo: a panel 16 in wide with 15 slots across has them every inch. End your turn. After the yes nurb asks for the size that decides, and draws the thing anew with what they type.
 3. **Their hook, in two or three ways,** as soon as no card waits: `offer_joints` with the names, one of them with `tried` when it fits.
 
-**Which size decides?** The one the hook has to grip or pass: the thickness of the sheet at a slot, the lip of the edge, the inside of a drawer. How much room there is behind a panel matters as much: a hook that hits the wall never goes in. When they can't measure it, the test print tries it on the real thing before anything else is printed.
+**Which size decides?** The one the hook has to grip or pass: the thickness of the sheet at a slot, the lip of the edge, the inside of a drawer. How much room there is behind a panel matters as much: a hook that hits the wall never goes in.
 
-Never copy a hook that somebody sells. Work out from the thing what can hold on, and draw that.
+Never copy a hook that somebody sells.
 
 ### Ways to hold on to it
 
-The thing is bought, so `SYSTEM` says `"how": "bought"`, and its shapes come from `base`: never draw them again. The first of the `pieces` is always a small piece of the thing itself, with `fit_at` like any other, and it stays gray. Then comes what holds on, with a small hook or tray on it. What enters `gives`: a hook gives and the slot takes; a bar, an edge or a rim gives and the mouth that goes over it takes. `room` is on the side you print. The ways are different ideas: goes in and drops, a peg that turns, two halves that a screw pulls together, a clip that snaps under. When only one can work, offer that one and say why.
+The thing is bought, so `SYSTEM` says `"how": "bought"`, and its shapes come from `base`: never draw them again. The first of the `pieces` is always a small piece of the thing itself, then what holds on, with a small hook or tray on it. What enters `gives`: a hook gives and the slot takes; a bar, an edge or a rim gives and the mouth over it takes. `room` is on the side you print. The ways are different ideas: goes in and drops, a peg that turns, two halves that a screw pulls together, a clip that snaps under. When only one can work, offer that one and say why.
 
-Each of these is `source`, `pieces` and its test print, and passes nurb's check as it stands. Start from the one for this thing. What they hang on it is a second fit only when things go on and off the hook by themselves.
+Each of these is `source`, `pieces` and its test print, and passes nurb's check as it stands. Start from the one for this thing.
 
 #### Goes into a slot and drops (`slot_hook`)
 
@@ -127,7 +127,7 @@ from system import *
 def fit_test():
     body, places = Part(), []
     for n, gap in enumerate(room_steps("bar")):
-        at = Pos((THICK + 24) * n, 0, 10) * Rot(0, -90, 0)  # on its side, so the lip bends along its layers
+        at = Pos((THICK + 24) * n, 0, 10) * Rot(0, -90, 0)  # on its side
         one = back() + Pos(0, -HIGH / 2, 6) * Box(20, 12, 12)
         body += at * (one - mouth(gap))
         body = add_text(body, str(n + 1), (at * Pos(10, -HIGH / 2, 6) * Rot(0, 90, 0) * Rectangle(10, 9)).face(), size=7.5)
@@ -224,7 +224,7 @@ from system import *
 def fit_test():
     body, places = Part(), []
     for n, gap in enumerate(room_steps("rim")):
-        at = Pos(-56 * (n % 2), (THICK + 34) * (n // 2), 0) * Rot(0, -90, 0)  # on its side, so it bends along its layers, and in two rows for a small printer
+        at = Pos(-56 * (n % 2), (THICK + 34) * (n // 2), 0) * Rot(0, -90, 0)  # on its side, in two rows for a small printer
         one = saddle() + Pos(0, -9, 2 - DOWN / 2) * Box(20, 12, DOWN + 4)
         body += at * (one - mouth(gap))
         body = add_text(body, str(n + 1), (at * Pos(10, -9.5, 2 - DOWN / 2) * Rot(0, 90, 0) * Rectangle(12, 9)).face(), size=7.5)
@@ -283,7 +283,7 @@ from system import *
 def fit_test():
     body, places = Part(), []
     for n, gap in enumerate(room_steps("edge")):
-        turned = n % 2  # back to back, so nothing lies in another one's mouth
+        turned = n % 2  # back to back
         at = Pos((THICK + 24) * (n // 2) + (THICK + 8) * turned, -42 * turned, 12) * Rot(0, 0, 180 * turned) * Rot(0, -90, 0)
         one = jaws() + Pos(0, -11, (4 - THICK - 12) / 2) * Box(24, 8, THICK + 16)
         body += at * (one - mouth(gap) - Pos(0, 20, -THICK - 8) * Cylinder(2.25, 20))
@@ -298,17 +298,17 @@ def fit_test():
 
 ### The first set and its test print
 
-As on the page `own-system`, but there is no base to print: `fit_test`, then one useful part. `first` in SYSTEM has these two. The real thing is there to try with, so the test print is five loose pieces with a number each, and no sixth one. Say where to try them: in one hole, over the rim. Take the hook from `system`, draw what they want on it, and put `fit_at` on the finished part. It prints lying on its side, so the hook lies in the layers and nothing hangs in the air: everything is flush with that side, and the last line turns it, like `return Rot(0, -90, 0) * fit_at(body, "rim", "takes", (0, 0, 0))`. Something wide with a hook in two holes gets the hook in the layers too, or a chamfer of 45 degrees under it.
+As on the page `own-system`, but there is no base to print: `fit_test`, then one useful part. `first` in SYSTEM has these two. The test print is five loose pieces with a number each, and no sixth one, because the real thing is there. Say where to try them. Take the hook from `system`, draw what they want on it, and put `fit_at` on the finished part. It prints lying on its side, so the hook lies in the layers: everything is flush with that side, and the last line turns it, like `return Rot(0, -90, 0) * fit_at(body, "rim", "takes", (0, 0, 0))`. Something wide with a hook in two holes gets the hook in the layers too, or a chamfer of 45 degrees under it.
 
 ### A thing that is none of the kinds
 
-`source` in place of `ready` is a `base.py` of your own. `BASE` is plain text and numbers, and nurb reads it without running it. A number can be the name of a size: `"slot_spacing"`, or `"slot_spacing/2"` in `first`. The thing is drawn the way it is used: on a wall `+y` is up and `+z` points at the person. In a drawer, on a desk or for a stack `+z` is up and `+y` points away from them. `z` is 0 where something sits on it.
+`source` in place of `ready` is a `base.py` of your own. `BASE` is plain text and numbers, or the name of a size as a text: `"slot_spacing"`, or `"slot_spacing/2"` in `first`. The thing is drawn the way it is used: on a wall `+y` is up and `+z` points at the person. In a drawer, on a desk or for a stack `+z` is up and `+y` points away from them. `z` is 0 where something sits on it.
 
 - `whole`: `"wall"`, `"drawer"`, `"desk"` or `"stack"`. `draws`: the function that returns the whole thing. `link`: its page, when it has one.
-- `places`: one to three kinds. `what` and `says` are for the person. `takes` names a function that draws the hole, `gives` one that draws a piece of the edge or rail that something holds on to. Both are drawn at the origin, and `first` says where the first one is. `steps` and `count` say how it goes on. `"steps": {"x": 0}` is anywhere along it, without a count. A place that is there once has neither.
+- `places`: one to three kinds. `what` and `says` are for the person. `takes` names a function that draws the hole, `gives` one that draws a piece of the edge or rail that something holds on to. Both are drawn at the origin, and `first` says where the first one is. `steps` and `count` say how it goes on. `"steps": {"x": 0}` is anywhere along it, without a count.
 - `facts`: up to three more sizes that matter for a hook.
 
-nurb cuts every hole that `takes` itself, so draw the thing without them. A scan is never drawn itself, because it isn't closed: take its sizes. A closed file can be: `load_mesh("meshes/thing.stl")`. A tube with a groove on top:
+nurb cuts every hole that `takes` itself, so draw the thing without them. A scan is never drawn itself: take its sizes. A closed file can be: `load_mesh("meshes/thing.stl")`. A tube with a groove on top:
 
 ```python
 from build123d import Box, Pos
