@@ -9,28 +9,14 @@ Somebody wants parts that go together in a way that doesn't exist yet: tiles for
 
 **Three different principles, made for this wish.** Think about what happens to the thing every day: is it lifted, pushed sideways, taken apart often, seen from the front, printed by the dozen? Then pick ways that each win at something else: dropping in from above, a loose key between two pieces, a snap from the side, a slide with a stop, feet in holes, a rim in a rim, magnets, a pin. Two that go in and stay the same way with another outline are one way. Never offer one you wouldn't use yourself: if only two are good, offer two. The sentence says what it is good at and what it costs them, like "Clicks in from the side. You can lift all of it at once, but one tile in the middle doesn't come out."
 
-**Then draw them, one call for each.** `source` is the whole shared file as it will be kept: UPPER_CASE sizes, small helpers, the two shapes, `around` and `SYSTEM`. If things also stand or hang on the pieces, its second fit is in there from the start, the same in all three ways. `pieces` is only for the picture:
-
-```python
-from system import *
-
-def tile():
-    body = Box(SIDE, SIDE, HIGH, align=Align.MIN)
-    body -= Pos(0, SIDE / 2, 0) * tab_hole()
-    body += Pos(SIDE, SIDE / 2, 0) * tab()
-    body = fit_at(body, "edge", "takes", (0, SIDE / 2, 0))
-    return fit_at(body, "edge", "gives", (SIDE, SIDE / 2, 0))
-
-def pieces():
-    return [tile(), Pos(SIDE, 0, 0) * tile()]
-```
+**Then draw them, one call for each, and the first one at once.** They wait for a picture, so send the easiest way within seconds: don't work out all three first, and don't plan sizes long. nurb checks it and says what to change. `source` is the whole shared file as it will be kept: UPPER_CASE sizes, small helpers, the two shapes, `around` and `SYSTEM`. If things also stand or hang on the pieces, its second fit is in there from the start, the same in all three ways. `pieces` is only for the picture. The page `ways-to-hold` has whole ones that work: start from the one that comes closest, and change it for this wish.
 
 - Return two or three small pieces, each where it is when they are together. nurb moves them apart for the picture, the way they go in. A loose key or a pin is a piece of its own, and its place is the same place on both others.
 - Call `fit_at` last on each piece, and after that only move or turn it. Where one piece gives, the other takes in the very same place, turned the same way.
 - What a piece gives stays whole: hollow a box out only above its foot, and cut nothing else through a tab.
 - Keep the pieces small and plain, 30 to 60 mm, and show only what matters for the choice. The fit has to be easy to see: rather 8 mm than 2.
 - Every edge that meets another needs `room("...")` on one side. Flat faces that only lie against each other may touch.
-- A snap needs `bends`, and the catch has to be in the way on the way in by no more than that. A sideways fit has `goes_in` "-x" or "-y", while +z still points away from the base.
+- A snap has a `room` of `"catch"`, needs `bends`, and the catch has to be in the way on the way in by no more than that. A sideways fit has `goes_in` "-x" or "-y", while +z still points away from the base.
 - Everything has to print without support, and a snap has to bend along its layers, never across them.
 
 When nurb answers `wrong`, change that one thing and send the way again. After two tries that don't work, put an easier way in its place.

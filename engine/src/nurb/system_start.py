@@ -22,7 +22,8 @@ TOOLS = [
     _tool(
         "offer_joints", "Offer ways to hold together",
         "For somebody who wants a system of their own, parts that go together in a way that doesn't exist yet: tiles that lock, boxes that stack, a grid, a rail. Puts two or three ways on their screen as pictures, each with a button to pick it. "
-        "Call it first with the names and sentences of all of them and no source, before you read any guide, so they see at once what is coming. The answer has the guide page for it. Then send one way in each call with its source and pieces: nurb builds the pieces, checks that they go together, and shows the picture. "
+        "When they already have the thing they build around, a bought panel, a rail or a drawer, and there is a tool show_base, that comes first, and then this. Otherwise this is your first call. "
+        "Begin with the names and sentences of all of them and no source, before you read any guide, so they see at once what is coming. The answer has the guide page for it. Then send one way in each call with its source and pieces: nurb builds the pieces, checks that they go together, and shows the picture. "
         "Invent them for what this person wants: three different principles, like dropping in, a loose key, a snap or a magnet, and never three sizes of one. When they say in the chat which one they want, send picked with its name.",
         [],
         {

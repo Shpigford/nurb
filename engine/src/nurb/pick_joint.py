@@ -8,6 +8,7 @@ apart, on the way that they go in.
 Nothing is saved until somebody picks. Then the shared file is, as it was checked, and the agent goes on from there. The choices
 are kept as the chat's own line about them, so they are still there after a restart."""
 
+import ast
 import base64
 import json
 import math
@@ -33,6 +34,32 @@ class Refused(ValueError):
     """Why these can't be shown, in words the agent can act on."""
 
 
+def complete(source, first=()):
+    """The same with the imports it forgot, for the words that nurb and its kernel have. An agent that has to be told costs the
+    person a try, and there is only one thing it can have meant."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    has = {(alias.asname or alias.name) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
+    froms = {node.module for node in tree.body if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)}
+    made = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))} | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)} - has - made
+    lines = [line for line in first if line.split()[1] not in froms]
+    if not {"build123d", "nurb"} & froms:
+        lines.append("from build123d import *")
+    if words := sorted(used & set(systems.__all__)) if "nurb.systems" not in froms else ():
+        lines.append(f"from nurb.systems import {', '.join(words)}")
+    if "measured" in used and "nurb" not in froms:
+        lines.append("from nurb import measured")
+    if not lines:
+        return source
+    # After the words the file begins with, which have to stay first.
+    at = tree.body[0].end_lineno if ast.get_docstring(tree) else 0
+    rows = source.splitlines(keepends=True)
+    return "".join([*rows[:at], *(f"{line}\n" for line in lines), *rows[at:]])
+
+
 # ---------------------------------------------------------------- in the build worker
 
 
@@ -48,6 +75,8 @@ def drawn(scratch_root):
             if system is None:
                 return {"wrong": ["source has no SYSTEM, a plain dictionary at the top of the file"]}
             for fit in system["fits"].values():
+                if fit["stays"] == "snap" and (fit["room"] or {}).get("of") != "catch":
+                    return {"wrong": [f"{fit['name']} stays with a snap, so its test print has to try how far it catches: \"room\": {{\"start\": 0.5, \"by\": 0.1, \"of\": \"catch\"}}, with room(\"{fit['name']}\") as the catch in the function that draws it, and the gap round it a plain number"]}
                 goes_on.pair(fit, root, sources, numbers)
             make = getattr(goes_on._module(root, "pieces"), "pieces", None)
             if not callable(make):
@@ -96,14 +125,15 @@ def _checked(system, made, noted):
             both = one ^ pieces[m][0]
             if goes_on._most(both) > goes_on.TOUCH:
                 wrong.append(f"pieces {n + 1} and {m + 1} are in each other by {both.volume():.1f} mm³ at {goes_on._at(goes_on._middle(both))} when they are together")
-    joined = _joined([sides for _, sides in pieces])
+    held = [sides for _, sides in pieces]
+    joined = _joined(held)
     if joined is None:
-        wrong.append("the pieces aren't together: for each one, a place where it gives a fit has to be the very place where another one takes it, turned the same way")
+        wrong.append(_not_together(held))
     if wrong:
         return {"wrong": wrong}
     moved = _apart([solid for solid, _ in pieces], joined)
     turn = _upright(system["whole"], pieces[0][1][0].turn)
-    tones = _tones(pieces, joined)
+    tones = _tones([solid for solid, _ in pieces], joined)
     first = next(iter(system["fits"].values()))
     out = []
     for (solid, _), move, tone in zip(pieces, moved, tones):
@@ -145,6 +175,32 @@ def _joined(held):
             break
         reached |= more
     return out if len(reached) == len(held) else None
+
+
+def _not_together(held):
+    """The piece that is off by the least, and the move that puts it right."""
+    import numpy as np
+
+    from . import goes_on
+
+    near = min((
+        (float(np.linalg.norm(a[:, 3] - b[:, 3])), n, m, one, a[:, 3] - b[:, 3], _alike(one, other))
+        for n, mine in enumerate(held) for m, theirs in enumerate(held) if n != m
+        for one in mine if one.side == "gives" for other in theirs if other.side == "takes" and other.fit["name"] == one.fit["name"]
+        for a in one.places for b in other.places if not (_alike(one, other) and np.abs(a[:, 3] - b[:, 3]).max() < APART)
+    ), key=lambda one: (not one[5], one[0]), default=None)
+    if near is None:
+        return "the pieces aren't together: none of them takes a fit that another one gives. Each fit in SYSTEM needs a piece on both sides, one with fit_at(…, \"gives\", …) and one with \"takes\""
+    far, n, m, one, move, alike = near
+    name = one.fit["name"]
+    if not alike:
+        return f"piece {n + 1} gives {name} and piece {m + 1} takes it, turned another way. Turn the place in fit_at by its fit's axes, like Location((x, y, z), (0, 0, 180)), or say with \"turns\" how many ways round it goes in"
+    if far < APART:
+        return "the pieces aren't all together: some of them hold each other, and no fit joins those to the rest"
+    if m == 0:
+        n, m, move = m, n, -move
+    where = " and ".join(f"{goes_on._mm(abs(v))} mm along {'+' if v > 0 else '-'}{axis}" for v, axis in zip(move, "xyz") if abs(v) > APART / 2)
+    return f"the pieces aren't together: the places of {name} on piece {n + 1} and piece {m + 1} are {goes_on._mm(far)} mm apart, and have to be one place. Move piece {m + 1} by {where}, or its fit_at"
 
 
 def _alike(one, other):
@@ -226,12 +282,12 @@ def _upright(whole, turn):
     return used @ turn.T
 
 
-def _tones(pieces, joined):
-    """Gray for the first, teal for what comes to it, and yellow for the small thing that holds two of them."""
-    size = [solid.volume() for solid, _ in pieces]
-    meets = [sum(n in one[:2] for one in joined) for n in range(len(pieces))]
-    small = [n for n in range(len(pieces)) if len(pieces) > 2 and size[n] < 0.35 * max(size) and meets[n] > 1]
-    return [TONES[2] if n in small else TONES[min(1, len([m for m in range(n) if m not in small]))] for n in range(len(pieces))]
+def _tones(solids, joined):
+    """Gray for the first, which is what is there already or what somebody owns, teal for what comes to it, and yellow for the
+    small thing that holds two of them."""
+    meets = [sum(n in one[:2] for one in joined) for n in range(len(solids))]
+    small = {n for n in range(1, len(solids)) if len(solids) > 2 and meets[n] > 1 and solids[n].volume() < 0.35 * max(solid.volume() for solid in solids)}
+    return [TONES[0] if n == 0 else TONES[2] if n in small else TONES[1] for n in range(len(solids))]
 
 
 # ---------------------------------------------------------------- in the serve
@@ -283,7 +339,7 @@ def offer(conn, project_id, part, question, ways, start):
             start(payload)
             db.changed("sketch", part["id"], project_id)
         again = held and not held.get("picked")
-        return {"shown": names, **({} if again else {"guide": f"{guide.page('own-system', 'systems')}\n\n{guide.BUILD123D_SHEET}"}), "next": "Their names are on the person's screen, and they wait for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + "Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
+        return {"shown": names, **({} if again else {"guide": f"{guide.page('own-system', 'ways-to-hold', 'systems')}\n\n{guide.BUILD123D_SHEET}"}), "next": "Their names are on the person's screen, and they wait for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + "Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
     if len(drawing) != 1 or len(ways) != 1:
         raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
     if not held:
@@ -299,7 +355,8 @@ def offer(conn, project_id, part, question, ways, start):
         _keep(conn, row, held)
     if at is None:
         raise Refused(f"There is no way called {name} on the screen. They are {', '.join(way['name'] for way in held['ways'])}. To put another in the place of one, send all the names and sentences again without source.")
-    answer = _build(conn, project_id, one["source"], one["pieces"])
+    source = complete(one["source"])
+    answer = _build(conn, project_id, source, one["pieces"])
     row = conn.execute("SELECT * FROM messages WHERE id = ?", (row["id"],)).fetchone()  # the store was let go meanwhile
     if row is None:
         raise Refused("The chat with these ways is gone.")
@@ -313,7 +370,7 @@ def offer(conn, project_id, part, question, ways, start):
         if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) & set(goes["marks"]):
             return {"shown": False, "wrong": [f"it holds with the very same shapes as {way['name']}"], "next": "Think of another way for the pieces to hold each other, and send the names again if it needs another one."}
     held["ways"][at] = {
-        "name": held["ways"][at]["name"], "says": " ".join(one["says"].split()), "source": one["source"], "pieces": one["pieces"], "goes": goes,
+        "name": held["ways"][at]["name"], "says": " ".join(one["says"].split()), "source": source, "pieces": one["pieces"], "goes": goes,
         "pictures": {theme: base64.b64encode(picture(answer["pieces"], dark)).decode("ascii") for theme, dark in (("light", False), ("dark", True))},
         "at": time.time(),
     }
@@ -336,7 +393,7 @@ def _build(conn, project_id, source, pieces):
         for name in systems.files_with({path.stem: path.read_text(encoding="utf-8") for path in root.glob("*.py")}):
             (root / f"{name}.py").unlink()
         (root / f"{FILE}.py").write_text(source, encoding="utf-8", newline="\n")
-        (root / "pieces.py").write_text(pieces, encoding="utf-8", newline="\n")
+        (root / "pieces.py").write_text(complete(pieces, [f"from {FILE} import *"]), encoding="utf-8", newline="\n")
         with engine_run._worker_for({"op": "joint", "scratch_root": str(root)}) as run:
             answer = run(SECONDS)
     if "pieces" in answer or answer.get("wrong"):

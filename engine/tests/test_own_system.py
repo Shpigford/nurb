@@ -260,3 +260,30 @@ def test_it_is_there_only_until_the_test_is_answered(conn, monkeypatch):
     assert not call(conn, "ask_fit", project)[0]
     assert call(conn, "ask_fit", project, number=3)[1]["kept"]["room_mm"] == 0.3
     assert first_set.of(conn, project, True) is None
+
+
+# ---------------------------------------------------------------- the ways the guide has
+
+
+def worked():
+    """Every way on the guide's page, by its heading."""
+    text = (pathlib.Path(systems.__file__).parent / "topics" / "ways-to-hold.md").read_text()
+    out = {}
+    for part in text.split("\n### ")[1:]:
+        code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
+        out[part.split("\n")[0]] = code
+    return out
+
+
+@pytest.mark.parametrize("way", worked())
+def test_each_way_of_the_guide_goes_together_as_it_stands(tmp_path, way):
+    source, pieces = worked()[way]
+    answer = drawn(tmp_path, source, pieces)
+    assert "wrong" not in answer, answer["wrong"]
+
+
+def test_the_shapes_of_the_guide_are_words_a_design_may_use():
+    from nurb import plain, system_shapes
+
+    assert set(systems.SHAPES) == set(system_shapes.__all__) <= set(systems.__all__)
+    assert set(systems.SHAPES) <= plain._vocabulary("nurb.systems")
