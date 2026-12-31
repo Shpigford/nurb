@@ -217,6 +217,8 @@ export interface Part {
   looked_up?: WhatIsKnown
   /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
   joints?: JointChoice
+  /** A thing they have and want their own system around, until there is a shape. */
+  base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -445,8 +447,7 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
-  /** Systems are open in this nurb, and this project is one. */
-  systems?: boolean
+  /** This project is one. */
   system?: SystemOf
 }
 
@@ -670,6 +671,15 @@ export interface WhatIsKnown {
   rows: { what: string; value: string; note?: string }[]
   open_title: string
   open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
+}
+
+/** A thing somebody has, drawn with the places where something can hold on: see `HoldsWhere`. */
+export interface BaseThing {
+  name: string
+  rows: { what: string; value: string; note: string }[]
+  /** The size nurb asks for next, which is also a card in the chat. */
+  need: { id: string; what: string; measure: string; why: string; unit: "mm" | "in"; guess_mm: number } | null
   picture: { url: string; width: number; height: number; says: string }
 }
 
@@ -2753,6 +2763,24 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** What became of the prints somebody has, after the fit of their system changed. */
+export interface Refit {
+  /** The change it is about. */
+  id: string
+  closed: boolean
+  /** The parts are still being built with the new fit. */
+  waiting?: boolean
+  parts: { id: string; verdict: "again" | "still" | "unknown" | "not_yet"; says?: string }[]
+  /** What the parts go on is printed too, so old prints still fit each other. */
+  printed_base?: boolean
+  /** Parts that others can see on nurb.app with the fit from before. */
+  public: string[]
+  version: number | null
+}
+
+export const fetchRefit = (projectId: string) => get<{ refit: Refit | null }>(projectUrl(projectId, "refit"))
+/** `printed` are parts the person has, made before the change. */
+export const sayRefit = (projectId: string, said: { id: string; printed?: string[]; closed?: boolean }) => post<{ refit: Refit | null }>(projectUrl(projectId, "refit"), said)
 /** Takes back a changed measurement or shared file, for every part that followed it. */
 export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })

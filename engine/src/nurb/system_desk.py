@@ -276,7 +276,7 @@ def ready(conn, project_id, part_id):
             had = packing.gather(conn, part, run, "out")
             if had.scan and had.kind == "whole":
                 raise Refused("It can’t go along without the scan it was made from. You can publish it by itself.")
-            had.glb_own = run["glb"]
+            had.glb_own, had.films = run["glb"], {}
             packing.add_plan(had)
             held[part_id] = had
     finally:
@@ -421,6 +421,28 @@ class Row:
     packed: packing.Packed
 
 
+def called(row, was):
+    """What a part is called on its page. One that had a page before it was in a system keeps the name it has there."""
+    return (publish_desk.draft(row["id"]).get("title") or was["title"]) if was and "for" not in was else project_files.titled(row)[:80]
+
+
+def add_film(project_id, part_id, path, title, data):
+    """One of the two videos of a part that has some on its page already. The web view makes it anew when the part is another one now."""
+    had = _ready.get(project_id, {}).get(part_id)
+    if had is None or path not in publish_desk.FILMS:
+        raise Refused("Something changed since you opened this. Open it again.")
+    if len(data) > published.FILM:
+        raise published.Refused("big", path)
+    published.look("film", path, data)
+    had.films[path] = title, data
+
+
+def films_of(project_id, part_id, title):
+    """Both of its videos with this name in them, or nothing."""
+    films = getattr(_ready.get(project_id, {}).get(part_id), "films", {})
+    return {path: films[path][1] for path in publish_desk.FILMS} if all(films.get(path, (None,))[0] == title for path in publish_desk.FILMS) else {}
+
+
 def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, public=None):
     """[Row] of everything that goes to the site, the system itself first. `id` is the system's there, and `wanted` are the parts' ids. `public`
     has what the site tells of those that are public already: they keep their words, their credits and what others may do with them."""
@@ -440,10 +462,9 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
         with engine_run.store_released():
             out.append(Row(None, words["title"], packing.pack(made, {**about, **said}, photos=photos, app=__version__, also={"system": its})))
     for one in along:
-        had, title = held[one.row["id"]], project_files.titled(one.row)[:80]
         was, own = ((public or {}).get(one.row["id"]) or {}).get("list") or {}, publish_desk.draft(one.row["id"])
-        if was and "for" not in was:
-            title = own.get("title") or was["title"]
+        had, title = held[one.row["id"]], called(one.row, was)
+        films = films_of(project_id, one.row["id"], title) if was else {}
         more = {key: value for key in ("about", "built") if (value := own.get(key, was.get(key))) not in (None, "")}
         terms = was["license"] if was.get("license") == published.LICENSES[0] else said["license"]
         photos = [shot for name in own.get("photos", ()) if (shot := publish_desk.photo(one.row["id"], name))]
@@ -452,7 +473,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
         sources = [*had.sources, *(kept for kept in was.get("from") or () if kept["id"] not in {source["id"] for source in had.sources})]
         belongs = {"system": id, "fits": one.fits or {}, **({"say": one.say} if one.say and one.fits else {})}
         with engine_run.store_released():
-            out.append(Row(one.row["id"], title, packing.pack(had, {"title": title, **more, "license": terms}, photos=photos, sources=sources, app=__version__, also={"for": belongs})))
+            out.append(Row(one.row["id"], title, packing.pack(had, {"title": title, **more, "license": terms}, photos=photos, films=films, sources=sources, app=__version__, also={"for": belongs})))
     return out
 
 

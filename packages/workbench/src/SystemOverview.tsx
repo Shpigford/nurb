@@ -14,7 +14,7 @@ import type { Way } from "./made"
 type View = "all" | "printed" | "not"
 
 /** The test print is made first and is no part of the thing. */
-const isTest = (part: Part) => part.name === "fit_test"
+const isTest = (part: Part) => /fit_(test|coupon)$/.test(part.name)
 
 const low = (name: string) => (/^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name)
 const several = (name: string, n: number) => (n === 1 ? low(name) : /(s|x|ch|sh)$/.test(name) ? `${low(name)}es` : `${low(name)}s`)
@@ -135,7 +135,7 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
     <section aria-label="What to print" className="flex flex-col gap-2 px-4 py-[13px]">
       <h2 className={heading}>{none ? "Print all of it" : "Print the rest"}</h2>
       <p className={clsx(soft, "min-h-[18px] text-pretty")}>{rest ? restSaid(rest, parts, system) : null}</p>
-      {broken.length ? <p className={clsx(soft, "flex items-start gap-1.5")}><Icon name="warning" className="mt-[3px] shrink-0 text-warn" /><span>{broken.length === 1 ? <>{spokenName(broken[0])} needs a fix first. <button type="button" className={link} onClick={() => onOpen(broken[0])}>Open part</button></> : `${broken.length} of them need a fix first`}</span></p> : null}
+      {broken.length ? <p className={clsx(soft, "flex items-start gap-1.5")}><Icon name="warning" className="mt-[3px] shrink-0 text-warn" /><span>{broken.length === 1 ? <>{spokenName(broken[0])} needs a fix first. <button type="button" className={link} onClick={() => onOpen(broken[0])}>Open part</button></> : `${broken.length === Object.keys(rest ?? {}).length ? "All " : ""}${broken.length}${broken.length === Object.keys(rest ?? {}).length ? "" : " of them"} need a fix first`}</span></p> : null}
       {printer || !onAddPrinter ? onPlate ? <Button variant="accent" disabled={busy || !rest} onClick={print}>Print plate</Button> : null : <Button onClick={onAddPrinter}>Add a printer</Button>}
       {failure ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failure}</p> : null}
     </section>
@@ -143,7 +143,9 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
 }
 
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
+export default function SystemOverview({ again, project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
+  /** Prints that no longer go on since the fit changed, once their list was put away. */
+  again?: { count: number; onShow: () => void }
   project: string
   projectId: string
   system: SystemOf
@@ -212,6 +214,12 @@ export default function SystemOverview({ project, projectId, system, parts, mark
         </section>
       ) : null}
       {news}
+      {again ? (
+        <section className="border-b border-line-soft px-4 py-[13px]">
+          <h3 className={heading}>{again.count === 1 ? "1 print no longer fits" : `${again.count} prints no longer fit`}</h3>
+          <p className={soft}>The fit changed after you made {again.count === 1 ? "it" : "them"}. <button type="button" className={link} onClick={again.onShow}>{again.count === 1 ? "Show it" : "Show them"}</button></p>
+        </section>
+      ) : null}
       <Rest projectId={projectId} system={system} parts={own} rest={rest} printer={printer} onPlate={onPlate} onAddPrinter={exportProps?.manage} onOpen={open} />
       {base && base.how !== "printed" ? (
         <section className="border-t border-line-soft px-4 py-[13px]">
@@ -269,7 +277,7 @@ export default function SystemOverview({ project, projectId, system, parts, mark
                     key={part.id}
                     part={partCard(part, { mark: marks?.[part.id], printed: of?.printed, folder: isTest(part) ? "Test print" : null })}
                     menu={[
-                      ...(of ? [{ label: of.printed ? "Not printed after all" : "I printed this", onSelect: () => act(sayPrinted(part.id, !of.printed)) }] : []),
+                      ...(of ? [{ label: of.printed ? "Not printed after all" : "I printed it", onSelect: () => act(sayPrinted(part.id, !of.printed)) }] : []),
                       { label: "Rename", onSelect: () => setRenaming(part.id) },
                       ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
                       { label: "Archive", onSelect: () => act(archivePart(part.id, true)) },

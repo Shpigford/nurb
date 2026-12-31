@@ -8,14 +8,13 @@ again, so nothing is ever there twice.
 One that the site doesn't take is named with its reason, and the others go on. The session is the app's: without the app nothing is sent."""
 
 import contextlib
-import hashlib
 import json
 import shutil
 import sqlite3
 import threading
 import uuid
 
-from . import db, engine_run, fit_rooms, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, system_joined, systems
+from . import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, system_joined, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -60,10 +59,12 @@ def of(project_id):
 
 
 def _who():
-    """Whose session this is, as something that says nothing to anybody else. The yes is one person's, and another one can sign in here
+    """Whose session this is, as the app says it: one word for each account, which is neither its address nor its name. The yes is one person's, and another one can sign in here
     before all of it is sent."""
-    me = packing._asked(private_line.ask, "GET", "/me")
-    return hashlib.sha256(f"nurb-account-1:{me.get('email') or me.get('name')}".encode()).hexdigest()
+    who = packing._asked(private_line.ask, "GET", "/me").get("who")
+    if not who:
+        raise private_line.No("nurb can’t tell who is signed in. Restart nurb and try again.", "other")
+    return who
 
 
 def _packed(project_id, mark):
@@ -115,7 +116,7 @@ def _is_there(conn, host, project_id, going, row, packed):
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (row["part"],)).fetchone()
         if part is None:
             return
-        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"])})
+        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), **({"film": True} if "film.mp4" in packed.files else {})})
         fit_versions.handed_out(conn, project_id, [row["part"]])
         folder = publish_desk._folder(row["part"])
     (folder / "sent.png").write_bytes(packed.files["picture.png"])
@@ -251,10 +252,14 @@ def questions(library):
                 raise private_line.No("The last time isn’t finished yet. Wait for it, or stop it first.", "waiting")
             id = _site_system(conn, host, project_id)
             public = _public(conn, host, project_id, wanted)
+            had = _videos(conn, host, project_id, public)
+            lost = [title for part, title in had.items() if not system_desk.films_of(project_id, part, title)]
             held = system_desk._asked.get(project_id)
-            if not held or held[:2] != (stamp, id):
+            # The videos come from the site or the page meanwhile, and are no change of what somebody saw.
+            films = sorted((part, published.fingerprint(data)) for part, title in had.items() for data in system_desk.films_of(project_id, part, title).values())
+            if not held or held[:2] != ((stamp, films), id):
                 rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public)
-                held = system_desk._asked[project_id] = stamp, id, rows
+                held = system_desk._asked[project_id] = (stamp, films), id, rows
             rows = held[2]
             told = packing._asked(private_line.ask, "GET", f"/projects/{id}") if not theirs else {}
             address = publish_desk._plain(told.get("address"))
@@ -262,10 +267,9 @@ def questions(library):
         many = f"{len(parts)} part{'' if len(parts) == 1 else 's'}"
         first = not told.get("latest") and not theirs
         with library() as conn:
-            there = _ours(conn, project_id, host)
             was = ((told.get("list") or {}).get("system") or {}).get("fits") or {}
             refit = whole and any(was.get(name, version) != version for name, version in system_desk._versions(conn, project_id, system).items())
-        new = [row for row in parts if row.part not in there]
+        new = [row for row in parts if "for" not in (public.get(row.part, {}).get("list") or {})]  # not on this page yet, also with one of its own
         shows = {
             "account": True,
             "title": f"Publish {title} and {many}?" if first and parts else f"Publish {title}?" if first else f"Update {publish_desk.named(title)} page?" if whole or not new else f"Add {many} to {publish_desk.named(title)} page?" if len(parts) != 1 else f"Add “{parts[0].title}” to {publish_desk.named(title)} page?",
@@ -281,6 +285,8 @@ def questions(library):
             ],
             "buttons": [{"act": "look", "label": "Look first", "look": "plain", "empty": True} if about.get("short") is True else {"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole or not new else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],
         }
+        if lost:
+            shows["before"].append([[f"The video of “{lost[0]}” doesn’t go along." if len(lost) == 1 else f"{len(lost)} videos don’t go along.", True], [" nurb couldn’t make it for how the part is now. Its page shows the picture." if len(lost) == 1 else " nurb couldn’t make them for how the parts are now. Their pages show the pictures.", False]])
         return shows, {"project": project_id, "host": host, "system": id, "who": who, **({"yes": PRESS if pressed else PAGE} if theirs else {}), "latest": [[None, told.get("latest") or 0], *([part, one["latest"]] for part, one in public.items())], "marks": [[row.part, row.packed.mark] for row in rows]}
 
     def said_yes(that, act, words, stop, thing):
@@ -360,6 +366,29 @@ def _public(conn, host, project_id, ids):
     return {id: packing._asked(private_line.ask, "GET", f"/projects/{one['id']}") for id, one in there.items() if one["latest"] and one["state"] not in ("down", "removed")}
 
 
+def _videos(conn, host, project_id, public):
+    """{part: the name on its page} of those whose page has a video, or may have one: the site leaves long ones out of what it tells. A part
+    that joined a system has one only when nurb remembers it. What still shows the part as it is comes from the site and is kept."""
+    out = {}
+    for id, told in public.items():
+        had, was, sent = system_desk._ready.get(project_id, {}).get(id), told.get("list") or {}, publish_desk._read(id, "sent.json")
+        if had is None or not (had.plan or {}).get("steps") or publish_desk.draft(id).get("video") is False:
+            continue
+        row = conn.execute("SELECT * FROM parts WHERE id = ?", (id,)).fetchone()
+        entries = [one for one in was.get("files") or () if one["kind"] == "film"]
+        knows = sent.get("project") == told["id"] and sent.get("version") == told["latest"]
+        if not entries and not (sent.get("film") is True if knows else "for" not in was):
+            continue
+        title = out[id] = system_desk.called(row, was)
+        if len(entries) == 2 and title == was["title"] and not system_desk.films_of(project_id, id, title) and not publish_desk._changed(conn, id, host, told):
+            with contextlib.suppress(private_line.No, published.Refused):  # without it, the page makes it anew
+                for entry in entries:
+                    with engine_run.store_released():
+                        data = others._file(host, told, entry)
+                    system_desk.add_film(project_id, id, entry["path"], title, data)
+    return out
+
+
 def _ours(conn, project_id, host):
     """{part: its project there} of this library's project."""
     return {row["part_id"]: row["project"] for row in conn.execute("SELECT p.part_id, p.project FROM publications p JOIN parts ON parts.id = p.part_id WHERE parts.project_id = ? AND p.host = ?", (project_id, host))}
@@ -387,6 +416,9 @@ def answers(library):
             if (sent := of(project_id)).get("rows") and sent["who"] == who and any(row["state"] == "next" for row in sent["rows"]):
                 raise private_line.No("The last time isn’t finished yet. Wait for it, or stop it first.", "waiting")
             public = _public(conn, host, project_id, [part_id])
+            had = _videos(conn, host, project_id, public)
+            if any(not system_desk.films_of(project_id, part, title) for part, title in had.items()):
+                raise private_line.No("nurb couldn’t make its video for how it is now, so it would lose it.", "show_page")
             rows = system_desk.rows(conn, project_id, system, link["system"], {"license": link["license"]}, [part_id], link=link, whole=False, public=public)
             if json.loads(rows[0].packed.raw)["license"] != link["license"]:
                 raise private_line.No(system_joined.WHY["terms"], "show_page")
@@ -442,6 +474,16 @@ def answers(library):
             whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
         return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others, "wrong": {one.row["id"]: {"why": one.why, "ask": one.ask} for one in parts if one.broken}}
 
+    def videos(about):
+        """[{"part", "title"}] of the videos that the page has to make anew, because these parts would lose theirs."""
+        project_id, host = about["project"], about["host"]
+        with library() as conn, publish_desk._said():
+            _project(conn, about)
+            held = system_desk._ready.get(project_id, {})
+            wanted = [id for id in about["parts"] if id in held and (held[id].plan or {}).get("steps")]
+            found = _videos(conn, host, project_id, _public(conn, host, project_id, wanted)) if wanted else {}
+            return [{"part": part, "title": title} for part, title in found.items() if not system_desk.films_of(project_id, part, title)]
+
     def on(about):
         with library() as conn:
             return go(conn, about["host"], about["project"])
@@ -464,7 +506,7 @@ def answers(library):
             title = project_files.titled(row) if row else system_desk.draft(about["project"]).get("title") or db.get_project(conn, about["project"])["name"]
         return publish_desk._card(title, None, share.cutout(glb)) if glb else None
 
-    return {"system-card": card, "system": state, "system-go": on, "system-stop": stop, "systems-going": waits, "system-add": add, "system-renew": lambda about: system_joined.renew(library, about)}
+    return {"system-card": card, "system-videos": videos, "system": state, "system-go": on, "system-stop": stop, "systems-going": waits, "system-add": add, "system-renew": lambda about: system_joined.renew(library, about)}
 
 
 def _theirs(link, system):

@@ -15820,7 +15820,10 @@ function F7({
           className: "absolute inset-0 z-10 rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         }
       ),
-      a?.picture ? /* @__PURE__ */ h("div", { className: "relative min-h-[148px] flex-1 overflow-hidden rounded-t-[6px] border-b border-line-soft", children: /* @__PURE__ */ h("img", { loading: "lazy", decoding: "async", src: a.picture(r), alt: "", className: "absolute inset-0 size-full object-contain p-5" }) }) : /* @__PURE__ */ h(
+      a?.picture ? (
+        // As tall as two rows of cards, also where nothing stands beside it.
+        /* @__PURE__ */ h("div", { className: "relative flex-1 overflow-hidden rounded-t-[6px] border-b border-line-soft", style: { minHeight: 380 }, children: /* @__PURE__ */ h("img", { loading: "lazy", decoding: "async", src: a.picture(r), alt: "", className: "absolute inset-0 size-full object-contain p-5" }) })
+      ) : /* @__PURE__ */ h(
         "div",
         {
           className: G(

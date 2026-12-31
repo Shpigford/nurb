@@ -265,7 +265,10 @@ impl People {
             let _ = self.forget(&kept.session);
         }
         if path == "/me" && said.0 == 200 {
-            return Some((200, seen_of(&said.1)));
+            let mut seen = seen_of(&said.1);
+            // Whose session it is, for what goes on over a while. The address itself stays here.
+            seen["who"] = json!(who_is(&kept.email));
+            return Some((200, seen));
         }
         Some(said)
     }
@@ -583,10 +586,17 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
     Some((answer.status().as_u16(), said))
 }
 
-/// Of who somebody is, what stands on their profile, and what of it is still being looked at.
+/// Of who somebody is, what stands on their profile, and what of it is still being looked at. And whether the button beside
+/// a part is enough of a yes from them, see `people_add`.
 fn seen_of(me: &Value) -> Value {
     let of = |field: &str| me[field].clone();
-    json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting"), "follows": of("follows") })
+    json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting"), "follows": of("follows"), "one_press": of("one_press") })
+}
+
+/// The same for one account every time, and nothing anybody can read.
+fn who_is(email: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(format!("nurb-account-1:{}", email.to_lowercase())))
 }
 
 fn short(text: &str) -> String {
@@ -869,7 +879,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go" | "system-renew") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go" | "system-videos" | "system-renew") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?

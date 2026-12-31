@@ -356,6 +356,8 @@ MIGRATIONS = [
     """,
     # How much room each fit of a system gets on somebody's own printer.
     lambda conn: _add_rooms(conn),
+    # What each finished print of a part had to go together with: see refit.py.
+    lambda conn: _add_printed_fits(conn),
     # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
     lambda conn: _add_system_links(conn),
 ]
@@ -396,6 +398,7 @@ SYNCED = {
     "own_boards": ("id", ("parts", "part_id")),
     "fit_versions": ("id", ("projects", "project_id")),
     "rooms": ("id", ("projects", "project_id")),
+    "printed_fits": ("id", ("parts", "part_id")),
     "system_links": ("id", ("projects", "project_id")),
 }
 
@@ -613,6 +616,21 @@ def _add_rooms(conn):
     from . import fit_rooms
 
     fit_rooms.add_table(conn)
+
+
+def _add_printed_fits(conn):
+    # The revision is only named: a print stays what it is when the version it came from is gone.
+    conn.execute("""
+        CREATE TABLE printed_fits (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            revision_id TEXT NOT NULL,
+            fits TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX printed_fits_part ON printed_fits(part_id)")
+    _stamp_table(conn, "printed_fits")
 
 
 def _add_archived(conn):

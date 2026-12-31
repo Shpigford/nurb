@@ -1,7 +1,7 @@
 """A system as the page shows it: the picture of all of it, which parts are printed, and what is left to print with what those parts
 hang on. `arrange` puts the parts in place, and this reads what it takes from the library. All of it only while `systems.OPEN`.
 
-What is printed goes by `finished` alone: a print that nurb saw finish, or the person saying so. It stays on this computer."""
+What is printed is what `printed_fits` has, the one record of it (`refit`): a print that nurb saw finish, or the person saying so."""
 
 import hashlib
 import json
@@ -9,10 +9,9 @@ import json
 import mcp_types as types
 import numpy as np
 
-from . import arrange, db, engine_run, finished, fit_tests, plate, saved_sizes, systems
+from . import arrange, db, engine_run, fit_tests, plate, refit, saved_sizes, systems
 
-VERSION = 2  # of how a whole is arranged and drawn, for the pictures that are kept
-TEST = "fit_test"
+VERSION = 3  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
 
 
@@ -36,7 +35,7 @@ def _parts(conn, project_id):
     system = systems.find(sources, numbers)
     out = []
     for row in rows:
-        if row["kind"] != "part" or row["archived"] or row["name"] == TEST or fit_tests.is_coupon(row):
+        if row["kind"] != "part" or row["archived"] or fit_tests.tries_a_system(row["name"]):
             continue
         run = conn.execute(
             "SELECT b.id, b.stats FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
@@ -50,9 +49,10 @@ def _parts(conn, project_id):
     return system, out, hashlib.sha256(json.dumps([VERSION, sorted(sources.items()), sorted(numbers.items())]).encode()).hexdigest()
 
 
-def _printed(parts):
-    made = finished.every()
-    return {part["name"] for part in parts if "printed" in made.get(part["id"], {})}
+def _printed(conn, project_id, parts):
+    """The names of those with a finished print, as `refit` writes them down. One nurb never heard of counts as not printed."""
+    has = {row["part_id"] for row in conn.execute("SELECT DISTINCT f.part_id FROM printed_fits f JOIN parts p ON p.id = f.part_id WHERE p.project_id = ?", (project_id,))}
+    return {part["name"] for part in parts if part["id"] in has}
 
 
 def _key(parts, files, printed):
@@ -68,7 +68,7 @@ def _mostly(parts, printed):
 def told(conn, project_id):
     """What the page needs of a system, without drawing anything."""
     system, parts, files = _parts(conn, project_id)
-    printed = _printed(parts)
+    printed = _printed(conn, project_id, parts)
     needs = arrange.needs(system, parts)
     base, first = system["base"], next(iter(system["fits"].values()))
     built = [part for part in parts if part["run"]]
@@ -86,7 +86,7 @@ def told(conn, project_id):
 def _bought_shapes(conn, project_id, system, files):
     """What the bought base gives and takes, which only the project's own code can draw, so the walled worker does. {} when it can't be had
     now, and None when nobody needs it."""
-    wants = [name for name, fit in system["fits"].items() if not fit["follows"] and (fit["comes"] == "gives" or any(step and step["long"] == 0 for step in fit["steps"]))]
+    wants = [name for name, fit in system["fits"].items() if not fit["follows"] and any(fit["steps"])]
     if not wants or not system["base"] or system["base"]["how"] == "printed":
         return None
     if files not in _shapes:
@@ -147,7 +147,7 @@ def _now(conn, project_id):
     if of(conn, project_id) is None:
         return None
     system, parts, files = _parts(conn, project_id)
-    printed, built = _printed(parts), [part for part in parts if part["run"]]
+    printed, built = _printed(conn, project_id, parts), [part for part in parts if part["run"]]
     return (system, files, built, printed, _key(built, files, printed)) if any(part["fits"] for part in built) else None
 
 
@@ -210,7 +210,7 @@ def rest(conn, project_id):
     """{part id: how many} of what isn't printed, with what those parts hang on in the right number, and as much of a printed base as they
     stand on while there is none yet."""
     system, parts, files = _parts(conn, project_id)
-    printed, ids = _printed(parts), {part["name"]: part["id"] for part in parts}
+    printed, ids = _printed(conn, project_id, parts), {part["name"]: part["id"] for part in parts}
     needs, holders = arrange.needs(system, parts), {}
     left = [part for part in parts if part["name"] not in printed and part["run"]]
     for part in left:
@@ -265,11 +265,19 @@ def mark(conn, args):
     if strange := [name for name in args.get("parts") or () if name not in ids]:
         raise ValueError(f"no part of this system is called {', '.join(strange)}. It has {', '.join(ids)}")
     for name in args.get("parts") or ():
-        say_printed(ids[name], project_id, args.get("printed", True))
-    printed, names = _printed(parts), {id: name for name, id in ids.items()}
+        say_printed(conn, ids[name], project_id, args.get("printed", True))
+    printed, names = _printed(conn, project_id, parts), {id: name for name, id in ids.items()}
     return {"printed": sorted(printed), "not_printed": sorted(set(ids) - printed), "left_to_print": {names[id]: many for id, many in rest(conn, project_id).items()}}
 
 
-def say_printed(part_id, project_id, printed):
-    finished.said_printed(part_id, printed)
-    db.changed("part", part_id, project_id)
+def say_printed(conn, part_id, project_id, printed):
+    """The person has it as it is built now, or doesn't have it after all."""
+    if not printed:
+        with db.transaction(conn):
+            conn.execute("DELETE FROM printed_fits WHERE part_id = ?", (part_id,))
+        return db.changed("part", part_id, project_id)
+    run = db.latest_ok_run(conn, part_id)
+    if run is None:
+        raise ValueError("nurb has no build of this part, so there was nothing to print")
+    found = refit._fits(conn, part_id)  # with the room each fit got
+    refit._printed(conn, part_id, refit._keeping(conn, found) if found else {"revision": run["revision_id"], "fits": []})

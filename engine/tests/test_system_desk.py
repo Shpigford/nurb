@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, packing, private_line, publish_desk, published, system_desk, system_sending, systems
+from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -89,6 +89,9 @@ class Desk(App):
 
 @pytest.fixture
 def desk(cobble):
+    system_desk._ready.clear()  # every test has a copy of the same library, with the same ids
+    system_desk._asked.clear()
+    publish_desk._held.clear()
     return Desk(*cobble)
 
 
@@ -289,6 +292,7 @@ def test_nobodys_own_fit_goes_along(desk, monkeypatch):
     assert mine["error"] is None and mine["stats"]["_rooms"]["foot"] == 0.4321
     system_desk._ready.clear()
     system_desk._asked.clear()
+    publish_desk._held.clear()
     seen = desk.ask_for("pen_cup")
     assert files(seen) == before
     assert not any(b"4321" in data for row in system_desk._asked[desk.project][2] for path, data in row.packed.files.items() if path.endswith(".json"))
@@ -382,3 +386,75 @@ def test_an_update_from_the_parts_own_screen_leaves_it_on_the_page(desk):
     publish_desk.keep(tray["id"], {**WORDS, "title": "Tray"})
     publish_desk.pack(desk.conn, tray["id"], run["id"], system=system)
     assert published.read(publish_desk._held[tray["id"]].packed.raw).said["for"] == {"system": system, "fits": {"foot": 1}, "say": "4 × 2 holes"}
+
+
+BENCH = pathlib.Path(__file__).parents[2] / "docs/people/fixtures/bench"
+
+
+@pytest.fixture
+def filmed(desk, monkeypatch):
+    """The tray has a page of its own with both videos, and a plan with steps, which only a design in pieces has."""
+    ids, conn, listed = desk.ids(), desk.conn, json.loads((BENCH / "list.json").read_text("utf-8"))
+    steps = [({"path": one["path"], "kind": one["kind"]}, (BENCH / one["path"]).read_bytes()) for one in listed["files"] if one["kind"] in ("plan", "step")]
+    add_plan = packing.add_plan
+
+    def with_steps(had):
+        if had.plan is None and had.key.part["id"] == ids["tray"]:
+            had.page, had.tools, had.plan = None, [], json.loads((BENCH / "plan.json").read_text("utf-8"))
+            had.entries += steps
+        return add_plan(had)
+
+    monkeypatch.setattr(packing, "add_plan", with_steps)
+    monkeypatch.setattr(others, "_file", lambda host, told, entry: (BENCH / entry["path"]).read_bytes())
+    tray, run = conn.execute("SELECT * FROM parts WHERE id = ?", (ids["tray"],)).fetchone(), db.latest_ok_run(conn, ids["tray"])
+    publish_desk.ready(conn, tray, run)
+    publish_desk.keep(tray["id"], {**WORDS, "title": "Tray"})
+    for path in publish_desk.FILMS:
+        publish_desk.add_film(tray["id"], run["id"], path, "Tray", (BENCH / path).read_bytes())
+    desk.press(desk.look("publish", part=tray["id"], mark=publish_desk.pack(conn, tray["id"], run["id"])))
+    (own,) = desk.site.projects
+    desk.site.look(own, 1, "fine")
+    return own
+
+
+def films(desk, project):
+    said = max(desk.site.projects[project]["versions"].items())[1]["read"].said
+    return [one["path"] for one in said["files"] if one["kind"] == "film"], "for" in said
+
+
+def test_a_video_stays_when_its_part_joins_a_system_and_at_every_update(desk, filmed):
+    seen = desk.ask_for("tray")
+    assert "video" not in json.dumps(seen["shows"]["before"])
+    desk.press(seen)
+    desk.through()
+    assert films(desk, filmed) == (["film.mp4", "film-dark.mp4"], True)
+    system_desk._asked.clear()
+    publish_desk._held.clear()
+    desk.press(desk.ask_for("tray", whole=False))
+    desk.through()
+    assert films(desk, filmed) == (["film.mp4", "film-dark.mp4"], True) and desk.site.projects[filmed]["public"] == 3
+
+
+def test_a_video_of_another_shape_is_made_anew_and_its_loss_is_said(desk, filmed, monkeypatch):
+    tray = desk.ids()["tray"]
+    monkeypatch.setattr(publish_desk, "_changed", lambda conn, part, host, told: part == tray)
+    seen = desk.ask_for("pen_cup", "tray")
+    assert "The video of “Tray” doesn’t go along." in json.dumps(seen["shows"]["before"], ensure_ascii=False)
+    asked = lambda: desk.now("system-videos", project=desk.project, parts=[tray, desk.ids()["pen_cup"]])["said"]  # noqa: E731
+    assert asked() == [{"part": tray, "title": "Tray"}]
+    for path in publish_desk.FILMS:
+        system_desk.add_film(desk.project, tray, path, "Tray", (BENCH / path).read_bytes())
+    assert asked() == []
+    seen = desk.ask_for("pen_cup", "tray")
+    assert "video" not in json.dumps(seen["shows"]["before"])
+    desk.press(seen)
+    desk.through()
+    assert films(desk, filmed) == (["film.mp4", "film-dark.mp4"], True)
+
+
+def test_a_part_that_never_had_a_video_gets_none_in_a_system(desk, filmed):
+    desk.site.projects.clear()
+    desk.conn.execute("DELETE FROM publications")
+    desk.press(desk.ask_for("tray"))
+    desk.through()
+    assert not any(films(desk, id)[0] for id in desk.site.projects) and desk.now("system-videos", project=desk.project, parts=[desk.ids()["tray"]])["said"] == []

@@ -98,6 +98,12 @@ def routes(on_desk, body_of, answering, refused):
             raise refused(404, "no such photo")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
+    async def film(request):
+        data, part, path = await request.body(), request.path_params["part_id"], f"{request.path_params['film']}.mp4"
+        project = await on_desk(lambda conn: _its(conn, request.path_params["project_id"])[0]["id"])
+        await on_desk(lambda: system_desk.add_film(project, part, path, request.query_params.get("title", ""), data), store=False)
+        return JSONResponse({}, status_code=201)
+
     at = "/api/projects/{project_id}/publishing"
     return [
         Route(at, endpoint=answering(shown)),
@@ -105,6 +111,7 @@ def routes(on_desk, body_of, answering, refused):
         Route(f"{at}/ready", endpoint=answering(ready), methods=["POST"]),
         Route(f"{at}/pack", endpoint=answering(pack), methods=["POST"]),
         Route(f"{at}/whole.png", endpoint=answering(whole)),
+        Route(f"{at}/videos/{{part_id}}/{{film}}.mp4", endpoint=answering(film), methods=["PUT"]),
         Route(f"{at}/photos", endpoint=answering(photo), methods=["POST"]),
         Route(f"{at}/photos/{{name}}.jpg", endpoint=answering(photo_shown)),
     ]

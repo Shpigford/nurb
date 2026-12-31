@@ -23,7 +23,7 @@ def findings(name, shape=None):
     return checks.run(shape, checks.from_card(PARTS / f"{name}.py"))
 
 
-@pytest.mark.parametrize("name", ["hook_scissors", "shelf_gridfinity", "fit_coupon"])
+@pytest.mark.parametrize("name", ["hook_scissors", "shelf_gridfinity", "fit_test"])
 def test_every_example_is_one_solid_and_reports_clean(name):
     """The credibility bar: nothing fires on a part that has printed fine."""
     shape = build(name)

@@ -26,7 +26,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
   title: string
   /** Its publish screen is open. */
   here: boolean
-  /** The new parts are being made ready: "1 of 2". */
+  /** The new parts are being made ready: "1 of 2", or a video is made. */
   busy: string | null
   /** Why the last press came to nothing, or why sending stopped for now. */
   trouble: string | null
@@ -44,7 +44,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
   const trigger = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const at = systemStanding(publication)
-  const word = preparing ? `Getting them ready, ${preparing}` : buttonSaid(publication)
+  const word = preparing ? (/^\d/.test(preparing) ? `Getting them ready, ${preparing}` : preparing) : buttonSaid(publication)
   const split = at === "new" || at === "changed"
   const plain = at === "none"
   const dark = !preparing && ["none", "new", "changed", "refused", "stopped", "down"].includes(at)

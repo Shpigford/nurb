@@ -9,20 +9,41 @@ import SystemButton from "@nurb/workbench/SystemButton";
 import SystemPart, { partSaid } from "@nurb/workbench/SystemPart";
 import JoinedPart, { joinedPart } from "@nurb/workbench/JoinedPart";
 import SystemNews from "@nurb/workbench/SystemNews";
-import { allNew, fetchSystemDraft, keepSystemWords, makeReady, onlyItsPage, packSystem, systemStanding, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
+import { videosOf } from "@nurb/workbench/pageVideo";
+import { allNew, fetchSystemDraft, keepSystemVideo, keepSystemWords, makeReady, onlyItsPage, packSystem, systemStanding, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
 import type { Failure } from "@nurb/workbench/publishing";
 import { MyFace } from "./Face";
 import type { Person } from "./people";
 import { untilAnswered } from "./untilAnswered";
 
-const now = <T,>(kind: "system" | "system-go" | "system-stop" | "system-renew" | "systems-going", about: object) => invoke<T>("people_now", { kind, about });
+const now = <T,>(kind: "system" | "system-videos" | "system-go" | "system-stop" | "system-renew" | "systems-going", about: object) => invoke<T>("people_now", { kind, about });
 const question = (kind: "publish-system" | "take-down-system", about: object) => invoke<void>("people_ask", { kind, about });
 const says = (e: unknown) => (e as Partial<Failure>)?.says ?? (e instanceof Error ? e.message : String(e));
+/** A part with a video on its page doesn't lose it because it goes up together with others. One that still shows the part comes from the
+ *  site, and the others are made here. One that can't be made is said in the question. */
+async function remake(project: string, parts: string[], say: (doing: string) => void) {
+  const videos = await now<{ part: string; title: string }[]>("system-videos", { project, parts }).catch(() => []);
+  for (const { part, title } of videos) {
+    say(`Making the video of ${title}`);
+    const off = new AbortController();
+    const timer = setTimeout(() => off.abort(), LONGEST);
+    try {
+      const made = await videosOf(part, title, off.signal, (all) => say(`Making the video of ${title}, ${Math.floor(all * 100)}%`));
+      for (const [n, video] of (made ?? []).entries()) await keepSystemVideo(project, part, n === 1, title, video);
+    } catch (e) {
+      console.error("no video for the page:", e);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
 /** What ended the sending for now. It is tried again by itself, and that has to be said. */
 const paused = (e: unknown) => {
   const { code } = e as Partial<Failure>;
   return code === "signed_out" ? "Sign in again, and it goes on." : code === "offline" ? "You’re offline. It goes on by itself." : `${says(e)} The rest goes on by itself.`;
 };
+/** For one video. After that the question says that it doesn't go along. */
+const LONGEST = 180_000;
 const NEXT_LOOK = 5_000;
 const FIRST = "Look at its page once before it goes up.";
 const AGAIN = 30_000;
@@ -151,6 +172,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
         const ready = await makeReady(project, part).catch(() => null);
         if (!ready || ready.exposed.some((one) => !draft.words.left?.includes(one.text))) return setHere(project);
       }
+      await remake(project, parts, setBusy);
       asked.current = project;
       await question("publish-system", { project, parts, whole: false, short: true, stamp: await packSystem(project, parts, false) });
     } catch (e) {
@@ -166,6 +188,8 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
     setTrouble(null);
     setBusy("Getting it ready…");
     try {
+      await makeReady(project, part);
+      await remake(project, [part], (doing) => setBusy(`${doing}…`));
       const going = await invoke<Going>("people_add", { project, part });
       setAt((was) => (was?.project === project ? { project, publication: { ...was.publication, going } } : was));
       waits.current.add(project);
@@ -293,6 +317,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
           face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
           publication={known(design)}
           thumb={design.thumb}
+          onVideos={(parts, say) => remake(design.projectId, parts, say)}
           onAsk={(about: SystemAsk) => question("publish-system", { project: design.projectId, ...about })}
           onAgent={design.onAgent}
           onLeave={() => setHere(null)}
