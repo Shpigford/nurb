@@ -13,6 +13,7 @@ mod background;
 mod claude;
 mod crash;
 pub mod dialogs;
+mod downloads;
 mod dictation;
 #[cfg(windows)]
 mod credentials;
@@ -733,6 +734,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
             hardware::scan_hardware,
+            downloads::downloads_folder,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,

@@ -94,11 +94,15 @@ export function saveVideo(ask: VideoAsk, film: (signal: AbortSignal) => Promise<
           if (done === 1 || Math.floor(done * 100) !== Math.floor((work?.done ?? 0) * 100)) now({ done, left, slow })
         },
       })
-      const path = await keep(`${ask.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Video"}, ${ask.shape}.mp4`, blob)
+      const path = await keep(`${ask.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Video"}, ${ask.shape}.mp4`, blob).catch((failure) => {
+        console.error("the video could not be kept:", failure)
+        throw new Error("The video is made, but nurb couldn’t save it to your Downloads folder.")
+      })
       now({ state: "saved", done: 1, left: null, path: path || undefined })
       activity({ id, title, detail: path ? "Saved to Downloads" : "Saved", tone: "done" })
     } catch (failure) {
       if (signal.aborted) return
+      console.error("no video:", failure)
       const why = failure instanceof Error && /[.!]$/.test(failure.message) ? failure.message : "The video could not be made on this computer."
       now({ state: "failed", why })
       activity({ id, title, detail: why, tone: "fail" })
