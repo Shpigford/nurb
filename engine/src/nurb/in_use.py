@@ -283,7 +283,8 @@ def upright(glb, source):
 
 def around(use, meshes, beside, eye):
     """What `raster` needs to frame a picture of these the way the page's is: on the made thing, `meshes`, with `beside` cut off where it is larger."""
-    own = np.concatenate([np.asarray(mesh.vertices, dtype=float) for _, mesh in meshes])
+    # A wire is laid only once somebody draws it, which takes seconds, and it doesn't reach past what it's in.
+    own = np.concatenate([np.asarray(mesh.vertices, dtype=float) for _, mesh in meshes if not mesh.metadata.get("wire")])
     window, cut = _window(own, np.concatenate([np.asarray(mesh.vertices, dtype=float) for _, mesh in beside]), np.asarray(eye, dtype=float))
     return {"from": [float(v) for v in eye], "window": [float(v) for v in window], "cut": cut, "placed": bool(use and use.patch is not None)}
 

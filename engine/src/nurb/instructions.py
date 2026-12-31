@@ -1559,7 +1559,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if rests and not _nets(leaves):
         page, done, standing = _goes_on(rests, standing, behind, use, eyes, leaves, puts)
         plan.append(page)
-    elif behind:
+    elif behind and not wired_only:
         done = [(raster.Shot(standing + behind, in_use.around(use, standing, behind, use.eye)), tuple(use.eye), "")]
         standing = standing + behind
     if _nets(leaves) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
