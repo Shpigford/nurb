@@ -19,18 +19,7 @@ import os
 import pathlib
 import re
 
-# The shapes among them are in `system_shapes.py`, which the serve never needs and never loads.
-SHAPES = ("bow", "click_foot", "click_rim", "disc", "foot", "prong_slot", "prongs", "rail_clip", "rail_head", "slide", "wedge")
-__all__ = ["fit_at", "room", "room_steps", *SHAPES]
-
-
-def __getattr__(name):
-    if name not in SHAPES:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from . import system_shapes
-
-    return getattr(system_shapes, name)
-
+__all__ = ["fit_at", "room", "room_steps"]
 
 OPEN = json.loads(pathlib.Path(__file__).with_name("systems.json").read_text(encoding="utf-8"))["open"] or "NURB_SYSTEMS" in os.environ
 

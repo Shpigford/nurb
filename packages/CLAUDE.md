@@ -66,9 +66,7 @@ What somebody owns is always in one list. Usually that is nurb's own in Settings
 
 ## A system of somebody's own
 
-All of it is there only while systems are open (`systems.OPEN` in the engine), and the page has no switch of its own: the engine leaves the fields out. Somebody who asks for things that go together in a new way first sees up to three ways as pictures (`PickJoint.tsx`, from `part.joints`). Their names are there at once, a picture comes when its pieces are built and really go together, and only then has it "Use this one". What is picked is kept, and its name goes into the chat as the person's own message. Then nurb asks for a name, and the part they had started becomes a project with that name whose chat is the project's own.
-
-Until its test print is answered, such a project shows its first set in place of the overview (`FirstSet.tsx`, from `project.first_set`): the parts together, placed by the engine, and "Print the test first". The test print asks "Which one fits?" on the stage once a file of it was saved, or when the agent asks (`WhichFits.tsx`, from `part.which_fits`). The numbers are the ones on the print and never sizes. One answer goes for every part on this printer and in this filament, and it can be undone. A snap is asked by how it holds. Colors here are gray for what is there or what somebody owns, teal for what is added and yellow for a small thing that holds two others.
+All of it is there only while systems are open (`systems.OPEN` in the engine), and the page has no switch of its own: the engine leaves the fields out. The test print asks "Which one fits?" on the stage once a file of it was saved, or when the agent asks (`WhichFits.tsx`, from `part.which_fits`). The numbers are the ones on the print and never sizes. One answer goes for every part on this printer and in this filament, and it can be undone. A snap is asked by how it holds.
 
 ## Other people's projects
 

@@ -62,8 +62,6 @@ import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import LookedUp from "./LookedUp"
-import PickJoint from "./PickJoint"
-import FirstSet from "./FirstSet"
 import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
@@ -729,8 +727,6 @@ export default function PartView({
   // A test print somebody saved a file of. A new test is another question.
   const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
   const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
-  // Only what is drawn, once nobody works on it any more.
-  const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2188,12 +2184,6 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
-            {project.first_set ? (
-              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
-                openPrint()
-                onSelectPart?.(test.name)
-              }} />
-            ) : (
             <FolderOverview
               key={project.id}
               folder={project.name}
@@ -2231,7 +2221,6 @@ export default function PartView({
               plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
               onSettings={onOpenProject}
             />
-            )}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2385,8 +2374,6 @@ export default function PartView({
         >
         {askFit ? (
           <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
-        ) : joints ? (
-          <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
           <ThingsNeeded needed={needed} />
         ) : lookedUp ? (
@@ -2675,7 +2662,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp && !joints ? (
+        {drawing && !needed && !lookedUp ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."

@@ -179,8 +179,6 @@ export interface Part {
   needed?: WhatItTakes
   /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
   looked_up?: WhatIsKnown
-  /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
-  joints?: JointChoice
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -401,8 +399,6 @@ export interface Project {
   on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
-  /** The first parts of a new system, in place of the overview until its test print is answered. */
-  first_set?: FirstSet
   /** The test print that nurb asked about last. The page goes there once. */
   asks_fit?: { id: string; part: string }
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
@@ -576,19 +572,6 @@ export interface WhatItTakes {
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
-/** One way for the pieces of a new system to hold each other. It has a picture once its pieces are built and go together. */
-export interface JointWay { name: string; says: string; picture?: string }
-
-export interface JointChoice {
-  id: string
-  question: string
-  /** Until the last picture is there, about. */
-  left_s: number
-  ways: JointWay[]
-  /** The picture of the one that was picked, while nothing is designed yet. */
-  picked?: string
-}
-
 /** One fit that a system's test print tries. Its numbers go on from the fit before. */
 export interface FitAsked {
   fit: string
@@ -611,20 +594,6 @@ export function answerFit(partId: string, said: { fit: string; said: number | "t
 
 export function undoFit(partId: string, id: string): Promise<{ undone: boolean }> {
   return post(partUrl(partId, "fit-room"), { undo: id })
-}
-
-/** The first parts of a new system, until its test print is answered. */
-export interface FirstSet {
-  /** All of them together, once they are built, and until then the way somebody picked. */
-  picture?: string
-  picked?: string
-  test: string | null
-  parts: { name: string; many: number; picture?: string; tries?: { of: "gap" | "catch"; values: number[] }[] }[]
-}
-
-/** Keeps the way somebody picked. Their agent hears of it with the next message. */
-export function pickJoint(projectId: string, name: string): Promise<{ picked: string }> {
-  return post(projectUrl(projectId, "joint"), { name })
 }
 
 export interface WhatIsKnown {

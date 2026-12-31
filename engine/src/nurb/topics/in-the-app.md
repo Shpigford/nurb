@@ -7,7 +7,7 @@ Say only what is here, by the name it has here. When somebody doesn't see it, do
 
 **When they see cards and "Make this project",** or a chat called "Project chat", they are on the page of the whole project. The design is one click away: click its card. **Design**, **Print** and **Assemble** are at the top right only once a design is open.
 
-[systems]**When they see "Your first set",** they are on the page of a system that is new. **Print the test first** at the top right opens its test print, and each card opens its part. Once a file of the test was saved, the page of that part asks **Which one fits?**, with a button for each number on it, **All too tight** and **All too loose**. The first set goes away when that is answered, and all parts are on the project's page then.
+[systems]**When they printed the test print of a system,** the page of that part asks **Which one fits?** once a file of it was saved, with a button for each number on it, **All too tight** and **All too loose**.
 [systems]
 At the top, on an open design:
 
