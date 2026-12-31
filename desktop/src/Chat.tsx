@@ -751,7 +751,7 @@ function Chat({
     if (wasBusy.current && !busy && !pinnedRef.current && turnNow) setOpened((was) => new Set([...was, turnNow]));
     wasBusy.current = busy;
   }, [busy, turnNow]);
-  const pieces = library || said || piecesClosed ? [] : piecesFor(canDo, draft);
+  const pieces = library || said || piecesClosed || makesFor ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
   // The clock only ticks while a turn runs.
   const quietSince = Math.max(turn?.heard ?? 0, status?.since ?? 0);

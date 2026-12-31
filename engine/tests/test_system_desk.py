@@ -309,6 +309,12 @@ def test_a_part_for_somebody_elses_system_goes_the_same_way(desk):
     desk.through()
     cup = said_of(desk, "Pen cup")
     assert cup["for"]["system"] == theirs and cup["from"] == [{"id": theirs, "version": 1}] and len(site.projects) == 2
+    # The page has the very same print already. The list of one's own projects doesn't say that, only the project itself.
+    assert "same_as" not in desk.state()["parts"][desk.ids()["pen_cup"]]
+    there = {"id": "k", "address": "https://nurb.app/@maya/cup", "title": "Cup", "by": {"name": "maya", "shown": "Maya"}}
+    site._same = lambda project: there
+    system_sending._same.clear()
+    assert desk.state()["parts"][desk.ids()["pen_cup"]]["same_as"] == there
     # Once how it holds is another one, it is no part of theirs any more.
     module = next(row for row in db.parts_of(conn, desk.project) if row["name"] == "system")
     assert not system_desk.still_theirs({"system": module["source"]}, {"system": module["source"].replace("STEP = 20.0", "STEP = 21.0")})
