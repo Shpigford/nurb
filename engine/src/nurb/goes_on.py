@@ -471,8 +471,10 @@ def _spots(part, one, places, moves):
     first = places[0]
     turned = part.transform(np.column_stack([first[:, :3].T, -first[:, :3].T @ first[:, 3]]))
     low, high = _bounds(other)
-    # All that the other side can reach: on its way, and as far as it is pushed across.
-    at, all_low, all_high = np.zeros(3), low, high
+    # All that the other side can reach: on its way, and as far as it is pushed across. And all of its own side, because a rail
+    # is longer than the clip that goes on it, and `_missing` looks for the whole of it.
+    own_low, own_high = _bounds(one.solid(one.side))
+    at, all_low, all_high = np.zeros(3), np.minimum(low, own_low), np.maximum(high, own_high)
     for number, (way, long) in enumerate(moves):
         at = at + way * (long or 0.0)
         all_low, all_high = np.minimum(all_low, low + at), np.maximum(all_high, high + at)
