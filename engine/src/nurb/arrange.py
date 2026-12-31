@@ -294,7 +294,14 @@ def arrange(system, parts, shapes=None):
         for name in order:
             down = _on_the_base(whole, system, fits[name], first[name], between, base, (shapes or {}).get(name), down)
     if later:
+        locks = [(part, row) for part, row in later if row["fit"] in roots - on_base and row["count"] == 1] if on_base else []
         later = _on_others(whole, later, parts, fits)
+        # A pin that locks a holder is in each of its holes: a holder with some of them empty isn't how it hangs.
+        spots = _spots(whole, parts, fits)
+        spots = [spot for spot in spots if not any(piece.part == part["name"] and np.abs(_held(piece, row) - spot[1]).max() < 0.1 for part, row in locks for piece in whole.pieces)]
+        for part, row in locks:
+            while _put(whole, part, row, spots) is not None:
+                pass
     if later and (system["base"] is None or kind == "stack"):
         _piles(whole, later, fits)
         later = []
@@ -302,6 +309,23 @@ def arrange(system, parts, shapes=None):
     if base is not None and not any(piece.role == "base" for piece in whole.pieces):
         whole.pieces.append(Piece(base["meshes"], np.eye(4), base["name"], "base"))
     return whole
+
+
+def bought(system, shapes):
+    """A small piece of what somebody buys, with nothing on it: a few holes of a panel, a short rail. None when nothing tells its shape."""
+    whole = Whole(system["whole"])
+    for name, fit in system["fits"].items():
+        shape, steps = (shapes or {}).get(name), _Steps(fit["steps"])
+        if not shape:
+            continue
+        if steps.anywhere:
+            _rails(whole, [(_Item(np.zeros(3), np.zeros(3), []), 0.0, 0.0)], 100.0, shape)
+        elif (mark := _mark(whole.kind, fit, steps, shape)) is not None:
+            steps.y = steps.y or 2 * float(np.ptp(mark.vertices[:, 1]))
+            _panel(whole, steps, mark, "hole" if whole.kind == "wall" or fit["comes"] == "gives" else "base", (0.0, -2 * steps.y), (3 * steps.x, 0.0), 0.0)
+        if whole.pieces:
+            return whole
+    return None
 
 
 def _on_the_base(whole, system, fit, some, between, base, shape, down):
@@ -501,6 +525,11 @@ def _on_others(whole, later, parts, fits):
         else:
             spots += _tops(part, put)
     return rest
+
+
+def _held(piece, row):
+    """Where this piece's own place for a fit has ended up."""
+    return (piece.at @ np.append(np.array(row["places"][0], dtype=float).reshape(3, 4)[:, 3], 1.0))[:3]
 
 
 def _put(whole, part, row, spots, limit=math.inf):
