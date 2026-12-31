@@ -379,6 +379,47 @@ def picture(conn, project_id):
     return (answer, read(source, {name: mm for name, (mm, _) in now.items()})["whole"]) if "thing" in answer else None
 
 
+def mark(conn, project_id):
+    """What changes when the drawing of the thing does, or None without one."""
+    source = _source(conn, project_id) if systems.OPEN else None
+    return source and _key(source, sizes(conn, project_id))
+
+
+def beside(conn, project_id, system, stats):
+    """The part of the thing round one place, and where a finished part sits on it: (GLB, 4x4, the rotation that stands both up), or
+    None. For the picture of the first set, where the thing itself is what a printed base is elsewhere."""
+    import manifold3d
+    import numpy as np
+    import trimesh
+
+    from . import first_set, goes_on, pick_joint
+
+    source = _source(conn, project_id) if (system["base"] or {}).get("how") == "bought" else None
+    if not source:
+        return None
+    now = sizes(conn, project_id)
+    try:
+        base = read(source, {name: mm for name, (mm, _) in now.items()})
+        answer = _build(conn, project_id, source, now)[1]
+    except (Refused, systems.Unreadable):
+        return None
+    mine, place = next((
+        (row, place) for row in stats.get("fits") or () for place in base["places"]
+        if row["side"] != place["side"] and system["fits"].get(row["fit"], {}).get(place["side"]) == place["shape"]
+    ), (None, None))
+    if place is None or "thing" not in answer:
+        return None
+    where, (across, up) = every(place), place["count"]
+    x, y, z = where[(up // 2) * across + (across - 1) // 2]
+    at = first_set._onto(np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z]]), mine["places"][0])
+    wide = 0.9 * float(max(stats.get("bbox") or (60,))) + 45
+    # The marked pieces were taken out of it so that they could be orange.
+    solid = goes_on._add([goes_on._solid(*one) for one in ([answer["thing"], *answer["marks"]] if place["side"] == "gives" else [answer["thing"]])])
+    solid = solid ^ manifold3d.Manifold.cube((2 * wide,) * 3, True).translate((x, y, z))
+    points, faces = goes_on._plain(solid)
+    return trimesh.Scene(trimesh.Trimesh(points, faces, process=False)).export(file_type="glb"), at, pick_joint._upright(system["whole"], np.eye(3))
+
+
 def show(conn, args, base_url):
     """The tool show_base."""
     from . import mcp_server as server, sketch

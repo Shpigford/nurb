@@ -53,8 +53,9 @@ def tongue(gap=None):
 from system import *
 
 def holder():
-    body = Pos(0, -8, 2.5) * Box(max(18, WIDE + 10), TALL + 26, 5) + tongue()
-    body += Pos(0, -TALL / 2 - 14, 16) * Box(12, 6, 26) + Pos(0, -TALL / 2 - 10, 27) * Box(12, 14, 4)
+    left = Pos(-NECK / 2, 0, 0)  # flush with the hook on this side, which is the one it prints on
+    body = left * Pos(10, -8, 2.5) * Box(20, TALL + 22, 5) + tongue()
+    body += left * Pos(10, -TALL / 2 - 14, 16) * Box(20, 6, 26) + left * Pos(10, -TALL / 2 - 10, 27) * Box(20, 14, 4)
     return fit_at(body, "hook", "gives", (0, 0, 0))
 
 def pieces():
@@ -118,7 +119,7 @@ def pieces():
     return [fit_at(bar(), "bar", "gives", (0, 0, 0)), holder()]
 ```
 
-Its test print is the one of `rim_saddle`, with `"bar"`, `back(12)` and the number on `Pos(6, -HIGH / 2, 2.5)`, on a front made 12 mm thick.
+Its test print is the one of `rim_saddle`, with `"bar"`, `back()` and the number on the side of a front that is 12 mm thick there.
 
 #### Hangs over a rod (`rod_hook`)
 
@@ -205,10 +206,10 @@ from system import *
 def fit_test():
     body, places = Part(), []
     for n, gap in enumerate(room_steps("rim")):
-        at = Pos(0, (THICK + 34) * n, 6) * Rot(0, -90, 0)  # on its side, so it bends along its layers
-        one = saddle(12) + Pos(0, -9, 2 - DOWN / 2) * Box(12, 12, DOWN + 4)
+        at = Pos(0, (THICK + 34) * n, 0) * Rot(0, -90, 0)  # on its side, so it bends along its layers
+        one = saddle() + Pos(0, -9, 2 - DOWN / 2) * Box(20, 12, DOWN + 4)
         body += at * (one - mouth(gap))
-        body = add_text(body, str(n + 1), (at * Pos(6, -9.5, 2 - DOWN / 2) * Rot(0, 90, 0) * Rectangle(12, 9)).face(), size=7.5)
+        body = add_text(body, str(n + 1), (at * Pos(10, -9.5, 2 - DOWN / 2) * Rot(0, 90, 0) * Rectangle(12, 9)).face(), size=7.5)
         places.append(at)
     for at in places:
         body = fit_at(body, "rim", "takes", at)
@@ -259,7 +260,7 @@ def pieces():
 
 ### The first set and its test print
 
-As on the page `own-system`, but there is no base to print: `fit_test`, then one useful part. `first` in SYSTEM has these two. The real thing is there to try with, so the test print is five loose pieces with a number each, and no sixth one. Say where to try them: in one hole, over the rim. The part stands or hangs clear of the thing, also of the holes and edges beside it, and prints on the side that keeps the hook in the layers.
+As on the page `own-system`, but there is no base to print: `fit_test`, then one useful part. `first` in SYSTEM has these two. The real thing is there to try with, so the test print is five loose pieces with a number each, and no sixth one. Say where to try them: in one hole, over the rim. Take the hook from `system`, draw what they want on it, and put `fit_at` on the finished part. It prints lying on its side, so the hook lies in the layers and nothing hangs in the air: everything is flush with that side, and the last line turns it, like `return Rot(0, -90, 0) * fit_at(body, "rim", "takes", (0, 0, 0))`. Something wide with a hook in two holes gets the hook in the layers too, or a chamfer of 45 degrees under it.
 
 ### A thing that is none of the kinds
 
