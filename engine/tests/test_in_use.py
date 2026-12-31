@@ -1,0 +1,108 @@
+"""A design shown the way it is used: upright on its bit of wall, with what it holds in gray, and printed as before."""
+
+import contextlib
+import io
+
+import numpy as np
+import pytest
+import trimesh
+from PIL import Image
+
+from nurb import db, engine_run, in_use, raster, share
+
+WALL = 'IN_USE = {"up": "+Y", "on": "wall"}\n'
+HOOK = """from nurb import *
+
+{line}
+@part
+def hook(tool={tool}):
+    body = Box(60, 80, 6, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Pos(0, 0, 25) * Box(20, 14, 40)
+    held = Pos(0, 7 + tool / 2, 30) * Box({wide}, tool, 20)
+    held.label = "Your tool"
+    return show_with(body, {held})
+"""
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    with contextlib.closing(db.connect()) as conn:
+        yield conn
+
+
+def built(conn, line=WALL, tool=20, wide=50, held="held"):
+    source = HOOK.format(line=line, tool=tool, wide=wide, held=held)
+    project = db.create_project(conn, "Hook")
+    db.set_project_file(conn, project, "objects/tool.stl", trimesh.creation.icosphere(2, 12).export(file_type="stl"))
+    run, told = engine_run.run_build(conn, db.create_part(conn, project, "hook", source))
+    assert told["error"] is None, told["error"]
+    return conn.execute("SELECT * FROM build_runs WHERE id = ?", (run,)).fetchone(), source
+
+
+def meshes(glb):
+    loaded = trimesh.load(io.BytesIO(glb), file_type="glb", process=False)
+    return {name: loaded.geometry[name] for name in loaded.geometry}
+
+
+def test_the_line_says_what_it_can_and_nothing_else():
+    assert in_use.said("x = 1") is None and in_use.said(WALL) == {"up": "+Y", "on": "wall"} and in_use.said('IN_USE = {"on": "desk"}') == {"up": "+Z", "on": "desk"}
+    for wrong in ('IN_USE = {"up": "up"}', 'IN_USE = {"on": "ceiling"}', 'IN_USE = {"tilt": 3}', "IN_USE = dict(up=1)", "IN_USE = 3"):
+        with pytest.raises(ValueError, match="plain line"):
+            in_use.said(wrong, strict=True)
+        assert in_use.said(wrong) is None
+    for up in in_use.WAYS:  # a rotation, never a mirror, with that side up
+        assert np.linalg.det(in_use.turn(up)) == pytest.approx(1) and np.allclose(in_use.turn(up) @ in_use.WAYS[up], (0, 0, 1))
+    assert in_use.size([60, 80, 45], WALL) == [60, 45, 80] and in_use.size([60, 80, 45], "") == [60, 80, 45]
+
+
+def test_a_hook_hangs_and_its_tool_is_gray(conn):
+    run, source = built(conn)
+    whole, shown = meshes(run["glb"]), meshes(in_use.scene(run["glb"], source))
+    assert np.allclose(np.ptp(whole["part"].bounds, axis=0), (60, 80, 45), atol=0.1) and np.allclose(np.ptp(shown["part"].bounds, axis=0), (60, 45, 80), atol=0.1)
+    assert shown["part"].is_winding_consistent and shown["part"].volume == pytest.approx(whole["part"].volume)
+    tool, wall = shown["context@@1000"], shown["context@@999"]
+    assert tool.metadata["look"] == {"color": in_use.GRAY} and tool.metadata["beside"] == "thing" and wall.metadata["beside"] == "place"
+    # The bit of wall is right behind the plate, and looks at whoever stands in front.
+    assert wall.bounds[0][1] == pytest.approx(shown["part"].bounds[1][1], abs=0.1) and (wall.face_normals @ (0, -1, 0) > 0.99).all()
+    # The app stands the very same coordinates up by itself.
+    assert meshes(in_use.for_app(run["glb"], source))["part"].bounds.tolist() == whole["part"].bounds.tolist()
+
+
+def test_the_picture_keeps_to_the_made_thing(conn):
+    run, source = built(conn)
+    x0, y0, x1, y1 = in_use.told(in_use.scene(run["glb"], source))["window"]
+    huge, its = built(conn, wide=3000)
+    told = in_use.told(in_use.scene(huge["glb"], its))
+    a0, b0, a1, b1 = told["window"]
+    assert {0, 2} <= set(told["cut"]) and a1 - a0 < 1.6 * (x1 - x0), "a long thing is cut off on both sides"
+    picture = np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(huge["glb"], its)))))
+    assert picture[:, 0, 3].max() < 60 and picture[:, -1, 3].max() < 60, "and fades out there"
+
+
+def test_what_covers_the_thing_is_see_through(conn):
+    run, source = built(conn)
+    assert not in_use.of(run["glb"], source).clear
+    run, source = built(conn, wide=120, held="Pos(0, -30, 25) * held, Pos(0, 0, 60) * Box(120, 140, 20)")
+    use = in_use.of(run["glb"], source)
+    assert use.clear and all(mesh.metadata["look"]["clear"] for name, mesh in meshes(in_use.scene(run["glb"], source)).items() if name.startswith("context"))
+
+
+def test_a_scan_is_in_the_app_and_never_in_public(conn):
+    run, source = built(conn, held='Pos(0, 20, 30) * scanned("tool")')
+    beside = lambda glb: {mesh.metadata["beside"] for name, mesh in meshes(glb).items() if name.startswith("context")}  # noqa: E731
+    assert beside(in_use.scene(run["glb"], source)) == {"thing", "place"} and beside(in_use.scene(run["glb"], source, public=True)) == {"place"}
+
+
+def test_a_design_that_says_nothing_stays_as_it_is(conn):
+    project = db.create_project(conn, "Box")
+    source = "from nurb import *\n@part\ndef box():\n    return Box(60, 40, 20)\n"
+    run, _ = engine_run.run_build(conn, db.create_part(conn, project, "box", source))
+    glb = conn.execute("SELECT glb FROM build_runs WHERE id = ?", (run,)).fetchone()["glb"]
+    assert in_use.scene(glb, source) is glb and in_use.for_app(glb, source) is glb
+
+
+def test_the_print_files_do_not_turn(conn):
+    line, _ = built(conn)
+    without, _ = built(conn, line="")
+    one, two = (engine_run.export_geometry(engine_run.part_identity(conn, conn.execute("SELECT r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run["id"],)).fetchone()["part_id"]), "stl")[0] for run in (line, without))
+    assert one == two

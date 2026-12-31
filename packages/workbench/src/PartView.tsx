@@ -2361,6 +2361,7 @@ export default function PartView({
             covers={covers}
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
+            inUse
             sketch={sketch ?? handSketch}
             change={change}
             gridfinity={!!shownBuild?.stats?.gridfinity}

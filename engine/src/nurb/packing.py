@@ -25,6 +25,7 @@ from . import (
     db,
     drawers,
     engine_run,
+    in_use,
     light_view,
     making,
     og,
@@ -163,7 +164,7 @@ class Gathered:
     fixed: str | None  # why it goes along as a shape only, as it's said to the person
     sources: list  # what it was made from, each owed its credit, see `sources_of`
     help: str | None = field(repr=False)  # what nurb's agent can be asked to do about that
-    glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
+    glb: bytes = field(repr=False)  # the way it is used, when what goes along is a lighter one
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
 
@@ -223,10 +224,10 @@ def gather(conn, part, run):
     if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     design = project_files.for_anybody(design)
-    glb = run["glb"]
+    glb = in_use.scene(run["glb"], row["source"], public=True)
     sources = sources_of(conn, row, whole)
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, help_, glb, sources)
+        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"]))
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
@@ -356,7 +357,7 @@ def _with_room(plan, pictures):
 WORTH = ("code", "licenses", "board", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
 
 
-def _gathered(design, whole, fixed, help_, glb, sources):
+def _gathered(design, whole, fixed, help_, glb, sources, size):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -371,7 +372,7 @@ def _gathered(design, whole, fixed, help_, glb, sources):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    gathered = Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
+    gathered = Gathered(design, "fixed" if fixed else "whole", size, entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
     before = len(entries)
     add_plan(gathered)
     # The card for links, the photos and both videos come later, and there has to be room for them.

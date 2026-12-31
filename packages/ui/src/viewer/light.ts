@@ -76,10 +76,10 @@ export class Studio {
   }
 
   /** Point the lamp at what stands on the bed, and have its shadow drawn again. */
-  cast(renderer: WebGLRenderer, box: Box3): void {
-    this.ground.visible = !box.isEmpty()
+  cast(renderer: WebGLRenderer, box: Box3, floor = true): void {
+    this.ground.visible = floor && !box.isEmpty()
     renderer.shadowMap.needsUpdate = true
-    if (!this.ground.visible) return
+    if (box.isEmpty()) return
     const middle = box.getCenter(new Vector3())
     const reach = box.getSize(new Vector3()).length() / 2 || 1
     this.lamp.target.position.copy(middle)

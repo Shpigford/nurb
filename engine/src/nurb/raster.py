@@ -28,7 +28,7 @@ import zlib
 
 import numpy as np
 
-from . import facing, tints
+from . import facing, in_use, tints
 from .zbuffer import _rasterize
 
 VIEW = np.array([0.7, -0.75, 0.6])
@@ -136,13 +136,45 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
     outlines that are seen there: see `_seen_on`. `sharp` is how many times more pixels it has than its lines are meant for:
     a picture shown at the same size with twice the pixels has lines of twice as many."""
+    used = in_use.told(glb_bytes) if scene and cut is None and view == "iso" else None
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
-    if (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
+    if used:
+        shadow = None if used["placed"] else shadow  # it hangs on a wall, or a desk is drawn under it
+        direction = np.array(used["from"], dtype=float)
+    elif (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
         direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge, page=page, sharp=sharp)
+    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, bounds=used and _corners(used), ghost_edge=ghost_edge, page=page, sharp=sharp)
     _spent(mesh, scenery)
-    return out
+    return _cut_off(out, used) if used and used["cut"] else out
+
+
+def _corners(used):
+    """The four corners of the picture that `in_use` worked out, as points of the world."""
+    view = np.array(used["from"], dtype=float) / np.linalg.norm(used["from"])
+    right = np.cross((0.0, 0.0, 1.0), view)
+    right /= np.linalg.norm(right)
+    x0, y0, x1, y1 = used["window"]
+    return np.array([x * right + y * np.cross(view, right) for x in (x0, x1) for y in (y0, y1)])
+
+
+CUT_FADE = 0.13  # of the picture's side: over this much something that is cut off fades out
+
+
+def _cut_off(image, used):
+    """What reaches past the picture fades out before its edge, on the sides where something does."""
+    height, width = image.shape[:2]
+    x0, y0, x1, y1 = used["window"]
+    scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
+    wide, tall = (x1 - x0) * scale / 2, (y1 - y0) * scale / 2
+    x, y = np.arange(width) + 0.5 - width / 2, height / 2 - np.arange(height) - 0.5
+    keep = np.ones((height, width))
+    for side in used["cut"]:
+        inside = (x + wide, y + tall, wide - x, tall - y)[side]
+        share = np.clip(inside / (CUT_FADE * 2 * (wide, tall)[side % 2]), 0, 1)
+        keep = keep * (share[None, :] if side % 2 == 0 else share[:, None])
+    image[..., 3] = (image[..., 3] * keep).round().astype(np.uint8)
+    return image
 
 
 def along(shot, view, width, height, points):
@@ -613,9 +645,9 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, st
     # Only the pixels it covers: a glass of water is a tenth of its picture, and everything else stays as it is.
     at = np.flatnonzero(painted)
     nearer, edge = depth_px.reshape(-1)[at] > part_depth.reshape(-1)[at], edge.reshape(-1)[at]
-    alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
-    alpha = np.where(edge, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
-    src = np.where(edge[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
+    alpha = np.where(nearer, ghost.metadata.get("share") or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
+    alpha = np.where(edge & ghost.metadata.get("edged", True), np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
+    src = np.where((edge & ghost.metadata.get("edged", True))[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
     out = color.copy()
     dst = out.reshape(-1, 4)[at].astype(np.float64)
     dst_a = dst[:, 3:4] / 255.0
@@ -802,6 +834,7 @@ def _split(glb_bytes, scene=False):
                 look = {}
             if look.get("clear"):
                 own = _paint_of(geom_name)
+                geom.metadata.update(share=look.get("share"), edged=geom.metadata.get("beside") != "place")
                 glass.append((geom.copy().apply_transform(transform), _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
                 continue
             if look:
