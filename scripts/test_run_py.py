@@ -30,6 +30,14 @@ class RunPyTests(unittest.TestCase):
             self.assertNotEqual(homes[0], os.path.expanduser("~"))
             self.assertFalse(Path(homes[0]).exists())
 
+    def test_only_a_script_finds_the_scripts_here_as_modules(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "script").mkdir()
+            Path(folder, "module").mkdir()
+            scripts = str(Path(run_py.__file__).resolve().parent)
+            self.assertIn(scripts, run_py.scratch(Path(folder, "script"))["PYTHONPATH"].split(os.pathsep))
+            self.assertNotIn(scripts, run_py.scratch(Path(folder, "module"), True)["PYTHONPATH"].split(os.pathsep))
+
 
 if __name__ == "__main__":
     unittest.main()
