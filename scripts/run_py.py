@@ -22,13 +22,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PYTHON = ROOT / "engine/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def scratch(folder):
+def scratch(folder, module=False):
     (folder / "no-slicers").mkdir()
     return {
         "HOME": str(folder), "XDG_CONFIG_HOME": str(folder / "config"), "NURB_HOME": str(folder / "nurb"), "NURB_SLICER_APPLICATIONS": str(folder / "no-slicers"),
         "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR") or os.path.expanduser("~/.cache/uv"),
         "NURB_PARTS": str(folder / "done"), "PYTHON_CPU_COUNT": "4", "PYTHONUNBUFFERED": "1",
-        "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT / "scripts"), os.environ.get("PYTHONPATH")])),
+        # Only a script of one's own needs `queued`. A test would take the scripts here for modules a design can't have, like `look`.
+        "PYTHONPATH": os.pathsep.join(filter(None, [not module and str(ROOT / "scripts"), os.environ.get("PYTHONPATH")])),
     }
 
 
@@ -41,7 +42,7 @@ def main(args):
     job = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        env = {**os.environ, **scratch(folder)}
+        env = {**os.environ, **scratch(folder, args[0] == "-m")}
         (folder / "done").touch()
         while True:
             # From where it was typed: npm itself goes to the root.
