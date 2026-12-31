@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AssemblyStep, Part, Place } from "./api"
-import AssembleView from "./AssembleView"
+import AssembleView, { inPlace } from "./AssembleView"
 import PartView from "./PartView"
 import { part as fixture, project } from "./fixtures"
 import { FakeSocket, installSocket } from "./socket-stub"
@@ -383,4 +383,9 @@ it("asks for no picture again when the page is drawn again, or when the same sha
   expect([...document.querySelectorAll("figure img")]).toEqual(shown)
   expect(sources.mock.calls.length).toBe(asked)
   sources.mockRestore()
+})
+
+it("ticks off a thing once no later step takes it, and not for the page that lists everything", () => {
+  const some = [step("Parts", "Get these ready.", ["Body", "Lid", "Screw", "Foot"]), step("1", "Body first.", ["Body", "Screw"]), step("2", "Add the lid.", ["Lid", "Screw"]), step("Done", "That is all.")]
+  expect([0, 1, 2, 3].map((at) => inPlace(some, at))).toEqual([[], [], ["Body"], ["Body", "Screw", "Lid"]])
 })
