@@ -1,4 +1,5 @@
 import { expect, it } from "vitest"
+import { neat } from "./shape"
 import { Thing } from "./thing"
 import type { Told } from "./way"
 
@@ -60,4 +61,32 @@ it("makes no shape again for a better answer about the same design", async () =>
   expect(gone).toBe(0)
   better.dispose()
   expect(gone).toBe(1)
+})
+
+// Orange says "this moves now" in the app. In a video that somebody posts it's a wrong color.
+it("wears the design's own colors all the time in a video, and only when somebody chose them", async () => {
+  const colors = async (color: string | undefined, own: boolean) => {
+    const thing = new Thing({ ...told, objects: told.objects.map((one) => ({ ...one, color })) }, numbers, ["a", "b"])
+    if (own) thing.wearOwn()
+    const [a, b] = thing.steps
+    await thing.prepare([...thing.needs(a), ...thing.needs(b)])
+    const { phases } = thing.timeline(b, true)
+    const [{ start, end }] = phases[0].items
+    thing.pose(b, (start + end) / 2, true, 0, { all: new Set(thing.after(a)), fresh: new Set([0]), wires: [] })
+    return (thing as unknown as { pieces: { drawn: { mesh: { material: { color: { getHexString: () => string } } } } }[] }).pieces.map(({ drawn }) => drawn.mesh.material.color.getHexString())
+  }
+  expect(await colors("#7ac52c", true)).toEqual(["7ac52c", "7ac52c"])
+  expect((await colors("#7ac52c", false))[1]).toBe("ff5230")
+  // nurb's automatic slate.
+  expect(await colors("#6f7b8b", true)).toEqual(await colors("#6f7b8b", false))
+})
+
+it("leaves out the loose bits of a line, and keeps a long one and a small hole", () => {
+  const long = [0, 0, 0, 50, 0, 0]
+  const bit = [10, 10, 0, 11, 10, 0]
+  const ring = (x: number, wide: number) => [x, 30, 0, x + wide, 30, 0, x + wide, 30, 0, x + wide, 30 + wide, 0, x + wide, 30 + wide, 0, x, 30, 0]
+  const kept = [...neat(Float32Array.from([...long, ...bit, ...ring(30, 2), ...ring(60, 0.5)]), 100)]
+  expect(kept.slice(0, 6)).toEqual(long)
+  expect(kept).toHaveLength(6 * 4)
+  expect(Math.max(...kept.filter((_, i) => i > 5 && i % 3 === 0))).toBe(32)
 })

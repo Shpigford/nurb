@@ -5,7 +5,7 @@ import { StepStage, type Room } from "../steps/stage"
 import { Thing } from "../steps/thing"
 import { inOut, span, type Told } from "../steps/way"
 import { framed } from "./frame"
-import { head, pictureOf, RATE, setsOf } from "./mp4"
+import { colored, head, pictureOf, RATE, setsOf } from "./mp4"
 import { CLOSES, LONGEST, OPENS, pace, wordOf } from "./pace"
 
 export type VideoShape = "wide" | "upright" | "square"
@@ -70,6 +70,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
   const sharp = size / 540
   const { w, h, room, words, letters, mark } = SHAPES[shape]
   const thing = new Thing(told, numbers, order)
+  thing.wearOwn()
   const host = document.createElement("div")
   host.style.cssText = `position:fixed;left:-9999px;top:0;width:${w}px;height:${h}px`
   let stage: StepStage | null = null
@@ -171,6 +172,7 @@ export async function makeVideo(told: Told, numbers: ArrayBuffer, order: string[
     const parts: Uint8Array[] = []
     const keys: number[] = []
     let sets: [Uint8Array, Uint8Array] | null = null
+    let space: string | null | undefined
     let failed: unknown = null
     let mixed = false
     const encoder = new VideoEncoder({
@@ -178,6 +180,7 @@ export async function makeVideo(told: Told, numbers: ArrayBuffer, order: string[
         try {
           const given = meta?.decoderConfig?.description
           if (given) sets ??= setsOf(ArrayBuffer.isView(given) ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : new Uint8Array(given as ArrayBuffer))
+          space ??= meta?.decoderConfig?.colorSpace?.matrix
           mixed ||= Math.round((chunk.timestamp * RATE) / 1e6) !== parts.length
           const bytes = new Uint8Array(chunk.byteLength)
           chunk.copyTo(bytes)
@@ -211,7 +214,11 @@ export async function makeVideo(told: Told, numbers: ArrayBuffer, order: string[
       if (encoder.state !== "closed") encoder.close()
     }
     if (mixed) return null
-    const start = head(video.canvas.width, video.canvas.height, ...(sets as [Uint8Array, Uint8Array]), parts.map((one) => one.length), keys)
+    const [given, pps] = sets as [Uint8Array, Uint8Array]
+    // The page draws sRGB, so there a video in it has the very colors of the page around it.
+    const curve = most ? 13 : 1
+    const { sps, matrix } = colored(given, curve, space === "smpte170m" ? 6 : 1)
+    const start = head(video.canvas.width, video.canvas.height, sps, pps, parts.map((one) => one.length), keys, { curve, matrix })
     return new Blob([start, ...parts] as BlobPart[], { type: "video/mp4" })
   }
   try {
