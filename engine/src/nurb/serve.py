@@ -3843,7 +3843,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
-            row["at"] = request.query_params.get("at")
+            row["at"] = request.query_params.get("at") or row.get("at")  # the page that only looks ahead doesn't know
             if new:
                 threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one

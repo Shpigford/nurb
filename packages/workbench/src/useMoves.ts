@@ -39,6 +39,8 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
   here.current = at
   /** The film is on, or about to be, and nothing takes its thing away. */
   const hold = useRef(false)
+  /** Asks for the next answer now. Null while nothing is to come. */
+  const asleep = useRef<(() => void) | null>(null)
   const take = () => {
     if (!next.current) return now.current
     now.current = next.current
@@ -58,7 +60,16 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
     let timer: ReturnType<typeof setTimeout> | undefined
     setLooking(true)
     setNone(false)
-    const again = () => void (timer = setTimeout(() => ask().catch(() => setLooking(false)), ASKS))
+    // Reading an answer about forty pieces takes the page a moment, which a film that plays would show.
+    const again = () => {
+      asleep.current = () => {
+        asleep.current = null
+        clearTimeout(timer)
+        ask().catch(() => setLooking(false))
+      }
+      // Not while a film plays, and then as soon as it is closed.
+      if (!hold.current) timer = setTimeout(asleep.current, ASKS)
+    }
     const ask = async () => {
       const { moves, shapes } = urls.current
       if (!moves || !shapes) return
@@ -81,6 +92,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
     return () => {
       live = false
       clearTimeout(timer)
+      asleep.current = null
       next.current?.dispose()
       next.current = now.current = null
       setThing(null)
@@ -90,7 +102,14 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
   // Somebody went on to a step that only the newer answer knows, or came back to it from the film.
   const better = () => void (!hold.current && !knows(now.current, here.current) && knows(next.current, here.current) && take())
   useLayoutEffect(better, [at])
-  return { thing, looking, none, take, hold, better }
+  const holds = (on: boolean) => {
+    if (hold.current === on) return
+    hold.current = on
+    if (on) return
+    better()
+    asleep.current?.()
+  }
+  return { thing, looking, none, take, holds }
 }
 
 /** Has the engine work out how the pieces of an open design go together before somebody asks for it, once nothing has changed for a while. */
@@ -154,7 +173,7 @@ const OFF: StageState = { mode: "off", playing: false, paused: false, seen: 0, t
 
 /** Plays the steps on the page. A step without moves keeps its picture, and so does every one until its pieces are here. `plain` is a step that shows nothing but pictures. */
 export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: AssemblyPlan | null; steps: ShownStep[]; at: number; plain: boolean; on: boolean; onStep: (at: number) => void }): Playing {
-  const { thing, looking, none, take, hold, better } = useThing(plan, steps, steps[at]?.id, on)
+  const { thing, looking, none, take, holds } = useThing(plan, steps, steps[at]?.id, on)
   const host = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement | null>(null)
   const stage = useRef<StepStage | null>(null)
@@ -225,10 +244,7 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
     setCovers(true)
   }, [thing, step?.id, at, plain, filming, lost, fitted])
 
-  useLayoutEffect(() => {
-    hold.current = filming
-    better()
-  }, [filming])
+  useLayoutEffect(() => holds(filming), [filming])
 
   const film = stage.current?.film ?? null
   const beat = filming && thing ? thing.film[state.beat] : undefined
