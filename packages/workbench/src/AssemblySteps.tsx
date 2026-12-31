@@ -89,7 +89,11 @@ const plainly = (step: ShownStep) =>
 
 export const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/s.exec(text)?.[0] ?? text
 
-const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`
+/** A bit over, or a film of 90 seconds would say 1:29. */
+export const clock = (seconds: number) => {
+  const all = Math.floor(seconds + 0.01)
+  return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`
+}
 
 /** What reaches up behind the words fades out under them. */
 const Veil = () => (
