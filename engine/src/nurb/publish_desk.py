@@ -390,7 +390,7 @@ def questions(library):
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), "comes": comes(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
         _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:
@@ -450,7 +450,19 @@ def _changed(conn, part_id, host, told):
     if sent.get("host") != host or sent.get("project") != told["id"] or sent.get("version") != told["latest"]:
         return False
     part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-    return bool(part) and sent["design"] != fit_rooms.as_designed(requirements.input_digest)(conn, part)
+    if not part or sent["design"] == fit_rooms.as_designed(requirements.input_digest)(conn, part):
+        return False
+    # A shared file is in the design of every part, and a change in it is one only for those that come out another way.
+    return sent.get("comes") is None or sent["comes"] != comes(conn, part)
+
+
+def comes(conn, part):
+    """What a part comes out as, whatever its shared files say, with its own code and card and those of the parts in it. None while nurb
+    hasn't built it as it is now."""
+    if (built := engine_run.stored_build(conn, part)) is None:
+        return None
+    said = {key: value for key, value in built["stats"].items() if key not in engine_run.NOT_SAID}
+    return hashlib.sha256(json.dumps([requirements.own_digest(conn, part).hexdigest(), published.fingerprint(built["glb_bytes"]), built["params"], said], sort_keys=True).encode()).hexdigest()
 
 
 _scans = {}  # {(host, project, version): the meshes beside its design, which are scans and models from makers}

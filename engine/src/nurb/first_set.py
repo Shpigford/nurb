@@ -29,6 +29,8 @@ def of(conn, project_id, folder):
         return None
     if test and all(one["chosen"] for one in (fit_rooms.question(conn, *built[test]) or {"fits": [{"chosen": None}]})["fits"]):
         return None
+    if not any(fit["room"] for fit in system["fits"].values()) and names and all(name in built and built[name][1] for name in names):
+        return None  # no fit in it has anything to settle, so this is only for while its parts are being made
     picked = pick_joint.last_picked(conn, project_id)
     if not names and not picked:
         return None

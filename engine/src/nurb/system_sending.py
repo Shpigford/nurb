@@ -115,7 +115,7 @@ def _is_there(conn, host, project_id, going, row, packed):
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (row["part"],)).fetchone()
         if part is None:
             return
-        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), **({"film": True} if "film.mp4" in packed.files else {})})
+        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), "comes": going.get("comes", {}).get(row["part"]), **({"film": True} if "film.mp4" in packed.files else {})})
         fit_versions.handed_out(conn, project_id, [row["part"]])
         folder = publish_desk._folder(row["part"])
     (folder / "sent.png").write_bytes(packed.files["picture.png"])
@@ -292,8 +292,9 @@ def questions(library):
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             parts = {row["id"]: row for row in db.parts_of(conn, project_id)}
             designs = {row.part: fit_rooms.as_designed(requirements.input_digest)(conn, parts[row.part]) for row in held[2] if row.part}
+            comes = {id: publish_desk.comes(conn, parts[id]) for id in designs}
         with _going:
-            _begin(project_id, {"host": that["host"], "system": that["system"], "who": that["who"], "designs": designs}, held[2], dict(map(tuple, that["latest"])))
+            _begin(project_id, {"host": that["host"], "system": that["system"], "who": that["who"], "designs": designs, "comes": comes}, held[2], dict(map(tuple, that["latest"])))
         publish_desk._write(project_id, "words.json", {key: value for key, value in system_desk.draft(project_id).items() if key != "news"})
         system_desk.stays(project_id, list(designs), False)
         db.changed("project", project_id, project_id)

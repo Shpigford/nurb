@@ -2861,11 +2861,15 @@ _missed = None  # the last one that came to nothing: (part, the key of its build
 _opened = threading.Event()
 
 
+# What storing a build adds to it, and how long it took.
+NOT_SAID = ("ms", "_build_key", "_shape", "_request", "_review", "render_error")
+
+
 def _same(stored, result):
     """Whether two builds say the same of everything, but for how long they took and what storing one adds to it."""
     said = lambda one: json.dumps([  # noqa: E731
         one["findings"], one["params"], one["inspect"],
-        {k: v for k, v in one["stats"].items() if k not in ("ms", "_build_key", "_shape", "_request", "_review", "render_error")}], sort_keys=True)
+        {k: v for k, v in one["stats"].items() if k not in NOT_SAID}], sort_keys=True)
     return stored["glb_bytes"] == result["glb_bytes"] and said(stored) == said(result)
 
 
