@@ -687,7 +687,7 @@ fn entry(part: &Value) -> Value {
     let seen = run.or_else(|| part["sketch"]["id"].as_str());
     json!({
         "id": part["id"],
-        "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
+        "name": part["title"].as_str().or(part["called"].as_str()).map_or_else(|| words(slug), str::to_string),
         "slug": slug,
         "project": { "id": project, "name": part["project_name"], "folder": part["folder"] },
         "assembly": part["assembly"],
@@ -908,6 +908,14 @@ mod tests {
         assert!(draft["picture_dark"].is_string() && draft["glb"].is_null());
         // A change being outlined on a part is not what the part looks like.
         assert_eq!(said["parts"][0]["picture"], "picture7.a1.rail_bracket.r9");
+    }
+
+    #[test]
+    fn a_part_without_a_title_has_the_name_the_engine_gives_it() {
+        let mut raw = read();
+        raw["parts"][0]["title"] = Value::Null;
+        raw["parts"][0]["called"] = json!("Rail holder");
+        assert_eq!(library(&raw)["parts"][0]["name"], "Rail holder");
     }
 
     #[test]
