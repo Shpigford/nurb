@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -286,7 +286,7 @@ def _record(conn, project_id, tool, note, summary, extra=None):
     chat = db.active_chat(conn, project_id)
     if chat:
         payload["scoped"] = True
-    db.add_message(conn, project_id, "assistant", note, payload, part=chat["part"] if chat else payload.get("part_name"))
+    return db.add_message(conn, project_id, "assistant", note, payload, part=chat["part"] if chat else payload.get("part_name"))
 
 
 RENDER_URI = re.compile(r"^nurb://render/([0-9a-f]{32})/([a-z][a-z0-9_]*)/(iso|back|top|under)$")
@@ -2449,6 +2449,7 @@ def read_measurements(conn, args, base_url):
                 for row in db.measurements_of(conn, project["id"])
             ],
             "waiting_for_the_person": [ask["name"] for _, ask, _ in _open_asks(conn, project["id"])],
+            **found.waiting(conn, project["id"], _ask_part(conn, project["id"])),
             "parts": [
                 {"name": row["name"], "uses": uses[row["id"]]}
                 for row in rows
@@ -2545,6 +2546,7 @@ def record_measurement(conn, args, base_url):
         if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
             raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
     pid = project["id"]
+    before = conn.execute("SELECT * FROM measurements WHERE project_id = ? AND name = ?", (pid, name)).fetchone()
     with db.transaction(conn):
         offer = args.get("printed_before")
         if offer is not None:
@@ -2585,9 +2587,11 @@ def record_measurement(conn, args, base_url):
         {
             "measurement": name,
             "previous_value_mm": payload.get("previous_value_mm"),
-            "stale_parts": payload["stale_parts"],
         },
     )
+    if payload["stale_parts"]:
+        follow.changed(conn, pid, before)
+        payload["note"] = "nurb rebuilds and checks stale_parts by itself now, and the chat says so. Build one only to see it."
     return _ok(payload)
 
 
@@ -2699,6 +2703,7 @@ def _retire_old_asks(conn, project_id):
     } - known
     part = _ask_part(conn, project_id)
     _close_tool_cards(conn, project_id, part, before=said)
+    found.close(conn, project_id, part, before=said)
     return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed, part)
 
 
@@ -2942,8 +2947,8 @@ def ask_tools(conn, args, base_url):
             "They already told you, so there is no card. Keep it with save_tools, with no tools when they only have a "
             "printer and printer false when they have none, and go on. If those words are not about the tools they have, call this again with they_said empty."
         )
-    if _open_asks(conn, project["id"]):
-        raise Refused("The person has a card for a size to answer first. Call this again when they have.")
+    if _open_asks(conn, project["id"]) or found.waiting(conn, project["id"], part):
+        raise Refused("The person has another card to answer first. Call this again when they have.")
     try:
         owned.mark_asked()
     except (ValueError, OSError) as exc:
@@ -3058,10 +3063,10 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
     can be repeated. `say` is the message that takes every answer back to the agent, and
     comes only with the last one."""
     with db.transaction(conn):
-        found = next((entry for entry in _asks(conn, project_id) if entry[0] == ask_id), None)
-        if found is None:
+        row = next((entry for entry in _asks(conn, project_id) if entry[0] == ask_id), None)
+        if row is None:
             raise LookupError("That question is no longer here.")
-        ask = found[1]
+        ask = row[1]
         if ask.get("answer_id") == answer_id:
             return {"say": ask.get("say")}
         if ask["state"] == "dropped":
@@ -3080,8 +3085,8 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             state, line = "measured", f"{label}: I don't know. Keep the {value:g} mm on file."
         elif size is None:
             value, state = ask["guess_mm"], "guessed"
-            kept = "a guess, nobody has measured it"
-            line = f"{label}: I don't know. Use {value:g} mm as a guess."
+            kept = ask.get("found") or "a guess, nobody has measured it"
+            line = f"{label}: I don't know. Use {value:g} mm {'for now' if ask.get('found') else 'as a guess'}."
             stale = _keep_measurement(conn, project_id, ask["name"], value, kept, True)["stale_parts"]
         else:
             typed, unit, value = _size_typed(size, unit)
@@ -3100,10 +3105,10 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
         if db.get_project(conn, project_id)["folder"]:
             part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
         asks = _asks(conn, project_id, part)
-        if any(other["state"] == "open" for _, other, _ in asks):
+        if any(other["state"] == "open" for _, other, _ in asks) or found.waiting(conn, project_id, part):
             return {"say": None}
         waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
-        say = "\n".join(other["line"] for _, other in waiting) or None
+        say = "\n".join([*found.said(conn, project_id, part), *(other["line"] for _, other in waiting)]) or None
         for other_id, _ in waiting:
             _settle_ask(conn, other_id, told=True)
         _settle_ask(conn, ask_id, say=say)
@@ -3929,6 +3934,7 @@ def _reject(problems):
 def _pin(conn, project_id, tool, args, spec, summary, note):
     if problem := callouts.problem(conn, project_id, spec):
         return _reject([problem])
+    found.unlock(conn, project_id, spec)
     spec_module.pin(conn, project_id, spec)
     chat = db.active_chat(conn, project_id)
     db.add_message(
@@ -4337,6 +4343,7 @@ HANDLERS = {
     "set_printer": set_printer,
     "parts_on_hand": parts_on_hand,
     "save_hardware": save_hardware,
+    "ask_found": found.ask,
     "ask_tools": ask_tools,
     "save_tools": save_tools,
     **system_start.HANDLERS,

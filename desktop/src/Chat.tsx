@@ -49,6 +49,7 @@ import {
   type MenuItem,
   type Message,
   type SizeAnswer,
+  type FoundAnswer,
   type ToolsAnswer,
   settledDesigns,
   inches,
@@ -60,7 +61,9 @@ import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workben
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import CodeChange from "@nurb/workbench/CodeChange";
+import Followed from "@nurb/workbench/Followed";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
+import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
 import SizesCard, { sizesLast } from "@nurb/workbench/SizesCard";
 import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
@@ -450,7 +453,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || isListed(payload) || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
@@ -475,11 +478,13 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       {payload?.type === "spec" && (
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
+      {payload?.type === "followed" && <Followed message={message} />}
       {payload?.type === "code_change" && <CodeChange message={message} />}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
       {payload?.type === "sizes" && <SizesCard partId={payload.part_id} />}
       {payload?.type === "saved_size" && <SavedSizeCard partId={payload.part_id} name={payload.name} values={payload.values} size={payload.size_mm} />}
+      {settledFound(payload) && <SettledFound ask={payload} />}
       {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
@@ -740,7 +745,7 @@ function Chat({
     !library && !busy && !restoring && !waiting && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
     empty && spots.length === 0 && attachments.length === 0 &&
     // A part that was imported or started from a finished one has no reply yet, and the same steps.
-    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
+    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !askedFound(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
   const stepIds = offering ? steps.map((step) => step.id).join() : "";
   const dropSteps = () => {
     if (lastSaid?.role !== "assistant" || stepsGone.has(lastSaid.id)) return;
@@ -821,12 +826,13 @@ function Chat({
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
+  const foundAsked = useMemo(() => askedFound(messages), [messages]);
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
   const [settingUp, setSettingUp] = useState(false);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
-  const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer) => {
+  const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer | FoundAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
     if ("printer" in size && size.printer) await addFirstPrinter(size.printer);
@@ -1980,7 +1986,8 @@ function Chat({
             }}
           />
         )}
-        <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <FoundCard ask={foundAsked} onAnswer={answerCard} wait={busy} />
+        <SizeCard asks={foundAsked ? [] : sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         <ToolsCard ask={toolsAsked} owned={owned ?? null} onAnswer={answerCard} wait={busy} />
         {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while

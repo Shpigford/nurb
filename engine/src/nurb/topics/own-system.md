@@ -49,9 +49,9 @@ def fit_test():
         body = fit_at(body, "edge", "takes", at)
         body = add_text(body, str(n + 1), (Pos(20 + 40 * n, 16, HIGH) * Rectangle(20, 9)).face(), size=7.5)
     grip = Box(28, 14, HIGH, align=Align.MIN) + Pos(14, 14, 0) * Rot(0, 0, 90) * tab()  # what the places are tried with, big enough to hold
-    return body + Pos(6, -40, 0) * grip + Pos(8, -14, 0) * Box(3, 16, 1.2, align=Align.MIN)  # and a thin strip that snaps off
+    return body + Pos(6, -40, 0) * grip  # lies loose beside the row
 ```
 
-So the function that has the room in it takes it as an argument: `def tab_hole(gap=None)`, with `room("edge")` when there is none. nurb checks that each place on the test has the room its number stands for. Join the piece to try with to the row by a thin strip that snaps off.
+So the function that has the room in it takes it as an argument: `def tab_hole(gap=None)`, with `room("edge")` when there is none. nurb checks that each place on the test has the room its number stands for. The piece to try with lies loose beside the row, flat on the bed and 2 mm or more away: only on a test print nurb takes several pieces as they are.
 
 Then say what there is in two or three sentences, that the test comes first, how to try it by hand, and that everything follows the number they tell nurb. End your turn.

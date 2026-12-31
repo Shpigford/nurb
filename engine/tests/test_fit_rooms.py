@@ -128,6 +128,34 @@ def test_a_wrong_number_on_a_test_print_is_found(tmp_path, old, new, says):
     assert [one.rule for one in found] == ["fit_unclear"] and says in found[0].message, found
 
 
+STRIP = "body += grip + box(6, -21, 0, 3, 22, 1.2)"
+
+
+@pytest.mark.parametrize("apart, says", [
+    ("body += grip", None),
+    ("body = Compound(children=[body, grip])", None),
+    ("body += Pos(0, 0, 3) * grip", "3.0mm in the air"),
+    ("body += Pos(0, 19.9, 0) * grip", "will print stuck together"),
+])
+def test_the_piece_to_try_with_may_lie_loose(tmp_path, apart, says):
+    shape = builder.build(copy(tmp_path, fit_test=(STRIP, apart)) / "parts" / "fit_test.py")[0]
+    found = checks.run(shape, checks.Context())
+    assert len(shape.solids()) == 2 and (says in " ".join(one.said for one in found) if says else found == []), found
+
+
+def test_a_wrong_number_is_found_beside_a_loose_piece_too(tmp_path):
+    root = copy(tmp_path, fit_test=(STRIP, "body += grip"))
+    file = root / "parts" / "fit_test.py"
+    file.write_text(file.read_text().replace("str(n + 1)", "str(5 - n)"))
+    assert "the number nearest to place 1 is 5" in judged(root, "fit_test")[1][0].message
+
+
+def test_any_other_part_in_two_pieces_still_came_apart(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "two.py").write_text("from nurb import *\n\n\n@part\ndef two():\n    return Box(9, 9, 9) + Pos(20, 0, 0) * Box(9, 9, 9)\n")
+    assert [one.rule for one in checks.run(builder.build(tmp_path / "parts" / "two.py")[0], checks.Context())] == ["solids"]
+
+
 def test_room_on_both_sides_is_found(tmp_path):
     root = copy(tmp_path, system=("return _tab(0, HIGH)", 'return _tab(-room("edge") / 2, HIGH)'))
     assert "counts twice" in judged(root, "fit_test")[1][0].message

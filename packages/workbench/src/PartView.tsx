@@ -805,6 +805,12 @@ export default function PartView({
     setValues(part?.overrides ?? {})
   }, [part?.revision_id])
 
+  // A measurement or shared file changed: of all the parts that follow, the engine builds the one on the stage first.
+  const outdated = part?.build?.stale ? part.id : null
+  useEffect(() => {
+    if (outdated) void openPart(outdated).catch(() => {})
+  }, [outdated])
+
   useEffect(() => {
     if (!part) return
     const { id, not_saved: left } = part
