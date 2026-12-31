@@ -91,6 +91,7 @@ def pair(fit, root, sources, numbers):
 
 
 def _drawn(fit, root):
+    from .builder import recording
     from .meshpart import Mesh
 
     module, shapes = _module(root, fit["file"]), {}
@@ -98,7 +99,9 @@ def _drawn(fit, root):
         if fit[side] is None:
             continue
         name = fit[side]
-        shape = getattr(module, name)()
+        # In the middle of a part's build, so what the drawing notes, like a gridfinity foot or a screw, must not count as that part's.
+        with recording(root / "parts" / name):
+            shape = getattr(module, name)()
         if isinstance(shape, (list, tuple)):
             from build123d import Compound
 
