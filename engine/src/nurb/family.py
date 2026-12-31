@@ -292,7 +292,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                     "type": "followed", "scoped": True, "revisions": revisions, "since": since, "checked_parts": len(users) - len(late),
                     "was": {name: {key: row[key] for key in ("value", "how", "provisional")} for name, row in was.items()}, **told,
                 }, part=chat["part"] if chat else None)
-            elif revisions and not silent:
+            elif revisions and not silent and (users or undo):  # nothing uses it yet, so there is nothing to tell a person
                 summary = note or "Updated the shared design."
                 count = len(users) - len(late)
                 checked = f"Checked {count} part{'s' if count != 1 else ''}."

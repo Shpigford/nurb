@@ -301,6 +301,8 @@ export default function Library({
   }, [parts, activeAll, rail, grouped, query, sort, showArchived]);
   const projectCount = shown.filter((item) => item.kind === "project").length;
   const partCount = shown.length - projectCount;
+  // As its own row counts a system: without its test print.
+  const beside = rail.reduce((sum, { parts, system }) => sum + (system ? Math.max(0, parts - system.parts) : 0), 0);
   const systemCount = rail.filter((summary) => summary.system).length;
 
   // One tab stop for the whole list; the arrows walk it from there.
@@ -571,7 +573,7 @@ export default function Library({
             <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
               Everything
             </span>
-            <span className="text-caption shrink-0 text-muted">{loading ? null : activeAll.length}</span>
+            <span className="text-caption shrink-0 text-muted">{loading ? null : activeAll.length - beside}</span>
           </button>
           {archivedAll.length > 0 || showArchived ? (
             <button

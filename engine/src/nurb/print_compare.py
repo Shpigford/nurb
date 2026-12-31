@@ -46,6 +46,9 @@ def remember(conn, part_id, record, data):
                      (record["id"], part_id, record["revision_id"], inputs, json.dumps(metadata), data))
         conn.execute("DELETE FROM print_exports WHERE rowid IN (SELECT rowid FROM print_exports "
                      "WHERE part_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 10)", (part_id,))
+    if metadata.get("room_steps"):
+        # From now on the page asks which of its numbers fits.
+        db.changed("part", part_id, part["project_id"])
 
 
 def downloads(conn, part):

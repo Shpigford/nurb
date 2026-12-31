@@ -497,6 +497,9 @@ const bySequence = (a: Message, b: Message) => (a.sequence_number ?? 0) - (b.seq
 /** A finished block has its row's id before the row is here, so nothing about it changes when it lands. */
 const liveId = (item: Item, index: number) => (item.kind === "agent" && item.row) || `live-${index}`;
 
+/** What a system of one's own can be, for somebody who never heard of it: pieces that stack, that hold on to a thing they have, that lock side by side. */
+const OWN_SYSTEMS = ["Boxes that stack, for my workshop", "My own hooks for a panel I have", "Tiles for my desk that lock together"];
+
 function Chat({
   projectId,
   path,
@@ -766,7 +769,7 @@ function Chat({
   const steps = useNextSteps();
   // A part's chat has the library's ideas, for the tools they have. What is printing is the library's to answer.
   const [owned] = useOwned();
-  const tries = ideas?.tries ?? (owned === undefined ? [] : libraryIdeas({ have: knownOf(owned), saved: true, printers: 0, connected: false }).tries);
+  const tries = begins ? OWN_SYSTEMS : ideas?.tries ?? (owned === undefined ? [] : libraryIdeas({ have: knownOf(owned), saved: true, printers: 0, connected: false }).tries);
   const [, redraw] = useState(0);
   const lastSaid = [...ordered].reverse().find((m) => m.content && m.role !== "event") ?? null;
   const offering =
@@ -1754,7 +1757,7 @@ function Chat({
                     : choosing || held?.card
                       ? "Or say what you have in mind"
                     : begins && !said
-                      ? "Boxes that stack, for my workshop"
+                      ? "Say what it’s for"
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
@@ -1847,7 +1850,7 @@ function Chat({
             onClose={() => setPiecesClosed(true)}
           />
         )}
-        {!said && !busy && !restoring && !wholeProject && !begins && !signedOut && pieces.length === 0 && (library || steps.length === 0) && tries.length > 0 && (
+        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && tries.length > 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className={library ? "text-[13px] leading-[18px] text-ink-soft" : "text-caption text-faint"}>Try one</p>
             {tries.map((line) => (
