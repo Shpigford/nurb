@@ -87,6 +87,8 @@ export interface Stands {
     turn: number[];
     /** What it holds covers it, so that is see-through. */
     clear: boolean;
+    /** The side its pictures are taken from: a wall mount is seen from the front. */
+    from?: number[];
     /** A bit of wall behind it, or of a desk under it. */
     patch?: {
         on: "wall" | "desk";
@@ -97,6 +99,8 @@ export interface Stands {
     };
 }
 export declare const turnOf: ({ turn: t }: Stands) => Quaternion;
+/** The side a view looks from, when that is the usual one, gone round to the side the engine takes its pictures from. */
+export declare const lookingFrom: (usual: Vector3, stands: Stands | null) => Vector3;
 /** Draws the group the way it is used: its wall or desk, and what covers it see-through. */
 export declare function standUp(group: Group, { clear, patch }: Stands): void;
 /** The part of the box a picture keeps to: the made thing, and only so much of what is larger around it. */

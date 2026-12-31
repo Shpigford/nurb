@@ -33,7 +33,7 @@ import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from ".
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
-import { words } from "../format"
+import { partWords } from "../partNames"
 import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
@@ -47,6 +47,7 @@ import {
   SEATED,
   visibleFrom,
   aroundMade,
+  lookingFrom,
   standUp,
   turnOf,
   type Stands,
@@ -814,8 +815,8 @@ function frameWhole(h: Holder): void {
 /** All of it, from the side it is best seen from. */
 function frameHome(h: Holder): void {
   if (!h.controls) return
-  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, SEATED))
-  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, ISO) : undefined)
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, lookingFrom(SEATED, h.stands)))
+  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, lookingFrom(ISO, h.stands)) : undefined)
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
@@ -2556,7 +2557,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = words(part) + note
+      tag.textContent = partWords(part) + note
       // Near the right or bottom edge it stops short of it, so the name is never cut off.
       const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
       const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)

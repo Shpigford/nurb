@@ -1,13 +1,8 @@
+import { partWords } from "@nurb/ui";
 import type { LibraryPart, ProjectSummary } from "@nurb/workbench/api";
 
 // The part is the unit and the project is a folder. A project the person never
 // named is invisible: it holds one part, and the library shows the part alone.
-
-/** rail_bracket is Rail bracket wherever a part is spoken of: on a card, in the activity pod. */
-export function titleCase(name: string): string {
-  const spoken = name.replace(/_/g, " ");
-  return spoken.charAt(0).toUpperCase() + spoken.slice(1);
-}
 
 /** The rail's Projects section: the folders, alphabetized by name. */
 export function folders(projects: ProjectSummary[]): ProjectSummary[] {
@@ -57,7 +52,7 @@ type Sortable = {
   source?: string | null;
   build?: { finished_at: string | null } | null;
 };
-const cardName = (part: Sortable) => part.title ?? titleCase(part.name);
+const cardName = (part: Sortable) => part.title ?? partWords(part.name);
 const builtAt = (part: Sortable) => part.build?.finished_at ?? "";
 
 /** Described and not written yet: the engine makes the row on the first prompt. */
