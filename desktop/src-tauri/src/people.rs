@@ -866,7 +866,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go" | "system-videos") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?

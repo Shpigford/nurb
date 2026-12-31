@@ -87,7 +87,7 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
  * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, one after the other, and nothing leaves
  * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
  */
-export default function PublishSystem({ projectId, state, by, face, publication, thumb, onAsk, onAgent, onLeave }: {
+export default function PublishSystem({ projectId, state, by, face, publication, thumb, onVideos, onAsk, onAgent, onLeave }: {
   projectId: string
   /** Changes with every build in the project: then what changed is made ready anew. */
   state: string
@@ -96,6 +96,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   publication: SystemPublication | null
   /** A part's picture as the library has it. */
   thumb: (id: string) => string | null
+  /** Makes the videos anew that these parts would lose, and says which one it is at. */
+  onVideos?: (parts: string[], say: (doing: string) => void) => Promise<void>
   onAsk: (about: SystemAsk) => Promise<void>
   onAgent?: (text: string) => void
   onLeave: () => void
@@ -107,6 +109,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const [stuck, setStuck] = useState<{ says: string; ask?: string } | null>(null)
   const [trouble, setTrouble] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
+  const [filming, setFilming] = useState<string | null>(null)
   const [wide, setWide] = useState(false)
   const [looking, setLooking] = useState(false)
   const [again, setAgain] = useState(0)
@@ -215,11 +218,14 @@ export default function PublishSystem({ projectId, state, by, face, publication,
       if (waits.current === null) waits.current = { words, timer: 0 }
       await flush()
       const parts = along.map((part) => part.id)
+      await onVideos?.(parts, setFilming)
+      setFilming(null)
       await onAsk({ parts, whole, stamp: await packSystem(projectId, parts, whole) })
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
     } finally {
+      setFilming(null)
       setAsking(false)
     }
   }
@@ -317,7 +323,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
         <footer className="flex shrink-0 flex-col gap-2.5 border-t border-line p-4">
           <Button variant="accent" className={clsx("h-11! text-[14px]! tabular-nums", (making || asking) && "text-ink!")} disabled={making || asking || !!stuck || nothing} onClick={() => void press()}>
             {(making && !stuck) || asking ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}
-            <span className="min-w-0 truncate">{asking ? "One moment…" : making && !stuck ? `Getting it ready${needs.length ? `, ${made} of ${needs.length}` : ""}` : label}</span>
+            <span className="min-w-0 truncate">{filming ?? (asking ? "One moment…" : null) ?? ( making && !stuck ? `Getting it ready${needs.length ? `, ${made} of ${needs.length}` : ""}` : label)}</span>
           </Button>
           {stuck ? (
             <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-pretty text-ink">

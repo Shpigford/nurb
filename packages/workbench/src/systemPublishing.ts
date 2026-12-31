@@ -86,6 +86,9 @@ export const fetchSystemDraft = (project: string) => said<SystemDraft>(fetch(at(
 export const keepSystemWords = (project: string, words: SystemWords) => send<{ found: Exposed[] }>(at(project, "/words"), words, "PUT").then((kept) => kept.found)
 export const makeReady = (project: string, part: string) => send<ReadyPart>(at(project, "/ready"), { part })
 export const packSystem = (project: string, parts: string[], whole: boolean) => send<{ stamp: string }>(at(project, "/pack"), { parts, whole }).then((packed) => packed.stamp)
+export async function keepSystemVideo(project: string, part: string, dark: boolean, title: string, video: Blob): Promise<void> {
+  await said(fetch(`${at(project, `/videos/${encodeURIComponent(part)}/film${dark ? "-dark" : ""}.mp4`)}?title=${encodeURIComponent(title)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: video }))
+}
 export const systemPicture = (project: string, parts: string[]) => at(project, `/whole.png?parts=${parts.join(",")}`)
 export const systemPhoto = (project: string, name: string) => at(project, `/photos/${name}.jpg`)
 export const addSystemPhoto = (project: string, photo: Blob) => said<{ name: string }>(fetch(at(project, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })).then((kept) => kept.name)

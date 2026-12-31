@@ -34,6 +34,22 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop
   signal.addEventListener("abort", () => (clearTimeout(timer), stop(signal.reason as Error)), { once: true })
 })
 
+/** Both of them, one after the other. `drawn` hears how far all of it is, from 0 to 1, and after how many seconds. */
+async function both(film: Film, title: string, signal: AbortSignal, drawn: (all: number, spent: number) => void): Promise<Blob[]> {
+  const videos: Blob[] = []
+  const began = performance.now()
+  for (const dark of [false, true]) videos.push(await makeVideo(...film, { shape: "square", title, made: false, size: 720, most: MOST, dark, signal, progress: (done) => drawn((videos.length + done) / 2, (performance.now() - began) / 1000) }))
+  return videos
+}
+
+/** Those of a design as it is now, light and dark, for one that has some on its page already. Null when it has nothing to show, or this computer can't make them. */
+export async function videosOf(partId: string, title: string, signal: AbortSignal, drawn: (all: number) => void): Promise<Blob[] | null> {
+  const plan = await fetchSteps(partId, {}, signal)
+  if (!plan.moves || !plan.shapes || !(await canMakeVideo())) return null
+  const film = await filmFor(plan, plan.steps, signal)
+  return film && both(film, title, signal, drawn)
+}
+
 /** Makes them while somebody types, and hands them to the engine, which sends them with the rest. Publishing never waits for this. `kept` is the name in the ones that the engine still has. */
 export function usePageVideo({ partId, run, title, on, kept }: { partId: string; run: string | null; title: string; on: boolean; kept: string | null }): PageVideo {
   const [video, setVideo] = useState<PageVideo>({ state: "none" })
@@ -68,19 +84,12 @@ export function usePageVideo({ partId, run, title, on, kept }: { partId: string;
         film.current = { run, film: found }
       } else setVideo({ state: "making", done: 0 })
       await pause(TYPED, signal)
-      const videos: Blob[] = []
-      const began = performance.now()
-      for (const dark of [false, true]) {
-        let last = -1
-        const progress = (done: number) => {
-          const all = (videos.length + done) / 2
-          const spent = (performance.now() - began) / 1000
-          if (!patient && spent > SURE && spent / all - spent > LONG) throw new Slow(spent / all)
-          const now = Math.floor(all * 100)
-          if (now !== last) setVideo({ state: "making", done: (last = now) / 100 })
-        }
-        videos.push(await makeVideo(...film.current!.film, { shape: "square", title, made: false, size: 720, most: MOST, dark, signal, progress }))
-      }
+      let last = -1
+      const videos = await both(film.current!.film, title, signal, (all, spent) => {
+        if (!patient && spent > SURE && spent / all - spent > LONG) throw new Slow(spent / all)
+        const now = Math.floor(all * 100)
+        if (now !== last) setVideo({ state: "making", done: (last = now) / 100 })
+      })
       await Promise.all(videos.map((one, n) => keepPublishVideo(partId, run, n === 1, title, one, signal)))
       signal.throwIfAborted()
       has.current = title
