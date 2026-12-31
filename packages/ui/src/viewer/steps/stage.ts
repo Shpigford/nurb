@@ -2,6 +2,7 @@ import { Box3, BufferGeometry, MathUtils, Mesh, Matrix4, PerspectiveCamera, Quat
 import { Studio } from "../light"
 import { leaveRenderer, takeRenderer } from "../renderer"
 import { gradeFor, GRADES, WELL, type Grade } from "./grade"
+import { pace } from "../video/pace"
 import type { Before, Step, Stood, Thing } from "./thing"
 import { inOut, span, vec, type Look, type PictureEye } from "./way"
 
@@ -48,7 +49,9 @@ const CROSSES = 0.3
 const LEAVES = 0.45
 const COLORS = 2.2
 const SLOW = 0.5
-const [OPENS, CLOSES, MOST] = [1.1, 4.2, 39]
+const [OPENS, CLOSES, MOST, LONGEST] = [1.1, 4.2, 39, 60]
+/** What a step needs at least on average, in seconds, for somebody to follow it. */
+const EACH = 1.3
 /** So many times as fast as by hand, somebody can't follow it any more. */
 const HURRIED = 1.6
 const HOME: Look["toward"] = [0.589, -0.631, 0.505]
@@ -97,20 +100,21 @@ function between(a: Eye, b: Eye, w: number, most = 0): Eye {
   }
 }
 
-/** When each step of the film begins. It takes no longer than somebody watches. */
+/** When each step of the film begins, and how fast it goes. A film takes no longer than somebody watches: 39 seconds, and up to a minute only where
+ * there are so many steps that each would be a flash. Long steps hurry more than short ones, by the rule that a saved video has too. */
 export function filmOf(thing: Thing) {
-  const timed = () => thing.film.map((step) => thing.timeline(step, true).seconds)
-  const quick = (lines: number[]) => lines.reduce((all, one) => all + one, 0) / (MOST - OPENS - CLOSES)
-  if (quick(timed()) > HURRIED) thing.shorten()
-  const lines = timed()
-  const rate = Math.max(1.15, quick(lines))
+  const natural = () => thing.film.map((step) => thing.timeline(step, true).seconds)
+  const room = clamp(thing.film.length * EACH, MOST - OPENS - CLOSES, LONGEST - OPENS - CLOSES)
+  if (natural().reduce((all, one) => all + one, 0) / room > HURRIED) thing.shorten()
+  const lines = natural()
+  const lasts = pace(lines, room)
   let at = OPENS
-  const marks = lines.map((seconds) => {
+  const marks = lasts.map((seconds) => {
     const from = at
-    at += seconds / rate
+    at += seconds
     return from
   })
-  return { rate, marks, end: at, seconds: at + CLOSES }
+  return { rates: lines.map((seconds, n) => seconds / lasts[n]), marks, end: at, seconds: at + CLOSES }
 }
 export type Film = ReturnType<typeof filmOf>
 
@@ -529,7 +533,7 @@ export class StepStage {
     const known = (step: Step) => ({ all: new Set(thing.after(step)), fresh: new Set(step.parts.flatMap(({ part }) => part.objects)), wires: step.wires.after })
     const whole: Before = { all: new Set(thing.end), fresh: new Set(), wires: thing.told.laid ?? [], own: true }
     if (state.mode === "film") {
-      const { marks, rate, end } = this.film
+      const { marks, rates, end } = this.film
       const n = this.beatAt(this.at)
       const steps = thing.film
       const yaw = (eye: Eye, by: number) => ({ ...eye, dir: eye.dir.clone().applyAxisAngle(new Vector3(0, 0, 1), by) })
@@ -540,7 +544,7 @@ export class StepStage {
         if (n < 0) return yaw(this.whole(), (1 - this.at / OPENS) * -0.25)
         return yaw(between(this.lastOf(steps[n - 1]), this.whole(), inOut(span(t, 0, 1.1))), -0.35 * (1 - Math.cos(Math.min(t / CLOSES, 1) * Math.PI)))
       }
-      const t = (this.at - marks[n]) * rate
+      const t = (this.at - marks[n]) * rates[n]
       if (pose) thing.pose(steps[n], t, true, 0, n ? known(steps[n - 1]) : whole)
       this.there = known(steps[n])
       return this.through(steps[n], t, true, n ? this.lastOf(steps[n - 1]) : this.whole())
