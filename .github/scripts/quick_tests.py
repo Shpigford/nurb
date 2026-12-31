@@ -15,6 +15,8 @@ for name in map(pathlib.PurePosixPath, files):
         picked.update({"test_can_do.py", "test_guide.py"})
     elif name.parent.as_posix() == "engine/tests" and name.name.startswith("test_"):
         picked.add(name.name)
+    elif name.as_posix() == "ios/bin/e2e":
+        picked.add("test_phone_checks.py")
     elif name.name == "tools.json":
         picked.update({"test_toolschema.py", "test_contract.py", "test_can_do.py", "test_tool_boundaries.py"})
     elif name.is_relative_to("engine/src/nurb") and name.suffix == ".py" and name.stem != "__init__":

@@ -9,6 +9,7 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/workflows/engine.yml"
   workflow_dispatch:
   pull_request:
@@ -19,6 +20,7 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/**"
 
 # Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
