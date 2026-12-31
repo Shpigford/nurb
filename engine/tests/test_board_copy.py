@@ -396,10 +396,11 @@ def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
 
 
 def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
-    board = Board(fill(tmp_path / "d", code="old"), dog=5, dog_goes=True)
+    board = Board(fill(tmp_path / "d", code="old"), dog=20, dog_goes=True)
+    # This takes 1 second on a Mac and up to 5 on GitHub's Windows. Waiting for the watchdog takes 30 more.
     before = board_copy.time.monotonic()
     go(board, tmp_path)
-    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 4 and board.ran[-1] == ONE
+    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 12 and board.ran[-1] == ONE
 
 
 def test_a_pico_w_takes_a_design_for_a_pico(tmp_path):
