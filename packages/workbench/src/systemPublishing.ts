@@ -40,6 +40,8 @@ export interface SystemDraft {
   nc?: boolean
   /** What they buy first. */
   buy: string | null
+  /** A small picture of it, when nurb can draw it. */
+  buy_picture?: string | null
 }
 /** One part, once its files are made. */
 export interface ReadyPart {
