@@ -136,8 +136,8 @@ export class Way {
     return { off, turn, give: MathUtils.lerp(a.give, b.give, u) }
   }
 
-  /** When it is where: each stretch eased by itself, and the last bit by what holds it. */
-  plan(whole: number): { legs: Leg[]; seconds: number } {
+  /** When it is where: each stretch eased by itself, and the last bit by what holds it. One that somebody has `known` for a while is turned in quicker. */
+  plan(whole: number, known = false): { legs: Leg[]; seconds: number } {
     const legs: Leg[] = []
     let t = 0
     const go = (from: number, to: number, seconds: number, ease: Leg["ease"] = inOut) => void legs.push({ t0: t, t1: (t += seconds), from, to, ease })
@@ -152,7 +152,7 @@ export class Way {
       else if (kind === "screw") {
         go(from, near, 0.4)
         t += 0.04
-        go(near, to, 1.3, even)
+        go(near, to, known ? 0.9 : 1.3, even)
       } else if (kind === "thread") {
         const on = Math.max(from, to - (threaded ?? 0))
         go(from, on, 0.7)
@@ -277,8 +277,9 @@ export const DRIVEN = ["screw", "heat"]
 
 /** The groups of a step as the eye goes to them. The engine gives each piece a look of its own, and for sixty alike ones it would never
  * stand still. In a `short` film of something big the eye sees the screws of a step on one side, and those on its other sides go in meanwhile.
- * It isn't turned over for screws alone there: they go in under the piece they hold. */
-function visits(step: { looks: Look[]; parts: { part: Part; way: Way }[] }, short: boolean): Visit[] {
+ * It isn't turned over for screws alone there: they go in under the piece they hold. Once somebody has `known` such screws from earlier
+ * steps, the eye stays with the piece for them too, as long as they come from a side that is seen. */
+function visits(step: { looks: Look[]; parts: { part: Part; way: Way }[] }, short: boolean, known: boolean): Visit[] {
   const groups = step.looks.flatMap((look, n): Visit[] => {
     const items = step.parts.filter(({ part }) => part.group === n).map((one) => ({ ...one, box: look.box }))
     return items.length ? [{ look, items }] : []
@@ -303,8 +304,9 @@ function visits(step: { looks: Look[]; parts: { part: Part; way: Way }[] }, shor
   if (!short) return out
   const driven = out.filter(({ items }) => items.every(({ part }) => DRIVEN.includes(part.kind)))
   const before = out[out.indexOf(driven[0]) - 1]
-  if (!driven.length || (driven.length < 2 && (!before || before.look.over === driven[0].look.over))) return out
-  const seen = driven.filter((one) => !before || one.look.over === before.look.over).sort((a, b) => b.items.length - a.items.length)[0]
+  const stays = known && !!before && out.slice(out.indexOf(before) + 1).every((one) => driven.includes(one) && one.look.over === before.look.over && toward(one).dot(toward(before)) > 0)
+  if (!driven.length || (!stays && driven.length < 2 && (!before || before.look.over === driven[0].look.over))) return out
+  const seen = !stays && driven.filter((one) => !before || one.look.over === before.look.over).sort((a, b) => b.items.length - a.items.length)[0]
   if (!seen) return out.flatMap((one) => (one === before ? [{ look: one.look, items: [...one.items, ...driven.flatMap(({ items }) => items.map((item) => ({ ...item, later: true })))] }] : driven.includes(one) ? [] : [one]))
   return out.flatMap((one) => (one === seen ? [{ look: one.look, items: [...one.items, ...driven.filter((other) => other !== seen).flatMap(({ items }) => items)] }] : driven.includes(one) ? [] : [one]))
 }
@@ -313,11 +315,14 @@ function visits(step: { looks: Look[]; parts: { part: Part; way: Way }[] }, shor
 export const STAYS = 0.7
 export const QUIET = 0.3
 
+/** Screws that go the same way side by side never meet, wherever each of them is. */
+const abreast = (a: { part: Part; way: Way }, b: { part: Part; way: Way }) => DRIVEN.includes(a.part.kind) && DRIVEN.includes(b.part.kind) && a.way.axis.dot(b.way.axis) > 0.999
+
 /** When everything of one step happens. In the film the waits are cut and screws go in nearly together. */
-export function timelineOf(step: { looks: Look[]; parts: { part: Part; way: Way }[]; first: boolean }, whole: number, before: Look | null, film: boolean, short = false): Timeline {
+export function timelineOf(step: { looks: Look[]; parts: { part: Part; way: Way }[]; first: boolean }, whole: number, before: Look | null, film: boolean, short = false, known = false): Timeline {
   let t = 0
   const phases: Phase[] = []
-  visits(step, short).forEach(({ look, items: group }, n) => {
+  visits(step, short, known).forEach(({ look, items: group }, n) => {
     const from = t
     const travel = travelOf(before, look)
     before = look
@@ -327,13 +332,13 @@ export function timelineOf(step: { looks: Look[]; parts: { part: Part; way: Way 
     const several = new Set(group.filter(({ later }) => !later).map(({ part }) => part.group)).size > 1
     const alike = several || (group.length > 1 && ["screw", "heat", "press"].includes(group[0].part.kind) && !(step.first && n === 0))
     const gap = !alike ? 0 : film ? 0.04 : Math.min(0.45, 2.7 / group.length)
-    const set: { box: Look["box"]; group: number; end: number }[] = []
+    const set: { box: Look["box"]; part: Part; way: Way; end: number }[] = []
     let sits = 0
     const items = group.map(({ part, way, box, later }, k) => {
-      const { legs, seconds } = way.plan(whole)
+      const { legs, seconds } = way.plan(whole, short && known)
       // Only a group was tried together. One that could meet an earlier one waits until that sits.
-      const start = Math.max(at + k * (later ? 0.04 : gap), later ? sits + 0.1 : 0, ...set.filter((one) => one.group !== part.group && !apart(one.box, box)).map(({ end }) => end))
-      set.push({ box, group: part.group, end: start + seconds })
+      const start = Math.max(at + k * (later ? 0.04 : gap), later ? sits + 0.1 : 0, ...set.filter((one) => one.part.group !== part.group && !apart(one.box, box) && !(short && abreast(one, { part, way }))).map(({ end }) => end))
+      set.push({ box, part, way, end: start + seconds })
       if (!later) sits = Math.max(sits, start + seconds)
       // Where nothing stands yet it comes sooner, or the page would be empty for a moment.
       return { part, way, legs, shown: Math.max(from + travel * (step.first && n === 0 ? 0.4 : 0.7) + k * Math.min(gap, 0.06), several || later ? start - 0.4 : 0), start, end: start + seconds }

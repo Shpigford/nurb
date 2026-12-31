@@ -178,6 +178,6 @@
 {"about": "A video that says when it was made", "of": "bench", "bytes": {"film.mp4": [52, "e75b345f"]}, "code": "film"},
 {"about": "A video whose encoder left a note between the pictures", "of": "bench", "bytes": {"film.mp4": [-1, "00000002"]}, "code": "film"},
 {"about": "A dark video without the light one", "of": "bench", "without": "film.mp4", "code": "missing"},
-{"about": "A video of more than 5 MB", "of": "bench", "set": {"files[14].bytes": 5242881}, "code": "big"},
+{"about": "A video of more than 15 MB", "of": "bench", "set": {"files[14].bytes": 15728641}, "code": "big"},
 {"about": "A video under another name", "of": "bench", "set": {"files[14].path": "film-2.mp4"}, "code": "path"}
 ]

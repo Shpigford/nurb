@@ -40,6 +40,21 @@ it("doesn't turn the thing over for screws alone in a short film, and they go in
   for (const one of screws) expect(one.start).toBeGreaterThan(side.end)
 })
 
+it("lets screws go in with their piece once somebody knows them, all at once where they go the same way", () => {
+  const parts = [{ ...screw(0, "side"), kind: "set" }, screw(1), screw(2, "longer")]
+  const at = (toward: Look["toward"]): Look => ({ ...look(0), toward })
+  const lasts = (looks: Look[], known: boolean) => timelineOf({ looks, parts: parts.map((part) => ({ part, way: new Way(part, 5) })), first: false }, 100, null, true, true, known)
+  const near = [look(0), at([0.6, 0.6, 0.5]), at([0.6, 0.6, 0.5])]
+  expect(lasts(near, false).phases).toHaveLength(2)
+  const known = lasts(near, true)
+  expect(known.phases).toHaveLength(1)
+  const [side, one, other] = known.phases[0].items
+  expect(one.start).toBeGreaterThan(side.end)
+  expect(other.start).toBeLessThan(one.end)
+  // From the back nobody would see them, so the eye still goes there.
+  expect(lasts([look(0), at([-0.6, 0.6, 0.5]), at([-0.6, 0.6, 0.5])], true).phases).toHaveLength(2)
+})
+
 it("moves evenly between two poses, and a lid on a thread turns one round for each pitch", () => {
   const lid = new Way({ ...screw(0), kind: "thread", pitch: 4, threaded: 8 }, 5)
   expect(lid.pose(lid.long).turn.angleTo(lid.pose(lid.long - 4).turn)).toBeCloseTo(0, 5)

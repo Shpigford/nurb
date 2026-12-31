@@ -104,6 +104,11 @@ function calmOf(color: string | undefined): Color {
   return (h < 0.11 || h > 0.97) && s > 0.45 && l > 0.15 ? new Color(CALM) : own.lerp(new Color(CALM), 0.55)
 }
 
+/** So many steps with screws somebody sees from close by in a short film. */
+const SHOWN = 2
+/** The kinds of pieces that come in a step. "Shelf A" and "Shelf B" are one, and so are all screws. */
+const sorts = (step: Step): string[] => step.parts.map(({ part }) => (DRIVEN.includes(part.kind) ? "driven" : part.name.split(/[,(]/)[0].trim().replace(/ (?:[A-Z]{1,2}|\d+)$/, "")))
+
 /** The thing somebody puts together, out of the engine's numbers. A piece is made when a step first needs it. */
 export class Thing {
   root = new Group()
@@ -228,10 +233,16 @@ export class Thing {
         const n = all.indexOf(step)
         return n > 0 ? (all[n - 1].looks.at(-1) ?? null) : null
       }
-      const make = (all: Step[], film: boolean) => timelineOf(step, this.told.whole, looksBefore(all), film, film && this.short)
+      const make = (all: Step[], film: boolean) => timelineOf(step, this.told.whole, looksBefore(all), film, film && this.short, this.film.slice(0, this.film.indexOf(step)).filter((one) => sorts(one).includes("driven")).length >= SHOWN)
       this.lines.set(key, { slow: make(this.steps, false), brisk: make(this.film, true) })
     }
     return this.lines.get(key)![film ? "brisk" : "slow"]
+  }
+
+  /** Whether steps before it showed all of its kinds of pieces already. */
+  again(step: Step): boolean {
+    const seen = new Set(this.film.slice(0, this.film.indexOf(step)).flatMap(sorts))
+    return sorts(step).every((one) => seen.has(one))
   }
 
   /** For a video that somebody posts: orange for what moves is a help in the app, and there it's only a wrong color. So each piece has its own from the

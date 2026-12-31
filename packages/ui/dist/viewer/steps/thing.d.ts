@@ -68,6 +68,8 @@ export declare class Thing {
     whereabouts(step: Step): Look["box"];
     private around;
     timeline(step: Step, film: boolean): Timeline;
+    /** Whether steps before it showed all of its kinds of pieces already. */
+    again(step: Step): boolean;
     /** For a video that somebody posts: orange for what moves is a help in the app, and there it's only a wrong color. So each piece has its own from the
      * start, when the design has any. One in nurb's automatic colors stays as it is. Before anything is made. */
     wearOwn(): void;

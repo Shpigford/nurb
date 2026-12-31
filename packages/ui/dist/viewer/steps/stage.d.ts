@@ -36,8 +36,7 @@ interface Eye {
     scale: number;
     room: Room;
 }
-/** When each step of the film begins, and how fast it goes. A film takes no longer than somebody watches: 39 seconds, and up to a minute only where
- * there are so many steps that each would be a flash. Long steps hurry more than short ones, by the rule that a saved video has too. */
+/** When each step of the film begins, and how fast it goes. A video goes by the same. */
 export declare function filmOf(thing: Thing): {
     rates: number[];
     marks: number[];
