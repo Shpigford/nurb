@@ -76,7 +76,7 @@ TOOLS = [
             "edits": {"type": "array", "items": _EDIT, "description": "Or changes to the one that is there, in order."},
             "parts": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {
                 "name": {"type": "string"}, "source": {"type": "string", "description": "The part as a whole."}, "edits": {"type": "array", "items": _EDIT, "description": "Or changes to it, in order."}}},
-                "description": "Each part that comes along, taking the shape from the shared file and saying with fit_at where. A name that isn't there yet, with its source, is a new part of the same change: the bracket they hang on, or the test print."},
+                "description": "Each part that comes along, taking the shape from the shared file and saying with fit_at where. One that only gets a TITLE may come along too. A name that isn't there yet, with its source, is a new part of the same change: the bracket they hang on, or the test print."},
             "leave_different": {"type": "boolean", "description": "true saves the parts that keep their shape and leaves the others as they are. nurb tells the person which and why. Only after a look at why they differ."},
             "new_shape": {"type": "array", "items": {"type": "string"}, "description": "Names of parts that may change their shape, because the person said yes to exactly that: a foot so that they stack, a hook moved by 0.2 mm."},
         },
@@ -461,7 +461,8 @@ def make(conn, project_id, args, deadline):
             row = rows[name]
             was = kept[name] or _built(now, row, None, deadline)
             made = _built(root, row, None, deadline)
-            why = _verdict(name, was, made, name in may_change, name in sent)
+            named = name in sources and name not in new and sources[name] != row["source"] and _spoken(sources[name]) == _spoken(row["source"])
+            why = _verdict(name, was, made, name in may_change, name in sent, named)
             if why is None and _presets(now, root, row, made, deadline, name in may_change, owed) is not None:
                 why = {"why": "one of its saved sizes would come out different"}
             if why is None:
@@ -507,14 +508,21 @@ def _built(root, row, values, deadline):
     return made
 
 
-def _verdict(name, was, made, may_change, says):
+def _spoken(source):
+    """A design without its title and what it is for, which change nothing about its shape."""
+    tree = _tree(source)
+    tree.body = [node for node in tree.body if not (isinstance(node, ast.Assign) and any(isinstance(one, ast.Name) and one.id in ("TITLE", "IN_USE") for one in node.targets))]
+    return ast.dump(tree)
+
+
+def _verdict(name, was, made, may_change, says, only_named=False):
     """Why this part can't come along as it is, or None."""
     if made["glb_bytes"] is None:
         return {"why": f"it doesn't build with it: {(made['error'] or '').strip().splitlines()[-1][:300]}", "broke": True}
     had = {(one["rule"], one["message"]) for one in was["findings"] if one["severity"] == "fail"}
     if wrong := next((one for one in made["findings"] if one["severity"] == "fail" and (one["rule"], one["message"]) not in had and (may_change or one["rule"].startswith("fit_"))), None):
         return {"why": wrong["message"]}
-    if says and not made["stats"].get("fits") and not made["stats"].get("room_steps"):
+    if says and not only_named and not made["stats"].get("fits") and not made["stats"].get("room_steps"):
         return {"why": "it never says where it uses the fit. Call fit_at on the finished shape", "broke": True}
     if may_change or was["glb_bytes"] is None:
         return None
@@ -592,7 +600,7 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
         trials.unfinished(conn, owed, presets=True)
         chat = db.active_chat(conn, project_id)
         db.add_message(conn, project_id, "assistant", None, {
-            "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "new": list(made_now.values()), "parts": [rows[name]["id"] for name in sources],
+            "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "new": list(made_now.values()), "parts": [rows[name]["id"] for name in sources if good[name]["stats"].get("fits") or good[name]["stats"].get("room_steps")],
             "changed": [rows[name]["id"] for name in sources if name in changed and name not in made_now], "left": [{"id": rows[one["part"]]["id"], "says": _said(one)} for one in left],
         }, part=chat["part"] if chat else None)
     db.changed("project", project_id, project_id)
@@ -626,7 +634,7 @@ def line(conn, row, payload):
     """What the page says of it."""
     there = {one["id"]: one for one in db.parts_of(conn, row["project_id"])}
     return {
-        "type": KIND, "id": row["id"], "project_id": row["project_id"], "count": len(payload["parts"]) - len(payload.get("new", ())),
+        "type": KIND, "id": row["id"], "project_id": row["project_id"], "count": len(set(payload["parts"]) - set(payload.get("new", ()))),
         "new": [part_names.called(there[one]) for one in payload.get("new", ()) if one in there], "changed": len(payload["changed"]),
         "left": [{"id": one["id"], "name": part_names.called(there[one["id"]]), "says": one["says"]} for one in payload["left"] if one["id"] in there],
         "undone": bool(payload.get("undone")), "undo": not payload.get("undone") and _stands(conn, payload),

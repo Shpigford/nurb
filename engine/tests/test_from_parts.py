@@ -177,6 +177,24 @@ def test_an_undo_puts_the_test_print_away_and_stops_at_a_new_part(conn, five):
     assert "def slot" in now["system"]["source"] and not from_parts.is_one(conn, five)
 
 
+def test_a_new_part_and_a_title_belong_to_the_same_change(conn, five):
+    before = rows(conn, five)
+    sign = db.create_part(conn, five, "sign", "from nurb import *\n\n\n@part\ndef sign():\n    return Box(20, 20, 2)\n")
+    engine_run.run_build(conn, sign)
+    label = "from nurb import *\nfrom nurb.systems import fit_at\nfrom system import slot\n\n\n@part\ndef label():\n    return fit_at(Pos(0, 0, 4) * Box(30, 40, 8) - slot(), 'rail', 'takes', (0, 0, 0))\n"
+    parts = [*all_five()["parts"], {"name": "label", "source": label}, {"name": "sign", "edits": [{"old_string": "@part", "new_string": "TITLE = \"Rack sign\"\n\n\n@part"}]}]
+    assert "send its source" in call(conn, "make_system", five, **all_five(parts=[{"name": "label"}]))[1]
+    wrong, said = call(conn, "make_system", five, **all_five(parts=parts, leave_different=True))
+    assert not wrong and {"label", "sign"} <= set(said["parts"])
+    row = conn.execute("SELECT * FROM messages WHERE json_extract(payload, '$.type') = 'system_made'").fetchone()
+    line = from_parts.line(conn, row, json.loads(row["payload"]))
+    assert line["count"] == 3 and line["new"] == ["Label"]
+    assert rows(conn, five)["sign"]["title"] == "Rack sign"
+    follow.undo(conn, five, row["id"])
+    now = rows(conn, five)
+    assert now["label"]["archived"] and "TITLE" not in now["sign"]["source"] and all(now[name]["source"] == row["source"] for name, row in before.items())
+
+
 def test_a_card_and_its_saved_sizes_stay(conn, five):
     from nurb import checks
 

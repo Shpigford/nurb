@@ -377,7 +377,8 @@ export type MessagePayload = {
     type: "system_made";
     id: string;
     project_id: string;
-    count: number; /** How many got a new shape, after a yes. */
+    count: number; /** Parts that came with it, like a bracket or a test print. */
+    new?: string[]; /** How many got a new shape, after a yes. */
     changed: number; /** The ones that stayed as they are. */
     left: {
         id: string;
