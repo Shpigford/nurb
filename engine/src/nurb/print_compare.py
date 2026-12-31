@@ -8,7 +8,7 @@ import pathlib
 import re
 import tempfile
 
-from . import checks, db, fit_tests, machines, requirements
+from . import checks, db, fit_rooms, fit_tests, machines, requirements
 
 
 def printed(conn, project_id):
@@ -30,7 +30,7 @@ def snapshot(conn, part, fmt, values):
         name = None
     return dict(id=db.new_id(), format=fmt, revision_id=part["current_revision_id"],
                 overrides=values, machine=machine, printer_name=name or key,
-                inputs=requirements.input_digest(conn, part))
+                inputs=requirements.input_digest(conn, part), **fit_rooms.printed(conn, part))
 
 
 def remember(conn, part_id, record, data):

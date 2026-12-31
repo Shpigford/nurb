@@ -13,7 +13,7 @@ import shutil
 import threading
 import uuid
 
-from . import db, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, systems
+from . import db, fit_rooms, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -149,6 +149,11 @@ def go(conn, host, project_id):
         except FileNotFoundError:
             row |= {"state": "failed", "why": "Its files aren’t here any more. Publish it again."}
             _save(project_id, going)
+        # How the ones before it came out, so that somebody watching sees it move. Nothing depends on it.
+        if any(one["state"] == "checking" for one in going["rows"]):
+            with contextlib.suppress(packing.No, OSError):
+                _look(conn, going)
+                _save(project_id, going)
         return _told(going)
     finally:
         _going.release()
@@ -250,7 +255,7 @@ def questions(library):
             if not held or [[row.part, row.packed.mark] for row in held[2]] != that["marks"]:
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             parts = {row["id"]: row for row in db.parts_of(conn, project_id)}
-            designs = {row.part: requirements.input_digest(conn, parts[row.part]) for row in held[2] if row.part}
+            designs = {row.part: fit_rooms.as_designed(requirements.input_digest)(conn, parts[row.part]) for row in held[2] if row.part}
         with _going:
             _begin(project_id, {"host": that["host"], "system": that["system"], "designs": designs}, held[2])
         publish_desk._write(project_id, "words.json", {key: value for key, value in system_desk.draft(project_id).items() if key != "news"})

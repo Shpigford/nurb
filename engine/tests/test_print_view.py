@@ -236,6 +236,20 @@ def test_what_an_earlier_step_puts_in_is_listed_and_what_the_last_one_puts_on_is
     assert any("Get these before you start." in step["text"] for step in said["steps"])
 
 
+def test_the_plates_never_wait_for_the_order_of_assembly(tmp_path, monkeypatch):
+    """That and a second picture of the whole design doubled the first Print of a rack of 54 pieces. The serve works it out from the build it has."""
+    from nurb import builder, instructions
+
+    (tmp_path / "parts").mkdir()
+    for name, source in {"plate": PLATE, "cover": COVER, "keys": KEYS}.items():
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    for module, name in ((instructions, "assembly_plan"), (builder, "to_glb")):
+        monkeypatch.setattr(module, name, lambda *_, **__: pytest.fail("worked out in the worker"))
+    made = engine_run._print_in_process(tmp_path, "keys")
+    assert made["beside"] == [{"name": "Key switch", "count": 3}, {"name": "Hammer", "count": 1}]
+    assert engine_run.without_last(made["beside"], made["shown"], ["Hammer"]) == [{"name": "Key switch", "count": 3}]
+
+
 def test_the_hammer_on_a_hook_is_on_no_list(conn, client):
     part = make(conn, hook="""from nurb import *
 

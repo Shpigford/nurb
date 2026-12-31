@@ -134,7 +134,7 @@ export function systemStanding(at: SystemPublication | null): SystemStanding {
 /** The button in the header. */
 export function buttonSaid(at: SystemPublication | null): string {
   switch (systemStanding(at)) {
-    case "going": return !at!.going!.left ? "Being checked…" : `Publishing, ${at!.going!.rows.length - at!.going!.left} of ${at!.going!.rows.length}`
+    case "going": return !at!.going!.left ? "Being checked…" : `Publishing, ${at!.going!.rows.filter((row) => row.state === "public").length} of ${at!.going!.rows.length}`
     case "stopped": return "Not everything went"
     case "new": return `Publish ${many(at!.new.length, "new part")}…`
     case "changed": return "Update the page…"

@@ -21,7 +21,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, db, engine_run, failures, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, systems, typed
+from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
@@ -221,6 +221,7 @@ def chosen(part, words):
 # --- packing ------------------------------------------------------------------
 
 
+@fit_rooms.as_designed
 def ready(conn, project_id, part_id):
     """One part made ready, which takes seconds: what of it would go along. Kept while the project is on the screen."""
     while not _gathering.acquire(blocking=False):  # a second page asking waits, and not with the library
@@ -294,6 +295,7 @@ def first_said(row, size):
     return {"name": project_files.titled(row), "say": f"Each one is {wide} mm." if wide else None}
 
 
+@fit_rooms.as_designed
 def core(conn, project_id, system, first, along):
     """The system itself, ready to be packed, and what its list says of it. `first` are the Parts somebody needs first, or, in a system
     without any, one of its parts, and `along` are the ids of the other parts that go too: what their code shares comes along here, so
@@ -370,6 +372,7 @@ def _versions(conn, project_id, system):
     return {name: fit["version"] for name, fit in system["fits"].items()} | fit_versions.now(conn, project_id)
 
 
+@fit_rooms.as_designed
 def stamp(conn, project_id, ids, words):
     """What stands for exactly this on the screen: these parts as they are made ready, and these words."""
     held = _ready.get(project_id, {})
@@ -413,6 +416,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True):
     return out
 
 
+@fit_rooms.as_designed
 def sent_digest(conn, project_id, system):
     """What the system itself is made of, to know whether it has to go again: what its parts share, and what comes first."""
     _, first = parts_of(conn, project_id, system)

@@ -228,12 +228,18 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
             raise Overtaken("The part changed during the check. Check the new size again.")
         return result
 
-    samples = []
+    samples, late = [], False
     try:
         for point in (values, *_neighbors(params, values, locked)):
             wrong = []
             shown = {} if samples else dict(made=made, on_shape=page.get("on_shape"))
-            result = build(point, source if not samples else None, wrong, **shown)
+            try:
+                result = build(point, source if not samples else None, wrong, **shown)
+            except TimedOut:
+                if not samples:
+                    raise
+                late = True  # the size that was asked has its answer, and only the ones near it are missing
+                break
             if result.pop("check_preview", False):
                 wrong = []
                 result = build(point, None, wrong)
@@ -255,7 +261,7 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
         first = samples[0]
         for sample in samples:
             if "rule" in sample:
-                sample["advice"] = _advice(params, sample["values"], samples[:-1] if variant else samples)
+                sample["advice"] = _advice(params, sample["values"], samples[:-1] if variant and not late else samples)
         if not explore:
             # Named presets can still be kept for repair when the part itself
             # cannot build. Never promote one of those to the defaults.
@@ -266,7 +272,8 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
             refusal = Refused(f"Not saved. {first['message']} {first['advice']}")
             refusal.message = first["message"]
             raise refusal
-        return {"revision_id": part["current_revision_id"], "samples": samples, "passed": "rule" not in first}
+        note = {"note": "Time ran out before every size near it was checked. What is here counts, and nothing is known about the others."} if late else {}
+        return {"revision_id": part["current_revision_id"], "samples": samples, "passed": "rule" not in first, **note}
     finally:
         if _active.get(key) is token:
             cancel(key)

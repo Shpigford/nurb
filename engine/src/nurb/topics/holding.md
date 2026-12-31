@@ -4,7 +4,7 @@ covers: what holds a board, a battery or a phone in its place: ready-made holder
 
 ## What holds it?
 
-**First hold it, then leave clearance where it's needed.** A pocket with 0.2 mm on each side is room, not a seat. For every bought thing, answer before you draw: what is in front of it, behind it, on both sides, below and above? Somebody will press its buttons, plug its cable in and pick the whole thing up.
+**First hold it, then leave clearance where it's needed.** A pocket with 0.2 mm on each side is room, not a seat. For every bought thing, answer before you draw: what is in front of it, behind it, on both sides, below and above? Somebody will press its buttons, plug its cable in and pick the whole thing up. The sizes of a product you can look up come from `ask_found`.
 
 **Held** is half a millimeter of play at most in every direction, and it can't tip: a tall board in a short slot has centimeters at its top. The side it goes in by gets closed. Free space is right where a plug, a button, a screen or a sensor needs it, and nowhere else.
 

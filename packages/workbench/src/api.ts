@@ -235,6 +235,8 @@ export interface Part {
   can_compare_print?: boolean
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** What the test print of a system asks. */
+  which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
 }
@@ -431,6 +433,8 @@ export interface Project {
   on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** The test print that nurb asked about last. The page goes there once. */
+  asks_fit?: { id: string; part: string }
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
@@ -605,6 +609,30 @@ export interface WhatItTakes {
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+/** One fit that a system's test print tries. Its numbers go on from the fit before. */
+export interface FitAsked {
+  fit: string
+  says: string
+  /** "gap": a higher number is looser. "catch": it holds harder. */
+  of: "gap" | "catch"
+  first: number
+  count: number
+  chosen: number | null
+  /** The file that was printed, or null while there is none for this printer and filament. */
+  export_id: string | null
+}
+
+/** An answer to a test print, as nurb kept it. */
+export interface FitKept { id: string; fit: string; outcome: "fits" | "tight" | "loose"; parts: number }
+
+export function answerFit(partId: string, said: { fit: string; said: number | "tight" | "loose"; export_id?: string }): Promise<FitKept> {
+  return post(partUrl(partId, "fit-room"), said)
+}
+
+export function undoFit(partId: string, id: string): Promise<{ undone: boolean }> {
+  return post(partUrl(partId, "fit-room"), { undo: id })
+}
+
 export interface WhatIsKnown {
   title: string
   under?: string
@@ -2694,6 +2722,8 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** Takes back a changed measurement or shared file, for every part that followed it. */
+export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */

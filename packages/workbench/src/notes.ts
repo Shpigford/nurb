@@ -87,8 +87,8 @@ export function tell(entries: Entry[], working: boolean): Told {
   return { notes, repeats }
 }
 
-/** Sizes nurb put up for the person to click. They stand under what it says about them. */
-export const isListed = (payload: Message["payload"]) => payload?.type === "sizes" || payload?.type === "saved_size"
+/** Cards nurb put up, whose words are only for whoever has no card. They stand under what it says about them. */
+export const isListed = (payload: Message["payload"]) => payload?.type === "sizes" || payload?.type === "saved_size" || payload?.type === "found"
 
 /** A stored row as an entry. */
 export function entryOf(message: Message): Entry {

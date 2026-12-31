@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_versions, private_line, publish_desk, published, system_desk, system_sending, systems
+from nurb import db, engine_run, fit_rooms, fit_versions, private_line, publish_desk, published, system_desk, system_sending, systems
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -275,3 +275,24 @@ def test_only_the_question_without_the_screen_offers_to_look_first(desk):
     system_desk.ready(desk.conn, desk.project, ids["tray"])
     stamp = system_desk.stamp(desk.conn, desk.project, [ids["tray"]], system_desk.draft(desk.project))
     assert acts(desk.look("publish-system", project=desk.project, parts=[ids["tray"]], whole=False, short=True, stamp=stamp)) == ["look", "yes"]
+
+
+def test_nobodys_own_fit_goes_along(desk, monkeypatch):
+    """What somebody found out on their printer is in none of the files, however their parts were built last."""
+    conn, ids = desk.conn, desk.ids()
+    files = lambda seen: {row.title: {path: published.fingerprint(data) for path, data in row.packed.files.items() if not path.endswith((".png", ".pdf"))} for row in system_desk._asked[desk.project][2]}  # noqa: E731
+    before = files(desk.ask_for("pen_cup"))
+    monkeypatch.setattr(fit_rooms, "_machine", lambda conn, project_id, part=None: ("bambu-a1", "pla", "0.4"))
+    with db.transaction(conn):
+        conn.execute("INSERT INTO rooms (id, project_id, fit, printer, material, nozzle, value, tries, outcome, created_at) VALUES ('r', ?, 'foot', 'bambu-a1', 'pla', '0.4', 0.4321, 0.4321, 'fits', ?)", (desk.project, db.now()))
+    _, mine = engine_run.run_build(conn, ids["pen_cup"])
+    assert mine["error"] is None and mine["stats"]["_rooms"]["foot"] == 0.4321
+    system_desk._ready.clear()
+    system_desk._asked.clear()
+    seen = desk.ask_for("pen_cup")
+    assert files(seen) == before
+    assert not any(b"4321" in data for row in system_desk._asked[desk.project][2] for path, data in row.packed.files.items() if path.endswith(".json"))
+    # And what is public is still the same design, so nobody is asked to send it again.
+    desk.press(seen)
+    desk.through()
+    assert not desk.state()["changed"] and not desk.state()["whole"]
