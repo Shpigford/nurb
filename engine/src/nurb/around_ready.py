@@ -128,7 +128,7 @@ def top():
         '''BASE = {
     "name": @name, "link": @link, "whole": "desk", "draws": "crate",
     "places": [{"what": "The rim", "says": "Something can hang anywhere along it", "gives": "rim", "steps": {"x": 0}}],
-    "facts": [{"what": "Rim", "size": "rim_thickness", "says": "What hangs there reaches over it"}, {"what": "Crate", "size": ["crate_width", "crate_depth", "crate_height"], "says": "Wide, deep and high, outside"}],
+    "facts": [{"what": "Thickness", "size": "rim_thickness", "says": "What hangs there reaches over it"}, {"what": "Crate", "size": ["crate_width", "crate_depth", "crate_height"], "says": "Wide, deep and high, outside"}],
 }
 THICK, WIDE, DEEP, HIGH = measured("rim_thickness"), measured("crate_width"), measured("crate_depth"), measured("crate_height")
 
