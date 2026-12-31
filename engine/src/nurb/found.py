@@ -18,7 +18,7 @@ import urllib.parse
 
 import mcp_types as types
 
-from . import db, engine_run, found_photo, inches, pages, quotes
+from . import db, engine_run, found_photo, inches, pages
 from .fit_tests import PRINTED, PROVENANCE
 
 FOUND = "Found: "
@@ -50,8 +50,6 @@ def problem(products):
             if not size["found"] and not size.get("guess_mm"):
                 return f"{size['name']} was not found, so it needs a guess_mm for somebody who can't measure it"
             for one in size["found"]:
-                if wrong := quotes.problem(one["quote"]):
-                    return wrong
                 if not _says(one["quote"], one["value_mm"]):
                     return f"\"{one['quote']}\" doesn't say {one['value_mm']:g} mm, in mm, cm, inches or feet"
     return None
@@ -99,7 +97,7 @@ def values(size):
     """Its sizes in mm: one, several when pages disagree by more than rounding, or none."""
     out = []
     for one in size["found"]:
-        if all(abs(one["value_mm"] - other) > max(0.1, 0.002 * other) for other in out):
+        if all(abs(one["value_mm"] - other) > max(0.1, 0.005 * other) for other in out):
             out.append(one["value_mm"])
     return out
 

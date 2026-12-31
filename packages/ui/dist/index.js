@@ -9229,6 +9229,7 @@ function qs() {
 }
 const Rk = {
   standard: "Published",
+  found: "Found",
   measured: "You measured",
   asked: "You told us",
   doctrine: "Rule of thumb"

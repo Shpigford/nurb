@@ -61,12 +61,13 @@ function Sizes({ product }: { product: FoundProduct }) {
   )
 }
 
-function Whole({ product }: { product: FoundProduct }) {
+/** `named` when its name stands over it already. */
+function Whole({ product, named = false }: { product: FoundProduct; named?: boolean }) {
   return (
     <>
       <Photo key={product.photo} product={product} />
       <div className="flex flex-col gap-px border-b border-line-soft px-3 pt-2.5 pb-2.5 text-[12px] leading-[17px] text-muted">
-        <p className="text-[14px] leading-5 font-semibold text-ink">{product.name}</p>
+        {named ? null : <p className="text-[14px] leading-5 font-semibold text-ink">{product.name}</p>}
         <p>{product.about}</p>
         <p className="text-ink-soft"><a className={link} href={product.link} target="_blank" rel="noreferrer">{product.photo ? `Photo from ${PAGE[product.from]}` : PAGE_ALONE[product.from]}</a></p>
       </div>
@@ -104,7 +105,7 @@ export function SettledFound({ ask }: { ask: FoundAsk }) {
         <Named product={product} />
         <Icon name="chevron-down" className={clsx("shrink-0 text-muted transition-transform motion-reduce:transition-none", open && "rotate-180")} />
       </button>
-      {open ? <div id={inside} className="border-t border-line-soft"><Whole product={product} /></div> : null}
+      {open ? <div id={inside} className="border-t border-line-soft"><Whole product={product} named /></div> : null}
     </div>
   )
 }

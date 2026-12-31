@@ -220,6 +220,38 @@ export interface SizeAsk {
     /** The answer went to the agent, with the others. */
     told: boolean;
 }
+/** A real product the agent looked up. */
+export interface FoundProduct {
+    name: string;
+    /** How to tell it from the others. */
+    about: string;
+    link: string;
+    from: "maker" | "shop" | "other";
+    /** Where the engine has it, or null when there is none. */
+    photo: string | null;
+    sizes: {
+        name: string;
+        label: string;
+        /** Several when pages disagree, none when nobody says. */
+        mm: number[];
+        /** Where it is from, or what is known since the yes. */
+        note: string;
+        link: string | null;
+        /** Somebody has to measure it. */
+        open: boolean;
+    }[];
+}
+/** The card that asks "Is this the one?", with the best match first. */
+export interface FoundAsk {
+    state: "open" | "yes" | "different" | "dropped";
+    picked: number;
+    products: FoundProduct[];
+}
+export type FoundAnswer = {
+    product: number;
+} | {
+    different: string;
+};
 /** What the agent asked once: which tools the person has besides a printer. */
 export interface ToolsAsk {
     state: "open" | "answered" | "skipped" | "dropped";
@@ -324,7 +356,10 @@ export type MessagePayload = {
 } | ({
     type: "tools";
     tool?: string;
-} & ToolsAsk) | {
+} & ToolsAsk) | ({
+    type: "found";
+    tool?: string;
+} & FoundAsk) | {
     type: "designs";
     designs: DesignOption[];
     part_name?: string | null;
