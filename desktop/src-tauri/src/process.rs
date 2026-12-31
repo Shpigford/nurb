@@ -128,7 +128,10 @@ pub fn outside_appimage() -> &'static [(String, Option<String>)] {
     static RESTORED: std::sync::OnceLock<Vec<(String, Option<String>)>> = std::sync::OnceLock::new();
     RESTORED.get_or_init(|| match std::env::var("APPDIR") {
         Ok(appdir) if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() => {
-            restored(&appdir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
+            let mut own = restored(&appdir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))));
+            // `linux::use_system_videos` gives the web view a list of plugins of its own, and no other program may write in it.
+            own.push(("GST_REGISTRY_1_0".into(), std::env::var("GST_REGISTRY_1_0").ok()));
+            own
         }
         _ => Vec::new(),
     })

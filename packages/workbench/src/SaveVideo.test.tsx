@@ -92,6 +92,7 @@ it("offers a smaller one where it takes long, and only there", async () => {
 
 it("says what to install where it can't work", () => {
   expect(whatHelps("X11; Linux x86_64", true)).toMatch(/gstreamer1\.0-plugins-bad/)
+  expect(whatHelps("X11; Linux x86_64", true, true)).toMatch(/AppImage.*\.deb/)
   expect(whatHelps("Windows NT 10.0", true)).toMatch(/WebView2/)
   expect(whatHelps("X11; Linux x86_64", false)).toMatch(/browser/)
 })

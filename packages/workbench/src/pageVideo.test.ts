@@ -17,7 +17,7 @@ vi.mock("@nurb/ui", () => ({
     return new Blob([title])
   },
 }))
-vi.mock("./SaveVideo", () => ({ whatHelps: () => "" }))
+vi.mock("./SaveVideo", () => ({ whyNoVideo: () => "" }))
 vi.mock("./savedVideo", () => ({ filmFor: async () => ["told", "numbers", []] }))
 vi.mock("./api", () => ({
   fetchSteps: async () => ({ moves: "/m", shapes: "/s", steps: [] }),
