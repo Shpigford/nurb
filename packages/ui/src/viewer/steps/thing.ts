@@ -26,6 +26,7 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { isDark } from "../../theme"
+import { turn } from "../turn"
 import { LIGHT, ORANGE, SLATE } from "../tints"
 import type { Grade } from "./grade"
 import { shapeOf, type Shape } from "./shape"
@@ -264,7 +265,7 @@ export class Thing {
     for (const i of objects) {
       if (this.made(i)) continue
       if (performance.now() - since > SLICE) {
-        await new Promise((done) => setTimeout(done))
+        await turn()
         if (this.gone || !still()) return false
         since = performance.now()
       }

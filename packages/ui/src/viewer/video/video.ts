@@ -2,6 +2,7 @@ import { GRADES } from "../steps/grade"
 import lockup from "../../../brand/nurb-lockup.svg?raw"
 import { isDark } from "../../theme"
 import { StepStage, type Room } from "../steps/stage"
+import { turn } from "../turn"
 import { Thing } from "../steps/thing"
 import { inOut, span, type Told } from "../steps/way"
 import { framed } from "./frame"
@@ -56,16 +57,6 @@ export async function canMakeVideo(): Promise<boolean> {
 }
 
 const timeOf = (n: number) => Math.round((n * 1e6) / RATE)
-
-/** Lets the page have a turn. A timer would wait a whole second in a window that nobody sees. */
-const turn = () => new Promise<void>((done) => {
-  const { port1, port2 } = new MessageChannel()
-  port1.onmessage = () => {
-    port1.close()
-    done()
-  }
-  port2.postMessage(0)
-})
 
 /** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
 export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, most, dark, signal, progress }: VideoWish) {
