@@ -6,6 +6,7 @@ import json
 import time
 
 import pytest
+from test_system_desk import worker  # noqa: F401  (a fixture)
 
 from nurb import db, engine_run, follow, from_parts, mcp_server, systems
 
@@ -72,7 +73,7 @@ def opened(monkeypatch):
 
 
 @pytest.fixture
-def conn(tmp_path, monkeypatch):
+def conn(tmp_path, monkeypatch, worker):  # noqa: F811
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     with contextlib.closing(db.connect()) as conn:
         yield conn
