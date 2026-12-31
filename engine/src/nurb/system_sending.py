@@ -245,6 +245,8 @@ def questions(library):
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             if theirs and not system_desk.still_theirs(json.loads(link["files"] or "{}"), system_desk._shared(conn, project_id)):
                 raise private_line.No(f"How things hold here isn’t the same any more as in {link['title']}, so these parts can’t go on its page.", "refused")
+            if theirs:
+                _as_it_is(link, system)
             if theirs and pressed:
                 _one_press(conn, link, project_id, wanted, about["shown"])
             who = _who()
@@ -346,6 +348,15 @@ def questions(library):
     return {"publish-system": (publish, said_yes), "take-down-system": (down, taken_down)}
 
 
+def _as_it_is(link, system):
+    """Refuses parts for a system that nobody can see any more, or that holds in another way by now."""
+    now = _theirs(link, system)
+    if now["gone"]:
+        raise private_line.No(f"{link['title']} isn’t public any more.", "gone")
+    if now["behind"]:
+        raise private_line.No(f"{link['title']} has changed how its parts hold. Check yours again first.", "behind")
+
+
 def _one_press(conn, link, project_id, ids, shown):
     """Refuses a yes without the page wherever somebody should see it first."""
     if packing._asked(private_line.ask, "GET", "/me").get("one_press") is not True:
@@ -411,6 +422,7 @@ def answers(library):
             one = next((one for one in system_desk.parts_of(conn, project_id, system, "other")[0] if one.row["id"] == part_id), None)
             if one is None or one.why or not one.fits:
                 raise private_line.No(one.why if one and one.why else "It doesn’t go on yet.", "fit")
+            _as_it_is(link, system)
             _one_press(conn, link, project_id, [part_id], about["shown"])
             who = _who()
             if (sent := of(project_id)).get("rows") and sent["who"] == who and any(row["state"] == "next" for row in sent["rows"]):
@@ -461,7 +473,7 @@ def answers(library):
                 its = {part: one for part, one in its.items() if part not in apart}
             # Parts by other people since they last looked at the page.
             others = ((known.get(told["id"]) or {}).get("system") or {}).get("new") or 0 if told else 0
-            up = bool(told and told.get("latest")) or not own and not theirs["gone"]
+            up = bool(told and told.get("latest")) or not own and not theirs["gone"] and not theirs["behind"]  # first with how it holds now
             listed = ((told or {}).get("list") or {}).get("system") or {}
             now = {name: version for one in (*parts, *first) for name, version in (one.fits or {}).items()}
             # A fit that no longer goes together with what is public: everything that uses it goes up together.

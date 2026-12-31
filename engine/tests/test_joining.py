@@ -206,7 +206,8 @@ def test_a_changed_fit_is_checked_again_and_goes_back_with_its_new_number(ben, m
     version = core["versions"][2] = {**version, "n": 2, "raw": raw, "read": published.read(raw)}
     core["public"] = 2
     now = ben.state()
-    assert now["theirs"]["behind"] == ["foot"]
+    assert now["theirs"]["behind"] == ["foot"] and not now["new"] and not now["changed"]
+    assert add(ben)["code"] == "behind"
     files = {one["path"]: core["have"][one["sha256"]] for one in version["read"].said["files"]}
     design = json.loads(files["design.json"])
     design["modules"][0]["source"] = new
