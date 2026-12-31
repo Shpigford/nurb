@@ -110,6 +110,8 @@ export declare class StepStage {
     hold(paused: boolean): void;
     /** One moment of the film for a video, without a clock. The eye takes in all that is there, and not only what moves. `draws` is false for whoever only measures. */
     still(at: number, room: Room, draws?: boolean): void;
+    /** How much of the canvas is seen, for whoever draws it elsewhere. */
+    get faint(): number;
     get canvas(): HTMLCanvasElement;
     /** How far all that is there goes in the picture, in CSS pixels, as the last moment had it. */
     reach(): Room;
