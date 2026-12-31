@@ -158,7 +158,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
       setDraft(got)
       setFound(got.found)
       // A build changes the parts and never what somebody is typing.
-      if (first.current) setWords({ ...(now ? { title: now.title, about: now.about ?? "", built: now.built ?? undefined, wishes: now.system?.wishes } : { title: got.title }), ...got.words, ...(now ? { license: now.license } : {}) })
+      if (first.current) setWords({ ...(now ? { title: now.title, about: now.about ?? "", built: now.built ?? undefined, wishes: now.system?.wishes } : { title: got.title, ...(got.nc ? { license: "CC-BY-NC-4.0" as const } : {}) }), ...got.words, ...(now ? { license: now.license } : {}) })
       first.current = false
     }, (e) => live && setStuck({ says: said(e) }))
     return () => { live = false }
@@ -319,7 +319,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
           )}
           {theirs ? null : <div data-open="wishes"><Wishes wishes={words.wishes ?? []} onChange={(wishes) => change({ wishes })} />{warning("wishes")}</div>}
           {update || theirs ? null : <Built built={words.built} onChange={change} />}
-          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={false} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
+          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={draft?.nc === true} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
         </div>
       </section>
 

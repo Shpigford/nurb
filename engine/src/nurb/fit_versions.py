@@ -90,6 +90,21 @@ def numbered(source, versions):
     return raw.decode()
 
 
+def replaced(source, said, name, text):
+    """The source with another value for `name` in this dictionary of it, or with one when it has none. Nothing else changes."""
+    raw, starts = source.encode(), [0]
+    for line in raw.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    held = next((value for key, value in zip(said.keys, said.values) if getattr(key, "value", None) == name), None)
+    if held is not None:
+        start, end = starts[held.lineno - 1] + held.col_offset, starts[held.end_lineno - 1] + held.end_col_offset
+    else:
+        last = said.values[-1]
+        start = end = starts[last.end_lineno - 1] + last.end_col_offset
+        text = f', "{name}": {text}'
+    return (raw[:start] + text.encode() + raw[end:]).decode()
+
+
 def kept(before, after):
     """Refuse a shared file whose agent wrote a version number. `before` is the file as it was, or None for a new one."""
     was = {name: fit["version"] for name, fit in _fits(before).items()}

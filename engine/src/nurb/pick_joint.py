@@ -17,7 +17,7 @@ import pathlib
 import re
 import time
 
-from . import around, db, engine_run, guide, materialize, systems
+from . import around, db, engine_run, guide, materialize, system_on, systems
 from .platform_support import portable_component
 
 TOOL = "offer_joints"
@@ -455,8 +455,9 @@ def _build(conn, project_id, source, pieces):
     with materialize.trial_folder(project_id) as folder:
         root = materialize.materialize(conn, project_id, into=folder)
         for name in systems.files_with({path.stem: path.read_text(encoding="utf-8") for path in root.glob("*.py")}):
-            (root / f"{name}.py").unlink()
-        (root / f"{FILE}.py").write_text(source, encoding="utf-8", newline="\n")
+            if not name.startswith("base_"):
+                (root / f"{name}.py").unlink()
+        (root / f"{FILE}.py").write_text(system_on.based(conn, project_id, source), encoding="utf-8", newline="\n")
         (root / "pieces.py").write_text(complete(pieces, [f"from {FILE} import *"]), encoding="utf-8", newline="\n")
         with engine_run._worker_for({"op": "joint", "scratch_root": str(root)}) as run:
             answer = run(SECONDS)
@@ -474,7 +475,7 @@ def pick(conn, project_id, name, save):
         there = [one["name"] for one in held.get("ways", ()) if one.get("pictures")]
         raise Refused(f"There is no way called {name} to pick. " + (f"There is {', '.join(there)}." if there else "None is drawn yet."))
     if held.get("picked") != way["name"]:
-        save(way["source"])
+        save(system_on.based(conn, project_id, way["source"]))
         _keep(conn, row, {**held, "picked": way["name"]})
     return way
 

@@ -5,9 +5,9 @@ remembers whose system it is (`system_desk.link`), so a part made there can go o
 
 import urllib.parse
 
-from . import db, others, pages, plain, private_line, published, share, system_desk, systems
+from . import db, others, pages, plain, private_line, published, share, system_desk, system_on, systems
 
-MAKE, ALL = "make", "all"
+MAKE, ALL, BASE = "make", "all", "base"
 MOST = 500
 
 
@@ -69,10 +69,11 @@ def _have(conn, host, id):
 
 
 def take(library, about, coming):
-    """A copy of a system in the library. `how` is "all", or "make" for only what a part of one's own needs. A part that can't be had
+    """A copy of a system in the library. `how` is "all", "make" for only what a part of one's own needs, or "base" for a system of one's own
+    that stands on it. A part that can't be had
     just now is left out and named, because the others are good without it."""
     host, id, how = about["host"], others._id(about.get("id")), about.get("how")
-    if not systems.OPEN or how not in (MAKE, ALL):
+    if not systems.OPEN or how not in (MAKE, ALL, BASE):
         raise private_line.No("This nurb can’t open systems yet.", "newer")
     if how == MAKE:
         with library() as conn:
@@ -103,12 +104,14 @@ def take(library, about, coming):
             here["parts"] += 1
         theirs = _origin(host, said, listed)
         # The words in the title are somebody else's, and a name for a project of one's own is made of them.
-        called = listed["title"] if how == ALL else f"My {listed['title']} parts"
+        called = {ALL: listed["title"], MAKE: f"My {listed['title']} parts", BASE: f"My system on {listed['title']}"}[how]
         at_once = plain.one_click(whole)
+        if how == BASE:
+            whole = system_on.under(whole, listed["title"])
         with library() as conn, db.transaction(conn):
             project_id, name = share.land(conn, whole, theirs, origins)
             db.promote_to_folder(conn, project_id, called[: db.NAME_LIMIT])
-            system_desk.link(conn, project_id, host, id, "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]})
+            system_desk.link(conn, project_id, host, id, "base" if how == BASE else "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]})
             if at_once:
                 db.open_behind_walls(conn, project_id)
                 pages.allow_project(conn, project_id)

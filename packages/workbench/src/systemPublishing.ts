@@ -35,6 +35,8 @@ export interface SystemDraft {
   parts: SystemPart[]
   /** What somebody needs first: what everything stands on, and the test print. */
   first: (SystemPart & { test: boolean; said: { name: string; say: string | null } })[]
+  /** It stands on a system that nobody may sell, so nobody may sell this either. */
+  nc?: boolean
   /** What they buy first. */
   buy: string | null
 }

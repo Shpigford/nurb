@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from . import db, others, private_line, published, system_desk, systems
+from . import db, others, private_line, published, system_on, systems
 
 KEPT = 600  # seconds that the list of systems counts as new
 PAGES = 10  # of a hundred systems, or of a hundred parts in one
@@ -236,7 +236,8 @@ def answers(library):
         if about.get("begins") is True and systems.OPEN:
             with library() as conn:
                 if db.get_project(conn, project_id) is not None and not conn.execute("SELECT 1 FROM messages WHERE project_id = ? LIMIT 1", (project_id,)).fetchone():
-                    db.add_message(conn, project_id, "event", BEGINS, {})  # the agent hears of it with their first message
+                    under = system_on.below(conn, project_id)
+                    db.add_message(conn, project_id, "event", f"This is for a system of your own that stands on {under['title']}." if under else BEGINS, {"scoped": True} if under else {})  # the agent hears of it with their first message
         for kind in ("no", "seen"):
             if ids := [one for one in about.get(kind) or () if isinstance(one, str) and published.ID.fullmatch(one)]:
                 _remember(project_id, kind, ids)

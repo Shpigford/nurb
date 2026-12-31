@@ -18,7 +18,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
 }) {
   const [seen, setSeen] = useState<OtherDetails | null>(null);
   const [error, setError] = useState("");
-  const [opening, setOpening] = useState<"all" | "make" | null>(null);
+  const [opening, setOpening] = useState<"all" | "make" | "base" | null>(null);
   const [left, setLeft] = useState<{ names: string[]; go: () => void } | null>(null);
   const [far, setFar] = useState("");
   // One with large meshes takes a while to get here.
@@ -43,14 +43,14 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   };
 
   const system = Boolean(seen?.system);
-  const open = async (how: "all" | "make" = "all") => {
+  const open = async (how: "all" | "make" | "base" = "all") => {
     if (!seen) return;
     setOpening(how);
     setError("");
     try {
       const made = await takeOther(seen.id, seen.version, system ? how : undefined);
       const go = async () => {
-        await onTaken(made.project_id, system ? null : made.part, how === "make" ? project.wish ?? HOLDER : undefined);
+        await onTaken(made.project_id, system ? null : made.part, how === "make" ? project.wish ?? HOLDER : how === "base" ? "" : undefined);
         onBack();
       };
       if (made.left?.length) setLeft({ names: made.left, go: () => void go() });
@@ -112,6 +112,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
               <div className="flex shrink-0 flex-col gap-2">
                 <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : "Open"}</Button>
                 {system ? <Button size="lg" className="h-[52px]! w-full" disabled={opening !== null} onClick={() => void open("make")}>{opening === "make" ? "One moment…" : "Make a part for it"}</Button> : null}
+                {system ? <button type="button" disabled={opening !== null} className={`${link} self-center text-[14px]! leading-5! text-ink!`} onClick={() => void open("base")}>{opening === "base" ? "One moment…" : "Start your own system on it"}</button> : null}
               </div>
             )
           )}

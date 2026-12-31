@@ -129,7 +129,7 @@ def bundle(conn, part, run, values):
         from . import fit_versions
 
         now = fit_versions.now(conn, part["project_id"])
-        modules = [m | {"source": fit_versions.numbered(m["source"], now)} for m in modules]
+        modules = [m | {"source": fit_versions.numbered(m["source"], now)} if not m["name"].startswith("base_") else m for m in modules]
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]

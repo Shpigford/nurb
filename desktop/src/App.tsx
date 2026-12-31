@@ -1608,7 +1608,7 @@ function App() {
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
           publishSystem={publishSystem}
-          instead={joining.stage(projectId, partName) ?? (begins && !joining.view(projectId!) ? <SystemsThere key={projectId} onMake={async (system) => {
+          instead={joining.stage(projectId, partName) ?? (begins && !project?.folder && !joining.view(projectId!) ? <SystemsThere key={projectId} onMake={async (system) => {
             const begun = projectId!;
             const { project_id } = await takeOther(system.id, 0, "make");
             await joined(project_id, begun);
@@ -1688,10 +1688,12 @@ function App() {
             onNewPart={() => void newPart()}
             onTaken={async (projectId, part, seed) => {
               await loadProjects();
-              if (seed) {
+              if (seed !== undefined) {
                 openPart(projectId, null);
                 setPartChatHidden(false);
-                setComposerSeed({ projectId, text: seed });
+                // Nothing to finish: a system of their own begins there.
+                if (seed) setComposerSeed({ projectId, text: seed });
+                else setSystemStart(projectId);
               } else openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}

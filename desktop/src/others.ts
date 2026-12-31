@@ -64,8 +64,8 @@ export const sayHowItWent = (id: string) => invoke<void>("people_ask", { kind: "
 export const follow = (id: string, on: boolean) => invoke<void>("people_follow", { id, on });
 export const onFollowed = (heard: (now: { name: string; on: boolean }) => void) => listen<{ name: string; on: boolean }>("followed", (event) => heard(event.payload));
 
-/** A copy in the library, which is the person's own. Of a system "all" has every part, and "make" only what a part of one's own for it needs. */
-export const takeOther = (id: string, version: number, how?: "all" | "make") => ask<{ project_id: string; part: string; /** What couldn't be had, by its title. */ left?: string[] }>("take", { id, version, how });
+/** A copy in the library, which is the person's own. Of a system "all" has every part, "make" only what a part of one's own for it needs, and "base" the same for a system of one's own that stands on it. */
+export const takeOther = (id: string, version: number, how?: "all" | "make" | "base") => ask<{ project_id: string; part: string; /** What couldn't be had, by its title. */ left?: string[] }>("take", { id, version, how });
 /** What stands in the chat's box then, for the person to finish. */
 export const HOLDER = "A holder for my ";
 export const otherPicture = (id: string, name: string) => absolute(`/api/others/${id}/${name}`);

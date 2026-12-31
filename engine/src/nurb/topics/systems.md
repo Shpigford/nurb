@@ -61,4 +61,6 @@ def top():
 
 A flat bottom on pegs hangs in the air while it prints. Let the part widen from each peg at 45 degrees until they meet.
 
+**A system that stands on another person's.** Then its shared file is here as `base_cobble.py`, and nobody edits it. The new system has a `system.py` of its own for what is new, and nurb writes its `base`. Their fits have a name in front, `cobble.foot`. The part that connects both stands on theirs with their own function, `from base_cobble import STEP, stand`, or with `fit_at(body, "cobble.foot", "gives", ...)`, and gives or takes the new fit on top.
+
 Change a fit in the shared file and all parts follow. A part of the project that has nothing to do with the system needs no `fit_at`.
