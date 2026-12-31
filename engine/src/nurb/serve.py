@@ -1325,6 +1325,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "created_at": part["created_at"],
@@ -1441,6 +1442,7 @@ def _card_entry(conn, project_id, part, grouping):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
