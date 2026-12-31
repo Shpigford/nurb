@@ -166,7 +166,11 @@ def go(conn, host, project_id):
         except private_line.No as why:
             if why.code in STOPS:
                 raise
-            row |= {"state": "page" if why.code == "show_page" else "failed", "why": str(why)}
+            if why.code == "show_page":  # it is still theirs to say yes to, once they have seen the page
+                going["rows"].remove(row)
+                _save(project_id, going)
+                return (_told(going) or {"rows": [], "left": 0, "checking": 0}) | {"page": [row["part"]]}
+            row |= {"state": "failed", "why": str(why)}
             _save(project_id, going)
         except sqlite3.IntegrityError:  # it was deleted in this very moment
             row |= {"state": "failed", "why": GONE}
@@ -436,7 +440,7 @@ def answers(library):
             changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]))] if up else []
             sent = publish_desk._read(project_id, "sent.json")
             whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
-        return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others}
+        return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others, "wrong": {one.row["id"]: {"why": one.why, "ask": one.ask} for one in parts if one.broken}}
 
     def on(about):
         with library() as conn:

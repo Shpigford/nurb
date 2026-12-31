@@ -8,6 +8,7 @@ import { useOwned } from "@nurb/workbench/useOwned";
 import OtherProjectPage from "./OtherProjectPage";
 import PlaceHeader from "./PlaceHeader";
 import Tile from "./Tile";
+import { asProject, partsBy, publicSystems, type PublicSystem } from "./joining";
 import { findOthers, otherPicture, whyNot, type OtherProject } from "./others";
 
 const MINE = "nurb.find.my-tools";
@@ -17,11 +18,13 @@ const FEW = 12;
 type Found = { projects: OtherProject[]; next: string | null };
 
 /** Other people's projects, newest first, and the page of each one before somebody opens it. */
-export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome, onNewPart, onTaken, onTools, onDesign, onPick }: {
+export default function Find({ hidden, me, follows, joins, look, onLooked, tabs, onHome, onNewPart, onTaken, onTools, onDesign, onPick }: {
   hidden: boolean;
   /** The person's own name on nurb.app, once they have one. */
   me: string | null;
   follows: string[] | null;
+  /** There are systems, here and on the site. */
+  joins: boolean;
   /** A project somebody chose in the library, to look at first. */
   look: OtherProject | null;
   onLooked: () => void;
@@ -109,6 +112,17 @@ export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome
     findOthers({ words: "", mine: false }).then(({ projects, next }) => { if (live) setAll(next || projects.length >= FEW ? null : projects); }, () => {});
     return () => { live = false; };
   }, [hidden]);
+  const [there, setThere] = useState<{ systems: PublicSystem[]; all: number } | null>(null);
+  const [every, setEvery] = useState(false);
+  useEffect(() => {
+    if (hidden || !joins) return;
+    let live = true;
+    publicSystems({ few: !every }).then((now) => live && setThere(now), () => {});
+    return () => { live = false; };
+  }, [hidden, joins, every]);
+  // While somebody looks for words, a system is one of the things they find.
+  const row = there?.all && !words ? there : null;
+  const own = <T extends OtherProject>(projects: T[]) => (row ? projects.filter((one) => !one.system) : projects);
   const nothing = found && !found.projects.length;
   return (
     <Stage
@@ -138,9 +152,27 @@ export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome
             />
           </label>}
         </div>
+        {row ? (
+          <section aria-labelledby="find-systems" className="pt-7">
+            <div className="flex items-end justify-between gap-4 pb-4">
+              <div>
+                <h2 id="find-systems" className="font-display text-[22px] leading-7 font-semibold tracking-[-0.01em] text-ink">Systems</h2>
+                <p className="text-[14px] leading-5 text-ink-soft">Everybody can add a part.</p>
+              </div>
+              {row.all > row.systems.length ? <button type="button" className={`${link} text-[14px]! text-ink!`} onClick={() => setEvery(true)}>All {row.all} systems</button> : null}
+            </div>
+            <ul className="grid grid-cols-3 gap-6">
+              {row.systems.map((one) => (
+                <li key={one.id} className="flex min-w-0">
+                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={false} lines={[partsBy(one), one.new ? `${one.new.toLocaleString("en-US")} new this week` : `By ${one.by.shown}`]} onOpen={() => setOpen(asProject(one))} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {all ? (
           <ul className="mt-6 grid grid-cols-3 gap-6">
-            {all.map((one) => (
+            {own(all).map((one) => (
               <li key={one.id} className="flex min-w-0">
                 <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
               </li>
@@ -193,7 +225,7 @@ export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome
         ) : (
           <>
             <ul className="grid grid-cols-3 gap-x-6 gap-y-[26px] @min-[1000px]:grid-cols-4">
-              {found.projects.map((one) => (
+              {own(found.projects).map((one) => (
                 <li key={one.id} className="flex min-w-0">
                   <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
                 </li>

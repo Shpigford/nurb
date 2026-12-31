@@ -21,7 +21,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, systems, typed
+from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, requirements, share, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
@@ -29,7 +29,7 @@ SMALL = 480, 360  # pixels, for a picture of what somebody needs first
 _ready, _lock, _gathering = {}, threading.Lock(), threading.Lock()  # {project: {part: Gathered}}, for the project looked at last
 _asked = {}  # {project: (stamp, system, [Row])}: what the open question is about
 
-FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list}
+FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list, "wishes": list}
 
 
 # --- which system a project is for --------------------------------------------
@@ -157,6 +157,7 @@ class Part:
     fits: dict | None = None
     why: str | None = None
     ask: str | None = None
+    broken: bool = False  # it is built and doesn't go on
     on: bool = True  # ticked when nobody said anything about it yet
 
     def told(self):
@@ -185,6 +186,7 @@ def parts_of(conn, project_id, system, made="own"):
             said.why = failures.said(last["error"]) if last is not None and last["error"] else "It isn’t built yet."
             said.ask = f"“{title}” doesn’t build right now. Please fix it." if last is not None and last["error"] else None
         elif broken:
+            said.broken = True
             said.why = broken.get("plain") or broken["message"]
             said.ask = f"“{title}” doesn’t go on: {broken['message']} Please fix it."
         elif not fits:
@@ -210,8 +212,16 @@ def keep(project_id, said):
     clean["photos"] = [name for name in clean.get("photos", ()) if name in photos][: packing.PHOTOS]
     for key in ("left", "out", "back"):
         clean[key] = [one for one in clean.get(key, ()) if isinstance(one, str)][:500]
+    clean["wishes"] = [{key: one[key][:most] for key, most in (("name", 60), ("say", 100)) if isinstance(one.get(key), str)} for one in clean.get("wishes", ()) if isinstance(one, dict)][: published_system.WISHES]
     publish_desk._write(project_id, "words.json", clean)
-    return [one for where in ("title", "about", "news") for one in packing.exposed(clean.get(where) or "", where)]
+    said = [(where, clean.get(where) or "") for where in ("title", "about", "news")] + [("wishes", " ".join(one.values())) for one in clean["wishes"]]
+    return [one for where, text in said for one in packing.exposed(text, where)]
+
+
+def wishes(words):
+    """What of them goes out: each one that has a name."""
+    said = [{key: " ".join(one[key].split()) for key in ("name", "say") if one.get(key, "").strip()} for one in words.get("wishes", ())]
+    return [one for one in said if "name" in one]
 
 
 def stays(project_id, ids, home):
@@ -423,6 +433,8 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     theirs = [source_of(link)] if link is not None and link["made"] == "other" else []
     if whole:
         made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along])
+        if asks := wishes(words):
+            its["wishes"] = asks
         photos = [shot for name in words.get("photos", ()) if (shot := publish_desk.photo(project_id, name))]
         about = {key: words[key] for key in ("title", "about", "news", "built") if words.get(key) not in (None, "")}
         with engine_run.store_released():

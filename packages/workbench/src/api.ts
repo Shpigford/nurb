@@ -34,7 +34,7 @@ export interface SystemOf {
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
   picture: string | null
   /** Somebody else's system that the parts here are made for. */
-  theirs?: { title: string; name: string | null; address: string | null }
+  theirs?: { title: string; name: string | null; address: string | null; system: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
 }
 
 /** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */

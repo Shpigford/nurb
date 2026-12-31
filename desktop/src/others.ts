@@ -4,7 +4,7 @@ import { absolute, type PagePlan } from "@nurb/workbench/api";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
 export type Maker = { name: string; shown: string; /** The name of their photo, for `otherPicture` with the project's id. */ picture: string | null };
-export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true };
+export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true; /** What its owner would like somebody to make, as they wrote it. */ wish?: string; /** Parts that fit one another, by everybody. */ system?: true };
 export type OtherDetails = {
   id: string;
   version: number;
@@ -39,14 +39,22 @@ export const lookAtOther = (id: string) => ask<OtherDetails>("found", { id });
 /** The project behind a link from a page, for Find to show with who made it. Null for a link from before there were projects: only the
  *  site's own "unknown" says that it is one. */
 export async function projectBehind(link: string): Promise<OtherProject | null> {
-  const [, how, id] = /^nurb:\/\/(open|make)\/([A-Za-z0-9]{10})\/?$/.exec(link) ?? [];
+  const [, how, id, wish] = /^nurb:\/\/(open|make)\/([A-Za-z0-9]{10})\/?(?:\?for=([^&#]*))?$/.exec(link) ?? [];
   if (!id) return null;
   try {
     const { title, by, tools, picture, photo, ...one } = await lookAtOther(id);
-    return { id: one.id, title, by, tools, made_with: "", picture, photo, ...(how === "make" && one.system ? { make: true } : {}) };
+    return { id: one.id, title, by, tools, made_with: "", picture, photo, ...(how === "make" && one.system ? { make: true, wish: wishOf(wish) } : {}) };
   } catch (e) {
     if ((e as Why)?.code === "unknown") return null;
     throw e;
+  }
+}
+/** A stranger wrote it, so it is one line of plain text, and only the person sends it. */
+export function wishOf(encoded: string | undefined): string | undefined {
+  try {
+    return [...decodeURIComponent((encoded ?? "").replace(/\+/g, " ")).replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 60).join("") || undefined;
+  } catch {
+    return undefined;
   }
 }
 /** Says how a build of it went, in nurb's modal. */

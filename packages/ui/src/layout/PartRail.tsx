@@ -8,6 +8,8 @@ export interface PartRailProps {
   /** The print card's rows, over its button. */
   print?: ReactNode
   actions: ReactNode
+  /** Under the button: what can be done with it once it is finished. */
+  after?: ReactNode
   /** The two cards, for the stage to keep clear of. */
   printRef?: Ref<HTMLElement>
   handRef?: Ref<HTMLElement>
@@ -22,7 +24,7 @@ const MORE_BELOW = {
 
 // The right side of the stage: what can be picked and typed on the part and what it takes to
 // make it, in one card at the bottom. The stage runs on beside it and answers the pointer there.
-export default function PartRail({ hand, problem, print, actions, printRef, handRef }: PartRailProps) {
+export default function PartRail({ hand, problem, print, actions, after, printRef, handRef }: PartRailProps) {
   return (
     <aside aria-label="Size and printing" className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-[244px] flex-col gap-4 *:pointer-events-auto">
       {hand ? (
@@ -35,6 +37,7 @@ export default function PartRail({ hand, problem, print, actions, printRef, hand
           {print}
         </div>
         {actions ? <div className="flex shrink-0 gap-2 px-3 pt-1.5 pb-3">{actions}</div> : null}
+        {actions ? after : null}
       </section>
     </aside>
   )

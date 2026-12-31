@@ -15,6 +15,7 @@ from . import db, others, private_line, published, system_desk, systems
 KEPT = 600  # seconds that the list of systems counts as new
 PAGES = 10  # of a hundred systems, or of a hundred parts in one
 FEW = 3
+BEGINS = "This is for a system of your own."
 SAME = 0.15  # mm between two numbers that mean one step
 
 _lists, _parts, _lock = {}, {}, threading.Lock()
@@ -232,6 +233,10 @@ def answers(library):
     def answered(about):
         """nurb never asks that again: `no` has the systems it isn't, `seen` the parts they looked at."""
         project_id = about.get("project")
+        if about.get("begins") is True and systems.OPEN:
+            with library() as conn:
+                if db.get_project(conn, project_id) is not None and not conn.execute("SELECT 1 FROM messages WHERE project_id = ? LIMIT 1", (project_id,)).fetchone():
+                    db.add_message(conn, project_id, "event", BEGINS, {})  # the agent hears of it with their first message
         for kind in ("no", "seen"):
             if ids := [one for one in about.get(kind) or () if isinstance(one, str) and published.ID.fullmatch(one)]:
                 _remember(project_id, kind, ids)

@@ -69,7 +69,10 @@ import Profile from "./Profile";
 import Face, { OwnFace } from "./Face";
 import { opened, wasOpened } from "./profileWas";
 import { useMine } from "./useMine";
-import { projectBehind, whyNot, type OtherProject } from "./others";
+import { HOLDER, lookAtOther, projectBehind, takeOther, whyNot, type OtherProject } from "./others";
+import { answered } from "./joining";
+import SystemsThere from "./SystemsThere";
+import { useJoining } from "./useJoining";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -186,6 +189,8 @@ function App() {
   const [partName, setPartName] = useState<string | null>(null);
   // The parts open in tabs. The workspace shows the active one; the library is not a tab.
   const [tabs, setTabs] = useState<Tabs>(readTabs);
+  // The open project while it was only begun and has nothing in it, for `joined` to clear away.
+  const begunHere = useRef<string | null>(null);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
   const { project, missing } = useProject(served ? projectId : null);
@@ -228,7 +233,7 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const publishSystem = useSystemPublishing(person);
+  const publishSystem = useSystemPublishing(person, preview);
   const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, `${JSON.stringify(stands)} ${publishSystem?.stands}`);
   // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
@@ -600,6 +605,7 @@ function App() {
     if (startingPart) return { id: draftId, messages: NO_MESSAGES };
     return chatBeside(project, talk, partName, draftId);
   }, [project, projectId, startingPart, draftId, partName, talk]);
+  begunHere.current = project && !project.folder && !project.messages.length && !project.parts.some((p) => p.revision_id) ? project.id : null;
   const talkIs = conversation?.id && project?.parts.some((p) => p.id === conversation.id) ? conversation.id : null;
   if (partName && conversation?.id && talkIs !== talk) {
     if (talk && !project?.parts.some((p) => p.id === talk)) moveDraft(talk, conversation.id);
@@ -932,6 +938,35 @@ function App() {
     }
   }, [loadProjects, openPart]);
 
+  // Set below, once everything it closes is there.
+  const askNewRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
+  // Public systems to join, while there are systems here and on the site.
+  const joins = systems && person?.systems === true;
+  const [systemStart, setSystemStart] = useState<string | null>(null);
+  const joined = useCallback(
+    async (id: string, begun: string) => {
+      const empty = begunHere.current === begun;
+      await loadProjects();
+      openPart(id, null);
+      setPartChatHidden(false);
+      setShowArchived(false);
+      if (!empty) return;
+      await deleteProject(begun).catch(() => {});
+      await loadProjects();
+    },
+    [loadProjects, openPart],
+  );
+  const joining = useJoining({
+    on: joins,
+    onJoined: joined,
+    onLook: async (part) => {
+      const { id, title, by, tools, picture, photo } = await lookAtOther(part.id);
+      goFindRef.current({ id, title, by, tools, made_with: "", picture, photo });
+    },
+    onBack: (id, text) => (id === LIBRARY ? void askNewRef.current(text) : setComposerSeed({ projectId: id, text })),
+  });
+
   // Files dropped on the library go to a new part, in the chat that keeps them.
   const startWith = useCallback(
     async (message: TurnMessage) => {
@@ -1078,8 +1113,6 @@ function App() {
   // nurb://starter/<name>, takes its turn in the same dialog.
   const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; projects?: boolean; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
-  // Set below, once everything it closes is there.
-  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
   // The project whose code the person said yes to in that dialog.
   const [trusted, setTrusted] = useState<string | null>(null);
   // Set here rather than read off the last render: one link can be announced to two
@@ -1120,6 +1153,8 @@ function App() {
     },
     [newPart],
   );
+
+  askNewRef.current = askNew;
 
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
@@ -1305,7 +1340,7 @@ function App() {
       folder: Boolean(folder?.folder),
       label:
         // The same name the header has always shown, so a tab reads as the part.
-        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (libraryKnown ? "New part" : "Loading…"),
+        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (tab.projectId === systemStart ? "New system" : libraryKnown ? "New part" : "Loading…"),
       only:
         folder?.folder && tab.part && part && aloneIn(allParts.filter((p) => p.project_id === tab.projectId), tab.part)
           ? besideProject(part, folder.name)
@@ -1438,6 +1473,8 @@ function App() {
   );
 
   // The same cells head every screen, so switching reads as one bar.
+  // Until something is said in it, a new system stands beside the ones that are there.
+  const begins = systemStart !== null && systemStart === projectId && !conversation?.messages.length;
   const headerTabs = (
     <HeaderTabs
       tabs={tabViews}
@@ -1566,6 +1603,12 @@ function App() {
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
           publishSystem={publishSystem}
+          instead={joining.stage(projectId, partName) ?? (begins && !joining.view(projectId!) ? <SystemsThere key={projectId} onMake={async (system) => {
+            const begun = projectId!;
+            const { project_id } = await takeOther(system.id, 0, "make");
+            await joined(project_id, begun);
+            setComposerSeed({ projectId: project_id, text: HOLDER });
+          }} /> : undefined)}
           marks={marks}
           dragRegion
           header={{
@@ -1611,6 +1654,14 @@ function App() {
                 onStage={stagePart}
                 onOpenPart={showPart}
                 newPart={startingPart}
+                begins={begins}
+                held={joining.view(projectId)}
+                // Only what can be a new part is asked about, and never while somebody talks about one that is there.
+                onHold={joins && (startingPart || !partName || !project?.folder) ? async (message) => {
+                  if (!begins) return joining.hold(projectId, partName, message);
+                  await answered(projectId, { begins: true }).catch(() => {});
+                  return false;
+                } : undefined}
                 fromLibrary={fromLibrary}
                 choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints?.ways.length)}
               />
@@ -1640,6 +1691,7 @@ function App() {
             onDesign={(word) => void askNew(word)}
             me={person.email === null ? null : person.name}
             follows={follows}
+            joins={joins}
             onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
           />
         </div>
@@ -1690,6 +1742,8 @@ function App() {
               onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
+              held={joining.view(LIBRARY)}
+              onHold={joins ? (message) => joining.hold(LIBRARY, null, message) : undefined}
             />
           )}
           projects={projects}
@@ -1709,7 +1763,10 @@ function App() {
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}
-          onNewSystem={systems ? (ask) => ask("I want my own system for ") : undefined}
+          onNewSystem={systems ? (ask) => {
+            if (!joins) return ask("I want my own system for ");
+            void newPart().then((id) => id && setSystemStart(id));
+          } : undefined}
           onAddToProject={(part) => {
             setMoveError(null);
             setPicking(part);

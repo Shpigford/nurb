@@ -50,7 +50,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
     try {
       const made = await takeOther(seen.id, seen.version, system ? how : undefined);
       const go = async () => {
-        await onTaken(made.project_id, system ? null : made.part, how === "make" ? HOLDER : undefined);
+        await onTaken(made.project_id, system ? null : made.part, how === "make" ? project.wish ?? HOLDER : undefined);
         onBack();
       };
       if (made.left?.length) setLeft({ names: made.left, go: () => void go() });

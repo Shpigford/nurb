@@ -857,8 +857,11 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 #[tauri::command]
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
+    if kind == ADD {
+        return Err(json!({ "code": "other", "says": "There is no such question." }));
+    }
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "coming" | "where" | "maker");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "coming" | "where" | "maker" | "systems" | "joining" | "joined");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }
@@ -866,10 +869,28 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go" | "system-renew") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
+}
+
+const ADD: &str = "system-add";
+
+/// The button beside a finished part, which puts it on the page of somebody else's system. That press is the yes, so it has a command of its
+/// own: the engine refuses it wherever the whole page has to be seen first, and says so with the code "show_page".
+#[tauri::command]
+pub async fn people_add(app: AppHandle, door: State<'_, Door>, project: String, part: String) -> Result<Value, Value> {
+    let other = |why: String| json!({ "code": "other", "says": why });
+    let people = door.open().map_err(other)?;
+    let Some(kept) = people.kept().map_err(other)?.filter(|one| one.name.is_some()) else {
+        return Err(json!({ "code": "show_page", "says": "You create your profile first." }));
+    };
+    let shown = if kept.shown.is_empty() { kept.name.unwrap_or_default() } else { kept.shown };
+    let about = json!({ "project": project, "part": part, "host": people.host, "shown": shown });
+    tauri::async_runtime::spawn_blocking(move || tell_apart(line(&app, &people).map_err(other)?.answer(json!({ "what": "now", "kind": ADD, "about": about }), SENDING)).map(|said| said["said"].clone()))
+        .await
+        .map_err(|_| other("That didn’t work. Try again.".into()))?
 }
 
 /// The last question about a design, "publish" or "take-down", or about a whole system, in nurb's modal. For

@@ -105,6 +105,7 @@ import {
   type Project,
   type SliceResult,
   wholePicture,
+  type SystemOf,
 } from "./api"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
@@ -229,6 +230,8 @@ export interface PublishDesign {
   sendLink?: () => void
   /** It has a public link already. */
   shared: boolean
+  /** Somebody else's system that it is made for, whose page it goes on. */
+  system?: { id: string; title: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
   onAgent?: (text: string) => void
   onMake?: () => void
 }
@@ -249,7 +252,7 @@ export interface SystemDesign {
   projectId: string
   title: string
   /** Somebody else's, that the parts here are made for, and which of these are the person's own. */
-  theirs: { title: string; name: string | null; address: string | null; own: string[] } | null
+  theirs: (NonNullable<SystemOf["theirs"]> & { own: string[] }) | null
   /** Changes with every build in it. */
   state: string
   /** The picture of all of it. */
@@ -267,6 +270,10 @@ export interface PublishSystemView {
   button: (design: SystemDesign) => ReactNode
   /** In place of the part's own button while it can go on the system's page, else null. */
   part: (design: SystemDesign, part: string) => ReactNode
+  /** Under a part of one's own for somebody else's system: the way onto its page, or how it stands there. */
+  beside: (design: SystemDesign, part: string) => { shows: ReactNode; /** It isn't there yet, so the header has no button of its own for it. */ alone: boolean } | null
+  /** On the overview: what is new on the page of one's own system, or in somebody else's. */
+  news: (design: SystemDesign) => ReactNode
   screen: (design: SystemDesign) => ReactNode
 }
 
@@ -390,6 +397,7 @@ export default function PartView({
   onOpenLink,
   publish,
   publishSystem,
+  instead,
   marks,
   onStartFrom,
 }: {
@@ -485,6 +493,8 @@ export default function PartView({
   onOpenLink?: (url: string) => void
   publish?: PublishView
   publishSystem?: PublishSystemView
+  /** Something to look at first, in place of what is on the stage: an answer that a message waits for. */
+  instead?: ReactNode
   /** Which designs others can see on nurb.app, by id. */
   marks?: Record<string, Mark>
 }) {
@@ -2001,6 +2011,7 @@ export default function PartView({
         doing: progress ? doingOf(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,
+        system: project?.system?.theirs && !part.origin ? { id: project.system.theirs.system, title: project.system.theirs.title, license: project.system.theirs.license } : undefined,
         onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
         onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
       }
@@ -2018,6 +2029,7 @@ export default function PartView({
       }
     : null
   const ofSystem = systemDesign && part && publishable ? publishSystem!.part(systemDesign, part.id) : null
+  const joined = systemDesign?.theirs && part && publishable && !viewing ? publishSystem!.beside(systemDesign, part.id) : null
   const publishingAll = !!publishSystem?.open && !!systemDesign
   const systemButton = systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen)) ? publishSystem!.button(systemDesign) : ofSystem
   const publishing = publishingAll || (!!publish?.open && !!publishable && !libraryOpen)
@@ -2151,7 +2163,7 @@ export default function PartView({
           {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
           {systemButton ? (
             <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{systemButton}</div></div>
-          ) : publish && publishable ? (
+          ) : publish && publishable && (!joined?.alone || publish.open) ? (
             <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
           ) : null}
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
@@ -2258,7 +2270,9 @@ export default function PartView({
         </>
       ) : null}
 
-      {part && viewing && history.comparing ? (
+      {instead ? (
+        <StageColumn><div className="relative min-h-0 min-w-0 flex-1">{instead}</div></StageColumn>
+      ) : part && viewing && history.comparing ? (
         <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} unit={part.unit} history={history} camera={camera} strip={strip} />
       ) : folderBoard && project ? (
         plateOpen ? (
@@ -2290,7 +2304,7 @@ export default function PartView({
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
-              ? <SystemOverview key={project.id} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
+              ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
               : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
           </StageColumn>
         )
@@ -2750,7 +2764,7 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
-      {alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
+      {instead ? null : alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
         <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
           setFault(wires)
           setOpen("assemble")
@@ -2823,6 +2837,7 @@ export default function PartView({
               </div>
             </>
           }
+          after={joined?.shows}
           // Nothing to press before there is a part to make.
           actions={viewing || canPrint ? (
             <div className="flex w-full gap-2">

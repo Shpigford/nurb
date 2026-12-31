@@ -328,6 +328,7 @@ def questions(library):
                 raise private_line.No("This is being checked already.", "checking")
             built = after and packing._asked(private_line.ask, "GET", f"/projects/{told['id']}/builds").get("builds")
         said = published.read(one.packed.raw).said
+        joins = _joins(library, said, host)
         lines = (
             [
                 [["A program checks it first.", True], [" Until it’s done, everybody sees the old one.", False]],
@@ -348,10 +349,10 @@ def questions(library):
         if version["ignored"]:
             lines.append([["Not everything will show.", True], [" The page doesn’t know some things from this nurb yet.", False]])
         shows = {
-            "account": True, "title": "Update the page?" if after else f"Publish “{said['title']}”?",
+            "account": True, "title": "Update the page?" if after else f"Add “{said['title']}” to {named(joins)} page?" if joins else f"Publish “{said['title']}”?",
             # Its own address comes from the site, once it is public.
             "about": _card(said["title"], _plain(told.get("address")) or about["page"], one.packed.files["picture.png"]), "after": None, "before": lines,
-            "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Update it" if after else "Publish it", "busy": "Updating…" if after else "Publishing…", "look": "accent", "empty": True}],
+            "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Update it" if after else "Add it" if joins else "Publish it", "busy": "Updating…" if after else "Publishing…", "look": "accent", "empty": True}],
         }
         return shows, {"project": told["id"], "version": version["version"], "mark": mark, "ignored": version["ignored"], "part": part_id, "host": host, "after": after, "about": about}
 
@@ -431,6 +432,14 @@ def questions(library):
         _write(that["part"], "sent.json", {"host": that["host"], "down": True})
 
     return {"publish": (publish, published_, behind), "take-down": (down, taken_down)}
+
+
+def _joins(library, said, host):
+    """The name of somebody else's system that this is a part for, or None."""
+    of = (said.get("for") or {}).get("system")
+    with library() as conn:
+        row = of and conn.execute("SELECT title FROM system_links WHERE system = ? AND host = ? AND made = 'other' LIMIT 1", (of, host)).fetchone()
+    return row["title"] if row else None
 
 
 def named(name):

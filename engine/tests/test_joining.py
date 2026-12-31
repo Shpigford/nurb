@@ -95,6 +95,7 @@ def test_it_asks_once_and_the_site_never_hears_what_for(site, conn, monkeypatch)
 @pytest.fixture
 def ben(cobble):  # noqa: F811
     """Ann makes parts for Cobble, which is Maya's and public. The pen cup and the tray are her own."""
+    system_desk._ready.clear(), publish_desk._held.clear()  # each test has the same ids
     desk = Desk(*cobble)
     desk.press(desk.ask_for())
     desk.through()
@@ -147,8 +148,8 @@ def test_the_site_can_ask_for_the_page_and_nothing_is_lost(ben, monkeypatch):
     page_first(ben)
     add(ben)
     monkeypatch.setattr(ben.site, "_knows_the_page", lambda who: False)
-    row = next(one for one in ben.go()["said"]["rows"] if one["title"] == "Pen cup")
-    assert row["state"] == "page" and not any(version["state"] == "checking" for one in ben.site.projects.values() for version in one["versions"].values() if version["read"].said["title"] == "Pen cup")
+    told = ben.go()["said"]
+    assert told["page"] == [ben.ids()["pen_cup"]] and not told["left"] and not any(version["state"] == "checking" for one in ben.site.projects.values() for version in one["versions"].values() if version["read"].said["title"] == "Pen cup")
 
 
 @pytest.mark.parametrize("change, why", [
@@ -190,7 +191,7 @@ def test_a_photo_or_words_on_it_show_the_page(ben):
 
 def test_a_changed_fit_is_checked_again_and_goes_back_with_its_new_number(ben, monkeypatch):
     page_first(ben)
-    add(ben)
+    assert "said" in add(ben)
     ben.through()
     assert ben.state()["theirs"]["behind"] == []
     # Maya makes the small holes a little smaller, and publishes that.

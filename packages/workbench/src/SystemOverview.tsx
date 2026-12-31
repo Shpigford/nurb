@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button, Icon, PartCard, SegmentedControl, useIsDark, words, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import DeletePartDialog from "./DeletePartDialog"
@@ -143,12 +143,14 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
 }
 
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
+export default function SystemOverview({ project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
   project: string
   projectId: string
   system: SystemOf
   parts: Part[]
   marks?: Record<string, Mark>
+  /** What is new on its page, or in the system that its parts are for. */
+  news?: ReactNode
   needsApproval?: boolean
   walled?: boolean
   unit?: "in"
@@ -209,6 +211,7 @@ export default function SystemOverview({ project, projectId, system, parts, mark
           {theirs.address && onLink ? <Button onClick={() => onLink(theirs.address!)}>Open its page</Button> : null}
         </section>
       ) : null}
+      {news}
       <Rest projectId={projectId} system={system} parts={own} rest={rest} printer={printer} onPlate={onPlate} onAddPrinter={exportProps?.manage} onOpen={open} />
       {base && base.how !== "printed" ? (
         <section className="border-t border-line-soft px-4 py-[13px]">

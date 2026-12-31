@@ -9,6 +9,7 @@ import {
 import type { Doing } from "./progress"
 import { usePageVideo, type PageVideo } from "./pageVideo"
 import PublishedPage from "./PublishedPage"
+import { possessive } from "./systemPublishing"
 import { askPlainer, askToDraw, changes, exposedSaid, fileRows, openSaid, publicSince, scanChoice, scanSaid, scansPublic, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
@@ -36,8 +37,12 @@ export function useOffline() {
  * everything that would go along. Nothing here leaves the computer. "Publish…" opens the last question in the app's own
  * modal, and only a yes there makes anything public.
  */
-export default function PublishScreen({ partId, buildId, picture, unit, by, face, publication, doing, onAsk, onAgent, onMake, onLeave }: {
+export default function PublishScreen({ partId, buildId, picture, unit, system, notice, by, face, publication, doing, onAsk, onAgent, onMake, onLeave }: {
   partId: string
+  /** Somebody else's system that it is made for: it goes on that page, on the same terms unless they say something else. */
+  system?: { id: string; title: string; license: PublishWords["license"] | null }
+  /** Why they see this first. */
+  notice?: string
   /** The build on screen: with another one the files are made anew. */
   buildId?: string
   /** The design as the library shows it. */
@@ -90,7 +95,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
       (kept) => {
         if (!live) return
         const now = start.current
-        const base: PublishWords = now ? { title: now.title, about: now.about ?? "", license: now.license, built: now.built ?? undefined } : { title: kept.title }
+        const base: PublishWords = now ? { title: now.title, about: now.about ?? "", license: now.license, built: now.built ?? undefined } : { title: kept.title, license: system?.license ?? undefined }
         setWords({ ...base, ...kept.words, ...(now ? { license: kept.words.license ?? now.license } : {}) })
         setFound(kept.found)
       },
@@ -176,7 +181,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined, before?.for?.system))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined, system?.id ?? before?.for?.system))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
@@ -199,7 +204,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
 
   const size = (mm: number[]) => `${formatBbox(mm, unit)} ${unit}`
   const goes = plan?.steps?.length && words && (video.state !== "none" || words.video === false) ? <Video video={video} out={words.video === false} onOut={(out) => change({ video: out ? false : undefined })} /> : null
-  const fields = words ? <Fields partId={partId} video={update ? null : goes} words={words} nc={!!ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
+  const fields = words ? <Fields partId={partId} video={update ? null : goes} words={words} nc={system?.license === "CC-BY-NC-4.0" || !!ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
   const rows = ready ? fileRows(ready.files) : []
   const exposed = ready?.exposed.filter((one) => !left.has(one.text)) ?? []
   const since = project && publicSince(project)
@@ -211,10 +216,11 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     <div ref={screen} className="flex min-h-0 min-w-0 flex-1 gap-4">
       <section aria-label={update ? "Update the page" : "Publish"} className="panel flex w-[328px] shrink-0 flex-col overflow-hidden xl:w-[356px]">
         <header className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-          <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{update ? (publication?.changed ? "Changed since you published" : "Update the page") : "Publish"}</h2>
+          <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{update ? (publication?.changed ? "Changed since you published" : "Update the page") : system ? `Add it to ${possessive(system.title)} page` : "Publish"}</h2>
           <button type="button" onClick={onLeave} className="chrome flex items-center gap-1.5 rounded-[2px] text-[13px] leading-5 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Icon name="xmark" />Leave</button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5">
+          {notice ? <p className="rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-pretty text-ink">{notice}</p> : null}
           {before && words ? <Compared partId={partId} before={before} words={words} ready={ready} picture={drawing} size={size} onNews={(news) => change({ news })}>{fields}</Compared> : fields}
           {update ? goes : null}
         </div>
@@ -285,7 +291,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           {/* Whatever keeps them from publishing is said here, where they look for it. */}
           <Button variant="accent" className={clsx("h-11! text-[14px]! tabular-nums", (making || asking) && "text-ink!")} disabled={!done || !words || asking} onClick={() => void press()}>
             {asking || making ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}
-            {asking ? "One moment…" : making ? `Getting it ready${now.count ? `, ${now.count}` : ""}` : update ? "Update…" : "Publish…"}
+            {asking ? "One moment…" : making ? `Getting it ready${now.count ? `, ${now.count}` : ""}` : update ? "Update…" : system ? `Add it to ${possessive(system.title)} page…` : "Publish…"}
           </Button>
           {stuck ? (
             <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-pretty text-ink">
