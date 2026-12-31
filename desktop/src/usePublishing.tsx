@@ -139,6 +139,11 @@ export function usePublishing(): {
               setFailed(null);
               setHere(design.partId);
             },
+            addScan: async () => {
+              const { words } = await fetchPublishWords(design.partId);
+              await keepPublishWords(design.partId, { ...words, scan: "in" });
+              setHere(design.partId);
+            },
             callOff,
             takeDown: () => question("take-down", { part: design.partId }),
             copy: writeText,

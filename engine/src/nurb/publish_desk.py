@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from . import __version__, db, engine_run, failures, others, packing, private_line, project_files, published, requirements, typed
 from .platform_support import patiently
 
-FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "video": bool}
+FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "video": bool, "scan": str}
 
 
 @dataclass
@@ -45,8 +45,9 @@ _sending = threading.Lock()  # the yes waits here for what is on its way, so no 
 # --- what would go along ------------------------------------------------------
 
 
-def ready(conn, part, run):
-    """What of this build would go along. Made once for a build, and only for the design looked at last."""
+def ready(conn, part, run, scan=None):
+    """What of this build would go along. Made once for a build, and only for the design looked at last. `scan` is "in" or "out",
+    as the person has it on the screen."""
     while not _gathering.acquire(blocking=False):  # a second page asking for the same waits, and not with the library
         with engine_run.store_released():
             _gathering.acquire()
@@ -57,11 +58,12 @@ def ready(conn, part, run):
             if run is None:
                 raise project_files.Refused(failures.said(broke))
         held = _held.get(part["id"])
-        if not held or held.run != run["id"] or not packing.unchanged(conn, held.gathered):
-            gathered = packing.gather(conn, part, run)
+        same = held and held.run == run["id"] and packing.unchanged(conn, held.gathered)
+        if not same or held.gathered.scan and held.gathered.scan["in"] != (scan == "in"):
+            gathered = packing.gather(conn, part, run, scan)
             with _lock:
                 _held.clear()
-                held = _held[part["id"]] = Held(run["id"], gathered)
+                held = _held[part["id"]] = Held(run["id"], gathered, films=held.films if same else {})
     finally:
         _gathering.release()
     return {"run_id": held.run, "video": _filmed(held), **held.gathered.told()}
@@ -89,6 +91,26 @@ def picture(part_id, run_id, path):
     """The design's own picture and those of its plan, the very files that would go along."""
     kind, data = _entry(part_id, run_id, path)
     return data if kind in ("picture", "step") else None
+
+
+def scan(conn, part_id, run_id):
+    """A picture of the scan that the screen asks about, in the gray of everything that is only shown."""
+    from PIL import Image
+
+    from . import in_use, objects, raster
+
+    one = held(part_id, run_id).gathered
+    path = one.scan and one.scan["paths"][0]
+    row = path and next((row for row in db.project_files_of(conn, one.key.part["project_id"]) if row["path"] == path), None)
+    if not row:
+        return None
+    with engine_run.store_released():
+        mesh = objects.Scan("scan", objects._mesh_from_bytes(bytes(row["content"]))).shown().copy()
+        mesh.metadata["sculpted"] = True
+        shot = Image.fromarray(raster.frame(raster.Shot([(f"color-{in_use.GRAY[1:]}-0", mesh)]), raster.VIEW, 480, 400, shadow=None))
+        out = io.BytesIO()
+        shot.crop(shot.getbbox()).save(out, "PNG")
+    return out.getvalue()
 
 
 def look(part_id, run_id, path, number):
@@ -357,8 +379,10 @@ def questions(library):
         with library() as conn, _said(UNKNOWN):
             packing.publish(conn, private_line.ask, host, part_id, that["project"], that["version"], that["mark"])
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": requirements.input_digest(conn, part)})
-        _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key != "news"})
+            one = _held.get(part_id)
+            left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": requirements.input_digest(conn, part), **left})
+        _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:
             (_folder(part_id) / "sent.png").write_bytes(one.packed.files["picture.png"])
@@ -408,6 +432,25 @@ def _changed(conn, part_id, host, told):
     return bool(part) and sent["design"] != requirements.input_digest(conn, part)
 
 
+_scans = {}  # {(host, project, version): the meshes beside its design, which are scans and models from makers}
+
+
+def _public_scans(host, told):
+    """The paths of the scans in the version everybody sees, or None when nobody can tell now."""
+    known = host, told["id"], told["latest"]
+    if known not in _scans:
+        try:
+            said, listed = others._project(host, told["id"])
+            if said["version"] != told["latest"]:
+                return None
+            entry = next(one for one in listed["files"] if one["path"] == "design.json")
+            design = json.loads(others._file(host, said, entry)) if listed["kind"] == "whole" else {}
+        except (private_line.No, StopIteration, ValueError, KeyError):
+            return None
+        _scans[known] = [one["path"] for one in design.get("files") or () if one["path"].startswith("objects/") and one["path"].endswith(".stl")]
+    return _scans[known]
+
+
 def _ours(conn, host):
     return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (host,))}
 
@@ -435,7 +478,12 @@ def answers(library):
                     raise
                 return {"project": None, "down": False}
             changed = _changed(conn, part_id, host, told)
-        return {"project": told, "changed": changed, "down": told["state"] == "down"}
+            part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+            scans = bool(part) and packing.has_scan(conn, part["project_id"])
+        left = {"left_scan": True} if sent.get("scan") == "out" and sent.get("version") == told["latest"] else {}
+        # What the page has today is where the question about a scan starts.
+        scan = {"scans": _public_scans(host, told)} if scans and told.get("shown") else {}
+        return {"project": told, "changed": changed, "down": told["state"] == "down", **scan, **left}
 
     def card(about):
         """What waits to be published, for somebody who creates their profile first."""

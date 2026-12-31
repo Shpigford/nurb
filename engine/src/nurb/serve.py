@@ -4625,7 +4625,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            told = publish_desk.ready(conn, part, run)
+            told = publish_desk.ready(conn, part, run, sent.get("scan") if sent.get("scan") in ("in", "out") else None)
             return told
 
         return JSONResponse(await on_publish_desk(work))
@@ -4691,6 +4691,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if data is None:
             raise _Refused(404, "no such picture")
         return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    async def publishing_scan(request):
+        data = await on_publish_desk(lambda conn: publish_desk.scan(conn, *at_desk(request)))
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"}) if data else PlainTextResponse("no scan", status_code=404)
 
     async def publishing_look(request):
         """A page of a file that would go along, as a picture."""
@@ -6489,6 +6493,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/publishing/photos/{name}.jpg", endpoint=answering(publishing_photo_shown)),
         Route("/api/parts/{part_id}/publishing/{run_id}/plan", endpoint=answering(publishing_plan)),
         Route("/api/parts/{part_id}/publishing/{run_id}/pictures/{path:path}", endpoint=answering(publishing_picture)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/scan.png", endpoint=answering(publishing_scan)),
         Route("/api/parts/{part_id}/publishing/{run_id}/look", endpoint=answering(publishing_look)),
         Route("/api/parts/{part_id}/publishing/{run_id}/{film:str}.mp4", endpoint=answering(publishing_film), methods=["GET", "PUT"]),
         Route("/api/parts/{part_id}/publishing/{run_id}/pack", endpoint=answering(publishing_pack), methods=["POST"]),

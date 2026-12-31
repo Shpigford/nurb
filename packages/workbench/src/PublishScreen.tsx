@@ -3,13 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { createPortal } from "react-dom"
 import { Button, formatBbox, Icon, SegmentedControl, useIsDark } from "@nurb/ui"
 import {
-  addPublishPhoto, ApiError, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
+  addPublishPhoto, ApiError, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto, scanPicture,
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import type { Doing } from "./progress"
 import { usePageVideo, type PageVideo } from "./pageVideo"
 import PublishedPage from "./PublishedPage"
-import { askPlainer, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
+import { askPlainer, askToDraw, changes, exposedSaid, fileRows, openSaid, publicSince, scanChoice, scanSaid, scansPublic, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const MOST_PHOTOS = 8
@@ -85,6 +85,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
   useEffect(() => {
     let live = true
     setWords(null)
+    setScan(null)
     fetchPublishWords(partId).then(
       (kept) => {
         if (!live) return
@@ -98,15 +99,22 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     return () => { live = false }
   }, [partId])
 
+  // The question about a scan stays on the screen while the files are made anew after it.
+  const [scan, setScan] = useState<{ run: string; is: NonNullable<Publishable["scan"]> } | null>(null)
+  const choice = words && scan ? scanChoice(words, publication, update, scan.is) : undefined
+  const goesIn = scan ? choice === "in" : words?.scan === "in"
+  const waiting = !words
   useEffect(() => {
     let live = true
     setReady(null)
     setPlan(null)
     setStuck(null)
-    fetchPublishable(partId)
+    if (waiting) return
+    fetchPublishable(partId, goesIn ? "in" : "out")
       .then((got) => {
         if (!live) return
         setReady(got)
+        setScan(got.scan ? { run: got.run_id, is: got.scan } : null)
         return fetchPagePlan(partId, got.run_id).then((page) => { if (live) setPlan(page) })
       })
       .catch((e) => {
@@ -115,7 +123,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
         setHelp(e instanceof ApiError ? e.ask ?? null : null)
       })
     return () => { live = false }
-  }, [partId, buildId, again])
+  }, [partId, buildId, again, waiting, goesIn])
 
   // Every change is kept, a moment after the last key, and one at a time in the order they were made.
   const saving = useRef<Promise<unknown>>(Promise.resolve())
@@ -150,7 +158,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
   // The engine doesn’t say everything it does, and some of it takes a while.
   const now = doing ?? { what: ready ? "Drawing the page" : "Making the files", count: null }
   const offline = useOffline()
-  const open = useMemo(() => (words ? stillOpen(words, found, ready, update) : []), [words, found, ready, update])
+  const open = useMemo(() => (words ? stillOpen(words, found, ready, update, choice) : []), [words, found, ready, update, choice])
   const left = new Set(words?.left)
   const leaveIn = (text: string) => change({ left: [...left, text] })
   const warned = (words && found.filter((one) => !left.has(one.text))) || []
@@ -227,7 +235,11 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           {stuck ? null : (
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
-              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ?? "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ?? (!ready && choice === "out" ? "They can print it, but not change it" : "So they can change a copy of their own")} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              {scan ? (
+                <ScanQuestion picture={scanPicture(partId, scan.run)} names={scan.is.names} needed={scan.is.needed} choice={choice} was={update && scansPublic(publication, scan.is)} onChoice={(scan) => change({ scan })}
+                  onDraw={onAgent && (() => onAgent(askToDraw(scan.is.names)))} />
+              ) : null}
               {ready?.help && onAgent ? <Button className="self-start" onClick={() => onAgent(ready.help!)}>Ask nurb to change that</Button> : null}
               {ready?.asks.length ? (
                 <p className="text-[13px] leading-5 text-pretty text-muted">
@@ -260,6 +272,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           <div className="flex flex-col gap-0.5">
             <h3 className="text-[14px] leading-5 font-semibold text-ink">Doesn’t go along</h3>
             <ul className="text-[13px] leading-[22px] text-ink-soft">
+              {scan && choice !== "in" && !scan.is.needed ? <li>{scanSaid(scan.is.names)}</li> : null}
               <li>Your chats</li>
               <li>Your tools and machines</li>
               <li>All your other parts and projects</li>
@@ -300,6 +313,47 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
 }
 
 const sameAs = (now: PublishFile[], before?: PublishFile[]) => !!before && now.every((file) => file.sha256 && before.some((old) => old.sha256 === file.sha256))
+
+/** Whether somebody's own scan goes along with the design that is built from it. It starts on what gives nothing away. */
+function ScanQuestion({ picture, names, needed, choice, was, onChoice, onDraw }: {
+  picture: string
+  names: (string | null)[]
+  /** The design can't go along without it, so nothing is chosen for them. */
+  needed: boolean
+  choice: "in" | "out" | undefined
+  /** The public version has it. */
+  was: boolean
+  onChoice: (choice: "in" | "out") => void
+  onDraw?: () => void
+}) {
+  const answer = (value: "in" | "out", label: string) => (
+    <button type="button" aria-pressed={choice === value} onClick={() => onChoice(value)} className={clsx("chrome h-9 rounded-[4px] border text-[14px] leading-5 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", choice === value ? "border-ink font-medium shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>{label}</button>
+  )
+  const own = names.length === 1 && names[0] ? `the ${names[0]}` : "it"
+  return (
+    <div data-open="scan" role="group" aria-label={scanSaid(names)} className="flex flex-col gap-2.5">
+      <div className="flex items-center gap-3">
+        <div className="grid h-[60px] w-[72px] shrink-0 place-items-center rounded-[4px] bg-raised"><img src={picture} alt="" className="max-h-12 max-w-[60px]" /></div>
+        <div className="min-w-0 text-[13px] leading-[19px]">
+          <p className="font-semibold text-pretty text-ink">{scanSaid(names)}</p>
+          <p className="text-pretty text-muted">{choice === "in" ? `Everybody can open ${names.length > 1 ? "them" : "it"}` : needed ? "The design can’t go along without it" : "The design is built from it"}</p>
+        </div>
+      </div>
+      {needed ? (
+        <div className="flex flex-col gap-2">
+          {answer("in", "Leave it in")}
+          {onDraw ? <Button onClick={onDraw}>{`Ask nurb to draw ${own}`}</Button> : null}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {answer("out", "Leave it out")}
+          {answer("in", "Leave it in")}
+        </div>
+      )}
+      {was && choice === "out" ? <p className="text-[13px] leading-[19px] text-pretty text-muted">Versions you published before keep it.</p> : null}
+    </div>
+  )
+}
 
 function Row({ title, note, onLook }: { title: string; note: string; onLook?: () => void }) {
   return (

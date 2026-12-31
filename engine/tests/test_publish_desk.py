@@ -431,3 +431,84 @@ def test_a_refused_video_can_stay_behind_right_there(conn, app, monkeypatch):  #
     then = app.press(seen)
     assert "didn’t take the video" in lines(then) and app.site.projects[db.publication_of(conn, part, HOST)]["state"] == "new"
     assert app.press(then) == {"done": True} and not kinds(part, run)
+
+
+# --- a scan somebody made -----------------------------------------------------
+
+AROUND = """from nurb import *
+
+
+@part
+def coat_hook():
+    return show_with(Box(60, 60, 5), Pos(0, 0, 20) * scanned("mug"))
+"""
+
+
+def scanned(conn, source=AROUND, step=False):  # noqa: F811
+    import trimesh
+
+    project = db.create_project(conn, "Mug")
+    db.set_project_file(conn, project, "objects/mug.stl", trimesh.creation.cylinder(20, 30).export(file_type="stl"))
+    if step:
+        db.set_project_file(conn, project, "objects/mug.step", b"ISO-10303-21;")
+    return built(conn, db.create_part(conn, project, "coat_hook", source))
+
+
+def sent(part, run):
+    files = publish_desk.held(part["id"], run["id"]).packed.files
+    return json.loads(files["design.json"]), files
+
+
+def test_a_scan_stays_here_unless_it_is_left_in(conn):  # noqa: F811
+    part, run = scanned(conn)
+    publish_desk.keep(part["id"], WORDS)
+    told = publish_desk.ready(conn, part, run, "out")
+    assert told["scan"] == {"names": ["mug"], "paths": ["objects/mug.stl"], "needed": False, "in": False}
+    assert (told["kind"], told["fixed"]) == ("fixed", "They can print it, but not change it") and told["help"] is None
+    assert publish_desk.scan(conn, part["id"], run["id"])[:4] == b"\x89PNG"
+    publish_desk.pack(conn, part["id"], run["id"])
+    design, files = sent(part, run)
+    assert [one["path"] for one in design["files"]] == ["meshes/snapshot.stl"] and not any(b"mug" in data for data in files.values())
+
+    told = publish_desk.ready(conn, part, run, "in")
+    assert (told["kind"], told["fixed"], told["scan"]["in"]) == ("whole", None, True)
+    publish_desk.pack(conn, part["id"], run["id"])
+    assert [one["path"] for one in sent(part, run)[0]["files"]] == ["objects/mug.stl"]
+
+
+def test_a_model_from_a_maker_is_no_scan(conn):  # noqa: F811
+    told = publish_desk.ready(conn, *scanned(conn, step=True))
+    assert told["scan"] is None and told["kind"] == "whole"
+
+
+def test_a_design_with_wood_needs_its_scan_and_goes_only_after_a_yes(conn):  # noqa: F811
+    part, run = scanned(conn, """from nurb import *
+
+
+@assembly
+def coat_hook():
+    board = made(Box(200, 100, 12), "sheet", "Board", material="birch plywood")
+    scanned("mug")
+    return [board]
+""")
+    publish_desk.keep(part["id"], WORDS)
+    told = publish_desk.ready(conn, part, run)
+    assert told["kind"] == "whole" and told["scan"]["needed"] and not told["scan"]["in"]
+    with pytest.raises(project_files.Refused, match="needs your scan"):
+        publish_desk.pack(conn, part["id"], run["id"])
+    publish_desk.ready(conn, part, run, "in")
+    assert publish_desk.pack(conn, part["id"], run["id"])
+
+
+def test_the_page_says_which_scans_it_has_and_a_left_out_one_can_follow(conn, app, monkeypatch):  # noqa: F811
+    part, run = scanned(conn)
+    monkeypatch.setattr(publish_desk.others, "_project", lambda host, id: ({"version": version}, published.read(publish_desk.held(part["id"], run["id"]).packed.raw).said))
+    monkeypatch.setattr(publish_desk.others, "_file", lambda host, said, entry: sent(part, run)[1][entry["path"]])
+    for version, choice in enumerate(("out", "in"), 1):
+        publish_desk.keep(part["id"], {**WORDS, "scan": choice})
+        publish_desk.ready(conn, part, run, choice)
+        app.press(app.look("publish", part=part["id"], mark=publish_desk.pack(conn, part["id"], run["id"])))
+        app.site.look(db.publication_of(conn, part["id"], HOST), version, "fine")
+        said = app.now("state", part=part["id"])["said"]
+        assert said["scans"] == (["objects/mug.stl"] if choice == "in" else []) and said.get("left_scan", False) == (choice == "out")
+        assert "scan" not in publish_desk.draft(part["id"]), "the next update starts on what the page has"
