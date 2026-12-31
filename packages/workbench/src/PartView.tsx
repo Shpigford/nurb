@@ -624,7 +624,8 @@ export default function PartView({
   const [linking, setLinking] = useState(false)
   const lastPlace = useRef<HTMLDivElement>(null)
   const publishPart = part && !libraryOpen ? part.id : null
-  useEffect(() => publish?.onPart(publishPart), [publishPart])
+  // Again once there is somebody to tell: the site can answer after the design is open.
+  useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
   const { finished, say: sayMade } = useFinished(publishPart)
   // A new build is another design than the one that was sent.
   useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
