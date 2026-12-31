@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from nurb import db, engine_run, follow, mcp_server
+from nurb import db, engine_run, follow, found, mcp_server
 
 READS = "from nurb import *\n@part\ndef {}():\n    return Box(measured('pitch') * {}, 10, 10)\n"
 
@@ -70,6 +70,43 @@ def test_a_part_that_no_longer_builds_is_named(conn):
     engine_run.run_build(conn, engine_run.take_rebuild())
     (_, told), = lines(conn, project)
     assert len(told["problems"]) == 1
+
+
+def test_a_first_size_needs_no_line(conn):
+    project = db.create_project(conn, "Wall", folder=True)
+    part = db.create_part(conn, project, "shelf", READS.format("shelf", 1))
+    engine_run.run_build(conn, part)
+    mcp_server.record_measurement(conn, {"project_id": project, "name": "pitch", "value_mm": 25, "how": "calipers", "provisional": False}, "")
+    assert engine_run.take_rebuild() == part and not lines(conn, project), "it failed without the size, so it is built now"
+
+
+def test_the_answers_on_cards_have_the_same_line(conn):
+    project = db.create_project(conn, "Wall", folder=True)
+    for name in ("pitch", "width", "lip"):
+        db.set_measurement(conn, project, name, 20, "a guess", provisional=True)
+    part = db.create_part(conn, project, "shelf", "from nurb import *\n@part\ndef shelf():\n    return Box(measured('pitch'), measured('width'), measured('lip'))\n")
+    engine_run.run_build(conn, part)
+    changes = lambda: [(told["name"], told["from"], told["to"], told["count"], told["undo"]) for _, told in lines(conn, project)]
+
+    size = {"name": "width", "label": "Width", "measure": "Across", "found": [{"value_mm": 34, "from": "maker", "link": "https://maker.example/a", "quote": "34 mm"}]}
+    product = found.kept({"name": "Digital calipers", "about": "", "link": "https://maker.example/a", "from": "maker", "sizes": [size]})
+    card = mcp_server._record(conn, project, "ask_found", "", "", {"type": "found", "state": "open", "picked": 0, "products": [product]})
+    cards = [mcp_server._record(conn, project, "ask_measurement", None, "", {"type": "ask", "ask": {"name": name, "measure": "Across", "why": "", "unit": "mm", "guess_mm": 20, "state": "open"}}) for name in ("pitch", "lip")]
+    conn.execute("UPDATE messages SET part = 'shelf' WHERE project_id = ?", (project,))
+    db.add_message(conn, project, "user", "Another one", {"scoped": True}, part="lid")
+    found.answer(conn, project, card, "a", 0)
+    assert changes() == [("width", 20, 34, 1, True)] and engine_run.take_rebuild() == part
+
+    mcp_server.answer_ask(conn, project, cards[0], "b", "25", "mm", "calipers")
+    assert len(changes()) == 1 and not engine_run.take_rebuild(), "the last card starts it"
+    mcp_server.answer_ask(conn, project, cards[1], "c")  # the guess stays what it was
+    assert changes()[1:] == [("pitch", 20, 25, 1, True)] and engine_run.take_rebuild() == part
+
+    assert {row["part"] for row, _ in lines(conn, project)} == {"shelf"}, "in the chat with the card, not in the one that asked last"
+
+    follow.undo(conn, project, lines(conn, project)[1][0]["id"])
+    now = {row["name"]: (row["value"], row["provisional"]) for row in db.measurements_of(conn, project)}
+    assert now == {"pitch": (20, 1), "width": (34, 0), "lip": (20, 1)}
 
 
 def test_a_shared_file_has_the_same_line(conn):
