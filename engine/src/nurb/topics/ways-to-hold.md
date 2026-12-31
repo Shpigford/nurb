@@ -274,12 +274,12 @@ BACK = 7.0  # how thick a holder is at the wall
 SYSTEM = {
     "nurb": 1, "whole": "wall", "first": ["fit_test", "strip", "holder"], "base": {"name": "Strip", "how": "printed", "part": "strip"},
     "fits": {"slide": {
-        "says": "Slides down onto the plate and can't tip forward.", "gives": "plate", "takes": "channel", "around": "back", "steps": {"x": "STEP"},
+        "says": "Slides down onto the plate and can't tip forward.", "gives": "key_plate", "takes": "channel", "around": "back", "steps": {"x": "STEP"},
         "goes_in": "-y", "stays": "weight", "room": {"start": 0.25, "by": 0.05, "of": "gap"},
     }},
 }
 
-def plate():
+def key_plate():
     return slide(12, 18, 4, 30)
 
 def channel(gap=None):
@@ -293,7 +293,7 @@ def back():
 from system import *
 
 def strip():
-    body = Pos(STEP / 2, 0, -2) * Box(2 * STEP, 40, 4) + plate() + Pos(STEP, 0, 0) * plate()
+    body = Pos(STEP / 2, 0, -2) * Box(2 * STEP, 40, 4) + key_plate() + Pos(STEP, 0, 0) * key_plate()
     return fit_at(body, "slide", "gives", (0, 0, 0), count=(2, 1))
 
 def holder():
@@ -316,7 +316,7 @@ HIGH = 14.0
 SYSTEM = {
     "nurb": 1, "whole": "drawer", "first": ["fit_test", "bin"], "base": None,
     "fits": {"magnet": {
-        "says": "A round magnet in each side pulls two bins together.", "gives": "magnet", "takes": "pocket", "around": "sides", "comes": "gives",
+        "says": "A round magnet in each side pulls two bins together.", "gives": "magnet", "takes": "magnet_hole", "around": "sides", "comes": "gives",
         "steps": {"x": "STEP", "y": "STEP"}, "turns": 2, "goes_in": "-x", "stays": "magnet", "room": {"start": 0.1, "by": 0.05, "of": "gap"},
     }},
 }
@@ -324,7 +324,7 @@ SYSTEM = {
 def magnet():
     return disc(8, 6)  # two of 3 mm, one glued into each side
 
-def pocket(gap=None):
+def magnet_hole(gap=None):
     return disc(8, 6, room("magnet") if gap is None else gap)
 
 def sides():
@@ -336,7 +336,7 @@ from system import *
 
 def bin_():
     body = Pos(STEP / 2, STEP / 2, HIGH / 2) * Box(STEP, STEP, HIGH) - Pos(STEP / 2, STEP / 2, HIGH / 2 + 2) * Box(STEP - 12, STEP - 12, HIGH)
-    body = body - Pos(0, STEP / 2, HIGH / 2) * pocket() - Pos(STEP, STEP / 2, HIGH / 2) * pocket()
+    body = body - Pos(0, STEP / 2, HIGH / 2) * magnet_hole() - Pos(STEP, STEP / 2, HIGH / 2) * magnet_hole()
     body = fit_at(body, "magnet", "takes", (STEP, STEP / 2, HIGH / 2))
     return fit_at(body, "magnet", "takes", Location((0, STEP / 2, HIGH / 2), (0, 0, 180)))  # the magnet comes in from the other side here
 

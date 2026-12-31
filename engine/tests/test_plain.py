@@ -43,9 +43,12 @@ def test_every_design_of_nurbs_own_opens_with_one_click():
 
 def test_what_the_guide_shows_is_plain():
     for path in [ENGINE / "src/nurb/doctrine.md", *(path for path in (ENGINE / "src/nurb/topics").rglob("*.md") if not path.name.startswith("electronics"))]:
+        shared = ""  # the file `system` that the next one takes from, as a page shows it
         for source in re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL):
             if "import" in source:  # and no excerpt of one
-                assert plain._design(source, {}) == [], path
+                assert plain._design(source, {"system": plain._Gives(shared, True)}) == [], path
+            if "SYSTEM = " in source:
+                shared = source
 
 
 @pytest.mark.parametrize("code", [
