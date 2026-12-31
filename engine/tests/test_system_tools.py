@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from nurb import db, fit_versions, guide, mcp_server, share, systems
+from nurb import db, engine_run, fit_versions, guide, mcp_server, share, systems
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 SYSTEM = (COBBLE / "system.py").read_text(encoding="utf-8")
@@ -17,7 +17,14 @@ CUP = (COBBLE / "parts" / "pen_cup.py").read_text(encoding="utf-8")
 @pytest.fixture
 def opened(monkeypatch):
     monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")  # for the build worker
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    # A build worker of its own: a spare one from another test was started while it was closed.
+    worker = engine_run._EngineWorker()
+    monkeypatch.setattr(engine_run, "_WORKER", worker)
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    yield
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one.end()
 
 
 @pytest.fixture

@@ -12,12 +12,17 @@ from nurb import db, engine_run, finished, follow, refit, systems
 def notch(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")  # for the build worker
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    # A build worker of its own: a spare one from another test was started while it was closed.
+    monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
     with contextlib.closing(db.connect()) as conn:
         project = db.create_project(conn, "Notch", folder=True)
         for name, value, how in (("bracket_pitch", 25.16, "between two hung brackets"),):
             db.set_measurement(conn, project, name, value, how)
         yield conn, project
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one.end()
 
 
 SYSTEM = '''from nurb import *
