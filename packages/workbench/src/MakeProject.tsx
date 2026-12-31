@@ -6,7 +6,7 @@ import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { AllThere, focus, heading, link, soft, upper } from "./MakeParts"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
-import { asText, firstOf, shopping, type ToBuy } from "./shopping"
+import { asText, firstOf, shopping, shoppingApart, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 import { verdictOf } from "./verdict"
 
@@ -220,7 +220,7 @@ function PrintRow({ parts, all, many, broken, printer, plates, marked, onMark, o
   )
 }
 
-function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
+function Buy({ rows, title = "Buy", onCopy, onManage }: { rows: ToBuy[]; title?: string; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -237,9 +237,9 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
   }
   const first = firstOf(rows)
   return (
-    <section aria-label="Buy" className="border-t border-line-soft px-4 py-[13px]">
+    <section aria-label={title} className="border-t border-line-soft px-4 py-[13px]">
       <div className="flex justify-between pb-1">
-        <h3 className={heading}>Buy</h3>
+        <h3 className={heading}>{title}</h3>
         <button type="button" className={clsx(link, "chrome")} onClick={() => void copy()}>
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
@@ -296,10 +296,12 @@ export interface MakeProjectProps {
   onExport?: () => void
   /** What a system has in place of the heading and the row for the prints. */
   lead?: ReactNode
+  /** The parts of a system that all of it stands on or hangs by. Any other is one somebody picks, so what only that one needs is said apart. */
+  under?: (part: Part) => boolean
 }
 
 /** How to make all of a project: a row for each tool, what to buy, and the files. */
-export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport, lead }: MakeProjectProps) {
+export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport, lead, under }: MakeProjectProps) {
   const plans = useMade(parts)
   const connected = isConnected(useContext(OnHandContext)?.list)
   const designs = designsOf(parts)
@@ -314,7 +316,8 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
   const many = manyOf(prints, counts)
   const boards = built.filter((part) => makingOf(part)?.rows.some((row) => row.board))
   const plates = usePlates(projectId, plateKey, prints, !lead && prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
-  const buy = shopping(built, saved, many)
+  const buy = shopping(under ? built.filter(under) : built, saved, many)
+  const single = under ? shoppingApart(built.filter((part) => !under(part)), saved) : []
   const loose = built.flatMap((part) => makingOf(part)?.rows.filter((row) => row.how === "loose").map((row) => ({ part, count: row.count })) ?? [])
   const scroller = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(false)
@@ -353,6 +356,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
             </ul>
           </section>}
           {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
+          {single.length ? <Buy title="Buy only for some parts" rows={single} onCopy={onCopy} onManage={buy.length ? undefined : onManageHardware} /> : null}
           <ListOffer rows={buy} />
           {onExport ? (
             <section aria-label="Files" className="flex items-center gap-3 border-t border-line-soft px-4 py-[13px]">

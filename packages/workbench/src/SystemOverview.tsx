@@ -218,6 +218,7 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
   const base = system.base
   const step = base && base.how !== "printed" ? stepSaid(system.fits[0].steps, unit) : null
   const { theirs, your_fit: mine } = system
+  const carry = new Set(Object.values(system.parts).flatMap((one) => Object.keys(one.needs ?? {})))
   const comes = active.filter((part) => part.name === system.base?.part || isTest(part))
   const lead = (
     <>
@@ -283,7 +284,7 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
         {needsApproval ? null : (
           <div className="flex min-h-0 shrink-0 flex-col @min-[560px]:order-last @min-[560px]:pt-[18px] @min-[560px]:pb-2">
             <MakeProject
-              projectId={projectId} parts={parts} plateKey={plateKey} printer={printer} saved={saved} counts={counts} marked={false} onMark={() => {}} lead={lead}
+              projectId={projectId} parts={parts} plateKey={plateKey} printer={printer} saved={saved} counts={counts} marked={false} onMark={() => {}} lead={lead} under={(part) => part.name === base?.part || carry.has(part.name)}
               onOpen={open} onMake={(part, way) => (onMake ? onMake(part.name, way) : onOpen(part.name))} onOrder={onOrderBoard && ((part) => onOrderBoard(part.name))}
               onManageHardware={onManageHardware} onCopy={onCopy} onExport={exportProps && active.some((part) => part.revision_id) ? () => setExporting(true) : undefined}
             />

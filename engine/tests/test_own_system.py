@@ -265,6 +265,18 @@ def test_it_is_there_only_until_the_test_is_answered(conn, monkeypatch):
     assert first_set.of(conn, project, True) is None
 
 
+def test_a_system_with_nothing_to_settle_is_only_begun_while_its_parts_are_made(conn, monkeypatch):
+    project, _ = folder.import_folder(conn, EXAMPLES / "cobble")
+    db.delete_part(conn, next(part["id"] for part in db.parts_of(conn, project) if part["name"] == "tray"))
+    system = fit_rooms._system(conn, project)
+    monkeypatch.setattr(fit_rooms, "_system", lambda *_: {**system, "fits": {name: {**fit, "room": None} for name, fit in system["fits"].items()}})
+    assert first_set.of(conn, project, True) is not None
+    with db.transaction(conn):
+        for n, part in enumerate(part for part in db.parts_of(conn, project) if part["kind"] == "part"):
+            conn.execute("INSERT INTO build_runs (id, revision_id, status, stats, started_at) VALUES (?, ?, 'ok', ?, ?)", (f"r{n}", part["current_revision_id"], json.dumps({"bbox": [1, 1, 1]}), db.now()))
+    assert first_set.of(conn, project, True) is None
+
+
 # ---------------------------------------------------------------- the ways the guide has
 
 

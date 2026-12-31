@@ -93,6 +93,14 @@ test("a system opens on all of it, and stays there", () => {
   expect(toShow({ ...project, system, parts: [{ ...parts[1], name: "hooks" }] }, null, undefined, true)).toBe(null)
 })
 
+test("what only one part needs is no part of what everything needs", () => {
+  const bought = (name: string, items: [string, number][]) => ({ ...parts.find((one) => one.name === name)!, build: { ...part(name, "/g.glb").build!, stats: { hardware: items.map(([item, count]) => ({ name: item, count })) } } }) as unknown as Part
+  open({ parts: [bought("bracket", [["M4 screw", 2]]), bought("pen_cup", [["6 × 2 mm magnet", 100]]), bought("wide_shelf", [["M4 screw", 4]])] })
+  expect(screen.getByRole("region", { name: "Buy" }).textContent).toMatch(/M4 screw×2/)
+  expect(screen.getByRole("region", { name: "Buy" }).textContent).not.toMatch(/magnet/)
+  expect(screen.getByRole("region", { name: "Buy only for some parts" }).textContent).toMatch(/magnetFor Pen cup×100.*M4 screwFor Wide shelf×4/)
+})
+
 const h2c = { printer: "H2C", material: "pla", nozzle: "0.4" }
 const mini = { printer: "A1 mini", material: "petg", nozzle: "0.6" }
 
