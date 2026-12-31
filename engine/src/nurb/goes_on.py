@@ -22,6 +22,7 @@ import numpy as np
 from .systems import WAYS, Unreadable
 
 TOUCH = 0.5  # mm³ at one place that count as touching and no more
+EASE = 0.05  # mm before the end at which the two are held against each other, so that a foot may lie on what carries it
 FREE = 1.5  # mm the other side may not move besides its room
 OFF = 0.05  # mm a place may be off its step
 STEP, SNAP_STEP, FAR_STEP = 1.0, 0.5, 3.0  # mm between two looks on the way in, close to the end and further out
@@ -181,6 +182,13 @@ class _Side:
         self.places = []  # 3 x 4 each, in the part's own frame
         self.added = side == fit["comes"]
         self.overhangs = False
+        self.solids = {}
+
+    def solid(self, name):
+        """One of the shapes of its fit, which is made only once."""
+        if name not in self.solids:
+            self.solids[name] = _solid(*self.pair[name])
+        return self.solids[name]
 
     def flat(self):
         """Where the places are along the fit's own axes, seen from the first."""
@@ -262,7 +270,7 @@ def check(shape, records):
 
 def _same_room(held):
     """Two things that this part takes, and that would be in each other's way when both are there: a neighbor's tab in a hole for a foot."""
-    whole = [(one, _add(_solid(*one.pair["gives"]).transform(place) for place in one.places)) for one in held if one.side == "takes"]
+    whole = [(one, _add(one.solid("gives").transform(place) for place in one.places)) for one in held if one.side == "takes"]
     for n, (one, solid) in enumerate(whole):
         for other, more in whole[n + 1 :]:
             meets = solid ^ more
@@ -382,83 +390,143 @@ def _heights(held):
 
 
 def _goes_on(part, one):
-    fit, pair, name = one.fit, one.pair, one.fit["name"]
-    if one.side == "takes":
-        other = _solid(*pair["gives"])
-    elif pair["around"] is None:
+    """The findings of one side: each of its places by itself, in the fit's own axes, and places that look the same only once. A
+    plate of 25 equal squares then costs little more than its corners, its edges and one of its middles."""
+    fit, name = one.fit, one.fit["name"]
+    if one.side == "gives" and one.pair["around"] is None:
         raise Unreadable(f"this part gives {name}, so SYSTEM has to say what it goes into: \"around\" names a function that returns a piece of the other part, solid, where the hole is, at its true thickness")
-    else:
-        other = _solid(*pair["around"])
     places = one.places
-    if one.side == "takes" and one.added and not one.overhangs and (fit["everywhere"] or any(step and step["long"] == 0 for step in fit["steps"])):
+    if one.added and not one.overhangs and (fit["everywhere"] or any(step and step["long"] == 0 for step in fit["steps"])):
         places = _under(part, one)
-    whole = _add(other.transform(place) for place in places)
-    if one.side == "gives" and len(places) > 1:
-        # What is round one hole reaches over the next when they are close.
-        whole -= _add(_solid(*pair["takes"]).transform(place) for place in places)
-
-    gone = _missing(part, one)
-    if gone:
-        place = gone[0]
-        what = f"the part isn't what {fit['gives']}() draws" if one.side == "gives" else f"there is nothing of the part round the hole that {fit['takes']}() draws"
-        return [_finding(
-            "fit_loose", True,
-            f"{name}: at {_at(place[:, 3])} {what}. Either fit_at names the wrong place, or the shape stands somewhere else on the part.",
-            "It doesn't hold: at one of its places the shape that holds it isn't there.", None, place[:, 3])]
-
-    in_place = part ^ whole
-    if _most(in_place) > TOUCH:
-        return [_blocked(part, one, places, other, in_place)]
-
     # The added thing moves in. Seen from the part, the other side goes back out: the other way round when the part is what moves.
     out = 1 if one.added else -1
-    turn = one.turn
-    gone_back, worst, hits = np.zeros(3), 0.0, None
-    snaps = fit["stays"] == "snap"
-    moves = [(np.array(WAYS[way]), long) for way, long in reversed(fit["goes_in"])]
-    for number, (way, long) in enumerate(moves):
-        if number == len(moves) - 1:
-            # The first move comes from outside, so on the way back it goes on until the two are clear of each other.
-            long = max(long or 0.0, _clear(part, whole, turn, -out * gone_back, out * way))
-        near = min(long, NEAR)
-        steps = [*np.linspace(0, near, math.ceil(near / (SNAP_STEP if snaps else STEP)) + 1)[1:], *np.linspace(near, long, math.ceil((long - near) / FAR_STEP) + 1)[1:]]
-        for far in steps:
-            back = gone_back - way * far
-            meets = part ^ whole.translate(tuple(turn @ (-out * back)))
-            if (much := _most(meets)) > max(worst, TOUCH):
-                worst, hits = much, (meets, way, back)
-        gone_back = gone_back - way * long
+    moves = [(out * np.array(WAYS[way]), long) for way, long in reversed(fit["goes_in"])]
+    spots = _spots(part, one, places, moves)
+
+    for spot in spots:
+        if spot.named and _missing(spot, one):
+            place = spot.place
+            what = f"the part isn't what {fit['gives']}() draws" if one.side == "gives" else f"there is nothing of the part round the hole that {fit['takes']}() draws"
+            return [_finding(
+                "fit_loose", True,
+                f"{name}: at {_at(place[:, 3])} {what}. Either fit_at names the wrong place, or the shape stands somewhere else on the part.",
+                "It doesn't hold: at one of its places the shape that holds it isn't there.", None, place[:, 3])]
+    much, taken = max(((_most(spot.part ^ spot.other), n) for n, spot in enumerate(spots)), default=(0.0, 0))
+    if much > TOUCH:
+        return [_blocked(spots[taken], one, len(places))]
+
+    worst, hits, snaps = 0.0, None, fit["stays"] == "snap"
+    for spot in spots:
+        gone = np.zeros(3)
+        for number, (way, long) in enumerate(moves):
+            if number == len(moves) - 1:
+                # The first move comes from outside, so on the way back it goes on until the two are clear of each other.
+                long = max(long or 0.0, _clear(spot, gone, way))
+            near = min(long, NEAR)
+            steps = [*np.linspace(0, near, math.ceil(near / (SNAP_STEP if snaps else STEP)) + 1)[1:], *np.linspace(near, long, math.ceil((long - near) / FAR_STEP) + 1)[1:]]
+            for far in steps:
+                meets = spot.part ^ spot.other.translate(tuple(gone + way * far))
+                if (much := _most(meets)) > max(worst, TOUCH):
+                    worst, hits = much, (spot, meets, way, gone + way * far)
+            gone = gone + way * long
     if hits is not None:
-        meets, way, back = hits
-        thick = _thick(meets, turn @ way)
+        spot, meets, way, back = hits
+        thick = _thick(meets, way)
         if not snaps or thick > fit["bends"] + 0.15:
-            middle = _middle(meets)
+            middle = spot.on_part(_middle(meets))
             allowed = f", and only {_mm(fit['bends'])} mm gives way there" if snaps else ""
             return [_finding(
                 "fit_blocked", True,
                 f"{name}: it fits where it ends up, but it can't get there. {_mm(float(np.linalg.norm(back)))} mm before the end, {_mm(thick)} mm of the part is in the way at {_at(middle)}{allowed}. Going in is {_goes_said(fit)}: clear that way.",
                 f"It can't get into its place: {_mm(thick)} mm is in the way on the way in.", round(worst, 2), middle)]
     elif snaps:
-        place = places[0]
         return [_finding(
             "fit_loose", False,
             f"{name}: it stays with a snap, and nothing clicks: it goes in and out without touching. The catch has to reach {_mm(fit['bends'])} mm over what holds it.",
-            "Nothing clicks: it would come off again by itself.", None, place[:, 3])]
-    return _loose(part, one, whole)
+            "Nothing clicks: it would come off again by itself.", None, places[0][:, 3])]
+    return _loose(spots, one)
+
+
+class _Spot:
+    """One place: what of the part is near it, in the fit's own axes, and the other side as it stands there."""
+
+    def __init__(self, place, part, other, named):
+        self.place, self.part, self.other, self.named = place, part, other, named
+
+    def on_part(self, point):
+        return self.place[:, :3] @ point + self.place[:, 3]
+
+
+def _spots(part, one, places, moves):
+    """The places that differ from each other."""
+    import manifold3d
+
+    ease = EASE * moves[0][0]
+    other = one.solid("gives" if one.side == "takes" else "around").translate(tuple(ease))
+    first = places[0]
+    turned = part.transform(np.column_stack([first[:, :3].T, -first[:, :3].T @ first[:, 3]]))
+    low, high = _bounds(other)
+    # All that the other side can reach: on its way, and as far as it is pushed across.
+    at, all_low, all_high = np.zeros(3), low, high
+    for number, (way, long) in enumerate(moves):
+        at = at + way * (long or 0.0)
+        all_low, all_high = np.minimum(all_low, low + at), np.maximum(all_high, high + at)
+    whole_low, whole_high = _bounds(turned)
+    offsets = [first[:, :3].T @ (place[:, 3] - first[:, 3]) for place in places]
+    last, margin = moves[-1][0], _pushed(one.fit) + 1.0
+    holes = one.solid("takes").translate(tuple(ease)) if one.side == "gives" else None
+    around, seen, rows, out = _bounds(holes) if holes is not None else None, set(), {}, []
+    for place, offset in zip(places, offsets):
+        ends_low = np.where(last < 0, np.minimum(all_low, whole_low - offset), all_low) - margin
+        ends_high = np.where(last > 0, np.maximum(all_high, whole_high - offset), all_high) + margin
+        block = lambda low, high: manifold3d.Manifold.cube(tuple(high - low)).translate(tuple(low))  # noqa: E731
+        # First the whole row and then its places, because a large part takes long to look through.
+        if (row := round(offset[1], 2)) not in rows:
+            wide = np.array((1.0, 0.0, 0.0))
+            rows[row] = turned ^ block(np.where(wide, whole_low - 1, ends_low + offset), np.where(wide, whole_high + 1, ends_high + offset))
+        here = (rows[row] ^ block(ends_low + offset, ends_high + offset)).translate(tuple(-offset))
+        named = any(np.abs(place - held).max() < SAME for held in one.places)
+        # What is round one hole reaches over the next when they are close.
+        beside = [] if holes is None else [step for step in (o - offset for o in offsets) if np.abs(step).max() > SAME and (around[0] + step < high).all() and (around[1] + step > low).all()]
+        middle = named and one.side == "takes" and _in_the_middle(place, one)
+        look = (named, middle, *_look(here), *sorted(tuple(np.round(step, 2) + 0.0) for step in beside))
+        if look in seen:
+            continue
+        seen.add(look)
+        mine = other - _add(holes.translate(tuple(step)) for step in beside) if beside else other
+        spot = _Spot(place, here, mine, named)
+        spot.middle = middle
+        out.append(spot)
+    return out
+
+
+def _look(solid):
+    """Its box, area, volume and how that is spread: the same for solids that look the same, however their faces are cut into
+    triangles, and another for a mirror image. Two that are taken for different only cost time."""
+    if solid.is_empty():
+        return (0,)
+    points, faces = _plain(solid)
+    corners = points[faces]
+    six = np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2]))
+    whole, sums = six.sum() / 6, corners.sum(1)
+    middle = six @ sums / 24 / whole
+    spread = (np.einsum("i,ijk,ijl->kl", six, corners, corners) + np.einsum("i,ik,il->kl", six, sums, sums)) / 120 / whole
+    return tuple(round(float(n), 1) + 0.0 for n in (whole, solid.surface_area(), *points.min(0), *points.max(0), *middle, *(spread - np.outer(middle, middle))[np.triu_indices(3)]))
 
 
 def _most(solid):
-    """The volume of the largest piece, so that one blocked place counts for itself however many are free."""
+    """The volume of the largest piece, so that crumbs don't add up to an obstacle."""
     if solid.volume() <= TOUCH:
         return 0.0
     return max(piece.volume() for piece in solid.decompose())
 
 
-def _clear(part, whole, turn, gone, way):
+def _clear(spot, gone, way):
     """How far the other side has to go along `way` until it has nothing of the part beside it."""
-    way = turn @ way
-    corners = lambda solid: np.asarray(solid.to_mesh64().vert_properties)[:, :3]  # noqa: E731
-    return float(max((corners(part) @ way).max() - ((corners(whole) + turn @ gone) @ way).min(), 1.0))
+    corners = lambda solid: np.asarray(solid.to_mesh64().vert_properties)[:, :3] @ way  # noqa: E731
+    if spot.part.is_empty():
+        return 1.0
+    return float(max(corners(spot.part).max() - corners(spot.other).min() - gone @ way, 1.0))
 
 
 def _goes_said(fit):
@@ -494,55 +562,64 @@ def _thick(solid, way):
     return high
 
 
-def _blocked(part, one, places, other, meets):
+def _blocked(spot, one, count):
     """The finding for a place that is taken, with the move that would clear it when a small one does."""
-    fit, turn = one.fit, one.turn
-    worst = max(places, key=lambda place: (part ^ other.transform(place)).volume())
-    here = part ^ other.transform(worst)
-    deep = min(_thick(here, turn[:, n]) for n in range(3))
-    whole = _add(other.transform(place) for place in places)
-    better = None
-    for far in (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0):
-        for n in (0, 1):
-            for sign in (1, -1):
-                move = np.zeros(3)
-                move[n] = sign * far
-                if better is None and (part ^ whole.translate(tuple(turn @ move))).volume() <= TOUCH:
-                    better = move
-        if better is not None:
-            break
-    where = _middle(here)
-    side = "the hole" if one.side == "takes" else "the part"
-    known = any(np.abs(worst - place).max() < SAME for place in one.places)
-    what = f"the place at {_at(worst[:, 3])}" if known else f"the step at {_at(worst[:, 3])}, which the part covers and has no room for"
-    hint = f" It would fit moved {_toward(better)} in the fit's axes." if better is not None else f" Draw {side} with {fit[one.side]}() and nothing else over it."
-    if not known:
-        hint = f" Cut {fit['takes']}() there too. If the part reaches over the edge of its base there on purpose, say overhangs=True in fit_at."
+    fit, here = one.fit, spot.part ^ spot.other
+    deep = min(_thick(here, way) for way in np.eye(3))
+    moves = (sign * far * way for far in (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0) for way in np.eye(3)[:2] for sign in (1, -1))
+    better = next((move for move in moves if (spot.part ^ spot.other.translate(tuple(move))).volume() <= TOUCH), None)
+    where, at = spot.on_part(_middle(here)), _at(spot.place[:, 3])
+    what = f"the place at {at}" if spot.named else f"the step at {at}, which the part covers and has no room for"
+    if not spot.named:
+        hint = f" {'Cut' if one.side == 'takes' else 'Add'} {fit[one.side]}() there too{'' if one.side == 'takes' else ', or keep clear of it'}. If the part reaches over the edge of its base there on purpose, say overhangs=True in fit_at."
+    elif better is not None:
+        hint = f" This place would fit moved {_toward(better)} in the fit's axes."
+    else:
+        hint = f" Draw {'the hole' if one.side == 'takes' else 'the part'} with {fit[one.side]}() and nothing else over it."
     return _finding(
         "fit_blocked", True,
         f"{fit['name']}: it doesn't go on. At {what}, {here.volume():.1f} mm³ of the part is where {'what goes in' if one.side == 'takes' else 'what is round the hole'} has to be, {_mm(deep)} mm deep.{hint}",
-        f"It doesn't go on: {_mm(deep)} mm of it is in the way{'' if len(places) == 1 else ' at one of its places'}.", round(here.volume(), 2), where)
+        f"It doesn't go on: {_mm(deep)} mm of it is in the way{'' if count == 1 else ' at one of its places'}.", round(here.volume(), 2), where)
 
 
-def _missing(part, one):
-    """The places where the part has nothing of its side."""
-    pair = one.pair
+def _missing(spot, one):
+    """Whether the part has nothing of its side there. What is looked for is a hair smaller, or lies a hair further out, than what
+    the part was made with: faces in one plane would take most of the time."""
+    side = one.solid(one.side)
+    low, high = _bounds(side)
+    size, middle = high - low, (low + high) / 2
+    resized = lambda by: side.translate(tuple(-middle)).scale(tuple((size + by) / size)).translate(tuple(middle))  # noqa: E731
     if one.side == "gives":
-        side = _solid(*pair["gives"])
-        return [place for place in one.places if (part ^ side.transform(place)).volume() < 0.9 * side.volume()]
-    low, high = _bounds(_solid(*pair["takes"]))
+        probe = resized(-min(0.2, 0.1 * size.min()))
+        return (spot.part ^ probe).volume() < 0.9 * probe.volume()
+    if spot.middle:
+        return False
     import manifold3d
 
-    near = manifold3d.Manifold.cube(tuple(high - low + 2.0)).translate(tuple(low - 1.0)) - _solid(*pair["takes"])
-    return [place for place in one.places if (part ^ near.transform(place)).volume() < 0.02 * near.volume()]
+    probe = manifold3d.Manifold.cube(tuple(size + 2.0)).translate(tuple(low - 1.0)) - resized(0.2)
+    return (spot.part ^ probe).volume() < 0.02 * probe.volume()
 
 
-def _loose(part, one, whole):
-    fit, turn = one.fit, one.turn
+def _in_the_middle(place, one):
+    """Whether there is another place on every side. One rim round a whole bin has nothing at the squares in its middle, and
+    holds what stands on them all the same."""
+    steps = one.fit["steps"]
+    if not all(step and step["long"] for step in steps) or len(steps) < 2:
+        return False
+    beside = (_moved(place, *(np.array(step["way"]) * step["long"] * sign)) for step in steps for sign in (1, -1))
+    return all(any(np.abs(next_ - held).max() < SAME for held in one.places) for next_ in beside)
+
+
+def _pushed(fit):
+    """How far the other side may not go across, in mm."""
+    return FREE + (fit["room"]["start"] if fit["room"] and fit["room"]["of"] == "gap" else 0.0) + fit["play"]
+
+
+def _loose(spots, one):
+    fit = one.fit
     if fit["stays"] in ("magnet", "screw"):
         return []  # what holds it across isn't in the two shapes
-    last = np.array(WAYS[fit["goes_in"][-1][0]])
-    far = FREE + (fit["room"]["start"] if fit["room"] and fit["room"]["of"] == "gap" else 0.0) + fit["play"]
+    last, far = np.array(WAYS[fit["goes_in"][-1][0]]), _pushed(fit)
     out = 1 if one.added else -1
     anywhere = [np.array((*step["way"], 0.0)) for step in fit["steps"] if step and step["long"] == 0]
     for name, way in WAYS.items():
@@ -550,12 +627,11 @@ def _loose(part, one, whole):
         stops = name == "-y" and last[1] < 0 and fit["stays"] in ("weight", "snap")  # nothing else keeps it from sliding down
         if name == "-z" or abs(way @ last) > 0.5 and not stops or any(abs(way @ one) > 0.5 for one in anywhere):
             continue  # the way in and out, into the base, and along a rail
-        if all((part ^ whole.translate(tuple(turn @ (-out * way * share * far)))).volume() <= TOUCH for share in (0.6, 1.0)):
-            place = one.places[0]
+        if not any((spot.part ^ spot.other.translate(tuple(-out * way * share * far))).volume() > TOUCH for spot in spots for share in (1.0, 0.6)):
             return [_finding(
                 "fit_loose", False,
                 f"{fit['name']}: nothing holds it along {name}: it moves {_mm(far)} mm that way and meets nothing. {'It needs a stop where it ends up.' if stops else f"Its {'hole' if one.side == 'takes' else 'tab'} is too {'large' if one.side == 'takes' else 'small'}, or open on that side."}",
-                "It would slide down past its place: nothing stops it there." if stops else "It sits loose: it can come off to the front." if name == "+z" else f"It sits loose: it can slide {_mm(far)} mm sideways.", round(far, 2), place[:, 3])]
+                "It would slide down past its place: nothing stops it there." if stops else "It sits loose: it can come off to the front." if name == "+z" else f"It sits loose: it can slide {_mm(far)} mm sideways.", round(far, 2), one.places[0][:, 3])]
     return []
 
 
@@ -571,7 +647,7 @@ def _box_in(solid, place):
 def _under(part, one):
     """The base under the whole part: one at every step where the base has that, and a rail that goes on where it has no steps."""
     low, high = _box_in(part, one.places[0])
-    first, last = _bounds(_solid(*one.pair["gives"]))
+    first, last = _bounds(one.solid("gives"))
     long = last - first
     steps = []
     for n, step in enumerate(one.fit["steps"]):
@@ -598,7 +674,7 @@ def _outline(part, held):
     """The part without what it only reaches into a neighbor with."""
     for one in held:
         if one.side == "gives" and any(other.side == "takes" and other.fit["name"] == one.fit["name"] for other in held) and not one.fit["up"]:
-            part = part - _add(_solid(*one.pair["gives"]).transform(place) for place in one.places)
+            part = part - _add(one.solid("gives").transform(place) for place in one.places)
     return part
 
 

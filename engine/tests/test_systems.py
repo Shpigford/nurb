@@ -128,7 +128,7 @@ LATER = {k: v for k, v in fit().items() if k != "steps"}
     (source({"edge": fit(room={"start": 0.6, "by": 0.1, "of": "catch"})}), "snap"),
     (source({"edge": fit(stays="snap", room={"start": 0.6, "by": 0.1, "of": "catch"})}), "can give way"),
     (source({"edge": fit(bends=0.5)}), "only for a fit"),
-    (source({"edge": fit(everywhere=True, comes="gives")}), "everywhere"),
+    (source({"base": fit(), "edge": {**LATER, "follows": "base", "everywhere": True}}), "follows no other fit"),
     (source({"edge": fit(version="2")}), "nurb writes it"),
     (source(base={"name": "Tiles", "how": "printed"}), "which \"part\""),
     (source().replace("'x': 20", "'x': 10 * 2"), "worked out"),
@@ -153,7 +153,7 @@ def test_a_system_on_somebody_elses_system():
         read(mine)
 
 
-@pytest.mark.parametrize("kind", ["cobble", "notch", "rail", "drawer", "boxes", "panel"])
+@pytest.mark.parametrize("kind", ["cobble", "notch", "slopes", "rail", "drawer", "boxes", "panel"])
 def test_every_kind_reads(kind):
     text = (folder(kind) / "system.py").read_text(encoding="utf-8")
     numbers = {**NUMBERS, "bracket_pitch": 25.4}
@@ -176,6 +176,10 @@ def test_every_kind_reads(kind):
     ("drawer", "bin", {"across": 5, "along": 2}, [5, 2]),
     ("boxes", "box", {}, [1, 1]),
     ("boxes", "box", {"units": 3}, [1, 1]),
+    ("slopes", "plate", {}, None),
+    ("slopes", "bin", {}, [3, 3]),
+    ("slopes", "bin", {"across": 1, "along": 1}, [1, 1]),
+    ("slopes", "bin", {"across": 4, "along": 3}, [4, 3]),
     ("panel", "bracket", {}, [1, 1]),
     ("panel", "holder", {}, [2, 1]),
     ("panel", "holder", {"count": 10}, [10, 1]),
@@ -247,6 +251,41 @@ def test_a_bin_that_is_a_little_too_wide_for_a_neighbor():
     [one] = found("drawer", "bin", gap=-0.5)
     assert one.rule == "fit_crowds" and one.severity == "warn" and "45 mm" in one.message
     assert rules("boxes", "box", wide=2.0) == ["fit_crowds"]
+
+
+def test_a_foot_lies_on_what_carries_it_and_not_in_it():
+    assert rules("slopes", "plate") == []
+    assert rules("slopes", "plate", deeper=0.2) == ["fit_blocked"]  # the square is that much too shallow
+    # Something small in the way counts beside large faces that touch.
+    [one] = judged(changed(built("slopes", "plate"), add=Pos(12, 0, -2.5) * Box(1.2, 1, 3)))[0]
+    assert one.rule == "fit_blocked"
+
+
+def test_a_rim_round_the_whole_has_nothing_in_its_middle():
+    shape = built("slopes", "bin", across=4, along=4)
+    assert judged(shape)[0] == []
+    # At its edge a rim has to be there.
+    [one] = judged(changed(shape, cut=Pos(0, 0, 30) * Box(41, 41, 20)))[0][:1]
+    assert one.rule == "fit_loose" and one.severity == "fail"
+
+
+def test_one_foot_for_two_fits():
+    rows = judged(built("slopes", "bin"))[1]
+    assert [(row["fit"], row["side"], row["count"]) for row in rows] == [("square", "gives", 9), ("stack", "gives", 9), ("stack", "takes", 9)]
+
+
+def test_a_base_that_takes_everywhere():
+    # A square without a foot is no mistake. One that is filled lies on the plate, or in it.
+    assert rules("slopes", "bin", feet=2) == []
+    [one] = found("slopes", "bin", feet=2, low=True)
+    assert one.rule == "fit_blocked" and "Add foot() there too" in one.message
+
+
+def test_equal_places_are_looked_at_once(monkeypatch):
+    """A plate of 12 by 8 costs little more than one of 3 by 3: corners, edges and one in the middle."""
+    looked = []
+    monkeypatch.setattr(goes_on, "_missing", lambda spot, one, was=goes_on._missing: looked.append(spot) or was(spot, one))
+    assert rules("slopes", "plate", across=12, along=8) == [] and len(looked) <= 9
 
 
 def test_a_box_of_odd_height():
