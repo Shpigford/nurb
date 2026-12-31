@@ -216,8 +216,8 @@ def _fit(name, said, file, numbers, settings, made, used, wrong):
         wrong(BOTH_WAYS)
     if not isinstance(said.get("everywhere", False), bool):
         wrong("\"everywhere\" is True when the base has one at every step, and left out when not")
-    if said.get("everywhere") and (said.get("comes", "takes") != "takes" or "follows" in said):
-        wrong("\"everywhere\" is for a base that gives this fit at every step of its own, so \"comes\" is \"takes\" and it follows no other fit")
+    if said.get("everywhere") and "follows" in said:
+        wrong("\"everywhere\" is for a base that has one at every step of its own, so it follows no other fit")
     if said.get("turns", 1) not in (1, 2, 4, 6) or isinstance(said.get("turns", 1), bool):
         wrong("\"turns\" is how many ways round it goes on: 1, 2, 4 or 6")
     if said.get("comes", "takes") not in SIDES:
@@ -348,27 +348,27 @@ def room(fit):
 
     Use it once, in the function of the side that is printed for this person. Used in both, it counts twice.
     """
+    from . import fit_rooms
     from .measurements import _caller_dir
 
-    found = known(fit, _caller_dir(2))[0]
+    found, root, *_ = known(fit, _caller_dir(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to ask for")
-    return found["room"]["start"]
+    return fit_rooms.room(root, found)
 
 
 def room_steps(fit, count=5):
-    """The `count` rooms a test print of this fit tries side by side, smallest first, around where it starts."""
+    """The `count` rooms a test print of this fit tries side by side, smallest first, around where it starts. When all of them were
+    wrong, the next ones go on where these end."""
+    from . import fit_rooms
     from .measurements import _caller_dir
 
-    found = known(fit, _caller_dir(2))[0]
+    found, root, *_ = known(fit, _caller_dir(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to try")
     if type(count) is not int or not 2 <= count <= 9:
         raise ValueError(f"room_steps: count is a whole number from 2 to 9, not {count!r}")
-    start, by = found["room"]["start"], found["room"]["by"]
-    values = [start + (n - count // 2) * by for n in range(count)]
-    lift = max(0.0, LEAST_ROOM - values[0])
-    return [round(one + lift, 3) for one in values]
+    return fit_rooms.steps(root, found, count)
 
 
 def _pair(value, name):
@@ -383,13 +383,13 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
     `side` is which side of the fit this part has: "gives" for the tab, "takes" for the hole. `at` is where the first place
     is in the part's own frame, with the fit's axes: a Location, or a point when they are the part's own. `count` places
     follow along the fit's steps, and `every` leaves some out: a rail on every fourth slot is `count=(3, 1), every=(4, 1)`.
-    A part with both sides calls it once for each. `overhangs` is for one that reaches over the edge of its base on purpose, like
+    A part with both sides calls it once for each. One foot that goes into two fits, on the plate and on another bin, names both:
+    `("grid", "stack")`. `overhangs` is for one that reaches over the edge of its base on purpose, like
     a coaster on the last tile: then only the places named here count, and not every step under the part.
     """
     from build123d import Location, Plane
 
     from .measurements import _caller_dir
-    from .meshpart import Mesh
 
     if side not in SIDES:
         raise ValueError(f"fit_at: side is \"gives\" or \"takes\", not {side!r}")
@@ -400,7 +400,19 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
             at = Location(tuple(float(n) for n in at))
         except (TypeError, ValueError):
             raise ValueError(f"fit_at: at is a Location or a point like (0, 0, 0), not {at!r}") from None
-    found, *project = known(fit, _caller_dir(2))
+    if isinstance(fit, (tuple, list)):
+        for name in fit:
+            shape = _noted(shape, name, side, at, count, every, overhangs, _caller_dir(2))
+        return shape
+    return _noted(shape, fit, side, at, count, every, overhangs, _caller_dir(2))
+
+
+def _noted(shape, fit, side, at, count, every, overhangs, folder):
+    from . import fit_rooms
+    from .meshpart import Mesh
+
+    found, *project = known(fit, folder)
+    found = fit_rooms.bent(project[0], found)
     count, every = _pair(count, "count"), _pair(every, "every")
     steps = found["steps"]
     for n in (0, 1):

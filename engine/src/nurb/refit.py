@@ -35,12 +35,14 @@ def _fits(conn, part_id, overrides=None):
     run = db.latest_ok_run(conn, part_id)
     if run is None or json.loads(run["overrides"] or "{}") != (overrides or {}):
         return None
-    rows = json.loads(run["stats"] or "{}").get("fits")
+    stats = json.loads(run["stats"] or "{}")
+    rooms = stats.get("_rooms", {})
+    rows = [{**row, "room": rooms[row["fit"]]} if row["fit"] in rooms else row for row in stats.get("fits") or ()]
     return (run["revision_id"], run["id"], rows) if rows else None
 
 
 def _keeping(conn, found):
-    """What of a build has to outlive it, with the room each fit has now."""
+    """What of a build has to outlive it, with the room each fit got in it, which can be the person's own (`fit_rooms.py`)."""
     revision, run_id, rows = found
     return {"revision": revision, "run": run_id, "fits": rows}
 
@@ -133,9 +135,9 @@ def miss(fit, places):
     return best
 
 
-def _spare(fit):
-    """How far a place may be off and still go on: the gap the fit has, and what the base gives by itself."""
-    return (fit["room"]["start"] if fit["room"] and fit["room"]["of"] == "gap" else 0.0) + fit["play"]
+def _spare(fit, row):
+    """How far a place may be off and still go on: the gap the print was made with, and what the base gives by itself."""
+    return (row.get("room", fit["room"]["start"]) if fit["room"] and fit["room"]["of"] == "gap" else 0.0) + fit["play"]
 
 
 def _mm(value):
@@ -221,7 +223,7 @@ def _numbers(system, marks, forms, rows):
         same &= row.get("form") is not None and forms.get(row["fit"]) == row["form"] and not fit["everywhere"]
         if len(row["places"]) > 1:
             worst, short = miss(fit, row["places"])
-            if worst > _spare(fit) + 0.005:
+            if worst > _spare(fit, row) + 0.005:
                 return AGAIN, f"{_mm(abs(short) if abs(short) > 0.05 else 2 * worst)} mm {'too short' if short > 0 else 'too long'}"
     return (STILL, None) if same else None
 

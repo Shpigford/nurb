@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 
-from . import callouts, db, features, shared
+from . import callouts, db, features, fit_rooms, shared
 
 UNITS = {
     "x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count",
@@ -125,6 +125,8 @@ def input_digest(conn, part):
     ):
         for record in conn.execute(query, (project,)):
             digest.update(json.dumps(tuple(record)).encode())
+    if rooms := fit_rooms.toml(conn, project):
+        digest.update(rooms.encode())
     return digest.hexdigest()
 
 

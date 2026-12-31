@@ -64,6 +64,9 @@ def print_in_place(*bodies, gap=MOVING, tabs=False):
     whole = Compound(children=solids)
     whole._nurb_in_place = float(gap)
     whole._nurb_tabs = bool(tabs)
+    from .gridfinity import moved_along
+
+    moved_along(bodies)
     made = JOINTS.get() or []
     whole._nurb_hinges, lost = _hinges(solids, made)
     if lost:
@@ -140,8 +143,10 @@ def bodies(shape):
 def checked_bodies(shape, check):
     """A translated copy of a clean body is clean. Recheck failures so their
     coordinates belong to each copy, and lettering because it carries its own rules."""
-    clean = set()
+    clean, zones = set(), getattr(shape, "_nurb_grid", None)
     for i, body in enumerate(bodies(shape), 1):
+        if zones:
+            body._nurb_grid = zones  # a gridfinity foot is one in a set, too
         solid = body.solids()[0].wrapped
         rotation = solid.Location().Transformation().VectorialPart()
         axes = tuple(rotation.Column(i).Coord() for i in (1, 2, 3))

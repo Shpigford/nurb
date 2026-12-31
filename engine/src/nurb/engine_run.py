@@ -31,7 +31,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, wood, with_engine
+from . import answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -225,7 +225,7 @@ def _build_in_process(
     ctx, card_error = _context(root, path, profile, params)
     inplace.settle(shape, ctx, path)
     # Read before anything rebuilds the shape: the steps ride on the part's own result.
-    fit_steps = getattr(shape, "_nurb_fit_steps", None)
+    fit_steps, rooms = getattr(shape, "_nurb_fit_steps", None), getattr(shape, "_nurb_rooms", None)
     bending = getattr(shape, "_nurb_bending", None)
 
     try:
@@ -263,6 +263,8 @@ def _build_in_process(
             shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
         if pegboards:
             shape._nurb_pegboards = [{**spec, "at": shape.location.inverse() * at} for spec, at in pegboards]
+        if rooms:
+            shape._nurb_rooms = rooms
         if fits:
             shape._nurb_fits = [{**spec, "at": shape.location.inverse() * spec["at"]} if hasattr(shape, "location") else spec for spec in fits]
         glb, triangles = builder.glb_with_mesh(shape, tolerance, up=ctx.up)
@@ -445,6 +447,7 @@ def _build_in_process(
                 stats["_still"] = still
             if rows := getattr(shape, "_nurb_fit_rows", None):
                 stats["fits"] = rows
+            fit_rooms.tell(stats, rooms)
             if joined := wood.for_serve(shape):
                 stats["_joined"] = joined
             del triangles
