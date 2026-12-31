@@ -340,7 +340,15 @@ MIGRATIONS = [
     """,
     # What each version of a fit was that went out: see fit_versions.py.
     lambda conn: _add_fit_versions(conn),
+    # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
+    lambda conn: _add_system_links(conn),
 ]
+
+
+def _add_system_links(conn):
+    from . import system_desk
+
+    system_desk.add_table(conn)
 
 
 def _trust_built_projects(conn):
@@ -371,6 +379,7 @@ SYNCED = {
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
     "fit_versions": ("id", ("projects", "project_id")),
+    "system_links": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
