@@ -30,20 +30,6 @@ export const askFirst = (project: string, text: string) => now<Question | null>(
 /** nurb never asks that again in this project: `no` are systems it isn't, `seen` parts they looked at. `begins` says that it's a system of their own. */
 export const answered = (project: string, said: { no?: string[]; seen?: string[]; begins?: true }) => now<void>("joined", { project, ...said });
 
-export const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
-export const partsBy = ({ parts, people }: Pick<PublicSystem, "parts" | "people">) => `${many(parts, "part")} by ${people === 1 ? "one person" : `${people.toLocaleString("en-US")} people`}`;
+export { gridWords, madeWords, many, partsBy, wishOf } from "./joinWords.ts";
 /** For Find, which shows a system like any project. */
 export const asProject = ({ id, title, by, picture }: PublicSystem): OtherProject => ({ id, title, by, tools: [], made_with: "", picture, photo: false });
-
-/** What people call the thing they have, for the question and its two answers. */
-const HAVE = { desk: "grid", drawer: "grid", wall: null, stack: null } as const;
-export function gridWords({ system, because }: Extract<Question, { kind: "grid" }>) {
-  const what = HAVE[system.whole];
-  return {
-    asks: `${because ? `${because.charAt(0).toUpperCase()}${because.slice(1)} sounds like ${system.title}.` : `There’s a ${system.title} that other people make parts for.`} Is this ${what ? `your ${what}` : "the one you have"}?`,
-    yes: what ? `Yes, that’s my ${what}` : "Yes, that’s it",
-    no: "No, another one",
-  };
-}
-export const madeWords = ({ parts }: Extract<Question, { kind: "made" }>) =>
-  parts.length === 1 ? "Somebody has made one already. Is it right for you?" : `${parts.length === 2 ? "Two" : "Three"} are there already. Is one of them right for you?`;

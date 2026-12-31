@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { absolute, type PagePlan } from "@nurb/workbench/api";
+import { wishOf } from "./joinWords.ts";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
 export type Maker = { name: string; shown: string; /** The name of their photo, for `otherPicture` with the project's id. */ picture: string | null };
@@ -47,14 +48,6 @@ export async function projectBehind(link: string): Promise<OtherProject | null> 
   } catch (e) {
     if ((e as Why)?.code === "unknown") return null;
     throw e;
-  }
-}
-/** A stranger wrote it, so it is one line of plain text, and only the person sends it. */
-export function wishOf(encoded: string | undefined): string | undefined {
-  try {
-    return [...decodeURIComponent((encoded ?? "").replace(/\+/g, " ")).replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 60).join("") || undefined;
-  } catch {
-    return undefined;
   }
 }
 /** Says how a build of it went, in nurb's modal. */
