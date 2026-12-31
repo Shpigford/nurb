@@ -484,11 +484,13 @@ def _plainly(one):
 
 
 def _shapes_wrong(root):
-    with engine_run._worker_for({"op": "fits", "scratch_root": str(root), "quiet": True}) as run:
+    with engine_run._worker_for({"op": "fits", "scratch_root": str(root)}) as run:
         answer = run(60)
     if "unreadable" in answer:
         return answer["unreadable"]
-    return "; ".join(f"{name}: {' '.join(wrong)}" for name, wrong in answer.get("fits", {}).items() if wrong) or None
+    if "fits" not in answer:
+        raise Refused("nurb couldn't check the shapes of the fit just now. Send the same again.")
+    return "; ".join(f"{name}: {' '.join(wrong)}" for name, wrong in answer["fits"].items() if wrong) or None
 
 
 def _stored(conn, row):
@@ -556,7 +558,7 @@ def _as_it_is(root, left):
     if not open_:
         return
     asked = [{"glb": one["was"]["glb_bytes"], "sides": [[row["fit"], row["side"], row["places"], bool(row.get("overhangs"))] for row in one["made"]["stats"]["fits"]]} for one in open_]
-    with engine_run._worker_for({"op": "refit", "scratch_root": str(root), "prints": asked, "quiet": True}) as run:
+    with engine_run._worker_for({"op": "refit", "scratch_root": str(root), "prints": asked}) as run:
         told_ = run(60).get("prints") or [None] * len(open_)
     for one, said in zip(open_, told_):
         if said:

@@ -105,6 +105,11 @@ def all_five(**more):
     return {"source": SYSTEM, "parts": [{"name": name, "edits": EDITS} for name in FIVE], **more}
 
 
+def moved(conn, project):
+    wrong, said = call(conn, "make_system", project, **all_five(leave_different=True))
+    assert not wrong and said["saved"], said
+
+
 # ---------------------------------------------------------------- the move
 
 
@@ -147,13 +152,13 @@ def test_those_that_stay_the_same_move_and_one_undo_brings_all_back(conn, five):
 
 
 def test_one_that_differs_moves_only_after_a_yes(conn, five):
-    call(conn, "make_system", five, **all_five(leave_different=True))
+    moved(conn, five)
     wrong, said = call(conn, "make_system", five, edits=[], parts=[{"name": "wire", "edits": EDITS}], new_shape=["wire"])
     assert not wrong and said["saved"] and said["parts"] == ["wire"]
 
 
 def test_an_undo_stops_once_a_part_changed_again(conn, five):
-    call(conn, "make_system", five, **all_five(leave_different=True))
+    moved(conn, five)
     cup = rows(conn, five)["cup"]
     db.add_revision(conn, cup["id"], cup["source"] + "\n# more\n")
     row = conn.execute("SELECT * FROM messages WHERE json_extract(payload, '$.type') = 'system_made'").fetchone()
@@ -162,7 +167,7 @@ def test_an_undo_stops_once_a_part_changed_again(conn, five):
 
 
 def test_an_undo_puts_the_test_print_away_and_stops_at_a_new_part(conn, five):
-    call(conn, "make_system", five, **all_five(leave_different=True))
+    moved(conn, five)
     row = conn.execute("SELECT * FROM messages WHERE json_extract(payload, '$.type') = 'system_made'").fetchone()
     head = "from nurb import *\nfrom nurb.systems import fit_at, room_steps\nfrom system import slot\n\n\n@part\ndef {name}():\n    return Box(30, 30, 9) - {cut}\n"
     test = db.create_part(conn, five, "fit_test", head.format(name="fit_test", cut="slot(room_steps('rail')[0])"))
