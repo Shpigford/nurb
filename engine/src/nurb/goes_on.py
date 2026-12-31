@@ -291,7 +291,7 @@ def _row(one):
     flat = one.flat()
     apart = min((float(np.linalg.norm(b - a)) for n, a in enumerate(flat) for b in flat[n + 1 :]), default=None)
     return {
-        "fit": one.fit["name"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
+        "fit": one.fit["name"], "says": one.fit["says"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
         "places": [[round(float(v), 3) for v in place.ravel()] for place in one.places], **({"apart": round(apart, 3)} if apart else {}),
     }
 
