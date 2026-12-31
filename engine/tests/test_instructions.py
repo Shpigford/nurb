@@ -495,8 +495,9 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
     """The lid goes on over it, so somebody who hears nothing of it has to take the lid off again."""
     said = steps(told("shut_in"))
     assert [("Mac mini" in text, "Headphones" in text) for text in said] == [(False, False), (True, False), (False, False), (False, True)]
+    assert told("shut_in")[1][2] == ["Mac mini"]
     glb, hardware = glb_of(folder, "shut_in")
-    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == []
+    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini"]
 
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):

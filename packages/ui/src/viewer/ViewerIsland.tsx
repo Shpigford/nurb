@@ -47,6 +47,7 @@ import {
   SEATED,
   visibleFrom,
   aroundMade,
+  lookingFrom,
   standUp,
   turnOf,
   type Stands,
@@ -814,8 +815,8 @@ function frameWhole(h: Holder): void {
 /** All of it, from the side it is best seen from. */
 function frameHome(h: Holder): void {
   if (!h.controls) return
-  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, SEATED))
-  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, ISO) : undefined)
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, lookingFrom(SEATED, h.stands)))
+  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, lookingFrom(ISO, h.stands)) : undefined)
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */

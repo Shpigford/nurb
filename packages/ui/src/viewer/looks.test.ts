@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Vector3 } from "three"
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import { aroundMade, buildPartGroup, frameScene, isScene, palette, seeThrough, standUp, turnOf } from "./scene"
+import { aroundMade, buildPartGroup, frameScene, isScene, ISO, lookingFrom, palette, SEATED, seeThrough, standUp, turnOf } from "./scene"
 
 const node = (name: string, look?: object, at = 0) => {
   const mesh = new Mesh(new BoxGeometry(10, 10, 10), new MeshBasicMaterial())
@@ -76,4 +76,11 @@ it("stands a hook up the way the engine says, on its bit of wall, and what cover
   part.updateMatrixWorld(true)
   const seen = aroundMade(part, new Box3().setFromObject(part)).getSize(new Vector3())
   expect(seen.y).toBeLessThan(160)
+})
+
+it("opens on the side its pictures are taken from", () => {
+  expect(lookingFrom(ISO, null)).toBe(ISO)
+  const stands = { turn: [], clear: false, from: [-0.7, -0.75, 0.6] }
+  expect(lookingFrom(ISO, stands).toArray()).toEqual(stands.from)
+  expect(lookingFrom(SEATED, stands).x).toBe(-SEATED.x)
 })

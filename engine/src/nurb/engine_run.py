@@ -1300,9 +1300,14 @@ def _rough_grams(solid, material, nozzle):
     return filled / 1000 * DENSITY.get(material or "pla", 1.24)
 
 
-def _beside(shape):
-    """What else it takes, as [{name, count}]: what is bought, and what joins its pieces. A count of 0 is "some".
-    Never what a design only shows, like the phone in its stand: that is somebody's own already."""
+def _beside(shape, source):
+    """What else it takes, as [{name, count}]: what the part is made for and shown with, such
+    as the batteries in a case, and what joins its pieces. A count of 0 is "some".
+    Not a wall or a desk, which is where it goes, and not what the last step puts on the finished thing, like
+    the hammer on its hook. Something nobody named says its size."""
+    from .instructions import PLACES, goes_on_last
+    from .objects import Scan
+
     scene = getattr(shape, "_nurb_scene", None)
     out, unnamed = {}, {}
     ways = making.leaves(shape)
@@ -1316,10 +1321,21 @@ def _beside(shape):
         out.update(unseen(shape, bill(builder.placed_hardware(shape))))
     # Glued prints have no list of their own to be on.
     out.update({group["glue"]: 0 for group in making.glue(shape, making.gluing(shape))} if not ways and making.gluing(shape) else {})
-    # What an assembly draws and doesn't say what it is: it may well have to be got.
-    for item in [one["solid"] for one in making.drawn(shape)] if scene and not ways else ():
-        name = " ".join((getattr(item, "label", "") or "").replace("_", " ").split())
-        if not name:  # Two alike can measure a hair apart, and are still one kind of thing.
+    # With made() in a design, that is how it says what to get, and what it only shows is already there.
+    drawn = [one["solid"] for one in making.drawn(shape)] if scene and not ways else []
+    shown = scene.obstacles if scene else getattr(shape, "_nurb_shown", None)
+    # The steps of a design with wires put on nothing at the end.
+    last = goes_on_last(builder.to_glb(shape), source) if shown and not ways and not (scene and scene.circuit is not None) else []
+    for item in [] if ways else [*(shown or []), *drawn]:
+        called = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
+        name = " ".join(called.replace("_", " ").split())
+        if PLACES.search(name.lower()):
+            continue
+        if called in last:
+            last.remove(called)
+            continue
+        if name in ("", "an obstacle"):
+            # Two alike can measure a hair apart, and are still one kind of thing.
             size = sorted(item.bounding_box().size, reverse=True)
             name = unnamed.setdefault(round(item.volume), "Object " + " × ".join(f"{v:.0f}" for v in size) + " mm")
         name = name[:1].upper() + name[1:]
@@ -1400,7 +1416,7 @@ def _print_in_process(
         _prints.clear()
         # Only said where the person can pick: whether the pieces print together, as assembled.
         choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials)
+        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape, (root / "parts" / f"{part_name}.py").read_text(encoding="utf-8")), choice, materials)
     rows, ctx, beside, choice, materials = _prints[key]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
