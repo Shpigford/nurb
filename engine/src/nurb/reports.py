@@ -123,7 +123,8 @@ def build_failed(exc, part_path):
     """
     # Only what ran after the person's own last line: the helper it called, and below.
     frames, tb_lines, last_part = _stack(exc, part_path)
-    if last_part is None or isinstance(exc, PermissionError):  # `system_failed` has those
+    # `system_failed` has the refused files. nurb's own code has no syntax errors, so one is in a file that the part uses.
+    if last_part is None or isinstance(exc, (PermissionError, SyntaxError)):
         return
     below = frames[last_part + 1 :]
     helper = next((f for f in below if _ours(f.f_code.co_filename)), None)

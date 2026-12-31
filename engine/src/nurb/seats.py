@@ -416,11 +416,13 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0, clear=
 
     The first piece gets posts under the board and a rim round it, or posts with pilot holes when the board has holes for
     screws, and those screws are drawn and listed. Then nothing has to close it. A board without holes needs both pieces."""
-    from build123d import Box, Location, Part, Pos, Rot
+    from build123d import Box, Part, Pos, Rot
+
+    from .holes import _placed
 
     if wall not in ("front", "behind"):
         raise ValueError(f'hold_board(): wall is "front" or "behind", not {wall!r}')
-    b, at = _Board(kind, "hold_board()"), at if isinstance(at, Location) else Pos(*at)
+    b, at = _Board(kind, "hold_board()"), _placed(at, "hold_board()")
     front, way = wall == "front", 1 if wall == "front" else -1
     mine = [*b.before, *b.pressed] if front else b.after
     screwed = not closes and len(b.holes) > 1

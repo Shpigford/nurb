@@ -399,6 +399,14 @@ def _pair(a, b, k, how):
 # --- patterns for displace: endless, roughly -1 to 1 --------------------------------------
 
 
+def _whole(seed):
+    if isinstance(seed, float) and seed.is_integer():
+        seed = int(seed)
+    if not isinstance(seed, (int, np.integer)):
+        raise ValueError(f"seed is a whole number, and another one gives another pattern. It got {seed!r}")
+    return int(seed)
+
+
 def _directions(seed, count=6):
     rng = np.random.default_rng(seed)
     v = rng.normal(size=(count, 3))
@@ -410,6 +418,9 @@ def noise(size, octaves=3, seed=0):
 
     Each octave adds bumps half the size at half the height. For `displace` and `warp`.
     """
+    seed = _whole(seed)
+    if seed < 0:
+        raise ValueError(f"noise() needs a seed from 0 up, not {seed}")
     layers = []
     for o in range(octaves):
         dirs, phases = _directions(seed * 101 + o)
@@ -469,6 +480,7 @@ def cells(size, seed=0):
 
     The slope matters: plates that met at different heights would leave a cliff at
     every seam, and a cliff meshes as a staircase."""
+    seed = _whole(seed)
 
     def fn(x, y, z):
         f1, f2, owner = _voronoi(x, y, z, size, seed)
@@ -480,6 +492,7 @@ def cells(size, seed=0):
 def cracks(size, width=1.0, seed=0):
     """A net of rounded grooves between cells about `size` mm across, `width` mm wide at
     the top: -1 at the bottom of a crack, 0 away from them. Use a positive depth."""
+    seed = _whole(seed)
 
     def fn(x, y, z):
         f1, f2, _ = _voronoi(x, y, z, size, seed)
