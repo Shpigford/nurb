@@ -7,18 +7,20 @@ import { onlyItsPage, systemStanding, type Going, type SystemPart, type SystemPu
 import type { SiteProject } from "./publishing"
 
 const part = (id: string, more: Partial<SystemPart> = {}): SystemPart => ({ id, title: id, say: "2 × 2 holes", why: null, ask: null, on: true, built: true, ...more })
-const here = (more: Partial<SystemPublication> = {}): SystemPublication => ({ project: null, parts: {}, new: [], rest: [], changed: [], whole: false, fits: [], theirs: null, going: null, down: false, ...more })
+const here = (more: Partial<SystemPublication> = {}): SystemPublication => ({ project: null, parts: {}, apart: [], new: [], rest: [], changed: [], whole: false, fits: [], theirs: null, going: null, down: false, ...more })
 const up = { id: "s", state: "public", shown: true, latest: 1, waiting: null, refused: null, address: "https://nurb.app/@maya/cobble", list: { title: "Cobble", about: "", license: "CC-BY-4.0" }, versions: [] } as unknown as SiteProject
 
 let parts: SystemPart[] = []
 let words: SystemWords = {}
 let asked: { path: string; body: Record<string, unknown> }[] = []
 let lost: Record<string, string> = {}
+let found: Record<string, string> = {}
 beforeEach(() => {
   parts = [part("Cup"), part("Tray"), part("Hook", { why: "One foot misses its hole.", ask: "Please fix the hook.", on: false })]
   words = { built: true, license: "CC-BY-4.0" }
   asked = []
   lost = {}
+  found = {}
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -28,7 +30,7 @@ beforeEach(() => {
     const say = (said: unknown, status = 200) => new Response(JSON.stringify(said), { status })
     if (path === "/words") return say({ found: [] })
     if (path === "/pack") return say({ stamp: "stamp" })
-    if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: [], notes: 0 })
+    if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0 })
     return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null })
   })
 })
@@ -99,6 +101,26 @@ test("new parts are one press, and something changed opens the screen", () => {
   expect(then.addNew).not.toHaveBeenCalled()
 })
 
+test("what didn't go can be tried again, and never locks the button", () => {
+  const going: Going = { rows: [{ part: null, title: "Cobble", state: "public", why: null }, { part: "Cup", title: "Cup", state: "failed", why: "This is too big." }], left: 0, checking: 0 }
+  const does = button(here({ project: up, going, rest: ["Cup"] }))
+  fireEvent.click(screen.getByRole("button", { name: "Not everything went" }))
+  expect(screen.getByRole("button", { name: "Take it down…" })).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+  expect(does.open).toHaveBeenCalled()
+})
+
+test("something private in what everybody needs first is said too, and holds it up", async () => {
+  found = { Tile: "me@example.com" }
+  const onAsk = open(null)
+  await screen.findByText("me@example.com")
+  await press(/^Publish Cobble…/)
+  expect(onAsk).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("button", { name: "Leave it in" }))
+  await press(/^Publish Cobble…/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalled())
+})
+
 test("while it goes up it says how far, why it waits, and can be ended", () => {
   const going: Going = { rows: [{ part: null, title: "Cobble", state: "public", why: null }, { part: "Cup", title: "Cup", state: "next", why: null }, { part: "Tray", title: "Tray", state: "next", why: null }], left: 2, checking: 0 }
   const does = button(here({ project: up, going }), actions(), "No connection right now.")
@@ -113,6 +135,7 @@ test("a part goes to the page by itself while there is one, also one that was ta
   const at = here({ project: up, new: ["Cup"], rest: ["Tray"], changed: ["Comb"] })
   expect(["Cup", "Tray", "Comb", "Dish"].map((one) => partSaid(at, one))).toEqual(["add", "add", "update", null])
   expect(partSaid(null, "Cup")).toBe(null)
+  expect(partSaid(here({ project: up, new: ["Cup"], apart: ["Cup"] }), "Cup")).toBe(null)
 })
 
 test("once the site takes nothing new, only a page that is up is still there", () => {

@@ -55,6 +55,8 @@ export interface SystemPublication {
   project: SiteProject | null
   /** Its parts there, by their id here. */
   parts: Record<string, SiteProject>
+  /** Parts with a page of their own that don't stand on the system's. */
+  apart: string[]
   /** Parts that could go up and haven't. */
   new: string[]
   /** Parts they keep home, which can still go up by themselves. */
@@ -101,7 +103,7 @@ export function ticked(words: SystemWords, parts: SystemPart[], on: boolean): Sy
 }
 
 /** Before somebody has a profile nurb.app says nothing about them: whatever they made for somebody's system is new there. */
-export const allNew = (theirs: { title: string; name: string | null; own: string[] }): SystemPublication => ({ project: null, parts: {}, new: theirs.own, rest: [], changed: [], whole: false, fits: [], theirs: { ...theirs, system: "" }, going: null, down: false })
+export const allNew = (theirs: { title: string; name: string | null; own: string[] }): SystemPublication => ({ project: null, parts: {}, apart: [], new: theirs.own, rest: [], changed: [], whole: false, fits: [], theirs: { ...theirs, system: "" }, going: null, down: false })
 
 /** What is left of it once the site takes nothing new: a page that is up can still be looked at and taken down. */
 export const onlyItsPage = (at: SystemPublication | null): SystemPublication | null => (at?.project?.shown || at?.project?.state === "hidden" ? { ...at, new: [], changed: [], whole: false, fits: [] } : null)

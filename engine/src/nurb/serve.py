@@ -4833,7 +4833,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
         without = sent.get("without") if sent.get("without") in ("late", "failed", "slow") else None
-        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps, without))})
+        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps, without, sent["system"] if isinstance(sent.get("system"), str) else None))})
 
     async def share_review(request):
         sent = await body_of(request)

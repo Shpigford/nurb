@@ -32,10 +32,11 @@ def _origin(host, said, listed):
 
 def _join(whole, design, listed):
     """One more part in a system's design. What the system has already counts, because it is what all its parts share. The names of
-    what it brought."""
+    what it brought, or None when another part has its name."""
     known = {whole["name"], *(one["name"] for one in whole["parts"])}
     if design["name"] in known:
-        return []
+        there = next(one["source"] for one in (whole, *whole["parts"]) if one["name"] == design["name"])
+        return [] if there == design["source"] else None
     own = [{key: design.get(key) for key in ("name", "source", "card_md")} | {"title": listed["title"]}, *(one for one in design.get("parts") or () if one["name"] not in known)]
     whole["parts"] += own
     for key, by in (("modules", "name"), ("files", "path"), ("measurements", "name"), ("programs", "name")):
@@ -91,7 +92,10 @@ def take(library, about, coming):
         for row in rows:
             try:
                 its, about_it, design = _fetched(host, others._id(row["id"]), row["version"], here)
-                origins |= dict.fromkeys(_join(whole, design, about_it), _origin(host, its, about_it))
+                if (brought := _join(whole, design, about_it)) is None:
+                    left.append(about_it["title"])  # another one has its name here
+                    continue
+                origins |= dict.fromkeys(brought, _origin(host, its, about_it))
             except (private_line.No, published.Refused) as why:
                 if getattr(why, "code", None) == "offline":
                     raise

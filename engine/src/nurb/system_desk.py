@@ -211,6 +211,13 @@ def stays(project_id, ids, home):
     publish_desk._write(project_id, "words.json", {**words, "out": [*out, *ids] if home else out})
 
 
+def belonging(conn, part, id):
+    """What the list of this part says of the system with this id, or None when it goes on nothing there any more."""
+    system = _of(conn, part["project_id"])
+    one = next((one for one in parts_of(conn, part["project_id"], system)[0] if one.row["id"] == part["id"]), None) if system else None
+    return {"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None
+
+
 def chosen(part, words):
     """Does it go along? What somebody said last counts, and before that the list's own tick."""
     if part.why:
@@ -246,6 +253,8 @@ def ready(conn, project_id, part_id):
                 if run is None:
                     raise Refused(failures.said(broke))
             had = packing.gather(conn, part, run, "out")
+            if had.scan and had.kind == "whole":
+                raise Refused("It can’t go along without the scan it was made from. You can publish it by itself.")
             had.glb_own = run["glb"]
             packing.add_plan(had)
             held[part_id] = had
@@ -391,8 +400,9 @@ class Row:
     packed: packing.Packed
 
 
-def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True):
-    """[Row] of everything that goes to the site, the system itself first. `id` is the system's there, and `wanted` are the parts' ids."""
+def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, public=None):
+    """[Row] of everything that goes to the site, the system itself first. `id` is the system's there, and `wanted` are the parts' ids. `public`
+    has what the site tells of those that are public already: they keep their words, their credits and what others may do with them."""
     parts, first = parts_of(conn, project_id, system, link["made"] if link else "own")
     along = [one for one in parts if one.row["id"] in wanted]
     held, out = _ready[project_id], []
@@ -408,11 +418,18 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True):
             out.append(Row(None, words["title"], packing.pack(made, {**about, **said}, photos=photos, app=__version__, also={"system": its})))
     for one in along:
         had, title = held[one.row["id"]], project_files.titled(one.row)[:80]
+        was, own = ((public or {}).get(one.row["id"]) or {}).get("list") or {}, publish_desk.draft(one.row["id"])
+        if was and "for" not in was:
+            title = own.get("title") or was["title"]
+        more = {key: value for key in ("about", "built") if (value := own.get(key, was.get(key))) not in (None, "")}
+        terms = was["license"] if was.get("license") == published.LICENSES[0] else said["license"]
+        photos = [shot for name in own.get("photos", ()) if (shot := publish_desk.photo(one.row["id"], name))]
         # Their code is in every part for it, so they are named, and their terms hold.
         had = replace(had, sources=[*had.sources, *(own for own in theirs if (own["id"], own["version"]) not in {(was["id"], was["version"]) for was in had.sources})])
+        sources = [*had.sources, *(kept for kept in was.get("from") or () if kept["id"] not in {source["id"] for source in had.sources})]
         belongs = {"system": id, "fits": one.fits or {}, **({"say": one.say} if one.say and one.fits else {})}
         with engine_run.store_released():
-            out.append(Row(one.row["id"], title, packing.pack(had, {"title": title, **said}, app=__version__, also={"for": belongs})))
+            out.append(Row(one.row["id"], title, packing.pack(had, {"title": title, **more, "license": terms}, photos=photos, sources=sources, app=__version__, also={"for": belongs})))
     return out
 
 

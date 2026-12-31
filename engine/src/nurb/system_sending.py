@@ -8,16 +8,19 @@ again, so nothing is ever there twice.
 One that the site doesn't take is named with its reason, and the others go on. The session is the app's: without the app nothing is sent."""
 
 import contextlib
+import hashlib
 import json
 import shutil
+import sqlite3
 import threading
 import uuid
 
-from . import db, fit_rooms, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, systems
+from . import db, engine_run, fit_rooms, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
 STOPS = ("offline", "paused", "stopped", "signed_out", "too_many", "no_name")
+GONE = "It isn’t in this project any more."
 AT_SITE = ("checking", "held", "public", "refused")
 UNKNOWN = "No answer came back, so nurb doesn’t know yet whether that worked. Try again."
 
@@ -33,7 +36,8 @@ def _file(project_id, sha256):
     return _folder(project_id) / sha256
 
 
-def _begin(project_id, said, rows):
+def _begin(project_id, said, rows, latest):
+    """`latest` has the version of each that was public when they said yes. What another computer sends meanwhile stays."""
     shutil.rmtree(_folder(project_id), ignore_errors=True)
     _folder(project_id).mkdir(parents=True, mode=0o700)
     kept = []
@@ -41,7 +45,7 @@ def _begin(project_id, said, rows):
         for data in (row.packed.raw, *row.packed.files.values()):
             if not (file := _file(project_id, published.fingerprint(data))).exists():
                 file.write_bytes(data)
-        kept.append({"part": row.part, "title": row.title, "mark": row.packed.mark, "state": "next"})
+        kept.append({"part": row.part, "title": row.title, "mark": row.packed.mark, "state": "next", "latest": latest.get(row.part, 0)})
     # Last, so that a journal always has its files.
     _save(project_id, {**said, "rows": kept})
 
@@ -52,6 +56,13 @@ def _save(project_id, going):
 
 def of(project_id):
     return publish_desk._read(project_id, "going.json")
+
+
+def _who():
+    """Whose session this is, as something that says nothing to anybody else. The yes is one person's, and another one can sign in here
+    before all of it is sent."""
+    me = packing._asked(private_line.ask, "GET", "/me")
+    return hashlib.sha256(f"nurb-account-1:{me.get('email') or me.get('name')}".encode()).hexdigest()
 
 
 def _packed(project_id, mark):
@@ -78,12 +89,13 @@ def _send(conn, host, project_id, going, row):
         waits = told.get("waiting")
         if waits and waits["state"] == "draft" and waits["mark"] != row["mark"]:
             packing._asked(ask, "DELETE", f"/projects/{told['id']}/versions/{waits['version']}")  # nobody said yes to that one
-        row |= {"after": told["latest"], "key": str(uuid.uuid4())}
+        row |= {"after": row["latest"], "key": str(uuid.uuid4())}
         save()
     packed = _packed(project_id, row["mark"])
     version = packing._asked(ask, "POST", f"/projects/{row['project']}/versions?after={row['after']}", packed.raw, row["key"])
     if version["state"] == "draft":
-        packing.send(ask, packed, row["project"], version["version"], threading.Event())
+        with engine_run.store_released():  # its files go up on threads of their own, for as long as the line takes
+            packing.send(ask, packed, row["project"], version["version"], threading.Event())
         version = packing._asked(ask, "POST", f"/projects/{row['project']}/versions/{version['version']}/publish", {"mark": row["mark"]})
     row |= {"version": version["version"], "state": version["state"] if version["state"] in AT_SITE else "failed"}
     if row["state"] == "failed":
@@ -132,19 +144,31 @@ def go(conn, host, project_id):
         going = of(project_id)
         if not going.get("rows") or going["host"] != host:
             return None
+        with publish_desk._said():
+            if going["who"] != _who():
+                return None  # it goes on once whoever said yes is back
+        if db.get_project(conn, project_id) is None:
+            publish_desk.forget(project_id)
+            return None
         row = next((one for one in going["rows"] if one["state"] == "next"), None)
         if row is None:
-            _look(conn, going)
+            with publish_desk._said():
+                _look(conn, going)
             _save(project_id, going)
             shutil.rmtree(_folder(project_id), ignore_errors=True)
             return _told(going)
         try:
+            if row["part"] and conn.execute("SELECT 1 FROM parts WHERE id = ? AND project_id = ?", (row["part"], project_id)).fetchone() is None:
+                raise private_line.No(GONE, "gone")
             with publish_desk._said():
                 _send(conn, host, project_id, going, row)
         except private_line.No as why:
             if why.code in STOPS:
                 raise
             row |= {"state": "failed", "why": str(why)}
+            _save(project_id, going)
+        except sqlite3.IntegrityError:  # it was deleted in this very moment
+            row |= {"state": "failed", "why": GONE}
             _save(project_id, going)
         except FileNotFoundError:
             row |= {"state": "failed", "why": "Its files aren’t here any more. Publish it again."}
@@ -188,7 +212,8 @@ def _site_system(conn, host, project_id):
         if known["made"] == "other":
             return known["system"]
         try:
-            if packing._asked(private_line.ask, "GET", f"/projects/{known['system']}")["state"] not in ("down", "removed"):
+            told = packing._asked(private_line.ask, "GET", f"/projects/{known['system']}")
+            if told["state"] not in ("down", "removed") and told["yours"]:
                 return known["system"]
         except packing.No as why:
             if why.status not in (404, 410):
@@ -213,12 +238,14 @@ def questions(library):
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             if theirs and not system_desk.still_theirs(json.loads(link["files"] or "{}"), system_desk._shared(conn, project_id)):
                 raise private_line.No(f"How things hold here isn’t the same any more as in {link['title']}, so these parts can’t go on its page.", "refused")
-            if (sent := of(project_id)).get("rows") and any(row["state"] == "next" for row in sent["rows"]):
+            who = _who()
+            if (sent := of(project_id)).get("rows") and sent["who"] == who and any(row["state"] == "next" for row in sent["rows"]):
                 raise private_line.No("The last time isn’t finished yet. Wait for it, or stop it first.", "waiting")
             id = _site_system(conn, host, project_id)
+            public = _public(conn, host, project_id, wanted)
             held = system_desk._asked.get(project_id)
             if not held or held[:2] != (stamp, id):
-                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole)
+                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public)
                 held = system_desk._asked[project_id] = stamp, id, rows
             rows = held[2]
             told = packing._asked(private_line.ask, "GET", f"/projects/{id}") if not theirs else {}
@@ -246,7 +273,7 @@ def questions(library):
             ],
             "buttons": [{"act": "look", "label": "Look first", "look": "plain", "empty": True} if about.get("short") is True else {"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole or not new else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],
         }
-        return shows, {"project": project_id, "host": host, "system": id, "marks": [[row.part, row.packed.mark] for row in rows]}
+        return shows, {"project": project_id, "host": host, "system": id, "who": who, "latest": [[None, told.get("latest") or 0], *([part, one["latest"]] for part, one in public.items())], "marks": [[row.part, row.packed.mark] for row in rows]}
 
     def said_yes(that, act, words, stop, thing):
         project_id = that["project"]
@@ -257,7 +284,7 @@ def questions(library):
             parts = {row["id"]: row for row in db.parts_of(conn, project_id)}
             designs = {row.part: fit_rooms.as_designed(requirements.input_digest)(conn, parts[row.part]) for row in held[2] if row.part}
         with _going:
-            _begin(project_id, {"host": that["host"], "system": that["system"], "designs": designs}, held[2])
+            _begin(project_id, {"host": that["host"], "system": that["system"], "who": that["who"], "designs": designs}, held[2], dict(map(tuple, that["latest"])))
         publish_desk._write(project_id, "words.json", {key: value for key, value in system_desk.draft(project_id).items() if key != "news"})
         system_desk.stays(project_id, list(designs), False)
         db.changed("project", project_id, project_id)
@@ -271,7 +298,6 @@ def questions(library):
             told = packing._asked(private_line.ask, "GET", f"/projects/{link['system']}")
             if told["state"] in ("down", "removed"):
                 raise private_line.No("It isn’t public any more.", "gone")
-            ours = _ours(conn, project_id, host)
         try:
             png = publish_desk.public_picture(project_id)
         except ValueError:
@@ -281,18 +307,22 @@ def questions(library):
             "account": True, "title": f"Take {title} and its parts down?",
             "about": publish_desk._card(title, publish_desk._plain(told.get("address")) or about["page"], png) if png else None,
             "before": [
-                [["Its page and the page of each part are gone at once.", True], [" Copies people already have stay with them.", False]],
+                [["Its page and the pages of the parts on it are gone at once.", True], [" Copies people already have stay with them.", False]],
                 [["Nothing changes on this computer.", True], [" You can publish it again later.", False]],
             ],
             "buttons": [{"act": "leave", "label": "Leave it up", "look": "plain"}, {"act": "yes", "label": "Take all of it down", "look": "ink", "empty": True}],
         }
-        return shows, {"project": project_id, "host": host, "system": link["system"], "parts": sorted(ours)}
+        return shows, {"project": project_id, "host": host, "system": link["system"]}
 
     def taken_down(that, act, words, stop, thing):
         end(that["project"])
         with library() as conn, publish_desk._said(UNKNOWN):
             packing._asked(private_line.ask, "DELETE", f"/systems/{that['system']}")
-            for part in that["parts"]:
+            # A part with a page of its own that never stood on this one stays up.
+            gone = {one["id"] for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"] if one["state"] in ("down", "removed")}
+            for part, there in _ours(conn, that["project"], that["host"]).items():
+                if there not in gone:
+                    continue
                 db.drop_publication(conn, part, that["host"])
                 publish_desk._write(part, "sent.json", {"host": that["host"], "down": True})
             system_desk.unlink(conn, that["project"], that["host"])
@@ -300,6 +330,14 @@ def questions(library):
         publish_desk._write(that["project"], "going.json", {})
 
     return {"publish-system": (publish, said_yes), "take-down-system": (down, taken_down)}
+
+
+def _public(conn, host, project_id, ids):
+    """{part: what the site tells of it} for those of these parts that are public already, with a page of their own or on this one."""
+    ours = _ours(conn, project_id, host)
+    known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]} if ours else {}
+    there = {id: known[ours[id]] for id in ids if id in ours and ours[id] in known}
+    return {id: packing._asked(private_line.ask, "GET", f"/projects/{one['id']}") for id, one in there.items() if one["latest"] and one["state"] not in ("down", "removed")}
 
 
 def _ours(conn, project_id, host):
@@ -316,13 +354,14 @@ def answers(library):
         with library() as conn, publish_desk._said():
             _, system = _project(conn, about)
             link, ours = system_desk.link_of(conn, project_id, host), _ours(conn, project_id, host)
-            going = _told(of(project_id))
+            sent = of(project_id)
+            going = _told(sent) if sent.get("rows") and sent["who"] == _who() else None
             own = link is None or link["made"] == "own"
             theirs = None if own else {"title": link["title"], "name": link["name"], "system": link["system"]}
             parts, first = system_desk.parts_of(conn, project_id, system, "own" if own else "other")
             words = system_desk.draft(project_id)
             if link is None and not ours:
-                return {"project": None, "parts": {}, "new": [], "rest": [], "changed": [], "whole": False, "fits": [], "theirs": None, "going": going, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
+                return {"project": None, "parts": {}, "apart": [], "new": [], "rest": [], "changed": [], "whole": False, "fits": [], "theirs": None, "going": going, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
             known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
             told = None
             if own and link is not None:
@@ -331,6 +370,14 @@ def answers(library):
                 if told and told["state"] in ("down", "removed", "new") and not told.get("waiting"):
                     told = None if told["state"] != "removed" else told
             its = {part: known[there] for part, there in ours.items() if there in known and known[there]["state"] not in ("down", "removed")}
+            apart = []
+            if own and told and told.get("latest"):
+                # A page of one's own is not this page. What was sent and isn't through yet is on its way here.
+                here = {row["project"] for row in of(project_id).get("rows", ()) if row["state"] in ("checking", "held")}
+                with contextlib.suppress(packing.No):
+                    here |= {one["id"] for one in packing._asked(private_line.ask, "GET", f"/systems/{told['id']}")["parts"]}
+                    apart = [part for part, one in its.items() if one["id"] not in here and one["state"] == "public" and not one.get("waiting")]
+                its = {part: one for part, one in its.items() if part not in apart}
             up = bool(told and told.get("latest")) or not own
             listed = ((told or {}).get("list") or {}).get("system") or {}
             now = {name: version for one in (*parts, *first) for name, version in (one.fits or {}).items()}
@@ -342,7 +389,7 @@ def answers(library):
             changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]))] if up else []
             sent = publish_desk._read(project_id, "sent.json")
             whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
-        return {"project": told, "parts": its, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True}
+        return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True}
 
     def on(about):
         with library() as conn:

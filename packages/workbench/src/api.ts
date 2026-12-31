@@ -2899,7 +2899,7 @@ export async function fetchPublishVideo(partId: string, run: string, dark: boole
   return res.blob()
 }
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow") => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without }).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow", system?: string) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without, system }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

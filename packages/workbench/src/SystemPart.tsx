@@ -5,7 +5,8 @@ import type { SystemPublication } from "./systemPublishing"
 /** What the last place in the header is for on a part whose system has a page already: this part goes there with one press. Null once there
  *  is nothing to send, and then the part's own button says where it stands. */
 export function partSaid(at: SystemPublication | null, part: string): "add" | "update" | "going" | null {
-  if (!at) return null
+  // One with a page of its own keeps its own button, and joins from the overview.
+  if (!at || at.apart.includes(part)) return null
   if (at.going?.rows.some((row) => row.part === part && row.state === "next")) return "going"
   if (at.new.includes(part) || at.rest.includes(part)) return "add"
   return at.changed.includes(part) ? "update" : null

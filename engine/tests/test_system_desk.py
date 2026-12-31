@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, private_line, publish_desk, published, system_desk, system_sending, systems
+from nurb import db, engine_run, fit_rooms, fit_versions, packing, private_line, publish_desk, published, system_desk, system_sending, systems
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -178,7 +178,7 @@ def test_two_new_parts_later_and_a_part_that_was_public_before(desk):
     desk.site.look(address, 1, "fine")
     desk.press(desk.ask_for())
     desk.through()
-    assert set(desk.state()["new"]) == {desk.ids()["pen_cup"]} and list(desk.state()["parts"]) == [tray["id"]]
+    assert set(desk.state()["new"]) == {desk.ids()["pen_cup"], tray["id"]} and desk.state()["apart"] == [tray["id"]]
     seen = desk.ask_for("pen_cup", "tray", whole=False)
     assert seen["shows"]["title"] == "Add 2 parts to Cobble’s page?" and "stays as it is" in json.dumps(seen["shows"])
     desk.press(seen)
@@ -296,3 +296,89 @@ def test_nobodys_own_fit_goes_along(desk, monkeypatch):
     desk.press(seen)
     desk.through()
     assert not desk.state()["changed"] and not desk.state()["whole"]
+
+
+def test_what_somebody_said_yes_to_never_goes_up_under_another_account(desk):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.go()
+    ann, desk.site.sessions = dict(desk.site.sessions), {}
+    desk.site.person("bob", *ann)
+    assert desk.go()["said"] is None and desk.state()["going"] is None
+    assert {one["by"] for one in desk.site.projects.values()} == {"ann"} and len(desk.site.projects) == 1
+    desk.site.sessions = ann
+    desk.through()
+    assert len(desk.site.projects) == 3 and {one["by"] for one in desk.site.projects.values()} == {"ann"}
+
+
+def test_the_library_is_free_while_files_go_up(desk, monkeypatch):
+    held = []
+
+    @contextlib.contextmanager
+    def released():
+        held.append(True)
+        yield
+        held.pop()
+
+    monkeypatch.setattr(engine_run, "store_released", released)
+    send, seen = packing.send, []
+    monkeypatch.setattr(packing, "send", lambda *args: (seen.append(bool(held)), send(*args)))
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    assert seen == [True, True]
+
+
+def test_a_part_or_project_deleted_in_the_middle_holds_nothing_up(desk):
+    ids = desk.ids()
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    db.delete_part(desk.conn, ids["pen_cup"])
+    done, _ = desk.through()
+    assert [(row["title"], row["state"]) for row in done["rows"]] == [("Cobble", "public"), ("Pen cup", "failed"), ("Tray", "public")]
+    desk.press(desk.ask_for("tray"))
+    db.delete_project(desk.conn, desk.project)
+    assert desk.go()["said"] is None and not system_sending.of(desk.project)
+
+
+def test_a_newer_version_from_another_computer_stays(desk):
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    cup = next(one for one in desk.site.projects.values() if one["versions"][1]["read"].said["title"] == "Pen cup")
+    desk.press(desk.ask_for("pen_cup", whole=False))
+    cup["versions"][2] = {**cup["versions"][1], "n": 2, "key": "elsewhere"}
+    cup["public"] = 2
+    (row,) = desk.go()["said"]["rows"]
+    assert row["state"] == "failed" and "another computer" in row["why"] and cup["public"] == 2
+
+
+def test_a_page_of_ones_own_keeps_its_words_and_outlives_the_system(desk):
+    """The tray was public before there was a system, and is left out of it at first."""
+    ids, conn = desk.ids(), desk.conn
+    tray = conn.execute("SELECT * FROM parts WHERE id = ?", (ids["tray"],)).fetchone()
+    publish_desk.ready(conn, tray, db.latest_ok_run(conn, tray["id"]))
+    publish_desk.keep(tray["id"], {**WORDS, "title": "My lovely tray", "about": "For keys."})
+    desk.press(desk.look("publish", part=tray["id"], mark=publish_desk.pack(conn, tray["id"], db.latest_ok_run(conn, tray["id"])["id"])))
+    (own,) = desk.site.projects
+    desk.site.look(own, 1, "fine")
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    assert desk.state()["apart"] == [tray["id"]] and tray["id"] not in desk.state()["parts"]
+    # All of the system goes, and what never stood on its page stays.
+    desk.press(desk.look("take-down-system", project=desk.project))
+    assert desk.site.projects[own]["state"] == "public" and db.publication_of(conn, tray["id"], HOST) == own
+    assert db.publication_of(conn, ids["pen_cup"], HOST) is None
+    # And once it goes on that page, it is still called what its owner called it.
+    desk.press(desk.ask_for("tray"))
+    desk.through()
+    now = desk.site.projects[own]["versions"][2]["read"].said
+    assert (now["title"], now["about"], now["built"]) == ("My lovely tray", "For keys.", True) and now["for"]["fits"]
+
+
+def test_an_update_from_the_parts_own_screen_leaves_it_on_the_page(desk):
+    desk.press(desk.ask_for("tray"))
+    desk.through()
+    system = desk.state()["project"]["id"]
+    tray = desk.conn.execute("SELECT * FROM parts WHERE id = ?", (desk.ids()["tray"],)).fetchone()
+    run = db.latest_ok_run(desk.conn, tray["id"])
+    publish_desk.ready(desk.conn, tray, run)
+    publish_desk.keep(tray["id"], {**WORDS, "title": "Tray"})
+    publish_desk.pack(desk.conn, tray["id"], run["id"], system=system)
+    assert published.read(publish_desk._held[tray["id"]].packed.raw).said["for"] == {"system": system, "fits": {"foot": 1}, "say": "4 × 2 holes"}

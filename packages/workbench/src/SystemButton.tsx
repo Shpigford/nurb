@@ -92,7 +92,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
       </div>
       {open ? createPortal(
         <div ref={panel} role="dialog" aria-label={word} tabIndex={-1} className="fixed z-30 flex max-h-[80vh] w-[340px] flex-col gap-3.5 rounded-[6px] border border-panel-edge bg-ground p-4.5 shadow-[var(--shadow-panel)] outline-none">
-          {going && (at === "going" || at === "stopped") ? <Sending going={going} thumb={thumb} whole={whole} busy={busy} address={project?.address ?? null} onStop={() => run(actions.stop)} onVisit={actions.visit} /> : (
+          {going && (at === "going" || at === "stopped") ? <Sending going={going} thumb={thumb} whole={whole} busy={busy} onAgain={at === "stopped" ? leave(actions.open) : undefined} onTakeDown={at === "stopped" && project?.shown ? () => run(actions.takeDown, () => setOpen(false)) : undefined} address={project?.address ?? null} onStop={() => run(actions.stop)} onVisit={actions.visit} /> : (
             <>
               <div className="flex flex-col gap-1">
                 <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{at === "down" ? "You took it down" : at === "removed" ? "nurb took it down" : at === "hidden" ? "Nobody can see it right now" : at === "held" ? "Waiting for a look" : at === "checking" ? "Being checked" : at === "refused" ? "It wasn’t published" : theirs ? `On ${theirs.title}${theirs.title.endsWith("s") ? "’" : "’s"} page` : since ? `Public since ${since}` : count ? "Public" : "Not public yet"}</h2>
@@ -120,7 +120,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
   )
 }
 
-function Sending({ going, thumb, whole, busy, address, onStop, onVisit }: { going: Going; thumb: (id: string) => string | null; whole: string | null; busy: boolean; address: string | null; onStop: () => void; onVisit: (address: string) => void }) {
+function Sending({ going, thumb, whole, busy, onAgain, onTakeDown, address, onStop, onVisit }: { going: Going; thumb: (id: string) => string | null; whole: string | null; busy: boolean; /** Once it has ended and something didn't go. */ onAgain?: () => void; onTakeDown?: () => void; address: string | null; onStop: () => void; onVisit: (address: string) => void }) {
   const up = going.rows.filter((row) => row.state === "public").length
   const lost = going.rows.filter((row) => row.state === "failed" || row.state === "refused").length
   const sending = going.rows.findIndex((row) => row.state === "next")
@@ -147,9 +147,10 @@ function Sending({ going, thumb, whole, busy, address, onStop, onVisit }: { goin
           )
         })}
       </ul>
+      {onAgain ? <div><Button variant="accent" onClick={onAgain}>Try again</Button></div> : null}
       <p className="flex justify-between gap-3">
         {address ? <button type="button" className={quiet} onClick={() => onVisit(address)}>Open the page</button> : <span />}
-        {going.left ? <button type="button" className={quiet} disabled={busy} onClick={onStop}>Don’t publish the rest</button> : null}
+        {going.left ? <button type="button" className={quiet} disabled={busy} onClick={onStop}>Don’t publish the rest</button> : onTakeDown ? <button type="button" className={quiet} disabled={busy} onClick={onTakeDown}>Take it down…</button> : null}
       </p>
     </>
   )

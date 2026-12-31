@@ -62,25 +62,33 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
   // What is on its way, one step after the other for as long as there is something. The engine keeps where each is.
   const waits = useRef(new Set<string>());
   const drives = useRef(false);
+  const left = useRef(new Map<string, number>());
   const drive = useCallback(async () => {
     if (drives.current) return;
     drives.current = true;
+    const stopped = new Set<string>();
     try {
-      while (waits.current.size) {
-        let sent = false;
-        for (const id of [...waits.current]) {
-          const going = await now<Going | null>("system-go", { project: id });
-          setTrouble((was) => (was?.project === id ? null : was));
-          setAt((was) => (was?.project === id ? { project: id, publication: { ...was.publication, going } } : was));
-          if (going?.left) sent = true;
-          else latest.current();
-          if (!going || (!going.left && !going.checking)) waits.current.delete(id);
+      for (;;) {
+        const those = [...waits.current].filter((id) => !stopped.has(id));
+        if (!those.length) return;
+        let moved = false;
+        for (const id of those) {
+          try {
+            const going = await now<Going | null>("system-go", { project: id });
+            setTrouble((was) => (was?.project === id ? null : was));
+            setAt((was) => (was?.project === id ? { project: id, publication: { ...was.publication, going } } : was));
+            if (going?.left && going.left !== left.current.get(id)) moved = true;
+            left.current.set(id, going?.left ?? 0);
+            if (!going?.left) latest.current();
+            if (!going || (!going.left && !going.checking)) waits.current.delete(id);
+          } catch (e) {
+            // This one waits for its next time, and the others go on.
+            stopped.add(id);
+            setTrouble({ project: id, says: paused(e) });
+          }
         }
-        if (!sent && waits.current.size) await new Promise((done) => setTimeout(done, NEXT_LOOK));
+        if (!moved) await new Promise((done) => setTimeout(done, NEXT_LOOK));
       }
-    } catch (e) {
-      const says = paused(e);
-      for (const id of waits.current) setTrouble({ project: id, says });
     } finally {
       drives.current = false;
     }

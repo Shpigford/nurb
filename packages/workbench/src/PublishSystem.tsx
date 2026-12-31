@@ -18,6 +18,19 @@ function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; ha
   return <input ref={box} type="checkbox" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="size-[18px] shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
 }
 
+/** Something in a part that everybody could read. */
+function Exposed({ found, title, onAgent, onLeaveIn }: { found: ReadyPart["exposed"][number]; title: string; onAgent?: (text: string) => void; onLeaveIn: (text: string) => void }) {
+  return (
+    <div className="mt-1.5 mb-1 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-[19px] text-pretty text-ink">
+      <p>There’s {exposedSaid(found.what)} in it: <b className="font-semibold break-all">{found.text}</b>. Everybody could read it.</p>
+      <div className="flex flex-wrap gap-2">
+        {onAgent ? <Button variant="ink" onClick={() => onAgent(`Take "${found.text}" out of “${title}”. I want to publish it, and everybody could read that.`)}>Ask nurb to take it out</Button> : null}
+        <Button onClick={() => onLeaveIn(found.text)}>Leave it in</Button>
+      </div>
+    </div>
+  )
+}
+
 /** The parts with a tick each, and one for all of them. The list scrolls by itself, so what stands under it stays in sight. */
 function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, onAgent }: {
   parts: SystemPart[]
@@ -60,13 +73,7 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
                   {part.ask && onAgent ? <Button onClick={() => onAgent(part.ask!)}>Ask nurb to fix it</Button> : null}
                 </div>
               ) : found ? (
-                <div className="mt-1.5 mb-1 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-[19px] text-pretty text-ink">
-                  <p>There’s {exposedSaid(found.what)} in it: <b className="font-semibold break-all">{found.text}</b>. Everybody could read it.</p>
-                  <div className="flex flex-wrap gap-2">
-                    {onAgent ? <Button variant="ink" onClick={() => onAgent(`Take "${found.text}" out of “${part.title}”. I want to publish it, and everybody could read that.`)}>Ask nurb to take it out</Button> : null}
-                    <Button onClick={() => onLeaveIn(found.text)}>Leave it in</Button>
-                  </div>
-                </div>
+                <Exposed found={found} title={part.title} onAgent={onAgent} onLeaveIn={onLeaveIn} />
               ) : null}
             </li>
           )
@@ -186,10 +193,12 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const open = [
     !theirs && !words.title?.trim() ? { id: "title", said: "it needs a name" } : null,
     warned.length ? { id: warned[0].where, said: `there’s ${exposedSaid(warned[0].what)} in the text` } : null,
-    along.some((part) => ready[part.id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: "one part has something in it that you may not want to show" } : null,
+    needs.some((id) => ready[id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: "one part has something in it that you may not want to show" } : null,
     !update && !theirs && words.built === undefined ? { id: "built", said: "say whether you’ve built it" } : null,
     !words.license ? { id: "license", said: "say what others may do with it" } : null,
   ].filter((one) => one !== null)
+  // What everybody needs first has no tick, and is read all the same.
+  const inFirst = whole ? draft?.first.flatMap((one) => { const found = ready[one.id]?.exposed.find((text) => !words.left?.includes(text.text)); return found ? [{ found, title: one.title }] : [] })[0] : undefined
   const nothing = !whole && !along.length
   const screen = useRef<HTMLDivElement>(null)
   const go = (id: string) => {
@@ -245,7 +254,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const summary = theirs || update ? updateSaid(news, along.length - news, whole) : withParts(title, along.length)
   const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false) || "new parts"}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`
   const since = project && publicSince(project)
-  const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
+  const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.apart.includes(part.id) ? "Public already. Its address stays." : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
   const fixed = (part: SystemPart) => together && !part.why && !!publication?.changed.includes(part.id)
   const list = draft ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
   function setAndKeep(parts: SystemPart[], on: boolean) {
@@ -298,6 +307,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-3.5 pb-4">
           <h3 className="flex shrink-0 items-baseline justify-between text-[14px] leading-5 font-semibold text-ink">Everybody can take these{made ? <button type="button" aria-label="Look at the files" className={link} onClick={() => setLooking(true)}>Look</button> : null}</h3>
           {whole && draft?.first.length ? <p className="shrink-0 text-[13px] leading-[19px]"><span className="block font-semibold text-ink">{draft.first.map((one, n) => (one.test ? "the test print" : `${n ? "" : "The "}${lower(one.title)}`)).join(" and ")}</span><span className="block text-muted">What everybody needs first</span></p> : null}
+          {inFirst ? <div data-open="part" className="shrink-0"><Exposed found={inFirst.found} title={inFirst.title} onAgent={onAgent} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} /></div> : null}
           {list}
           <div className="shrink-0">
             <h3 className="text-[14px] leading-5 font-semibold text-ink">Doesn’t go along</h3>

@@ -176,7 +176,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined, before?.for?.system))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))

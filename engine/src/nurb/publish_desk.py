@@ -223,8 +223,8 @@ def public_picture(part_id):
         return None
 
 
-def pack(conn, part_id, run_id, keeps=(), without=None):
-    """`without` is why no video goes along, when somebody would expect one. `keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
+def pack(conn, part_id, run_id, keeps=(), without=None, system=None):
+    """`system` is the id of the system whose page it stands on, where it stays. `without` is why no video goes along, when somebody would expect one. `keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
     one, words = held(part_id, run_id), draft(part_id)
     if not packing.unchanged(conn, one.gathered):
         raise project_files.Refused("The design changed since you opened this. Open it again.")
@@ -235,10 +235,15 @@ def pack(conn, part_id, run_id, keeps=(), without=None):
         page(part_id, run_id)
     sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
     sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}
+    belongs = None
+    if system:
+        from . import system_desk
+
+        belongs = system_desk.belonging(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone(), system)
     # A video says the name of the project, so one with another name in it stays here.
     films = {path: one.films[path][1] for path in FILMS} if words.get("video") is not False and _filmed(one) == (words.get("title") or "").strip() else {}
     one.without = None if films or words.get("video") is False else without
-    one.packed = packing.pack(one.gathered, words, photos=photos, films=films, sources=list(sources.values()), app=__version__)
+    one.packed = packing.pack(one.gathered, words, photos=photos, films=films, sources=list(sources.values()), app=__version__, also=belongs)
     return one.packed.mark
 
 
