@@ -473,3 +473,12 @@ def test_a_part_that_never_had_a_video_gets_none_in_a_system(desk, filmed):
     desk.press(desk.ask_for("tray"))
     desk.through()
     assert not any(films(desk, id)[0] for id in desk.site.projects) and desk.now("system-videos", project=desk.project, parts=[desk.ids()["tray"]])["said"] == []
+
+
+def test_a_grid_in_a_drawer_has_squares_and_a_test_without_numbers_asks_for_none():
+    steps = [{"way": (1.0, 0.0), "long": 42.0}, {"way": (0.0, 1.0), "long": 42.0}]
+    fits = [{"fit": "grid", "added": True, "count": 2, "covers": [2, 1]}]
+    taken = lambda whole: system_desk.takes({"whole": whole, "fits": {"grid": {"steps": steps, "follows": None, "comes": "gives"}}}, fits)  # noqa: E731
+    assert (taken("drawer"), taken("desk")) == ("2 × 1 squares", "2 × 1 holes")
+    said = lambda stats: system_desk.first_said(system_desk.Part({"name": "fit_test"}, {"stats": json.dumps(stats)}), None)["say"]  # noqa: E731
+    assert "number" in said({"room_steps": {"foot": [0.1, 0.2]}}) and said({}) == "Print it first, and try whether it goes together and apart without force."
