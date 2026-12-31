@@ -61,6 +61,13 @@ def of_a_project(module):
     return bool(file) and not _roots.isdisjoint(_parents(file))
 
 
+def forget():
+    """Forget every project's own modules, so that a changed shared file, or one that it imports, is read again."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
+            del sys.modules[name]
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
@@ -70,9 +77,7 @@ def load(path):
     # rebuild, and one a part imported while its function ran, after the last load,
     # cannot answer another project's `from system import`. Never nurb itself, and
     # never a part module still loading (an assembly placing a sibling pops its own).
-    for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
-            del sys.modules[name]
+    forget()
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
