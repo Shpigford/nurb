@@ -6,6 +6,7 @@ from system import (
     SIDE_CLEARANCE,
     channels,
     detent_dimples,
+    hang,
     plate_width,
     span,
 )
@@ -38,6 +39,7 @@ def fit_coupon(
         - channels(bracket_count, item_height, side_clearance=side_clearance)
         - detent_dimples(bracket_count)
     )
+    body = hang(body, bracket_count)
     if draft:
         return body
 

@@ -10,6 +10,7 @@ from system import (
     OVERSHOOT,
     channels,
     detent_dimples,
+    hang,
     pitch,
 )
 
@@ -158,6 +159,7 @@ def mount_akrobin_rail(
 
     body -= channels(bracket_count, item_height, bracket_step)
     body -= detent_dimples(bracket_count, bracket_step)
+    body = hang(body, bracket_count, bracket_step)
 
     # The back relief. Open at the top and running out through the bottom edge, so it has
     # no ceiling to bridge. It cuts the back because the front is the bearing plane.

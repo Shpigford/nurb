@@ -68,6 +68,7 @@ source-include = [
     "src/nurb/avr8js/**/*",
     "src/nurb/hardware.json",
     "src/nurb/on_hand.json",
+    "src/nurb/systems.json",
     "src/nurb/services.json",
     "src/nurb/lasers.json",
     "src/nurb/cutters.json",

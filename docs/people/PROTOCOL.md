@@ -148,7 +148,7 @@ The site hands a video out as it came, or makes it anew, as it does with photos.
 
 ### Inside `design.json`
 
-It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design and format 5 for one with leather, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather and format 6 for one that says how it goes together with others, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
 - `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it. A design that is plain can open without a question, see Plain designs.
 - `programs[].source`: code for boards.
@@ -162,6 +162,8 @@ A `fixed` design is its shape and what loads it: the source of `share.fixed_sour
 **Large designs.** Base64 makes a mesh a third larger, and all of `design.json` has to fit in memory at once. So when a design would have more than 20 MB, its meshes lie beside it as files of the kind `mesh`, and `design.json` has format 4. An entry in `files[]` then names its mesh with `"file": "design/1.stl.gz"` and says with `bytes` how large that is unpacked. It has no `content`. The ending of `path`, in small letters, is the one of `file`. Two entries can name the same file, which is how a mesh with two names is sent once. Every `mesh` in the list is named by the design, and every `file` in the design is in the list, otherwise the design is refused with `design`. Pictures, drawings, code and tables always stay inside, where whoever looks at a project sees them. A design that fits is never sent this way, because a nurb from before format 4 can only say "Update nurb, then open it again."
 
 **Leather.** A design that makes a piece of leather has format 5, because a nurb from before can't build it and has to say "Update nurb, then open it again". When it is also a large one, its meshes lie beside it as in format 4, and it stays format 5. In the list its pieces have `leather` as their `how`. `plan.json` has no cuts for them: the page shows them from the list, and the pattern is a file of the kind `true-size`.
+
+**Parts of a system.** A design whose code takes the words of `nurb.systems` says where it goes on, and has format 6, because a nurb from before doesn't have them and has to say "Update nurb, then open it again". Format 6 goes before the others: with leather in it, or with its meshes beside it as in format 4, it stays format 6. It has no other fields than those below. What fits what stands in its code, in the constant `SYSTEM` of a shared file, and the site doesn't have to read it.
 
 **The fields it can have,** and no other one, because nobody would see what is in it:
 
