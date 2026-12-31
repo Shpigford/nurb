@@ -671,6 +671,8 @@ def _returned(rec, result):
         if move is None:
             seen.add(id(thing))
         thing = thing if move is None else _put(thing, move)
+        # Nobody knows what to get by "Object 144 × 72 × 60 mm", and it was on no list while show_with() did nothing here.
+        thing._nurb_nameless = not getattr(thing, "label", "")
         rec.obstacles[id(thing)] = thing.label = getattr(thing, "label", "") or "an obstacle"
         shown.append(thing)
     return own, shown
