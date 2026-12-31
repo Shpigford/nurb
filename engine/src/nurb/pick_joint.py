@@ -1,0 +1,380 @@
+"""Ways the pieces of a new system could hold each other, as pictures to choose from. The agent invents them for what somebody wants.
+
+First the agent only names them, so the page has something to say while it draws. Then it sends one after another: the shared
+file with SYSTEM, and a few small pieces the way they stand when they are together. nurb builds those, holds each piece against
+the fit and against the others, and shows a way only once all of it goes together. The picture is of those very pieces, a little
+apart, on the way that they go in.
+
+Nothing is saved until somebody picks. Then the shared file is, as it was checked, and the agent goes on from there. The choices
+are kept as the chat's own line about them, so they are still there after a restart."""
+
+import base64
+import json
+import math
+import pathlib
+import re
+import time
+
+from . import db, engine_run, materialize, systems
+from .platform_support import portable_component
+
+TOOL = "offer_joints"
+MOST = 3
+MOST_PIECES = 8
+SECONDS = 60
+FILE = "system"
+WIDE, TALL = 420, 328
+TONES = ("#d5dde7", "#4c9b8f", "#e8b64a")  # what is there, what is added, and what holds the two
+APART = 0.05  # mm between two places that are meant to be one
+TAKES = 150  # seconds until three are there, as measured with real agents
+
+
+class Refused(ValueError):
+    """Why these can't be shown, in words the agent can act on."""
+
+
+# ---------------------------------------------------------------- in the build worker
+
+
+def drawn(scratch_root):
+    """The pieces of one way, checked: {"pieces": [(points, faces, tone)], "goes": …} or {"wrong": [why]}."""
+    from . import builder, goes_on
+
+    root = pathlib.Path(scratch_root).resolve()
+    with builder.recording(root / "parts" / "none.py"):
+        try:
+            _, sources, numbers = systems._here(root)
+            system = systems.read({name: text for name, text in sources.items() if name != "pieces"}, numbers)
+            if system is None:
+                return {"wrong": ["source has no SYSTEM, a plain dictionary at the top of the file"]}
+            for fit in system["fits"].values():
+                goes_on.pair(fit, root, sources, numbers)
+            make = getattr(goes_on._module(root, "pieces"), "pieces", None)
+            if not callable(make):
+                return {"wrong": ["pieces has no function pieces() that returns the pieces as a list"]}
+            token = systems.FITS.set([])
+            try:
+                made = make()
+                noted = systems.FITS.get()
+            finally:
+                systems.FITS.reset(token)
+            return _checked(system, made, noted)
+        except systems.Unreadable as why:
+            return {"wrong": [str(why)]}
+        except Exception as exc:  # the agent's own code, which can fail in any way
+            return {"wrong": [f"it didn't build: {type(exc).__name__}: {exc}"]}
+
+
+def _checked(system, made, noted):
+    import manifold3d
+    import numpy as np
+
+    from . import checks, goes_on
+
+    if not isinstance(made, (list, tuple)) or not 2 <= len(made) <= MOST_PIECES:
+        return {"wrong": [f"pieces() returns a list of 2 to {MOST_PIECES} pieces, each where it is when they are together"]}
+    pieces, wrong = [], []
+    for n, shape in enumerate(made, 1):
+        records = _records(shape, noted)
+        if not records:
+            return {"wrong": [f"piece {n} doesn't say where it uses a fit. Call fit_at last, on the finished piece, and move the piece only after that"]}
+        try:
+            solid = goes_on._solid(*goes_on._triangles(shape, 0.1))
+        except Exception:
+            solid = None
+        if solid is None or solid.status() != manifold3d.Error.NoError or solid.is_empty():
+            return {"wrong": [f"piece {n} is no closed solid"]}
+        if len(solid.decompose()) > 1:
+            wrong.append(f"piece {n} is in {len(solid.decompose())} parts that don't touch")
+        found, _ = goes_on.check(shape, records)
+        wrong += [f"piece {n}: {one.message}" for one in found if one.severity == checks.FAIL or one.rule == "fit_loose"]
+        pieces.append((solid, goes_on.sides(records)))
+    if wrong:
+        return {"wrong": wrong}
+    for n, (one, _) in enumerate(pieces):
+        for m in range(n + 1, len(pieces)):
+            both = one ^ pieces[m][0]
+            if goes_on._most(both) > goes_on.TOUCH:
+                wrong.append(f"pieces {n + 1} and {m + 1} are in each other by {both.volume():.1f} mm³ at {goes_on._at(goes_on._middle(both))} when they are together")
+    joined = _joined([sides for _, sides in pieces])
+    if joined is None:
+        wrong.append("the pieces aren't together: for each one, a place where it gives a fit has to be the very place where another one takes it, turned the same way")
+    if wrong:
+        return {"wrong": wrong}
+    moved = _apart([solid for solid, _ in pieces], joined)
+    turn = _upright(system["whole"], pieces[0][1][0].turn)
+    tones = _tones(pieces, joined)
+    first = next(iter(system["fits"].values()))
+    out = []
+    for (solid, _), move, tone in zip(pieces, moved, tones):
+        points, faces = goes_on._plain(solid.translate(tuple(float(v) for v in move)))
+        out.append(((points @ turn.T).astype(np.float32), faces, tone))
+    return {
+        "pieces": out,
+        "goes": {"in": [way for way, _ in first["goes_in"]], "stays": first["stays"], "fits": sorted(system["fits"]), "marks": sorted({side.pair["mark"] for _, sides in pieces for side in sides})},
+    }
+
+
+def _records(shape, noted):
+    """Where this piece uses a fit, in the frame it stands in now. A piece that was only moved since `fit_at` is still known by its shape."""
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return systems.placed(shape)
+    mine = [spec for spec in noted if spec["of"] is not None and getattr(shape, "wrapped", None) is not None and spec["of"].TShape() == shape.wrapped.TShape()]
+    return [{**spec, "at": shape.location * spec["at"]} for spec in systems.settled(shape, mine)]
+
+
+def _joined(held):
+    """[(piece that gives, piece that takes, the giving side)] for every two that meet, or None when they aren't all one thing."""
+    import numpy as np
+
+    out = []
+    for n, mine in enumerate(held):
+        for m, theirs in enumerate(held):
+            pair = next((
+                one for one in mine if one.side == "gives" for other in theirs
+                if n != m and other.side == "takes" and other.fit["name"] == one.fit["name"] and _alike(one, other)
+                and any(np.abs(a[:, 3] - b[:, 3]).max() < APART or _along(one, a, b) for a in one.places for b in other.places)
+            ), None)
+            if pair is not None:
+                out.append((n, m, pair))
+    reached = {0}
+    while more := {b for a, b, _ in out if a in reached} | {a for a, b, _ in out if b in reached}:
+        if more <= reached:
+            break
+        reached |= more
+    return out if len(reached) == len(held) else None
+
+
+def _alike(one, other):
+    from . import goes_on
+
+    return goes_on._alike(one, other)
+
+
+def _along(one, a, b):
+    """Whether two places are the same on a rail, which has no steps along itself."""
+    import numpy as np
+
+    free = [np.array((*step["way"], 0.0)) for step in one.fit["steps"] if step and step["long"] == 0]
+    away = one.turn.T @ (b[:, 3] - a[:, 3])
+    for way in free:
+        away = away - way * (away @ way)
+    return bool(free) and np.abs(away).max() < APART
+
+
+def _apart(solids, joined):
+    """How far each piece is moved for the picture: back the way it came until it is clear, and a little more. What a loose key
+    holds together stays side by side, and only the key is lifted out."""
+    import numpy as np
+
+    out, own = {0: np.zeros(3)}, {0: np.zeros(3)}
+    while link := next((one for one in joined if (one[0] in out) != (one[1] in out)), None):
+        gives, takes, side = link
+        here, new = (gives, takes) if gives in out else (takes, gives)
+        added = takes if side.fit["comes"] == "takes" else gives
+        if new != added and here != 0:
+            own[new] = np.zeros(3)
+            out[new] = out[here] - own[here]
+            continue
+        near = [solids[n] for n in range(len(solids)) if any({n, new} == set(one[:2]) for one in joined)] if new == added else [solids[here]]
+        own[new] = _back(solids[new], near, side, 1 if new == added else -1)
+        out[new] = out[here] + own[new]
+    return [out[n] for n in range(len(solids))]
+
+
+def _back(solid, near, side, sign):
+    """The way out for one piece, as the fit says it goes in, the other way round."""
+    import numpy as np
+
+    from . import goes_on
+
+    back = np.zeros(3)
+    for number, (way, long) in enumerate(reversed(side.fit["goes_in"])):
+        way = -sign * (side.turn @ np.array(goes_on.WAYS[way]))
+        if number == len(side.fit["goes_in"]) - 1:
+            corners = lambda one: np.asarray(one.to_mesh64().vert_properties)[:, :3]  # noqa: E731
+            mine, theirs = (corners(solid) + back) @ way, np.concatenate([corners(one) @ way for one in near])
+            long = max(long or 0.0, theirs.max() - mine.min())
+            # Seen from above, a piece right over another one hides where it goes.
+            long += (0.3 if abs(way @ side.turn[:, 2]) > 0.7 else 0.12) * float(np.linalg.norm(np.ptp(corners(solid), axis=0)))
+        back = back + way * long
+    return back
+
+
+def _upright(whole, turn):
+    """The rotation that stands the pieces as they are used: the fit's z up on a desk, and toward the person on a wall."""
+    import numpy as np
+
+    used = np.eye(3) if whole != "wall" else np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])
+    return used @ turn.T
+
+
+def _tones(pieces, joined):
+    """Gray for the first, teal for what comes to it, and yellow for the small thing that holds two of them."""
+    size = [solid.volume() for solid, _ in pieces]
+    meets = [sum(n in one[:2] for one in joined) for n in range(len(pieces))]
+    small = [n for n in range(len(pieces)) if len(pieces) > 2 and size[n] < 0.35 * max(size) and meets[n] > 1]
+    return [TONES[2] if n in small else TONES[min(1, len([m for m in range(n) if m not in small]))] for n in range(len(pieces))]
+
+
+# ---------------------------------------------------------------- in the serve
+
+
+def picture(pieces, dark):
+    """The pieces as a PNG on nothing, at twice the size it is shown at."""
+    import numpy as np
+    import trimesh
+
+    from . import raster
+
+    meshes = [(f"color-{tone[1:]}-{n}", trimesh.Trimesh(np.asarray(points), np.asarray(faces), process=False)) for n, (points, faces, tone) in enumerate(pieces)]
+    return raster.encode_png(raster.frame(raster.Shot(meshes), raster.VIEW, WIDE * 2, TALL * 2, shadow=None, page=raster.PAGE[dark], sharp=2))
+
+
+def _row(conn, project_id):
+    return conn.execute(
+        "SELECT * FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.ways') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
+        (project_id, TOOL),
+    ).fetchone()
+
+
+def _keep(conn, row, payload):
+    with db.transaction(conn):
+        conn.execute("UPDATE messages SET payload = ? WHERE id = ?", (json.dumps(payload), row["id"]))
+    db.changed("sketch", payload["for_part"], row["project_id"])
+
+
+def offer(conn, project_id, part, question, ways, start):
+    """Take the names, or one way that is ready, and answer the agent. `start` writes the first line in the chat."""
+    if not systems.OPEN:
+        raise Refused("nurb doesn't do systems yet.")
+    names = [" ".join(one["name"].split()) for one in ways]
+    if len({name.casefold() for name in names}) != len(names):
+        raise Refused("Give each way a name of its own.")
+    row = _row(conn, project_id)
+    held = json.loads(row["payload"]) if row else None
+    if held and not held.get("picked") and not held.get("over") and held["for_part"] != part["id"]:
+        held = None
+    drawing = [one for one in ways if "source" in one]
+    if not drawing:
+        kept = {one["name"].casefold(): one for one in (held or {}).get("ways", ()) if one.get("pictures") and not held.get("picked")}
+        payload = {"question": " ".join(question.split()), "for_part": part["id"], "began": time.time(),
+                   "ways": [{**kept.get(name.casefold(), {}), "name": name, "says": " ".join(one["says"].split())} for name, one in zip(names, ways)]}
+        if held and not held.get("picked") and not held.get("over"):
+            _keep(conn, row, {**held, **payload, "began": held["began"]})
+        else:
+            start(payload)
+            db.changed("sketch", part["id"], project_id)
+        return {"shown": names, "next": "Their names are on the person's screen. Now draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
+    if len(drawing) != 1 or len(ways) != 1:
+        raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
+    if not held:
+        raise Refused("First send the names and sentences of all the ways, without source, so the person sees what is coming.")
+    if held.get("picked"):
+        raise Refused(f"The person has picked {held['picked']} already. Draw no more, and end your turn: their message is on its way to you.")
+    one, name = drawing[0], names[0]
+    at = next((n for n, way in enumerate(held["ways"]) if way["name"].casefold() == name.casefold()), None)
+    if at is None:
+        raise Refused(f"There is no way called {name} on the screen. They are {', '.join(way['name'] for way in held['ways'])}. To put another in the place of one, send all the names and sentences again without source.")
+    answer = _build(conn, project_id, one["source"], one["pieces"])
+    row = conn.execute("SELECT * FROM messages WHERE id = ?", (row["id"],)).fetchone()  # the store was let go meanwhile
+    if row is None:
+        raise Refused("The chat with these ways is gone.")
+    held = json.loads(row["payload"])
+    if answer.get("wrong"):
+        return {"shown": False, "wrong": answer["wrong"][:6], "next": "Nothing of it is on the screen but its name. Fix what is wrong and send this way again."}
+    if held.get("picked"):
+        raise Refused(f"The person has picked {held['picked']} already. Draw no more, and end your turn: their message is on its way to you.")
+    goes = answer["goes"]
+    for way in held["ways"]:
+        if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) & set(goes["marks"]):
+            return {"shown": False, "wrong": [f"it holds with the very same shapes as {way['name']}"], "next": "Think of another way for the pieces to hold each other, and send the names again if it needs another one."}
+    held["ways"][at] = {
+        "name": held["ways"][at]["name"], "says": " ".join(one["says"].split()), "source": one["source"], "pieces": one["pieces"], "goes": goes,
+        "pictures": {theme: base64.b64encode(picture(answer["pieces"], dark)).decode("ascii") for theme, dark in (("light", False), ("dark", True))},
+        "at": time.time(),
+    }
+    _keep(conn, row, held)
+    left = [way["name"] for way in held["ways"] if not way.get("pictures")]
+    same = [way["name"] for way in held["ways"] if way.get("goes") and way["name"].casefold() != name.casefold() and (way["goes"]["in"], way["goes"]["stays"]) == (goes["in"], goes["stays"])]
+    return {
+        "shown": True,
+        **({"note": f"It goes in and stays the same way as {' and '.join(same)}. That is fine when it is good at something else, and say what in its sentence."} if same else {}),
+        "next": f"Now draw {left[0]}." if left else "All of them are on the person's screen with a button each. Ask which one they like in one short sentence, don't list them, and end your turn.",
+    }
+
+
+def _build(conn, project_id, source, pieces):
+    """One way built in a copy of the project, by the build worker, because it runs the agent's code."""
+    if engine_run.needs_approval(conn, project_id):
+        raise engine_run.ask_first()
+    with materialize.trial_folder(project_id) as folder:
+        root = materialize.materialize(conn, project_id, into=folder)
+        for name in systems.files_with({path.stem: path.read_text(encoding="utf-8") for path in root.glob("*.py")}):
+            (root / f"{name}.py").unlink()
+        (root / f"{FILE}.py").write_text(source, encoding="utf-8", newline="\n")
+        (root / "pieces.py").write_text(pieces, encoding="utf-8", newline="\n")
+        with engine_run._worker_for({"op": "joint", "scratch_root": str(root)}) as run:
+            answer = run(SECONDS)
+    if "pieces" in answer or answer.get("wrong"):
+        return answer
+    return {"wrong": ["it took too long to build. Draw smaller pieces with less on them"] if answer.get("timed_out") else [answer.get("error") or "nurb couldn't build it"]}
+
+
+def pick(conn, project_id, name, save):
+    """Somebody picked this one. `save` keeps its shared file. Says again what was picked when it is the same press twice."""
+    row = _row(conn, project_id)
+    held = json.loads(row["payload"]) if row else {}
+    way = next((one for one in held.get("ways", ()) if one["name"].casefold() == " ".join(name.split()).casefold() and one.get("pictures")), None)
+    if way is None:
+        there = [one["name"] for one in held.get("ways", ()) if one.get("pictures")]
+        raise Refused(f"There is no way called {name} to pick. " + (f"There is {', '.join(there)}." if there else "None is drawn yet."))
+    if held.get("picked") != way["name"]:
+        save(way["source"])
+        _keep(conn, row, {**held, "picked": way["name"]})
+    return way
+
+
+def picked(conn, project_id):
+    """What somebody picked, for an agent that wasn't there, or None."""
+    row = _row(conn, project_id) if systems.OPEN else None
+    return json.loads(row["payload"]).get("picked") if row else None
+
+
+def left(ways, began, now):
+    """About how many seconds until the last picture is there: what was measured, and then as fast as it has gone so far."""
+    done = sum(bool(one.get("pictures")) for one in ways)
+    if done == len(ways):
+        return 0
+    gone = now - began
+    if not done:
+        return max(30, round(TAKES * len(ways) / MOST - gone))
+    last = max(one["at"] for one in ways if one.get("pictures")) - began
+    return max(15, round(last * len(ways) / done - gone))
+
+
+def of(conn, part):
+    """The choice as the page shows it in place of a design, or None once one is picked or something is built after it."""
+    if not systems.OPEN:
+        return None
+    row = _row(conn, part["project_id"])
+    held = json.loads(row["payload"]) if row else None
+    if not held or held.get("picked") or held.get("over") or held["for_part"] != part["id"]:
+        return None
+    return {
+        "id": row["id"], "question": held["question"], "left_s": left(held["ways"], held["began"], time.time()),
+        "ways": [{
+            "name": one["name"], "says": one["says"],
+            **({"picture": f"/api/joints/{row['id']}/{n}.png?at={math.floor(one['at'])}"} if one.get("pictures") else {}),
+        } for n, one in enumerate(held["ways"])],
+    }
+
+
+def shown(conn, message_id, n, dark):
+    """The PNG of one of them, or None."""
+    row = conn.execute("SELECT payload FROM messages WHERE id = ?", (message_id,)).fetchone()
+    ways = (json.loads(row["payload"] or "{}").get("ways") or []) if row else []
+    pictures = ways[n].get("pictures") if n < len(ways) else None
+    return base64.b64decode(pictures["dark" if dark else "light"]) if pictures else None
