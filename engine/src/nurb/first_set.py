@@ -172,16 +172,3 @@ def shot(conn, project_id, only=None):
 
 def picture(found, mark, dark, small=False):
     return _drawn(mark, dark, *found, *((420, 260) if small else (WIDE, TALL)))
-
-
-def numbered(glb):
-    """A test print the way it lies in front of somebody who tries it: from above, its long side across, its numbers to read."""
-    from PIL import Image
-
-    from . import raster
-
-    low, high = raster._split(glb)[0].bounds
-    wide, deep = (high - low)[:2]
-    view = (0.0, -0.75, 1.0) if wide >= deep else (0.75, 0.0, 1.0)
-    pixels = raster.frame(glb, view, WIDE * 2, WIDE * 2, ghost=False, shadow=None, sharp=2)
-    return raster.encode_png(np.asarray(Image.fromarray(pixels).crop(Image.fromarray(pixels).getbbox())))

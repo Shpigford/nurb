@@ -1,6 +1,6 @@
 import { useState } from "react"
 import clsx from "clsx"
-import { Button, Icon, useIsDark } from "@nurb/ui"
+import { Button, Icon } from "@nurb/ui"
 import { absolute, answerFit, undoFit, type FitAsked, type FitKept, type Part } from "./api"
 
 /** What stands under the first and the last number. */
@@ -14,7 +14,6 @@ const partsSaid = (many: number) => (many === 1 ? "1 part has" : `${many} parts 
 
 /** The question about a system's test print. One answer, and every part of the system follows it on this printer. */
 export default function WhichFits({ part, projectId, system, onDone }: { part: Part; projectId: string; system: string; /** Goes to the test print itself. */ onDone: () => void }) {
-  const dark = useIsDark()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [kept, setKept] = useState<FitKept | null>(null)
@@ -38,7 +37,7 @@ export default function WhichFits({ part, projectId, system, onDone }: { part: P
         <h2 className="text-[28px] leading-9 font-semibold tracking-[-0.02em] text-ink">{holds ? "Which one holds?" : "Which one fits?"}</h2>
         <p className="mt-1.5 text-[15px] leading-[22px] text-on-stage-muted">Every {system} part follows your answer.</p>
         {part.build?.glb_url ? (
-          <img src={absolute(`/api/first-set/${projectId}.png?mark=${part.build.id}&test=${part.name}${dark ? "&theme=dark" : ""}`)} alt="The test print with its numbers" draggable={false} className="my-6 max-h-[42cqh] w-[min(720px,100%)] object-contain" />
+          <img src={absolute(`/api/test-print/${projectId}/${part.name}.png?run=${part.build.id}`)} alt="The test print with its numbers" draggable={false} className="my-6 max-h-[42cqh] w-[min(720px,100%)] object-contain" />
         ) : null}
         <div className="flex flex-col gap-6">
           {fits.map((fit) => (

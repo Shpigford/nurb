@@ -2640,6 +2640,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def test_print(request):
+        """The test print of a system from above, its numbers to read."""
+        params = request.path_params
+        glb = await query(lambda conn: _run_glb(conn, params["project_id"], params["part"], request.query_params.get("run", "")))
+        if glb is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(await anyio.to_thread.run_sync(lambda: fit_rooms.numbered(glb)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def fit_room(request):
         """Which place of a system's test print is right, or that none is. Every part of the system follows."""
         sent = await body_of(request)
@@ -6053,11 +6061,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def first_set_picture(request):
         """The first parts of a new system, together."""
-        if test := request.query_params.get("test"):
-            glb = await query(lambda conn: _run_glb(conn, request.path_params["project_id"], test, request.query_params.get("mark", "")))
-            if glb is None:
-                raise _Refused(404, "that picture is gone")
-            return Response(await anyio.to_thread.run_sync(lambda: first_set.numbered(glb)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
         only = request.query_params.get("part") or None
         found = await query(lambda conn: first_set.shot(conn, request.path_params["project_id"], only))
         if found is None:
@@ -6537,6 +6540,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
+        Route("/api/test-print/{project_id}/{part}.png", endpoint=answering(test_print)),
         Route("/api/parts/{part_id}/fit-room", endpoint=answering(fit_room), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),

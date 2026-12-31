@@ -412,6 +412,21 @@ def test_of(conn, project_id):
     return next(((part, stats) for part, stats in _built(conn, project_id) if stats.get("room_steps")), None)
 
 
+def numbered(glb):
+    """A test print the way it lies in front of somebody who tries it: from above, its long side across, its numbers to read."""
+    import numpy as np
+    from PIL import Image
+
+    from . import raster
+
+    low, high = raster._split(glb)[0].bounds
+    wide, deep = (high - low)[:2]
+    view = (0.0, -0.75, 1.0) if wide >= deep else (0.75, 0.0, 1.0)
+    pixels = raster.frame(glb, view, 1800, 1800, ghost=False, shadow=None, sharp=2)
+    image = Image.fromarray(pixels)
+    return raster.encode_png(np.asarray(image.crop(image.getbbox())))
+
+
 def _id(project_id, fit, machine):
     return hashlib.sha256(json.dumps([project_id, fit, *machine]).encode()).hexdigest()[:32]
 
