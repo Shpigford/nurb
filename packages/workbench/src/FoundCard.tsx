@@ -37,7 +37,7 @@ function Head({ icon, children }: { icon: "search" | "check" | "xmark"; children
 function Photo({ product, small = false }: { product: FoundProduct; small?: boolean }) {
   const [gone, setGone] = useState(false)
   const box = small ? "size-10 shrink-0 rounded-control border border-line-soft" : "h-[176px] w-full border-b border-line-soft"
-  if (!product.photo || gone) return small ? <span aria-hidden="true" className={clsx(box, "bg-raised")} /> : null
+  if (!product.photo || gone) return null
   return <img src={absolute(product.photo)} alt={small ? "" : product.name} draggable={false} onError={() => setGone(true)} className={clsx(box, "bg-white object-contain", !small && "p-2")} />
 }
 
