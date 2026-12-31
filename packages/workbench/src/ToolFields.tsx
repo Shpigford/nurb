@@ -1,6 +1,7 @@
 import clsx from "clsx"
 import { Icon, PRINTER, type CommonTool } from "@nurb/ui"
 import type { OwnedTool } from "./api"
+import { cutsWith } from "./toolKinds"
 import { NOT_LISTED, NONE, sides, type Choice } from "./toolsDraft"
 
 export const field = "h-8 rounded-[4px] border border-line bg-ground px-[11px] text-[13px] leading-[18px] text-ink placeholder:text-muted hover:border-panel-edge focus:border-accent focus:outline-none"
@@ -18,6 +19,25 @@ export function Tick({ checked, onChange }: { checked: boolean; onChange: (on: b
       />
       {checked ? <Icon name="check" className="pointer-events-none relative size-2.5" /> : null}
     </span>
+  )
+}
+
+/** The bit of a tool that is asked for nothing else, as text with a way to change it. */
+export function Bit({ tool, choice, own, units, onChange }: { tool: CommonTool; choice: Choice; own?: OwnedTool; units: "in" | "mm"; onChange: (choice: Choice) => void }) {
+  const known = own?.bit ?? tool.usual_bit![units]
+  if (choice.typing) {
+    return (
+      <span className="flex items-center gap-2 text-[13px] leading-[18px] text-ink-soft">
+        Bit width
+        <input aria-label={`${tool.name}, bit width`} autoComplete="off" autoFocus maxLength={12} value={choice.bit ?? known} onChange={(event) => onChange({ ...choice, bit: event.target.value })} className={clsx(field, "w-20")} />
+      </span>
+    )
+  }
+  return (
+    <>
+      <span className="text-[13px] leading-[18px] text-ink-soft">{cutsWith(known)}</span>
+      <button type="button" aria-label={`Change the bit of the ${tool.name}`} className={link} onClick={() => onChange({ ...choice, typing: true })}>Change</button>
+    </>
   )
 }
 

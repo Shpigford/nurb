@@ -36,6 +36,8 @@ The limits follow the printer you chose, its nozzle and its bed.
 
 `pieces_overlap` names two pieces of an assembly that cut into each other, how deep and where. What goes together on purpose stays quiet: screws, press fits, snaps, threads, glued pieces, plugs, and pieces that print in place.
 
+`not_printed` names a printed part that an assembly mirrored, scaled, made again or joined to another part. It is shown, but nurb can't tell how it prints, so it isn't on the plate. Everything else an assembly does to a part, like a cut, prints in its changed shape.
+
 ## Pieces you cut or order
 
 nurb compares every cutting file with the design before you get it. If the two don’t match, you get the reason instead of the file.

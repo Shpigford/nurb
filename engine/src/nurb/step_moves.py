@@ -24,7 +24,7 @@ import traceback
 
 import numpy as np
 
-from . import between, crew, drawers, kept_answers, raster, way_in
+from . import between, crew, drawers, kept_answers, raster, way_in, with_engine
 from .zbuffer import _rasterize
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
@@ -292,9 +292,9 @@ def eyes(steps, ids):
 
 def _child(work):
     """One that runs this function of this module, isolated, so nothing in the person's environment is imported."""
-    return subprocess.Popen(
-        [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.{work}()", str(pathlib.Path(__file__).parents[1])],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    return with_engine.start(
+        f"import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.{work}()", str(pathlib.Path(__file__).parents[1]),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
 
 

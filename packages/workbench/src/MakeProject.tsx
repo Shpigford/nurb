@@ -33,7 +33,7 @@ const TOOLS: Record<Way, { picture: string; button: string; many: string; none: 
 }
 
 /** The CNC row for somebody with a Shaper Origin. */
-const HELD: (typeof TOOLS)[Way] = { picture: "router", button: "Origin files", many: "Origin files", none: "Shaper Origin file", sheet: "file", act: (n) => `Cut ${n}`, before: "cutting" }
+const HELD: (typeof TOOLS)[Way] = { picture: "shaper-origin", button: "Origin files", many: "Origin files", none: "Shaper Origin file", sheet: "file", act: (n) => `Cut ${n}`, before: "cutting" }
 
 /** What a design is short of, in a few words, or nothing. */
 const short = ({ state, way }: Plan) => ({ fix: "Needs a fix", unsaved: "Sizes not saved", refused: `No ${TOOLS[way].none} yet`, error: "Did not load", waiting: null, ready: null })[state]

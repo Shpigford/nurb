@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import type { Owned, OwnedTool } from "./api"
 import { drawingOf, inOrder, materialOf, tapes } from "./toolKinds"
-import { draftOf, NOT_LISTED, NOTHING, rebase, rowsOf } from "./toolsDraft"
+import { answered, chose, draftOf, isMore, NOT_LISTED, NOTHING, rebase, rowsOf } from "./toolsDraft"
 
 const reach = (a: string, b: string) => ({ in: a, mm: b })
 const owned = (tools: OwnedTool[], more: Partial<Owned> = {}): Owned => ({
@@ -13,6 +13,7 @@ const owned = (tools: OwnedTool[], more: Partial<Owned> = {}): Owned => ({
     { name: "Laser cutter", takes: "Cutting area", models: [{ name: "xTool P2", label: "xTool P2", reach: reach("23-5/8 × 12 in", "600 × 305 mm"), sure: true }] },
     { name: "Cricut", takes: "Mat size", models: [{ name: "Cricut Maker 4", label: "Cricut Maker 4", reach: reach("12 × 12 in", "305 × 305 mm"), sure: false }] },
     { name: "CNC machine", takes: "Cutting area", models: [] },
+    { name: "Shaper Origin", bit: true, usual_bit: reach("1/4 in", "6.35 mm") },
   ],
   printer: { name: "3D printer", models: [] },
   printers: [],
@@ -63,7 +64,7 @@ it("never saves a guess somebody looked at and left alone", () => {
 })
 
 it("gives each tool its drawing, and lists machines first", () => {
-  expect(["Table saw", "xTool P2", "Cricut Maker 4", "Shapeoko 4 XL", "DeWalt bandsaw", "Trim router", "Sander", "DeWalt table saw", "Skilsaw", "Hole saw"].map(drawingOf)).toEqual(["table-saw", "laser-cutter", "cricut", "cnc-machine", "band-saw", "router", "other", "table-saw", "circular-saw", "other"])
+  expect(["Table saw", "xTool P2", "Cricut Maker 4", "Shapeoko 4 XL", "DeWalt bandsaw", "Trim router", "Sander", "DeWalt table saw", "Skilsaw", "Hole saw", "Shaper Origin Gen 2"].map(drawingOf)).toEqual(["table-saw", "laser-cutter", "cricut", "cnc-machine", "band-saw", "router", "other", "table-saw", "circular-saw", "other", "shaper-origin"])
   expect(["3/16 in mild steel", "5052 aluminum", "3/4 in plywood", "Oak board"].map(materialOf)).toEqual(["metal", "metal", "plywood", "board"])
   const tools = [{ name: "Sander" }, { name: "Table saw" }, { name: "Drill" }, { name: "Shapeoko 4 XL", is: "CNC machine" }, { name: "xTool P2", is: "Laser cutter" }]
   expect(inOrder(tools, owned([]).common).map((tool) => tool.name)).toEqual(["xTool P2", "Shapeoko 4 XL", "Table saw", "Drill", "Sander"])
@@ -93,6 +94,35 @@ it("goes back to nurb's size when a typed one is set back to it", () => {
   const draft = draftOf(had, [])
   draft.choices.Cricut = { model: "Cricut Maker 4", size: ["12", "12"], typing: true }
   expect(rowsOf(draft, had).rows).toEqual([{ name: "Cricut Maker 4", was: "Cricut Maker 4", takes: "" }])
+})
+
+it("keeps a CNC machine and a Shaper Origin apart, each under its own tile", () => {
+  const had = owned([{ name: "Shapeoko 4 XL", is: "CNC machine", model: "Shapeoko 4 XL" }, { name: "Shaper Origin", is: "Shaper Origin", bit: "8 mm" }])
+  const draft = draftOf(had, [])
+  expect([draft.ticked, isMore(draft)]).toEqual([["CNC machine", "Shaper Origin"], false])
+  expect(rowsOf(draft, had)).toEqual({ rows: ["Shapeoko 4 XL", "Shaper Origin"], other: "" })
+  expect(rowsOf({ ...draft, ticked: ["Shaper Origin"] }, had).rows).toEqual(["Shaper Origin"])
+  expect(rowsOf({ ...draft, ticked: ["CNC machine"] }, had).rows).toEqual(["Shapeoko 4 XL"])
+})
+
+it("saves the bit of a Shaper Origin only when somebody typed another one", () => {
+  const typed = (bit: string) => rowsOf({ ...NOTHING, ticked: ["Shaper Origin"], choices: { "Shaper Origin": { model: "", size: ["", ""], typing: true, bit } } }, owned([])).rows
+  expect([typed("1/4 in"), typed("1/8"), typed("8 mm")]).toEqual([["Shaper Origin"], [{ name: "Shaper Origin", bit: "1/8 in" }], [{ name: "Shaper Origin", bit: "8 mm" }]])
+})
+
+it("ticks the Shaper Origin when somebody picks it among the CNC machines", () => {
+  const draft = { ...NOTHING, ticked: ["Drill", "CNC machine"] }
+  const next = { ...draft, ...chose(draft, owned([]).common, "CNC machine", { model: "Shaper Origin", size: ["", ""] }) }
+  expect(next.ticked).toEqual(["Drill", "Shaper Origin"])
+  expect(rowsOf(next, owned([])).rows).toEqual(["Drill", "Shaper Origin"])
+})
+
+it("ticks Other for what was typed before, and leaves it out once that is unticked", () => {
+  const had = owned([{ name: "Band saw" }])
+  const draft = draftOf(had, [])
+  expect(isMore(draft)).toBe(true)
+  expect(rowsOf({ ...draft, more: false }, had).rows).toEqual([])
+  expect([answered({ ...NOTHING, more: true }), answered({ ...draft, more: false })]).toEqual([false, false])
 })
 
 it("writes a letter on each toolbox, in any script, and a second one where two start alike", () => {

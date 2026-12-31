@@ -5,6 +5,7 @@ millimeter."""
 import json
 import pathlib
 import shutil
+import time
 
 import manifold3d
 import numpy as np
@@ -304,6 +305,23 @@ def test_the_step_somebody_is_at_is_looked_at_first(monkeypatch):
     # Or they stay at the first step, and then go on to one whose way was found meanwhile and not told yet.
     step_moves.told(steps, ids, so_far=lambda some: heard.append([i for i, step in some[0]["steps"].items() if "still" not in step]), open_at=lambda: ids.index("1" if len(looked) > 2 else "0"))
     assert looked == [0, 1, 2, 3, 4] and heard == [[], ["0"], ["0", "1", "2"]]
+
+
+def test_a_film_of_long_thin_triangles_takes_no_time():
+    """What two faces that lie on each other share. At a slant each sliver is near all others, and this one took minutes, a real one hours."""
+    rows, n = np.arange(30_000), 30_001
+    along, thick = np.linspace(0, 13, n), 1e-5 * (1 + 0.5 * np.sin(np.arange(n)))
+    points = np.concatenate([np.column_stack([along, np.full(n, y), z]) for y, z in ((0.0, 0 * thick), (170.0, 0 * thick), (170.0, thick), (0.0, thick))])
+    faces = [np.column_stack(three) for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)) for i, j in [(rows + a * n, rows + b * n)] for three in ((i, j, j + 1), (i, j + 1, i + 1))]
+    faces += [np.array([[0, 3 * n, 2 * n], [0, 2 * n, n], [n - 1, 2 * n - 1, 3 * n - 1], [n - 1, 3 * n - 1, 4 * n - 1]])]
+    film = manifold3d.Manifold(manifold3d.Mesh64(points, np.concatenate(faces).astype(np.uint64)))
+    assert film.num_tri() > 200_000 and film.volume() == pytest.approx(13 * 170 * 1e-5, rel=0.01)
+    slant = lambda it: it.rotate((45, 0, 0)).rotate((0, 0, 40))  # noqa: E731
+    began = time.monotonic()
+    assert not way_in._holds(slant(film), way_in.SLIDES)
+    assert time.monotonic() - began < 20
+    # A post that stands in such a film is still found.
+    assert way_in._holds(slant(film + manifold3d.Manifold.cube((0.3, 0.3, 0.6), True).translate((6, 80, 0))), way_in.SLIDES)
 
 
 def test_a_straight_move_misses_nothing_thin():

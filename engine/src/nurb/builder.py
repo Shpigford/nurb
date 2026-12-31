@@ -12,11 +12,13 @@ import pathlib
 import re
 import sys
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
 
 from . import board_paint, making, progress, text, tints
+from .sides import Z_UP
 
 
 class BuildError(Exception):
@@ -423,7 +425,10 @@ def printing(scene):
             continue
         whole = next((at for at in sets if place.startswith(f"{at}.")), None)
         if whole is None:
-            out.append((instance, place))
+            cut = scene.cut.get(id(instance.solid))
+            out += [
+                (replace(instance, solid=piece, piece=f"{instance.piece}.{n}".lstrip("."), cut=True), place) for n, piece in enumerate(cut, 1)
+            ] if cut else [(instance, place)]
         elif (sets[whole], whole) not in out:
             out.append((sets[whole], whole))
     return out
@@ -445,7 +450,13 @@ def lies(instance):
     """The settings one printed piece is judged with and laid on the bed by: its card's."""
     from . import checks
 
-    return instance.ctx or checks.card_or_default(instance.path)
+    ctx = instance.ctx or checks.card_or_default(instance.path)
+    return replace(ctx, up=Z_UP) if instance.cut else ctx
+
+
+def called(instance):
+    """What one printed piece of an assembly is called: its part, and which piece of it."""
+    return pathlib.Path(instance.path).stem + (f" piece {instance.piece}" if instance.piece else "")
 
 
 def made_like(leaf, bodies):
@@ -1146,7 +1157,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     if scene is None:
         ctx = getattr(shape, "_nurb_side", None)
         return [orient.laid(shape, ctx) if ctx else shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
+    (placed,) = plates([(called(i), orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]

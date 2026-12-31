@@ -31,7 +31,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -308,7 +308,9 @@ def _build_in_process(
         scene = getattr(shape, "_nurb_scene", None)
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len({place for _, place in builder.printing(scene)} if builder.in_place(scene) else set(scene.places)) > 1))
         if scene:
-            stats["prints"] = len({place for _, place in builder.printing(scene)})
+            stats["prints"] = len(builder.printing(scene))
+            if drawn := making.only_drawn(shape):
+                stats["only_drawn"] = drawn
         # Only a build that calls made() says anything here. Without it, everything is printed.
         if ways := making.leaves(shape):
             cut = wood.survey(ways, scene.obstacles if scene else ())
@@ -318,6 +320,8 @@ def _build_in_process(
 
                 stats["_leather"] = hides.told(ways, making.to_cut(ways, cut, told, "leather"))
             stats["making"] = making.summary(ways, told, making.glue(shape, ways), stats["_leather"]["buy"] if "_leather" in stats else ())
+            if scene:
+                stats["making"]["printed"] += sum(len(scene.cut[id(i.solid)]) - 1 for i in scene.instances if id(i.solid) in scene.cut)
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn
@@ -1131,7 +1135,7 @@ def _plate_in_process(
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
                 {
-                    "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
+                    "pieces": [{"name": k, "on": builder.on_plate(s, bed), **({"piece": s.label} if len(shapes[k]) > 1 and getattr(s, "label", "") else {})} for k, s in placed],
                     "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
                     "nozzle": nozzle or (finer["now"] if finer else None),
                     "finer": nozzle is not None,
@@ -1317,7 +1321,8 @@ def _beside(shape):
     # Glued prints have no list of their own to be on.
     out.update({group["glue"]: 0 for group in making.glue(shape, making.gluing(shape))} if not ways and making.gluing(shape) else {})
     # With made() in a design, that is how it says what to get, and what it only shows is already there.
-    for item in [] if ways else (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
+    drawn = [one["solid"] for one in making.drawn(shape)] if scene and not ways else []
+    for item in [] if ways else ([*scene.obstacles, *drawn] if scene else getattr(shape, "_nurb_shown", None)) or []:
         name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
         name = " ".join(name.replace("_", " ").split())
         if PLACES.search(name.lower()):
@@ -1329,8 +1334,8 @@ def _beside(shape):
         name = name[:1].upper() + name[1:]
         out[name] = out.get(name, 0) + 1
     # What the steps for joining the pieces reach for, however much of it there is.
-    joint = getattr(shape, "_nurb_joint", None)
-    out.update({"1.75 mm filament": 0} if joint == "pins" else {}, **({"Glue": 0} if joint else {}))
+    joints = {solid._nurb_split["joint"] for solid in (i.solid for i in scene.instances) if id(solid) in scene.cut} if scene else {getattr(shape, "_nurb_joint", None)} - {None}
+    out.update({"1.75 mm filament": 0} if "pins" in joints else {}, **({"Glue": 0} if joints else {}))
     return [{"name": name, "count": count} for name, count in out.items()]
 
 
@@ -1374,7 +1379,7 @@ def _print_in_process(
         joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
         for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
             progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
-            name = part_name if scene is None else flat.label
+            name = pathlib.Path(prints[i - 1][0].path).stem if scene else part_name
             size = [round(v, 2) for v in flat.bounding_box().size]
             # The same part at the same sizes is one shape, placed again. Two that only measure
             # the same can be cut differently, and need supports differently.
@@ -1394,8 +1399,8 @@ def _print_in_process(
             if split:
                 called = {"piece": f"Piece {i}" if joined else None}
             elif scene:
-                place = prints[i - 1][1]
-                called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i)}
+                (one, place) = prints[i - 1]
+                called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i), **({"piece": one.piece} if one.piece else {})}
             else:
                 called = {"make": 0}
             flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
@@ -1501,7 +1506,7 @@ def _print_files(rows, laid, ctx, palette, materials, finer):
             out["plates"].append(plate)
         seen = {}
         for i, (solid, row) in enumerate(rows):
-            alike = row["make"] if "make" in row else f"piece {i}"
+            alike = (row["make"], row["name"], row.get("piece")) if "make" in row else f"piece {i}"
             if alike in seen:
                 seen[alike]["count"] += 1
                 continue
@@ -1900,8 +1905,8 @@ class _Alone:
 
     def __init__(self, child):
         code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
-        self.ran = subprocess.Popen(
-            [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
+        self.ran = with_engine.start(
+            code, str(child.fileno()), alone="-P", pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
             env={**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **ONE_THREAD},
         )
         self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
@@ -2036,6 +2041,7 @@ class _EngineWorker:
         if process is None:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
             process.start()
+            with_engine.hold(process.pid)
         child.close()
         self.connection = parent
         self.process = process

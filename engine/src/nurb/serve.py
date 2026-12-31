@@ -3293,7 +3293,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse({
             **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside", "in_place")},
             # A piece is laid on another side by its own part's id.
-            "pieces": [{**piece, "id": named.get(piece["name"], (part_id, None))[0], "label": makes[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"]} for piece in bed.made["pieces"]],
+            "pieces": [{**piece, "id": named.get(piece["name"], (part_id, None))[0], "label": project_files.print_called(piece, makes)} for piece in bed.made["pieces"]],
             "price": bed.price,
             "finer": {**bed.made["finer"], "offered": offered} if bed.made.get("finer") else None,
             "files": len(bed.files()),

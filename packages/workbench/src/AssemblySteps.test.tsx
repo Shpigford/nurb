@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import type { WireCheck } from "./api"
-import AssemblySteps from "./AssemblySteps"
+import AssemblySteps, { clock } from "./AssemblySteps"
 import { heldAt } from "./useServo"
 import { askAbout } from "./useWay"
 
@@ -311,4 +311,8 @@ it("waits for the test of a page that was just left, and takes that for no fault
   } finally {
     vi.useRealTimers()
   }
+})
+
+it("says minutes for a film that is longer than one", () => {
+  expect([5, 59.5, 89.99999999, 90].map(clock)).toEqual(["0:05", "0:59", "1:30", "1:30"])
 })

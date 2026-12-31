@@ -1138,11 +1138,13 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
             process.update(print_extruder_id=ids, print_extruder_variant=variants)
     if settings:
         process.update(settings)
-        # On open Bambu Studio refreshes unmarked keys from the stock preset.
-        # Slot zero lists process overrides. The slicer fills the other slots.
+    if settings or "different_settings_to_system" in process:
+        # On open Bambu Studio refreshes unmarked keys from the stock preset. The list has a slot
+        # for the process, one for each filament and one for the printer, and OrcaSlicer reads
+        # them all from here, so a shorter list ends it (#1529). It fills in the filaments' itself.
         changed = process.get("different_settings_to_system") or [""]
         keys = set(changed[0].split(";")) - {""}
-        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
+        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings or ()))), *[""] * (len(colors or [None]) + 1)]
     flattened = []
     for kind, data in (("machine", machine), ("process", process)):
         full = out_dir / f"{kind}.json"

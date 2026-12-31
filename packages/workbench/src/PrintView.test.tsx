@@ -135,6 +135,12 @@ describe("Print", () => {
     expect(screen.queryByText(/Rough/)).toBeNull()
   })
 
+  it("names a piece that is shown and not on the plate", async () => {
+    const message = "Block won't print, because the assembly changed it too much. Ask to make it a part of its own"
+    show({ part: { ...part, build: { ...part.build!, findings: [{ rule: "not_printed", label: "won't print", severity: "warn", message, where: null }] } } as typeof part })
+    expect(await screen.findByText(`${message}.`)).toBeInTheDocument()
+  })
+
   it("says when letters are too small for the nozzle the file is for", async () => {
     const message = "tag: the Standard letters are too small to print cleanly. Make them at least 7.2mm"
     show({ part: { ...part, build: { ...part.build!, findings: [{ rule: "text", label: "lettering", severity: "warn", message, where: null }] } } as typeof part })

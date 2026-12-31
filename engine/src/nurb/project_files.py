@@ -276,6 +276,13 @@ def prints_called(pieces, names):
     return makes
 
 
+def print_called(piece, makes):
+    """One printed piece by that name, and which piece of it when its part comes in several. None for one nothing calls anything."""
+    if "make" not in piece:
+        return piece["piece"]
+    return makes[piece["make"], piece["name"]]["label"] + (f", piece {piece['piece']}" if piece.get("piece") else "")
+
+
 # ---- all of them ----
 
 
@@ -613,7 +620,7 @@ def on_the_bed(design):
     for solid in made["solids"]:
         i = solid["piece"]
         piece, pauses = pieces[i], sorted({at for plate in made["plates"] if i in plate["pieces"] for at in plate["pauses"]})
-        name = called_[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"] or f"Piece {i + 1}"
+        name = print_called(piece, called_) or f"Piece {i + 1}"
         out.append((name, solid, " ".join([
             f"{(piece['material'] or 'pla').upper()}, roughly {whole_grams(piece['grams'])} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
             *([f"Some plates pause at {_and([f'{at:g} mm' for at in pauses])}, to put in the hardware."] if pauses else []),
@@ -626,7 +633,7 @@ def _print_files(design, add, lose):
         return
     pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
     alone = len(pieces) == 1
-    name = lambda i: called_[pieces[i]["make"], pieces[i]["name"]]["label"] if "make" in pieces[i] else pieces[i]["piece"] or f"Piece {i + 1}"  # noqa: E731
+    name = lambda i: print_called(pieces[i], called_) or f"Piece {i + 1}"  # noqa: E731
     bed = " × ".join(f"{v:g}" for v in made["bed"][:2])
     asks = [line.split(" Check the pause")[0].rstrip(".") + "." for line in design.stats.get("print_settings") or () if not line.startswith("Pause at")]
 

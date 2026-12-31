@@ -114,8 +114,8 @@ export declare class Way {
         turn: Quaternion;
         give: number;
     };
-    /** When it is where: each stretch eased by itself, and the last bit by what holds it. */
-    plan(whole: number): {
+    /** When it is where: each stretch eased by itself, and the last bit by what holds it. One that somebody has `known` for a while is turned in quicker. */
+    plan(whole: number, known?: boolean): {
         legs: Leg[];
         seconds: number;
     };
@@ -174,5 +174,5 @@ export declare function timelineOf(step: {
         way: Way;
     }[];
     first: boolean;
-}, whole: number, before: Look | null, film: boolean, short?: boolean): Timeline;
+}, whole: number, before: Look | null, film: boolean, short?: boolean, known?: boolean): Timeline;
 export {};

@@ -218,14 +218,14 @@ def test_a_piece_changed_after_its_mark_is_refused_and_never_guessed_at(root, af
     assert len(engine_run._print_in_process(root, "cap")["pieces"]) == 1
 
 
-def test_a_print_cut_after_use_is_not_counted_as_the_part_that_prints(root):
+def test_a_print_cut_after_use_prints_with_its_hole(root):
     write(root, "cut", """    screw = Cylinder(2, 60)
     return [use("foot") - screw, made(screw, "bought", "M4 screw"), Pos(0, 0, 40) * use("ledge")]
 """, "assembly")
     found = build(root, "cut")
-    assert found["stats"]["making"]["printed"] == 1 == len(engine_run._print_in_process(root, "cut")["pieces"])
-    assert ("loose", "Foot") in [(r["how"], r["name"]) for r in found["stats"]["making"]["rows"]]
-    assert any(f["rule"] == "how_made" and "Foot" in f["message"] for f in found["findings"])
+    assert found["stats"]["making"]["printed"] == 2 == len(engine_run._print_in_process(root, "cut")["pieces"])
+    assert [(r["how"], r["name"]) for r in found["stats"]["making"]["rows"]] == [("bought", "M4 screw")]
+    assert not {"how_made", "not_printed"} & {f["rule"] for f in found["findings"]}
 
 
 def test_a_mesh_can_be_ordered(root):

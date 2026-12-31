@@ -27,14 +27,15 @@ def read(data):
     """{pages, sheet, text, shown: [{page, drawn, jpeg}]}. Raises ValueError for what can't be opened."""
     if not data[:1024].lstrip().startswith(b"%PDF-"):
         raise ValueError("not a PDF")
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    from . import with_engine  # not at the top: this file also runs by itself, without nurb
+
     try:
-        done = subprocess.run([sys.executable, "-P", __file__], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
+        code, said = with_engine.run(__file__, data, SECONDS, alone="-P")
     except (subprocess.TimeoutExpired, OSError):
         raise ValueError("it can't be read") from None
-    if done.returncode:
+    if code:
         raise ValueError("it can't be read")
-    return json.loads(done.stdout)
+    return json.loads(said)
 
 
 def _open(data):
