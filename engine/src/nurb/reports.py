@@ -149,15 +149,15 @@ def build_failed(exc, part_path):
     )
 
 
-def worker_crashed(dump, exitcode, scratch):
-    """Report the build worker dying, with the innermost nurb and build123d functions
-    in the faulthandler dump that ran above the part's own code, when it wrote one.
+def crash_site(dump, scratch):
+    """Where the build worker died: the innermost nurb and build123d functions in the faulthandler
+    dump that ran above the part's own code, and that code's own line, which never goes in a report.
 
     The dump lists the most recent call first, and the person's files all live under
     `scratch`, so the scan stops at the first of them: below it is nurb's builder,
     which is on every stack and says nothing about the crash."""
     scratch = pathlib.Path(scratch).resolve()
-    found = {"nurb": None, "build123d": None}
+    found = {"nurb": None, "build123d": None, "part": None}
     for line in dump.splitlines():
         line = line.strip()
         if not line.startswith('File "'):
@@ -166,11 +166,17 @@ def worker_crashed(dump, exitcode, scratch):
         name = rest.rpartition(" in ")[2]
         path = pathlib.Path(filename).resolve()
         if path.is_relative_to(scratch):
+            found["part"] = f"{rest.rpartition(' in ')[0].strip(', ')} of {path.name}"
             break
         if found["nurb"] is None and path.is_relative_to(NURB):
             found["nurb"] = ".".join(["nurb", *path.relative_to(NURB).with_suffix("").parts, name])
         if found["build123d"] is None and "build123d" in path.parts:
             found["build123d"] = f"{path.stem}.{name}"
+    return found
+
+
+def worker_crashed(found, exitcode):
+    """Report the build worker dying, with what `crash_site` found."""
     report("worker_crashed", exitcode=exitcode, nurb_frame=found["nurb"], build123d_frame=found["build123d"])
 
 

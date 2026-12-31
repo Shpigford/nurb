@@ -72,7 +72,9 @@ def test_a_crash_names_the_functions_above_the_part_and_not_below(tmp_path, capf
             f'  File "{reports.NURB / "builder.py"}", line 30 in _build',
         ]
     )
-    reports.worker_crashed(dump, -11, tmp_path / "scratch")
+    found = reports.crash_site(dump, tmp_path / "scratch")
+    assert found["part"] == "line 5 of box.py"
+    reports.worker_crashed(found, -11)
     [one] = said(capfd)
     assert one["tags"] == {"exitcode": -11, "nurb_frame": "nurb.polish.polish", "build123d_frame": "three_d.fillet"}
 
