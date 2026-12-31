@@ -63,6 +63,9 @@ import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import LookedUp from "./LookedUp"
+import PickJoint from "./PickJoint"
+import FirstSet from "./FirstSet"
+import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -653,6 +656,20 @@ export default function PartView({
     if (part) onSelectPart?.(part.name)
     setOpen("print")
   }
+  // nurb asked which one fits, so its test print comes up, once.
+  const askedFit = useRef(project?.asks_fit?.id)
+  const askedIn = useRef(projectId)
+  const [fitClosed, setFitClosed] = useState<string | null>(null)
+  useEffect(() => {
+    const asks = project?.asks_fit
+    const news = askedIn.current === projectId && asks && asks.id !== askedFit.current
+    askedIn.current = projectId
+    askedFit.current = asks?.id
+    if (!news) return
+    setFitClosed(null)
+    setOpen("design")
+    onSelectPart?.(asks.part)
+  }, [projectId, project?.asks_fit?.id])
   const openAssemble = () => {
     stopShowing.current()
     setFault(null)
@@ -725,6 +742,11 @@ export default function PartView({
   const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
   const needed = bare ? part?.needed : undefined
   const lookedUp = bare ? part?.looked_up : undefined
+  // A test print somebody saved a file of. A new test is another question.
+  const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
+  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
+  // Only what is drawn, once nobody works on it any more.
+  const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2235,6 +2257,11 @@ export default function PartView({
                   showFolderView({ kind: "plate" })
                 })}
               />
+            ) : project.first_set ? (
+              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
+                openPrint()
+                onSelectPart?.(test.name)
+              }} />
             ) : home && (project.system
               ? <SystemOverview key={project.id} project={project.name} system={project.system} unit={project.unit} {...home} />
               : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
@@ -2354,7 +2381,12 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{part.which_fits?.fits.some((one) => one.export_id && !one.chosen) ? (
+                // The file is theirs now, and the answer is what it was printed for.
+                <StageNotice plain>
+                  Printed it? <button type="button" className="text-accent-ink underline underline-offset-2" onClick={() => { setFitClosed(null); setOpen("design") }}>Say which one fits</button>
+                </StageNotice>
+              ) : null}{looseAway}
             </>
           }
           save={async (filename, blob) => {
@@ -2384,7 +2416,11 @@ export default function PartView({
           style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {needed ? (
+        {askFit ? (
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+        ) : joints ? (
+          <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
+        ) : needed ? (
           <ThingsNeeded needed={needed} />
         ) : lookedUp ? (
           <LookedUp found={lookedUp} />
@@ -2553,7 +2589,7 @@ export default function PartView({
             ) : null}
           </div>
         )}
-        {glbUrl ? (
+        {glbUrl && !askFit ? (
           <StageTools
             ref={tools}
             viewItems={[
@@ -2672,7 +2708,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp ? (
+        {drawing && !needed && !lookedUp && !joints ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."
@@ -2692,7 +2728,7 @@ export default function PartView({
           setFault(wires)
           setOpen("assemble")
         }} onLook={showCode} onAsk={ask} />
-      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      ) : part && !askFit && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}

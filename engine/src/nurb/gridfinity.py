@@ -55,6 +55,16 @@ def _mark(low, high):
     used = USED.get()
     if used is not None:
         used.append((tuple(low), tuple(high)))
+    return low, high
+
+
+def moved_along(shapes):
+    """Mark the regions of bins and plates again where these pieces of one print stand now."""
+    for shape in shapes:
+        where = getattr(shape, "location", None)
+        for low, high in getattr(shape, "_nurb_spec", ()):
+            corners = [(where * Pos(x, y, z)).position for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+            _mark(*(tuple(pick(getattr(c, axis) for c in corners) for axis in "XYZ") for pick in (min, max)))
 
 
 def inside(point, zones):
@@ -145,7 +155,7 @@ def gridfinity_bin(grid_x=1, grid_y=1, height_units=3, lip=True, hollow=True, ma
     lip_height = sum(LIP) - LIP_TOP if lip else 0.0
     corner = (width / 2, depth / 2)
     # The foot's 45 degree bands meet the bed and its corners are small by design.
-    _mark((-corner[0], -corner[1], 0.0), (corner[0], corner[1], sum(FOOT)))
+    spec = [_mark((-corner[0], -corner[1], 0.0), (corner[0], corner[1], sum(FOOT)))]
     body = Pos(0, 0, sum(FOOT)) * extrude(
         RectangleRounded(width, depth, BIN_RADIUS), top + lip_height - sum(FOOT)
     )
@@ -162,7 +172,7 @@ def gridfinity_bin(grid_x=1, grid_y=1, height_units=3, lip=True, hollow=True, ma
             lean = tip - WALL
             rim = top + lip_height
             # The lip narrows to a 0.6mm rim by design, where the next bin's foot sits.
-            _mark((-corner[0], -corner[1], top - LIP_SUPPORT - lean), (corner[0], corner[1], rim))
+            spec.append(_mark((-corner[0], -corner[1], top - LIP_SUPPORT - lean), (corner[0], corner[1], rim)))
             sections = [
                 (floor, *inner),
                 (top - LIP_SUPPORT - lean, *inner),
@@ -177,6 +187,7 @@ def gridfinity_bin(grid_x=1, grid_y=1, height_units=3, lip=True, hollow=True, ma
             body -= Pos(0, 0, floor) * extrude(RectangleRounded(*inner), top - floor + 1)
     if method:
         body = body.cut(*[magnet((x, y, 0), MAGNET, method=method, slack=MAGNET_SLACK) for x, y in _magnet_spots(grid_x, grid_y)])
+    body._nurb_spec = spec
     return body
 
 
@@ -192,7 +203,7 @@ def gridfinity_baseplate(grid_x=1, grid_y=1, magnets=None):
     floor = PLATE_FLOOR if method else 0.0
     height = floor + PLATE_HEIGHT
     # The socket's walls rise to knife edges between cells, as the spec draws them.
-    _mark((-grid_x * PITCH / 2, -grid_y * PITCH / 2, floor), (grid_x * PITCH / 2, grid_y * PITCH / 2, height))
+    spec = _mark((-grid_x * PITCH / 2, -grid_y * PITCH / 2, floor), (grid_x * PITCH / 2, grid_y * PITCH / 2, height))
     plate = extrude(RectangleRounded(grid_x * PITCH, grid_y * PITCH, PLATE_RADIUS), height)
     a, b, c = SOCKET
     sections = [
@@ -209,4 +220,6 @@ def gridfinity_baseplate(grid_x=1, grid_y=1, magnets=None):
             magnet(Pos(x, y, floor) * Rot(180, 0, 0), MAGNET, method=method, slack=MAGNET_SLACK)
             for x, y in _magnet_spots(grid_x, grid_y)
         ]
-    return plate.cut(*cutters)
+    plate = plate.cut(*cutters)
+    plate._nurb_spec = [spec]
+    return plate

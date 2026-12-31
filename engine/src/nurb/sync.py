@@ -177,7 +177,7 @@ def status():
 
 
 def _mark_stale(table, row, stale):
-    if table in ("measurements", "project_files") or (table == "parts" and row["kind"] not in ("part", db.CODE_KIND)):
+    if table in ("measurements", "project_files", "rooms") or (table == "parts" and row["kind"] not in ("part", db.CODE_KIND)):
         stale.add(row["project_id"])
 
 

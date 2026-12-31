@@ -172,3 +172,14 @@ def test_the_switch_keeps_all_of_it_away(wall, monkeypatch):
     assert "change_fit" not in {tool.name for tool in mcp_server.offered()}
     printed(conn, project, ids, "ten")
     assert not conn.execute("SELECT 1 FROM printed_fits").fetchone() and refit.of(conn, project) is None and refit.before(conn, project) == {}
+
+
+def test_a_print_with_more_room_reaches_further(wall):
+    from nurb import system_tools
+
+    conn, project, ids = wall
+    system = system_tools.of(conn, project)
+    system["fits"]["peg"]["steps"][0]["long"] = 25.4
+    rows = refit._fits(conn, ids["eight"])[2]
+    assert rows[0]["room"] == 0.25 and refit._numbers(system, {}, {"peg": rows[0]["form"]}, rows)[0] == "again"
+    assert refit._numbers(system, {}, {"peg": rows[0]["form"]}, [{**rows[0], "room": 0.65}])[0] == "still"

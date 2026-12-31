@@ -354,6 +354,8 @@ MIGRATIONS = [
         UNIQUE (project_id, measurement)
     );
     """,
+    # How much room each fit of a system gets on somebody's own printer.
+    lambda conn: _add_rooms(conn),
     # What each finished print of a part had to go together with: see refit.py.
     lambda conn: _add_printed_fits(conn),
 ]
@@ -387,6 +389,7 @@ SYNCED = {
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
     "fit_versions": ("id", ("projects", "project_id")),
+    "rooms": ("id", ("projects", "project_id")),
     "printed_fits": ("id", ("parts", "part_id")),
 }
 
@@ -598,6 +601,12 @@ def _add_fit_versions(conn):
         )
     """)
     _stamp_table(conn, "fit_versions")
+
+
+def _add_rooms(conn):
+    from . import fit_rooms
+
+    fit_rooms.add_table(conn)
 
 
 def _add_printed_fits(conn):
@@ -917,6 +926,20 @@ def promote_to_folder(conn, project_id, name):
                 "UPDATE messages SET part = ? WHERE project_id = ? AND part IS NULL",
                 (parts[0]["name"], project_id),
             )
+    changed("project", project_id, project_id)
+    return name
+
+
+def make_system(conn, project_id, name):
+    """A new system gets its name before it has a part. What was said so far is about all of it, so it becomes the project's
+    own chat, and the empty part that the first message had started goes."""
+    with transaction(conn):
+        empty = [row["name"] for row in parts_of(conn, project_id) if row["kind"] == "part" and row["current_revision_id"] is None]
+        conn.execute("UPDATE projects SET folder = 1, name = ? WHERE id = ?", (name, project_id))
+        for row in conn.execute("SELECT id, part, payload FROM messages WHERE project_id = ?", (project_id,)).fetchall():
+            if row["part"] is None or row["part"] in empty:
+                conn.execute("UPDATE messages SET part = NULL, payload = ? WHERE id = ?", (json.dumps({**(json.loads(row["payload"] or "{}") or {}), "scoped": True}), row["id"]))
+        conn.execute("DELETE FROM parts WHERE project_id = ? AND kind = 'part' AND current_revision_id IS NULL", (project_id,))
     changed("project", project_id, project_id)
     return name
 
