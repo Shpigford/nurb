@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Button } from "@nurb/ui"
 import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow, type OnHandSaid } from "./api"
 import { useLive } from "./live"
-import { curly, heading, link, soft } from "./MakeParts"
+import { AllThere, curly, heading, link, soft } from "./MakeParts"
 import { asText, type ToBuy } from "./shopping"
 
 /** One list: of a project, or of a design in it. */
@@ -135,6 +135,7 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
   return (
     <div className="border-b border-line-soft last:border-b-0">
       {quiet ? <p role="status" className={clsx(soft, "px-4 py-[13px]")}>{curly(quiet)}</p> : null}
+      {!quiet && all.length > 0 && all.every((row) => row.group === "have") ? <div className="px-4 pt-[13px]"><AllThere /></div> : null}
       <Things title="What it takes" rows={open} notes={notes} onTick={tick} />
       <Things title="Buy" rows={of("buy")} notes={notes} action={action} onTick={tick} />
       <Things title="Check first" rows={of("check")} notes={notes} action={of("buy").length ? undefined : action} onTick={tick} />
