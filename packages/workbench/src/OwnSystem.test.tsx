@@ -47,6 +47,9 @@ test("the first set starts with its test print", () => {
   const print = vi.fn()
   render(<FirstSet set={{ test: "fit_test", picture: "/p.png?mark=1", parts: [{ name: "fit_test", many: 1, tries: [{ of: "gap", values: [0.1, 0.2, 0.3, 0.4, 0.5] }] }, { name: "tile", many: 3 }] }}
     parts={[part("tile", [80, 80, 8]), part("fit_test", [200, 60, 8])]} onOpen={() => {}} onPrint={print} />)
+  expect(screen.getByText("Drawing it…")).toBeTruthy()
+  fireEvent.load(document.querySelector("img")!)
+  expect(screen.queryByText("Drawing it…")).toBeNull()
   expect(screen.getByText("5 places, each a little looser")).toBeTruthy()
   expect(screen.getByText("Tile, three times")).toBeTruthy()
   expect(screen.getByText("80 × 80 × 8 mm")).toBeTruthy()

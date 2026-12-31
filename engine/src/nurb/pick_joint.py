@@ -371,7 +371,9 @@ def offer(conn, project_id, part, question, ways, start):
         there = around.names(conn, project_id) or set()
         if missing := [name for name in _from_base(source) if name not in there]:
             raise Refused(f"{ready[0]['tried']} is for another thing: it needs {', '.join(missing)} in what show_base drew. Take one that fits, or draw all of them yourself.")
-        source = _sized(source, ready[0].get("sizes") or {})
+        source = _sized(source, around.fitting(conn, project_id, ready[0]["tried"]) | (ready[0].get("sizes") or {}))
+        if "slot_spacing_up" not in around.sizes(conn, project_id):
+            source = source.replace('"slot_spacing_up"', '"slot_spacing"')
     if not drawing:
         kept = {one["name"].casefold(): one for one in (held or {}).get("ways", ()) if one.get("pictures") and not held.get("picked")}
         payload = {"question": " ".join(question.split()), "for_part": part["id"], "began": time.time(),
@@ -386,7 +388,7 @@ def offer(conn, project_id, part, question, ways, start):
         if ready:
             put = _put(conn, project_id, ready[0]["name"], ready[0]["says"], source, pieces)
             said["drawn"] = ready[0]["name"] if put["shown"] else put
-        left_ = [name for name in names if name != said.get("drawn")]
+        left_ = [name for name in names if name != said.get("drawn") and name.casefold() not in kept]
         pages = ("own-system", "around-something" if around.names(conn, project_id) else "ways-to-hold", "systems")
         return {**said, **({} if again else {"guide": f"{guide.page(*pages)}\n\n{guide.BUILD123D_SHEET}"}),
                 "next": "The person sees the names and waits for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + f"Draw {' and '.join(left_)}, one call for each, the simplest at once: its name, its sentence, source and pieces."}

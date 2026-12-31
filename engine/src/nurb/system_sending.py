@@ -135,6 +135,9 @@ def _look(conn, going):
             row["state"] = waits["state"] if waits["state"] in AT_SITE else row["state"]
         else:
             told = packing._asked(private_line.ask, "GET", f"/projects/{row['project']}")
+            if told["latest"] >= row["version"]:
+                row["state"] = "public"  # it became that while the site was putting its list together
+                continue
             row["state"] = "refused"
             row["why"] = ((told.get("refused") or {}).get("reason") or told.get("reason") or {}).get("say")
 
