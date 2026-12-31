@@ -69,7 +69,7 @@ class Puts:
     lies: tuple | None = None  # (nurb's own wires as they lie before, and after): each (color, radius, points)
 
 
-def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, open_at=lambda: None):
+def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, open_at=lambda: None, had=False):
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
@@ -93,7 +93,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
     there once every piece of the step sits. They never move along: a wire of a piece that comes, one that would be in its way, and one
     that lies otherwise afterwards are only in `after`. `laid` are those of the finished thing. One that can't lie anywhere is in none.
 
-    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then. With `first` that first answer is all there is.
+    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then. With `first` that first answer is all there is, and with `had` whoever asks has it already.
     `open_at` says at which step somebody is, by its place in `ids`: that one is looked at next, then those after it, then the rest, and its way is told at once.
 
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
@@ -117,7 +117,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
     def put():
         return _put(moving, [groups if groups == "nothing" else "loose" if hang else groups for hang, groups in zip(hanging, found)], hanging, final, end, _Pool(without, limp, lighter), eyes, solids)
 
-    if so_far or first:
+    if first or so_far and not had:
         # Somebody may wait for this one, so it leaves out what takes long in a design of forty pieces.
         eyes.few = True
         at_once = put()
@@ -137,8 +137,9 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
         say(*now)
         # Putting an answer together takes seconds itself in a design of forty pieces, and shouldn't be most of the work.
         if so_far and new and (new == "here" or time.monotonic() - told > max(OFTEN, 6 * took)):
-            began = time.monotonic()
+            began, eyes.few = time.monotonic(), True
             so_far(put())
+            eyes.few = False
             told, new = time.monotonic(), False
             took = told - began
         try:
@@ -357,6 +358,9 @@ def _process(slim, ids, say, waits, so_far, first=False, open_at=lambda: None):
     try:
         drawers.send(one.stdin, (slim, ids, meshes, first))
         many, low = (2, -1), False
+        if not first and open_at() is None:  # nobody is in these steps yet
+            crew.lower(one)
+            low = True
         while True:
             what, said = drawers.read(one.stdout)
             if what == "found":
@@ -413,7 +417,7 @@ def work():
             drawers.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first, lambda: here[0])
+        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first, lambda: here[0], had=True)
     except OSError:
         return  # nobody listens any more
     except Exception:
