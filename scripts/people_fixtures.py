@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup gadget large]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup tiles gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -345,6 +345,47 @@ def cup():
     save("cup", "Pen cup", built, {"tools": ["3D printer"], "pieces": [{"name": "Pen cup", "how": "print", "count": 1, "size": [38, 38, 95]}]}, [])
 
 
+def tiles():
+    """A system: what somebody needs first in it, with pictures of its own and no plan. Its parts are projects of their own, like `cup`."""
+    from PIL import Image
+
+    from nurb import db, engine_run, share
+
+    cobble = ROOT / "engine/examples/cobble"
+    read = lambda name: (cobble / name).read_text(encoding="utf-8")  # noqa: E731
+    built = build("tile", read("parts/tile.py"), helpers=[("system", read("system.py")), ("fit_test", read("parts/fit_test.py"))])
+    conn, tile, run, _, _ = built
+    test = next(row for row in db.parts_of(conn, tile["project_id"]) if row["name"] == "fit_test")
+    tested, told = engine_run.run_build(conn, test["id"])
+    if told["error"]:
+        raise SystemExit(told["error"])
+    tested = conn.execute("SELECT * FROM build_runs WHERE id = ?", (tested,)).fetchone()
+    design = share.bundle(conn, tile, run, {})
+    design["parts"].append({key: test[key] for key in ("name", "title", "source", "card_md")})
+    files, pictures = [], []
+    for name, row, glb in (("fit-test", test, tested["glb"]), ("tile", tile, run["glb"])):
+        files.append(({"path": f"files/{name}.3mf", "kind": "3mf"}, engine_run.export_geometry(engine_run.part_identity(conn, row["id"]), "3mf")[0]))
+        shot = Image.open(io.BytesIO(share.cutout(glb)))
+        shot.thumbnail((480, 360))
+        out = io.BytesIO()
+        shot.save(out, "PNG", optimize=True)
+        pictures.append(({"path": f"steps/{name}.png", "kind": "step"}, out.getvalue()))
+    said = {
+        "about": "Tiles that lock together on your desk, and things that stand on them.", "tools": ["3D printer"], "pieces": [{"name": "Tile", "how": "print", "count": 1, "size": [84, 84, 8]}],
+        "system": {
+            "whole": "desk",
+            "first": [
+                {"name": "The test print", "say": "Keep the number that holds without force.", "file": "files/fit-test.3mf", "picture": "fit-test", "test": True},
+                {"name": "The tile", "say": "Each one is 80 × 80 mm.", "count": 6, "file": "files/tile.3mf", "picture": "tile"},
+                {"name": "A mat for under the tiles", "say": "You buy this one.", "link": "https://shop.example.com/mat"},
+            ],
+            "facts": [{"name": "Grid", "say": "80 mm tiles, a hole every 20 mm"}],
+            "fits": {"edge": 1, "foot": 1},
+        },
+    }
+    save("tiles", "Cobble", built, said, [*files, *pictures], design)
+
+
 def gadget():
     from nurb import board_files, circuit, programs, project_files, published
 
@@ -392,7 +433,7 @@ def large():
         out.write_bytes(data)
 
 
-PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "gadget": gadget}
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "tiles": tiles, "gadget": gadget}
 
 
 if __name__ == "__main__":
