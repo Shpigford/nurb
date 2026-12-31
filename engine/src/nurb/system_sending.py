@@ -259,10 +259,9 @@ def questions(library):
         many = f"{len(parts)} part{'' if len(parts) == 1 else 's'}"
         first = not told.get("latest") and not theirs
         with library() as conn:
-            there = _ours(conn, project_id, host)
             was = ((told.get("list") or {}).get("system") or {}).get("fits") or {}
             refit = whole and any(was.get(name, version) != version for name, version in system_desk._versions(conn, project_id, system).items())
-        new = [row for row in parts if row.part not in there]
+        new = [row for row in parts if "for" not in (public.get(row.part, {}).get("list") or {})]  # not on this page yet, also with one of its own
         shows = {
             "account": True,
             "title": f"Publish {title} and {many}?" if first and parts else f"Publish {title}?" if first else f"Update {publish_desk.named(title)} page?" if whole or not new else f"Add {many} to {publish_desk.named(title)} page?" if len(parts) != 1 else f"Add “{parts[0].title}” to {publish_desk.named(title)} page?",
