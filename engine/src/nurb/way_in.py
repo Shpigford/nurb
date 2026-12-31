@@ -128,8 +128,9 @@ def given(points, spring, share):
     return points - np.outer(np.where(near, bent * much, 0), out)
 
 
-def swept(piece, move):
-    """The solid of everything this passes through on a straight move: itself, and the faces that look ahead drawn out by the move."""
+def swept(piece, move, into=None):
+    """The solid of everything this passes through on a straight move: itself, and the faces that look ahead drawn out by the move. Or
+    only what of that is in `into`, which is much quicker for a bumpy piece: hundreds of bits that lie in each other take minutes to become one solid."""
     import manifold3d
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -139,7 +140,7 @@ def swept(piece, move):
     across = np.cross(points[faces[:, 1]] - points[faces[:, 0]], points[faces[:, 2]] - points[faces[:, 0]])
     ahead = faces[across @ move > 1e-7 * np.linalg.norm(across, axis=1) * np.linalg.norm(move)]
     if not len(ahead):
-        return piece
+        return piece if into is None else piece ^ into
     many = len(points)
     start, end = ahead.ravel(), np.roll(ahead, -1, axis=1).ravel()
     key, back = start * many + end, end * many + start
@@ -159,7 +160,10 @@ def swept(piece, move):
     drawn = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.concatenate([where, where + move]).astype(np.float32), tri_verts=np.concatenate([bottom[:, ::-1], bottom + count, walls]).astype(np.uint32)))
     if drawn.is_empty():
         return None
-    return manifold3d.Manifold.batch_boolean([piece, *drawn.decompose()], manifold3d.OpType.Add)
+    bits = [piece, *drawn.decompose()]
+    if into is not None:
+        bits = [bit for one in bits if not (bit := one ^ into).is_empty()]
+    return manifold3d.Manifold.batch_boolean(bits, manifold3d.OpType.Add) if len(bits) > 1 else bits[0] if bits else manifold3d.Manifold()
 
 
 class Room:
@@ -294,11 +298,12 @@ class Room:
             self._spend(8)
             if piece.num_tri() > PLENTY and any(self._outlined(piece, a.off, move * (far / long), many) for many in (1, 24)):
                 return 0.0
-            solid = swept(piece, move * (far / long))
-            if solid is None:
+            low, high = np.reshape(piece.bounding_box(), (2, 3)) + a.off
+            gone = move * (far / long)
+            there = self.near(low + np.minimum(gone, 0), high + np.maximum(gone, 0)).translate(tuple(map(float, -a.off)))
+            shared = swept(piece, gone, there)
+            if shared is None:
                 return None
-            low, high = np.reshape(solid.bounding_box(), (2, 3))
-            shared = solid.translate(tuple(map(float, a.off))) ^ self.near(low + a.off, high + a.off)
             if shared.is_empty() or shared.volume() < 1e-4:
                 return 0.0
             return max((self._thick(one) for one in shared.decompose() if one.volume() > 1e-4), default=0.0)
@@ -505,6 +510,8 @@ def find(room, ways, looks=6000):
 
 def plain(room, ways, more):
     """The straight way out of a piece with too many triangles for anything but its outlines, from `more` mm beyond the end, or None."""
+    # A few looks along each say which can't be one at all.
+    ways = [way for way in ways if all(room._look(Pose(NONE, way * far)) <= room.most for far in (0.5, 2.0, 6.0, 15.0, 40.0))]
     for many in (1, 24):
         for way in ways:
             far = way * (_far(room, HOME, way) + more)
@@ -592,6 +599,10 @@ def keys(room, way, whole):
     for a, b in zip(poses, poses[1:]):
         travel = float(np.linalg.norm(b.off - a.off)) + room.reach * spin(b.turn @ a.turn.T)[1]
         out.append((a, 0.0))
+        # Most of the way no spring has to give, and one look says so for all of it.
+        if (room.springs or room.springy) and not spin(b.turn @ a.turn.T)[1] and (free := room._slides(a, b)) is not None and free[0] >= 1:
+            worst = max(worst, free[1])
+            continue
         gives = []
         for u in np.arange(FINE / 2, travel, FINE) / travel if room.springs or room.springy else ():
             here = between(a, b, u)

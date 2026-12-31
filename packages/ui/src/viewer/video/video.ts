@@ -63,7 +63,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
   const sharp = size / 540
   const night = dark ?? isDark()
   const { w, h, room, words, letters, mark } = SHAPES[shape]
-  const thing = new Thing(told, numbers, order, () => night)
+  const thing = new Thing(told, numbers, order, null, () => night)
   thing.wearOwn()
   const host = document.createElement("div")
   host.style.cssText = `position:fixed;left:-9999px;top:0;width:${w}px;height:${h}px`

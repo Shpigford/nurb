@@ -67,7 +67,8 @@ export interface Told {
         corners: [number, number];
         triangles: [number, number];
         size: number;
-        wide?: boolean;
+        wide?: boolean; /** The same in every answer about a design. */
+        name?: string;
     }[];
     objects: {
         shape: number;

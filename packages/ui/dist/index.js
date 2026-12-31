@@ -13878,31 +13878,31 @@ function x6(e) {
   return (n < 0.11 || n > 0.97) && i > 0.45 && r > 0.15 ? new Ce(lo) : t.lerp(new Ce(lo), 0.55);
 }
 class w6 {
-  constructor(t, n, i, r = jt) {
-    this.told = t, this.numbers = n, this.dark = r, this.root = new ye(), this.box = new Fe(), this.steps = [], this.film = [], this.shapes = /* @__PURE__ */ new Map(), this.bends = /* @__PURE__ */ new Map(), this.screws = /* @__PURE__ */ new Map(), this.marks = /* @__PURE__ */ new Map(), this.wires = [], this.glue = new Ig(new Si(1, 10, 8), new jn({ color: p6, roughness: 0.35 }), 1600), this.lines = /* @__PURE__ */ new Map(), this.gone = !1, this.real = !1, this.grade = { thin: !1, plain: !1 }, this.short = !1;
-    for (const s of t.shapes) if (s.corners[0] + s.corners[1] * 6 > n.byteLength) throw new Error("the shapes are cut short");
-    this.pieces = t.objects.map(({ shape: s, at: o, color: a, soft: l }) => {
-      const { corners: c, size: u } = t.shapes[s], d = new Uint16Array(n, c[0], c[1] * 3), [f, p] = [[65535, 65535, 65535], [0, 0, 0]];
-      for (let g = 0; g < d.length; g++)
-        d[g] < f[g % 3] && (f[g % 3] = d[g]), d[g] > p[g % 3] && (p[g % 3] = d[g]);
-      const m = pe(o);
-      return { at: m, box: new Fe(pe(f).multiplyScalar(u / 65535).add(m), pe(p).multiplyScalar(u / 65535).add(m)), color: new Ce(a ?? dn), calm: x6(a), soft: !!l, drawn: null };
+  constructor(t, n, i, r = null, s = jt) {
+    this.told = t, this.numbers = n, this.dark = s, this.root = new ye(), this.box = new Fe(), this.steps = [], this.film = [], this.bends = /* @__PURE__ */ new Map(), this.screws = /* @__PURE__ */ new Map(), this.marks = /* @__PURE__ */ new Map(), this.wires = [], this.glue = new Ig(new Si(1, 10, 8), new jn({ color: p6, roughness: 0.35 }), 1600), this.lines = /* @__PURE__ */ new Map(), this.gone = !1, this.real = !1, this.grade = { thin: !1, plain: !1 }, this.short = !1, this.shapes = r && !r.gone ? r.shapes : { by: /* @__PURE__ */ new Map(), users: 0 }, this.shapes.users++;
+    for (const o of t.shapes) if (o.corners[0] + o.corners[1] * 6 > n.byteLength) throw new Error("the shapes are cut short");
+    this.pieces = t.objects.map(({ shape: o, at: a, color: l, soft: c }) => {
+      const { corners: u, size: d } = t.shapes[o], f = new Uint16Array(n, u[0], u[1] * 3), [p, m] = [[65535, 65535, 65535], [0, 0, 0]];
+      for (let y = 0; y < f.length; y++)
+        f[y] < p[y % 3] && (p[y % 3] = f[y]), f[y] > m[y % 3] && (m[y % 3] = f[y]);
+      const g = pe(a);
+      return { at: g, box: new Fe(pe(p).multiplyScalar(d / 65535).add(g), pe(m).multiplyScalar(d / 65535).add(g)), color: new Ce(l ?? dn), calm: x6(l), soft: !!c, drawn: null };
     });
-    for (const s of i) {
-      const o = t.steps[s];
-      if (!o || !("parts" in o)) continue;
-      const { before: a } = o, l = o.parts.filter(({ objects: u }) => u.length);
-      for (const { gives: u } of l) for (const { objects: d, springs: f } of u ?? []) for (const p of d) this.bends.set(p, f.map(U4));
-      const c = {
-        id: s,
-        before: a,
-        parts: l.map((u) => ({ part: u, way: new W4(u, this.around(u.objects).getSize(new L()).length() / 2) })),
-        looks: o.looks.map((u, d) => this.placed(u, l, d, a)),
-        first: !a.length,
-        wires: o.wires ?? y6
+    for (const o of i) {
+      const a = t.steps[o];
+      if (!a || !("parts" in a)) continue;
+      const { before: l } = a, c = a.parts.filter(({ objects: d }) => d.length);
+      for (const { gives: d } of c) for (const { objects: f, springs: p } of d ?? []) for (const m of f) this.bends.set(m, p.map(U4));
+      const u = {
+        id: o,
+        before: l,
+        parts: c.map((d) => ({ part: d, way: new W4(d, this.around(d.objects).getSize(new L()).length() / 2) })),
+        looks: a.looks.map((d, f) => this.placed(d, c, f, l)),
+        first: !l.length,
+        wires: a.wires ?? y6
       };
-      for (const { part: u, way: d } of c.parts) u.kind === "screw" && u.held && /screw|bolt/i.test(u.name) && this.screws.set(u.objects[0], { way: d.axis, held: u.held, kind: /hex|socket/i.test(u.name) ? "hex" : /slot/i.test(u.name) ? "slot" : "cross" });
-      l.length && (o.still !== "looking" && this.steps.push(c), this.film.push(c));
+      for (const { part: d, way: f } of u.parts) d.kind === "screw" && d.held && /screw|bolt/i.test(d.name) && this.screws.set(d.objects[0], { way: f.axis, held: d.held, kind: /hex|socket/i.test(d.name) ? "hex" : /slot/i.test(d.name) ? "slot" : "cross" });
+      c.length && (a.still !== "looking" && this.steps.push(u), this.film.push(u));
     }
     this.box = this.around(this.end), this.middle = this.box.getCenter(new L()), this.glue.count = 0, this.glue.frustumCulled = !1, this.root.add(this.glue), this.root.matrixAutoUpdate = !1;
   }
@@ -13992,6 +13992,9 @@ class w6 {
   ready(t) {
     return t.every((n) => this.made(n));
   }
+  named(t) {
+    return this.told.shapes[t].name ?? `${t}`;
+  }
   lit(t, n) {
     return this.grade.plain ? new Vg(n) : new jn({ metalness: 0, roughness: t, ...n });
   }
@@ -14001,7 +14004,7 @@ class w6 {
   /** From now on it is drawn like this, with all that is made already. */
   draw(t) {
     t.thin === this.grade.thin && t.plain === this.grade.plain || (this.grade = t, this.pieces.forEach(({ drawn: n }, i) => {
-      n && (n.mesh.material.dispose(), n.mesh.material = this.lit(0.85, { polygonOffset: !0, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), n.line && (n.line.removeFromParent(), n.line.material.dispose(), n.line = this.edged(n.rest?.shape ?? this.shapes.get(this.told.objects[i].shape)), n.rest && (n.line.frustumCulled = !1), n.mesh.add(n.line)));
+      n && (n.mesh.material.dispose(), n.mesh.material = this.lit(0.85, { polygonOffset: !0, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), n.line && (n.line.removeFromParent(), n.line.material.dispose(), n.line = this.edged(n.rest?.shape ?? this.shapes.by.get(this.named(this.told.objects[i].shape))), n.rest && (n.line.frustumCulled = !1), n.mesh.add(n.line)));
     }), this.wires.forEach(({ mesh: n }) => {
       n.material.dispose(), n.material = this.lit(0.7, { side: bt });
     }));
@@ -14010,8 +14013,8 @@ class w6 {
     const n = this.pieces[t];
     if (n.drawn || this.gone) return;
     const i = this.told.objects[t].shape, r = this.bends.has(t);
-    let s = this.shapes.get(i);
-    s || this.shapes.set(i, s = wf(this.told.shapes[i], this.numbers, this.real));
+    let s = this.shapes.by.get(this.named(i));
+    s || this.shapes.by.set(this.named(i), s = wf(this.told.shapes[i], this.numbers, this.real));
     const o = r ? wf(this.told.shapes[i], this.numbers, this.real) : s, a = new ae(o.mesh, this.lit(0.85, { polygonOffset: !0, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     a.castShadow = a.receiveShadow = !0;
     const l = o.lines.length && !n.soft ? this.edged(o) : null, c = new ae(s.mesh, new Ee({ transparent: !0, depthWrite: !1, toneMapped: !1, color: dn, polygonOffset: !0, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
@@ -14138,18 +14141,20 @@ class w6 {
     this.glue.count = i, i && (this.glue.instanceMatrix.needsUpdate = !0);
   }
   dispose() {
-    this.gone = !0;
-    for (const { drawn: t } of this.pieces)
-      if (t) {
-        for (const n of [t.mesh, t.line, t.ghost, t.through, t.mark]) n?.material.dispose();
-        t.rest?.shape.mesh.dispose(), t.rest?.shape.edges.dispose(), t.rest?.shape.thin?.dispose();
-      }
-    for (const { mesh: t, edges: n, thin: i } of this.shapes.values())
-      t.dispose(), n.dispose(), i?.dispose();
-    for (const t of this.marks.values()) t.dispose();
-    this.wires.forEach(({ mesh: t }) => {
-      t.geometry.dispose(), t.material.dispose();
-    }), this.glue.geometry.dispose(), this.glue.material.dispose(), this.glue.dispose(), this.root.clear(), this.root.removeFromParent();
+    if (!this.gone) {
+      this.gone = !0;
+      for (const { drawn: t } of this.pieces)
+        if (t) {
+          for (const n of [t.mesh, t.line, t.ghost, t.through, t.mark]) n?.material.dispose();
+          t.rest?.shape.mesh.dispose(), t.rest?.shape.edges.dispose(), t.rest?.shape.thin?.dispose();
+        }
+      if (!--this.shapes.users) for (const { mesh: t, edges: n, thin: i } of this.shapes.by.values())
+        t.dispose(), n.dispose(), i?.dispose();
+      for (const t of this.marks.values()) t.dispose();
+      this.wires.forEach(({ mesh: t }) => {
+        t.geometry.dispose(), t.material.dispose();
+      }), this.glue.geometry.dispose(), this.glue.material.dispose(), this.glue.dispose(), this.root.clear(), this.root.removeFromParent();
+    }
   }
 }
 function GA(e, t, n) {
@@ -14298,7 +14303,7 @@ async function qA() {
 }
 const Af = (e) => Math.round(e * 1e6 / pn);
 async function D6(e, t, n, { shape: i, title: r, made: s, size: o = 1080, most: a, dark: l, signal: c, progress: u }) {
-  const d = o / 540, f = l ?? jt(), { w: p, h: m, room: g, words: y, letters: x, mark: b } = za[i], v = new w6(e, t, n, () => f);
+  const d = o / 540, f = l ?? jt(), { w: p, h: m, room: g, words: y, letters: x, mark: b } = za[i], v = new w6(e, t, n, null, () => f);
   v.wearOwn();
   const k = document.createElement("div");
   k.style.cssText = `position:fixed;left:-9999px;top:0;width:${p}px;height:${m}px`;

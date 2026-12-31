@@ -38,6 +38,7 @@ export declare class Thing {
     /** All of them. A piece that nurb has no way in for appears in its place. */
     film: Step[];
     private pieces;
+    /** Its shapes by name. A better answer about the same design takes them over, and the last one that has them throws them away. */
     private shapes;
     private bends;
     private screws;
@@ -51,7 +52,7 @@ export declare class Thing {
     private grade;
     /** Its film would be too fast to follow with a visit to every screw. */
     short: boolean;
-    constructor(told: Told, numbers: ArrayBuffer, order: string[], /** As the page is, and a project's page has a video for each. */ dark?: () => boolean);
+    constructor(told: Told, numbers: ArrayBuffer, order: string[], before?: Thing | null, /** As the page is, and a project's page has a video for each. */ dark?: () => boolean);
     get end(): number[];
     has(id: string | undefined): boolean;
     /** All that is in the picture once a step is done. */
@@ -76,6 +77,7 @@ export declare class Thing {
     /** Makes what these need, a little at a time so that the page stays usable. `false` when it was thrown away meanwhile. */
     prepare(objects: number[], still?: () => boolean): Promise<boolean>;
     ready(objects: number[]): boolean;
+    private named;
     private lit;
     private edged;
     /** From now on it is drawn like this, with all that is made already. */

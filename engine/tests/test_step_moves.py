@@ -289,6 +289,23 @@ def test_a_piece_is_seen_from_the_side_its_words_name(side):
     assert np.dot(look["toward"], side) > 0.3
 
 
+def test_the_step_somebody_is_at_is_looked_at_first(monkeypatch):
+    box = lambda x: (str(x), trimesh.creation.box((10, 10, 10), transform=trimesh.transformations.translation_matrix((20 * x, 0, 5))))  # noqa: E731
+    boxes, up = [box(x) for x in range(5)], np.array([0, 0, 1.0])
+    steps = [{"heading": "Parts"}] + [{"puts": step_moves.Puts(boxes[:n], {n: [boxes[n]]}, {n: up}, first=n == 0, hold={i: [boxes[i]] for i in range(n)})} for n in range(5)] + [{"whole": step_moves.Puts(boxes)}]
+    real, looked, heard = step_moves._parts, [], []
+    monkeypatch.setattr(step_moves, "_parts", lambda puts, *more: looked.append(next(iter(puts.pieces))) or real(puts, *more))
+    ids = ["parts", *"01234", "done"]
+    # They open the fourth step, and go back to the second once that is known.
+    step_moves.told(steps, ids, so_far=lambda some: heard.append([i for i, step in some[0]["steps"].items() if "still" not in step]), open_at=lambda: ids.index("1" if 3 in looked else "3"))
+    assert looked == [3, 1, 2, 4, 0]
+    assert heard[:3] == [[], ["3"], ["1", "3"]]  # and hear of each at once
+    looked.clear(), heard.clear()
+    # Or they stay at the first step, and then go on to one whose way was found meanwhile and not told yet.
+    step_moves.told(steps, ids, so_far=lambda some: heard.append([i for i, step in some[0]["steps"].items() if "still" not in step]), open_at=lambda: ids.index("1" if len(looked) > 2 else "0"))
+    assert looked == [0, 1, 2, 3, 4] and heard == [[], ["0"], ["0", "1", "2"]]
+
+
 def test_a_straight_move_misses_nothing_thin():
     """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
     cube = manifold3d.Manifold.cube((10, 10, 1), True)
