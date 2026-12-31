@@ -218,7 +218,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           <SegmentedControl fit label="Preview as on" value={wide ? "computer" : "phone"} onValueChange={(value) => setWide(value === "computer")} options={[{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }]} />
         </div>
         <Preview wide={wide}>
-          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} doing={making ? now : null} unit={unit} video={video.state === "ready" ? video : null} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
+          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} doing={making ? now : null} unit={unit} video={video.state === "ready" ? video : null} picture={drawing ? <img src={drawing} alt="" className="absolute inset-0 size-full object-contain" /> : null} />
         </Preview>
       </section>
 
@@ -456,7 +456,7 @@ function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (
   const dark = useIsDark()
   const { state } = video
   const note = out ? "Left out. The page shows the picture."
-    : state === "ready" ? "Plays at the top of the page. It shows how the pieces go together."
+    : state === "ready" ? "People can play it on the page. It shows how the pieces go together."
     : state === "failed" ? `${video.why} The page shows the picture.`
     : state === "slow" ? `Making it takes about ${video.minutes} minutes on this computer, and nurb is slow meanwhile. Without it, the page shows the picture.`
     : state === "making" && video.done !== null ? `Making it, ${Math.round(video.done * 100)}%` : "Working out how the pieces go together"

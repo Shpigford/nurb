@@ -203,13 +203,14 @@ def test_only_settings_a_shape_can_follow_are_in_the_digest(tmp_path, monkeypatc
     assert checks.settings_digest() != checks.settings_digest()
 
 
-def test_parts_1_43_0_refused_are_built_again(tmp_path, monkeypatch):
+def test_parts_that_failed_for_no_fault_of_theirs_are_built_again(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(engine_run, "_REBUILD", [])
     conn = db.connect(tmp_path / "x.db")
     project = db.create_project(conn, "p")
     errors = {
         "refused": f"PermissionError: [Errno 1] Operation not permitted: '/home/{checks.LOGINS}'",
+        "closed": "the CAD engine stopped during the build (exit code -15)",
         "wrong": "NameError: name 'Bx' is not defined",
     }
     ids = {}
@@ -221,5 +222,5 @@ def test_parts_1_43_0_refused_are_built_again(tmp_path, monkeypatch):
             (db.new_id(), error, db.now(), ids[name]),
         )
     engine_run.rebuild_refused(conn)
-    assert engine_run._REBUILD == [ids["refused"]]
+    assert engine_run._REBUILD == [ids["refused"], ids["closed"]]
     conn.close()

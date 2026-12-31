@@ -71,10 +71,12 @@ export const publicSince = (project: SiteProject) => {
   return first ? dayOf(first.on) : null
 }
 
-/** What the page of a design that goes together could have by now and hasn't, or null. An older nurb made no video, and for some designs no steps either. So only the design itself knows whether it goes together, and never the files from back then. */
-export function pageLacks({ list }: SiteProject): "Add a video" | "Add steps and a video" | null {
+/** What the page of a design that goes together could have by now and hasn't, or null. An older nurb made no video, and for some designs no steps either. So only the design itself knows whether it goes together, and never the files from back then. What is sewn or folded by hand has no video. */
+export function pageLacks({ list }: SiteProject, films = true): "Add a video" | "Add steps and a video" | "Add steps" | null {
   if (!list || list.files.some((file) => file.kind === "film")) return null
-  return list.files.some((file) => file.kind === "steps") ? "Add a video" : "Add steps and a video"
+  const steps = list.files.some((file) => file.kind === "steps")
+  if (!films) return steps ? null : "Add steps"
+  return steps ? "Add a video" : "Add steps and a video"
 }
 
 const photoAt = (reason?: Reason) => /^photos\/(\d+)\.jpg$/.exec(reason?.where ?? "")?.[1]

@@ -65,7 +65,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
       asleep.current = () => {
         asleep.current = null
         clearTimeout(timer)
-        ask().catch(() => setLooking(false))
+        ask().catch(() => live && (now.current ? setLooking(false) : setNone(true)))
       }
       // Not while a film plays, and then as soon as it is closed.
       if (!hold.current) timer = setTimeout(asleep.current, ASKS)
@@ -87,8 +87,8 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
       if (told.more) again()
       else setLooking(false)
     }
-    // The pictures stay, and the film is gone from the list.
-    ask().catch(() => live && setNone(true))
+    // The pictures stay, and there is no film. One that is there already stays too, also when nurb was started anew meanwhile.
+    ask().catch(() => live && (now.current ? setLooking(false) : setNone(true)))
     return () => {
       live = false
       clearTimeout(timer)

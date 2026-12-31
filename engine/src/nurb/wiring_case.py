@@ -541,8 +541,7 @@ class _Case:
                         break
             ways.append(way)
         # Nothing holds it, so a hand lays it inside, off the rim.
-        pull = lambda at: -np.sign(at - middle) * np.maximum(np.abs(at - middle) - inner, 0) * (1, 1, 0)  # noqa: E731
-        lay = lambda some, those: ropes.lie(some, [(2, 0)] * len(some), solid, [rows[n][0].r for n in those], floor=float(low[2]), pull=pull, tied=[_tied(*rows[n][:2]) for n in those])  # noqa: E731
+        lay = lambda some, those: ropes.lie(some, [(2, 0)] * len(some), solid, [rows[n][0].r for n in those], floor=float(low[2]), inside=(middle, inner), tied=[_tied(*rows[n][:2]) for n in those])  # noqa: E731
         found = lay(ways, range(len(ways)))
         # Where something is over it now, it comes out by the way it has in the finished thing, which is free.
         if shut := [n for n, way in enumerate(found) if way is None]:
@@ -899,12 +898,12 @@ class _Case:
 
     def blocked(self, i, j, way, much=0.02):
         """Does j stand in i's way when it moves this way, with more than this share of it?"""
-        from .instructions import _in_the_way, once
+        from .instructions import _in_the_way
 
         key = i, j, tuple(way)
         if key not in self.kept:
             two = {k: self.blocks[k] for k in (i, j)}
-            self.kept[key] = once("blocked", lambda: _in_the_way(two, [way])[0][i, j], two[i]["meshes"], two[j]["meshes"], key[2])
+            self.kept[key] = _in_the_way(two, [way])[0][i, j]
         return self.kept[key] > much
 
     # ---- what stands round it

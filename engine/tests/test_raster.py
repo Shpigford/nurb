@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from nurb import raster
+from nurb import raster, zbuffer
 
 
 def _glb(*geoms):
@@ -292,7 +292,7 @@ def test_scenery_over_the_budget_is_coarsened_before_the_part(monkeypatch):
 def test_batched_triangles_paint_the_same_pixels_as_one_at_a_time(glb, monkeypatch):
     batched = raster.frame(glb(), width=240, height=160)
     # No tile is size zero, so every triangle goes through the loop.
-    monkeypatch.setattr(raster, "BATCHED", (0,))
+    monkeypatch.setattr(zbuffer, "BATCHED", (0,))
     assert (raster.frame(glb(), width=240, height=160) == batched).all()
 
 

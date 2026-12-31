@@ -70,7 +70,8 @@ test("an app the site takes nothing new from can only look and take down", () =>
 
 test("a page can get what an older nurb didn't make, with or without the steps of back then", () => {
   const page = (...kinds: string[]) => ({ list: { files: kinds.map((kind) => ({ kind })) } }) as unknown as SiteProject
-  expect([page("design", "stl", "stl", "plan"), page("design", "steps"), page("design", "steps", "film")].map(pageLacks)).toEqual(["Add steps and a video", "Add a video", null])
+  expect([page("design", "stl", "stl", "plan"), page("design", "steps"), page("design", "steps", "film")].map((project) => pageLacks(project))).toEqual(["Add steps and a video", "Add a video", null])
+  expect([page("design", "stl", "stl", "plan"), page("design", "steps")].map((project) => pageLacks(project, false))).toEqual(["Add steps", null])
 })
 
 test("the line under the download counts the print files, and nothing that only the page itself needs", () => {
