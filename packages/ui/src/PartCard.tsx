@@ -5,6 +5,7 @@ import Menu, { useContextMenu, type MenuItem } from "./Menu"
 import BlurUpImage from "./motion/BlurUpImage"
 import DrawnCheck from "./motion/DrawnCheck"
 import { formatBbox, relativeTime, rev } from "./format"
+import { likeness } from "./likeness"
 import { useIsDark } from "./theme"
 
 // A build that has been running longer than this has stalled, and a dot still
@@ -95,6 +96,7 @@ export default function PartCard({
   useEffect(() => {
     if (part.status !== "built") setWasNew(true)
   }, [part.status])
+  const like = part.pieces ? null : likeness(part.bbox)
   const context = useContextMenu()
   // The picture carries its own floor shadow, drawn for the card's ground.
   const dark = useIsDark()
@@ -164,11 +166,15 @@ export default function PartCard({
           ) : null}
         </div>
         {/* The name is the title above, so this line is the size alone. A space keeps the height when there is none. */}
-        <p className="text-caption truncate text-muted normal-case">
-          {[dims ? `${dims} ${part.unit ?? "mm"}` : null, part.pieces ? `${part.pieces} ${part.pieces === 1 ? "part" : "parts"}` : null]
-            .filter(Boolean)
-            .join(" · ") || "\u00a0"}
-        </p>
+        <div className="text-caption relative text-muted normal-case">
+          <p className={`truncate transition-opacity ${like ? "group-focus-within:opacity-0 group-hover:opacity-0" : ""}`}>
+            {[dims ? `${dims} ${part.unit ?? "mm"}` : null, part.pieces ? `${part.pieces} ${part.pieces === 1 ? "part" : "parts"}` : null]
+              .filter(Boolean)
+              .join(" · ") || "\u00a0"}
+          </p>
+          {/* Millimeters say little to somebody who hasn't held the thing yet. */}
+          {like ? <p className="absolute inset-0 truncate opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">{like}</p> : null}
+        </div>
       </div>
       <div className={`text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${markedFoot(!!part.mark && !failed)}`}>
         {draft ? (
