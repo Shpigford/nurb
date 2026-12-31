@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { Publishable } from "./api"
-import { changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
+import { lacksVideo, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
 const ready = { exposed: [], sources: [], asks: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
@@ -66,4 +66,9 @@ test("an app the site takes nothing new from can only look and take down", () =>
   const held = onlyDown({ project: { ...up, waiting: { version: 2, state: "held", reason } } })
   expect([standing(held), photoIn(held!.project!.waiting!.reason)]).toEqual(["held", null])
   for (const none of [null, { project: null }, { project: null, down: true }, { project: { ...up, state: "down" as const, shown: false } }, { project: { ...up, state: "new" as const, shown: false, latest: 0 } }]) expect(onlyDown(none)).toBeNull()
+})
+
+test("a page can get its video later, when the thing goes together out of pieces", () => {
+  const page = (...kinds: string[]) => ({ list: { files: kinds.map((kind) => ({ kind })) } }) as unknown as SiteProject
+  expect([page("design", "stl"), page("design", "steps"), page("design", "steps", "film")].map(lacksVideo)).toEqual([false, true, false])
 })

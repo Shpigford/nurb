@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, useBeside, type IconName } from "@nurb/ui"
-import { leftOut, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
+import { lacksVideo, leftOut, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
 
 export interface PublishActions {
   /** Opens the publish screen. */
@@ -102,8 +102,9 @@ export default function PublishButton({ publication, failure, here, says, action
         {at === "changed" ? <Button variant="accent" onClick={leave(actions.open)}>See what’s new</Button> : <Button variant="accent" aria-live="polite" onClick={() => run(() => actions.copy(address), () => setCopied(true))}>{copied ? "Copied" : "Copy the address"}</Button>}
         <Button onClick={leave(() => actions.visit(address))}>Open the page</Button>
       </div>
-      <p className="flex gap-3">
+      <p className="flex flex-wrap gap-x-3 gap-y-1">
         {link}
+        {at === "public" && project && lacksVideo(project) ? <button type="button" className={quiet} onClick={leave(actions.open)}>Add a video</button> : null}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
         <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
       </p>
