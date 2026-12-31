@@ -74,7 +74,7 @@ def told(conn, project_id):
     base, first = system["base"], next(iter(system["fits"].values()))
     built = [part for part in parts if part["run"]]
     return {
-        "whole": system["whole"], "first": system["first"], "base": base and {key: base[key] for key in ("name", "how", "part") if key in base},
+        "whole": system["whole"], "first": system["first"], **({"invented": system["invented"]} if system["invented"] else {}), "base": base and {key: base[key] for key in ("name", "how", "part") if key in base},
         "fits": [{
             "name": name, "says": fit["says"], "stays": fit["stays"],
             "steps": [None if step is None else round(step["long"], 3) for step in fit["steps"]] if fit is first or not fit["follows"] else None,

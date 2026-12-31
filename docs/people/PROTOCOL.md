@@ -282,12 +282,14 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 | Field | Rule |
 | :-- | :-- |
 | `whole` | needed: `wall`, `drawer`, `desk` or `stack` |
-| `first` | up to 20, in the order somebody needs them: `name` (100 characters, needed), `say` (200), `count`, `file`, `picture`, `link` and `test` |
+| `first` | up to 20, in the order somebody needs them: `name` (100 characters, needed), `say` (200), `count`, `file`, `sizes`, `picture`, `link` and `test` |
 | `first[].file` | the path of a `3mf` or an `stl` in this list. Without one it is something to buy |
+| `first[].sizes` | not needed. The same thing in 1 to 20 sizes to choose from, each with `name` (40, like "4 × 4") and `file`, a `3mf` or an `stl` in this list. `file` of the entry itself is one of them, best the usual size. It stays one part in every count |
 | `first[].picture` | `steps/<picture>.png` is in this list. Clear where nothing is drawn, because pages are light and dark |
 | `first[].link` | where to get it: `https`, up to 300 characters, a host with a name, no port and no password |
 | `first[].test` | `true` for the test print, which is no part |
 | `facts` | up to 8 lines about it, `name` (20) and `say` (200) |
+| `invented` | not needed. For a system built on somebody else's open idea: `by` (100, needed) is only the name of who had it, `link` and `label` (40) go together and lead there, with the same rules as `first[].link`, and `license` (200) is the line about the idea's own license. The page names them first, then its owner as who started the page. `social.png` says it too. `license` of the list still is the one of the files |
 | `wishes` | not needed. Up to 3 things its owner would like somebody to make, `name` (60, needed) and `say` (100). They stand on the page while nobody else has made a part, each with "Make this one" |
 | `fits` | the version of each fit right now, as in `for` |
 
@@ -295,6 +297,7 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 - **The system's `design`** in `POST /projects` is the SHA-256 of `nurb-system-1:` and the project's id in the library, as hex. A system is not one of its parts.
 - **Its design** has the parts that are needed first, and every shared file and measurement that any of its parts uses. Whoever opens all of it gets those from here, and from each part only the part.
 - **A part that is public already** gets `for` with its next version, and keeps its id and its address.
+- **Several sizes of a part** are several `3mf` in its own list, each with a `label` like "Base plate, 5 × 5" and the size in its file's name, because people see that in their ZIP. nurb sends up to 10 of a part's saved sizes, each built and checked like the part itself.
 - **Nobody's own fit goes along.** Every shape and every file is made at the room where `SYSTEM` starts.
 
 | Request | Who | Does |
@@ -446,7 +449,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `made_with` | the tools in a few words, "Saw and drill" |
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
-| `system` | only for a system: `{"parts": 9}`, by everybody. Its parts aren't in this list by themselves |
+| `system` | only for a system: `{"parts": 9}`, by everybody, and `invented` as it was sent. Its parts aren't in this list by themselves |
 
 "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 

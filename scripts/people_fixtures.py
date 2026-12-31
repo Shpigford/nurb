@@ -376,10 +376,11 @@ def tiles():
             "whole": "desk",
             "first": [
                 {"name": "The test print", "say": "Keep the number that holds without force.", "file": "files/fit-test.3mf", "picture": "fit-test", "test": True},
-                {"name": "The tile", "say": "Each one is 80 × 80 mm.", "count": 6, "file": "files/tile.3mf", "picture": "tile"},
+                {"name": "The tile", "say": "Each one is 80 × 80 mm.", "count": 6, "file": "files/tile.3mf", "sizes": [{"name": "80 × 80 mm", "file": "files/tile.3mf"}], "picture": "tile"},
                 {"name": "A mat for under the tiles", "say": "You buy this one.", "link": "https://shop.example.com/mat"},
             ],
             "facts": [{"name": "Grid", "say": "80 mm tiles, a hole every 20 mm"}],
+            "invented": {"by": "Ada Hoyt", "link": "https://video.example.com/watch?v=1", "label": "The video", "license": "Cobble has the MIT license, © 2023 Ada Hoyt"},
             "wishes": [{"name": "A headphone stand", "say": "Tall enough that the cable hangs free."}, {"name": "A place for a watch"}],
             "fits": {"edge": 1, "foot": 1},
         },

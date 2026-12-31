@@ -41,7 +41,7 @@ def _system(host, one):
         return None
     many = lambda key: one[key] if type(one.get(key)) is int and one[key] >= 0 else 0  # noqa: E731
     return {
-        "id": one["id"], "title": others._text(one["title"], 80), "about": others._text(one.get("about"), 300), "by": others._maker(host, one["id"], one.get("by")), "whole": one["whole"], "license": others._text(one.get("license")),
+        "id": one["id"], "title": others._text(one["title"], 80), "about": others._text(one.get("about"), 300), "by": others._maker(host, one["id"], one.get("by")), "whole": one["whole"], "invented": others.inventor(one), "license": others._text(one.get("license")),
         "facts": [{"name": others._text(row.get("name"), 20), "say": others._text(row.get("say"))} for row in one.get("facts") or () if isinstance(row, dict)][:8],
         "fits": {name: n for name, n in (one.get("fits") or {}).items() if type(n) is int} if isinstance(one.get("fits"), dict) else {},
         "parts": many("parts"), "people": many("people"), "new": many("new"), "picture": others.named(host, one["id"], one["picture"]) if isinstance(one.get("picture"), str) else None,
@@ -201,7 +201,7 @@ def answers(library):
             return {"systems": [], "all": 0}
         found = listed(about["host"])
         wanted = others._text(about.get("words")).casefold().split()
-        fit = [one for one in found if all(word in " ".join([one["title"], one["about"], one["by"]["shown"], *(row["say"] for row in one["facts"])]).casefold() for word in wanted)]
+        fit = [one for one in found if all(word in " ".join([one["title"], one["about"], one["by"]["shown"], one["invented"] or "", *(row["say"] for row in one["facts"])]).casefold() for word in wanted)]
         return {"systems": fit[:FEW] if about.get("few") is True else fit, "all": len(found)}
 
     def asks(about):

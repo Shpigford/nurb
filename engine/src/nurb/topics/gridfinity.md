@@ -11,4 +11,6 @@ covers: gridfinity bins and baseplates in the published size: tool holders, stac
 
 [systems]**In a Gridfinity system, draw a square of the plate 4.75mm high, not 5.** That is the solid that `around` returns, and the socket is cut out of it. The ridge between two squares ends in a sharp tip 0.25mm higher than a foot, and on paper a bin wider than one square touches it, so with 5 the check says `fit_blocked` for a bin that is right. A normal nozzle doesn't print that tip. Leave the bin and the plate as the helpers make them.
 [systems]
+[systems]**Gridfinity is Zack Freedman's idea, and its SYSTEM says so:** `"invented": {"by": "Zack Freedman", "link": "https://www.youtube.com/watch?v=ra_9zU-mnl8", "label": "The video", "license": "Gridfinity has the MIT license, © 2023 Zachary Freedman and Voidstar Lab LLC"}`.
+[systems]
 **The checks leave the spec alone.** The foot's 45 degree bands on the bed, the lip's narrow rim and the baseplate's knife-edge ridges are the standard, so the bed bevel, sliver and wall rules judge only the rest of the part. Move a bin after building it and the checks lose track of its foot, so build the part around the bin instead.

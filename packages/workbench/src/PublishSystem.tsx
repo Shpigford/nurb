@@ -2,11 +2,11 @@ import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, SegmentedControl } from "@nurb/ui"
-import { ApiError } from "./api"
+import { ApiError, type Invented } from "./api"
 import PublishedSystem from "./PublishedSystem"
 import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
@@ -35,6 +35,22 @@ function Wishes({ wishes, onChange }: { wishes: Wish[]; onChange: (wishes: Wish[
         ))}
       </ul>
     </fieldset>
+  )
+}
+
+/** Who had the idea, as the design says it. nurb's agent writes that, so it is also who changes it. */
+function Idea({ idea, onAgent }: { idea: Invented | null; onAgent?: (text: string) => void }) {
+  if (!idea) return onAgent ? <button type="button" className={clsx(link, "self-start")} onClick={() => onAgent("This system is built on an idea somebody else had. Ask me who it was, and then write it into the system, so its page says so.")}>Somebody else invented it?</button> : null
+  return (
+    <section aria-label="Invented by" className="flex flex-col gap-1.5">
+      <Label>Invented by</Label>
+      <div className="text-[13px] leading-[19px] text-pretty wrap-anywhere text-ink-soft">
+        <p className="font-semibold text-ink">{idea.by}</p>
+        {idea.link ? <p>{idea.label}: {idea.link.replace(/^https:\/\/(www\.)?/, "")}</p> : null}
+        {idea.license ? <p>{idea.license}</p> : null}
+        {onAgent ? <button type="button" className={clsx(link, "mt-1")} onClick={() => onAgent(`The page of this system says that ${idea.by} invented it. Something about that isn’t right. Ask me what, and then change it in the system.`)}>Something isn’t right?</button> : null}
+      </div>
+    </section>
   )
 }
 
@@ -312,7 +328,15 @@ export default function PublishSystem({ projectId, state, by, face, publication,
           {theirs ? null : (
             <>
               <div data-open="title"><label className="flex flex-col gap-1.5"><Label>Name</Label><input value={words.title ?? ""} maxLength={80} onChange={(e) => change({ title: e.target.value })} className={clsx(input, "h-9")} /></label>{warning("title")}</div>
-              <div data-open="about"><label className="flex flex-col gap-1.5"><Label>In your words</Label><textarea value={words.about ?? ""} maxLength={2000} rows={4} placeholder="What it’s for, and what you’d tell a friend about it" onChange={(e) => change({ about: e.target.value })} className={clsx(input, "field-sizing-content max-h-[240px] min-h-[84px] resize-none py-2")} /></label>{warning("about")}</div>
+              <div data-open="about"><label className="flex flex-col gap-1.5"><Label>In your words</Label><textarea value={words.about ?? ""} maxLength={2000} rows={4} placeholder="What it’s for, and what you’d tell a friend about it" onChange={(e) => change({ about: e.target.value })} className={clsx(input, "field-sizing-content max-h-[240px] min-h-[84px] resize-none py-2")} /></label>{warning("about")}
+                {draft?.invented && saidTwice(words.about ?? "", draft.invented) ? (
+                  <div className="mt-2 flex flex-col items-start gap-2 text-[13px] leading-[19px] text-pretty text-ink-soft">
+                    <p>Who invented it stands at the top of the page already.</p>
+                    <Button onClick={() => change({ about: saidOnce(words.about ?? "", draft.invented!) })}>Take it out here</Button>
+                  </div>
+                ) : null}
+              </div>
+              {draft ? <Idea idea={draft.invented ?? null} onAgent={onAgent} /> : null}
               {update ? <div data-open="news"><label className="flex flex-col gap-1.5"><Label>What’s new?</Label><textarea value={words.news ?? ""} maxLength={200} rows={2} placeholder="One sentence for people who have it already. You can leave it out." onChange={(e) => change({ news: e.target.value.replace(/\n/g, " ") })} className={clsx(input, "resize-none py-2")} /></label>{warning("news")}</div> : null}
               <Photos add={(photo) => addSystemPhoto(projectId, photo)} shown={(name) => systemPhoto(projectId, name)} names={words.photos ?? []} onChange={(photos) => change({ photos })} onTrouble={setTrouble} />
             </>
@@ -333,7 +357,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
             {along.map((part) => <li key={part.id}><span className="panel grid h-[158px] place-items-center">{thumb(part.id) ? <img src={thumb(part.id)!} alt="" className="max-h-[122px] max-w-[80%]" /> : null}</span><span className="mt-2.5 block text-[16px] leading-[22px] font-semibold text-ink">{part.title}</span><span className="block text-[14px] leading-5 text-on-stage-muted">{part.say}</span></li>)}
           </ul>
         ) : (
-          <Preview wide={wide}>{draft ? <PublishedSystem wide={wide} words={words} draft={draft} parts={update ? there : along} by={by} face={face} picture={picture} thumb={thumb} /> : null}</Preview>
+          <Preview wide={wide}>{draft ? <PublishedSystem wide={wide} words={words} draft={draft} parts={update ? there : along} by={by} face={face} picture={picture} thumb={thumb} sizes={(id) => ready[id]?.sizes ?? []} /> : null}</Preview>
         )}
       </section>
 
@@ -390,7 +414,8 @@ function Files({ draft, ready, ids, onClose }: { draft: SystemDraft; ready: Reco
             <li key={id} className="border-line-soft py-2.5 text-[13px] leading-[19px] not-first:border-t">
               <p className="font-semibold text-ink">{titles.get(id)}</p>
               <p className="text-pretty text-muted">{ready[id].fixed ?? "The design, so they can change a copy of their own"}</p>
-              {ready[id].files.map((file) => <p key={file.path} className="flex justify-between gap-3 text-ink-soft"><span className="min-w-0 truncate">{KINDS[file.kind] ?? file.path}</span><span className="shrink-0 text-muted tabular-nums">{file.bytes < 1048576 ? `${Math.max(1, Math.round(file.bytes / 1024))} KB` : `${(file.bytes / 1048576).toFixed(1)} MB`}</span></p>)}
+              {ready[id].files.map((file) => <p key={file.path} className="flex justify-between gap-3 text-ink-soft"><span className="min-w-0 truncate">{KINDS[file.kind] ?? file.path}{file.size ? `, ${file.size}` : ""}</span><span className="shrink-0 text-muted tabular-nums">{file.bytes < 1048576 ? `${Math.max(1, Math.round(file.bytes / 1024))} KB` : `${(file.bytes / 1048576).toFixed(1)} MB`}</span></p>)}
+              {ready[id].missing.map((one) => <p key={one.what} className="text-pretty text-muted">Without {one.what}. {one.why}</p>)}
             </li>
           ))}
         </ul>

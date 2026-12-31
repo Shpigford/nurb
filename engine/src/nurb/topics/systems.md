@@ -43,6 +43,17 @@ def top():
 
 **The fields of SYSTEM.** `whole`: "wall", "drawer", "desk" or "stack". `base`: `None`, or its `name` and `how` ("bought", or "printed" with the `part` that is the base), and `size` as `[across, up]` when known. `first`: the parts to print first, in order.
 
+**When somebody else had the idea,** say so in `invented`. That is for every system built on a known open standard: a grid, a rail or a panel that somebody published for others to build on. It has `by`, only the name of the person or the group; `link` and `label` together, where the idea is shown and what the link says, like "The video"; and `license`, one line with the idea's own license and copyright notice. The page then names them first, and the person as who started the page.
+
+```python
+    "invented": {
+        "by": "Ada Hoyt", "link": "https://example.com/hexnest", "label": "The video",
+        "license": "Hexnest has the MIT license, © 2023 Ada Hoyt",
+    },
+```
+
+Write only what you know or have looked up, and leave out a link or a license you aren't sure of. Never take `invented` out because the person changed something, and never name the person themselves there. A thing they own and build around, like a shop's panel, is the `base` and needs none.
+
 **The fields of a fit.** Every number can be the name of a measurement or of an UPPER_CASE setting of the same file, so a size stands in one place.
 
 - `gives` draws what goes in: a tab, a hook, a foot, a rail. `takes` draws the hole for it, with the room already in it. `around` draws a piece of the part the hole is in, solid, as thick as it really is; it is needed as soon as one of your parts is the side that gives.
