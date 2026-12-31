@@ -38,6 +38,8 @@ The limits follow the printer you chose, its nozzle and its bed.
 
 `not_printed` names a printed part that an assembly mirrored, scaled, made again or joined to another part. It is shown, but nurb can't tell how it prints, so it isn't on the plate. Everything else an assembly does to a part, like a cut, prints in its changed shape.
 
+`not_shown` names something `show_with()` was asked for in an assembly that only a part can do: showing a scan or a mesh, or checking `insert`, `access` and `spans`. The design builds without it. Draw the object there in a few plain solids, and keep the scan and its checks in the part that holds it.
+
 ## Pieces you cut or order
 
 nurb compares every cutting file with the design before you get it. If the two don’t match, you get the reason instead of the file.
