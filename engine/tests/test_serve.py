@@ -526,6 +526,20 @@ def test_sigterm_removes_the_state_file(home):
         assert state_of(home) is None
 
 
+def test_a_request_that_is_taken_back_halfway_is_no_error(home):
+    """The page drops a request when somebody clicks on, and the app reports each traceback in the log."""
+    log = home / "test-serve.log"
+    with serving(home) as url:
+        where = urllib.parse.urlsplit(url)
+        for _ in range(3):
+            with socket.create_connection((where.hostname, where.port), timeout=5) as line:
+                line.sendall(f"POST /api/projects HTTP/1.1\r\nHost: {where.netloc}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{".encode())
+                time.sleep(0.3)
+        assert get(f"{url}/health")[0] == 200
+        time.sleep(0.3)
+    assert "Traceback" not in log.read_text(encoding="utf-8")
+
+
 def test_published_url_ignores_a_dead_predecessor(home, monkeypatch):
     from nurb import serve
 

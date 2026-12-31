@@ -6647,6 +6647,8 @@ def run(port=None):
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
     from starlette.middleware.trustedhost import TrustedHostMiddleware
+    from starlette.requests import ClientDisconnect
+    from starlette.responses import Response
 
     # The app asks a serve that stopped answering for every thread's stack before it
     # replaces it, and that is the report's one record of what the serve was stuck in
@@ -6723,6 +6725,8 @@ def run(port=None):
     app = Starlette(
         routes=routes,
         lifespan=lifespan,
+        # The page or an agent took its request back before all of it was here. Nobody reads the answer, and nothing went wrong.
+        exception_handlers={ClientDisconnect: lambda request, gone: Response(status_code=400)},
         middleware=[
             Middleware(HearsOut),
             Middleware(
