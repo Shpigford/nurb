@@ -67,9 +67,8 @@ def _module(root, file):
         return held
     from . import builder
 
-    if held is not None and builder.of_a_project(held):
-        del sys.modules[file]  # another project's file of that name
-
+    if held is not None:
+        builder.forget()  # another project's, or this one's from an earlier copy, with all that it imported itself
     builder._roots.add(root.resolve())  # so the next design doesn't get this one's shared file
     sys.path.insert(0, str(root))
     try:
@@ -639,6 +638,7 @@ def together(root):
     """{fit: [what is wrong]} for the two shapes of each fit, without any part. In the build worker."""
     from . import builder, systems
 
+    builder.forget()  # a build does that when it loads its part, and here there is none
     with builder.recording(pathlib.Path(root) / "parts" / "none.py"):
         try:
             _, sources, numbers = systems._here(pathlib.Path(root))
