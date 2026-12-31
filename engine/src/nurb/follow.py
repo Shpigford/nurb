@@ -12,22 +12,23 @@ KIND = "followed"
 FAILED = """(b.status = 'error' OR EXISTS (SELECT 1 FROM json_each(b.findings) f WHERE json_extract(f.value, '$.severity') = 'fail'))"""
 
 
-def changed(conn, project_id, before):
-    """Queue every part that reads this measurement and say so in the chat. `before` is its row as it was."""
+def changed(conn, project_id, name, before, chat=None):
+    """Queue every part that reads this measurement and say so in the chat. `before` is its row as it was, or None for a first value:
+    there is nothing to go back to then, so no line. `chat` is the one of the card that was answered, else it's the one that asked last."""
     from . import mcp_server
 
-    now = _row(conn, project_id, before["name"])
+    now = row_of(conn, project_id, name)
     rows = list(db.parts_of(conn, project_id))
     reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, project_id))
     ids = [row["id"] for row in rows if row["kind"] == "part" and not row["archived"] and now["name"] in reads.get(row["id"], ())]
     if not ids:
         return
     built = {row["part"] for row in _runs(conn, ids)}
-    if built:
+    if built and before:
         old = [row["part"] for row in _runs(conn, ids) if row["failed"]]
         payload = {"type": KIND, "name": now["name"], "was": {key: before[key] for key in ("value", "unit", "how", "provisional", "fit_family", "fit_axis", "fit_origin")},
                    "value": now["value"], "unit": now["unit"], "since": now["value_changed_at"], "parts": [one for one in ids if one in built], "failed": old}
-        chat = db.active_chat(conn, project_id)
+        chat = chat or db.active_chat(conn, project_id)
         db.add_message(conn, project_id, "assistant", None, {"scoped": True, **payload}, part=chat["part"] if chat else None)
     engine_run.want_rebuild(ids, project_id)
 
@@ -43,7 +44,7 @@ def told(conn, row, payload):
 
     after = {one["part"]: one for one in _runs(conn, payload["parts"], payload["since"])}
     there = {one["id"]: one for one in conn.execute("SELECT id, name, title FROM parts WHERE archived = 0 AND id IN (SELECT value FROM json_each(?))", (json.dumps(payload["parts"]),))}
-    now = _row(conn, row["project_id"], payload["name"])
+    now = row_of(conn, row["project_id"], payload["name"])
     standing = bool(now) and now["value_changed_at"] == payload["since"]
     waiting = [one for one in there if one not in after] if standing else []
     return {
@@ -67,7 +68,7 @@ def undo(conn, project_id, message_id):
         return
     if said.get("type") != KIND:
         raise LookupError("That change is no longer here.")
-    now, was = _row(conn, project_id, said["name"]), said["was"]
+    now, was = row_of(conn, project_id, said["name"]), said["was"]
     if now is None or now["value_changed_at"] != said["since"] or said.get("undone"):
         raise ValueError("The measurement changed again since, so nurb can't take this one back.")
     with db.transaction(conn):
@@ -77,7 +78,7 @@ def undo(conn, project_id, message_id):
     engine_run.want_rebuild(said["parts"], project_id)
 
 
-def _row(conn, project_id, name):
+def row_of(conn, project_id, name):
     return conn.execute("SELECT * FROM measurements WHERE project_id = ? AND name = ?", (project_id, name)).fetchone()
 
 

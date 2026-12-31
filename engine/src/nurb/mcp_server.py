@@ -142,7 +142,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
     The text gives way first, then the links, and the picture last, because a picture
     the model cannot get back any other way is worth more than the words about it.
     """
-    text_cap = min(text_cap, MCP_MAX_CHARS)
+    whole = text_cap = min(text_cap, MCP_MAX_CHARS)
     while True:
         bounded = (
             _bounded_json(payload, recovery, text_cap)
@@ -162,6 +162,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
                 links = ()
             elif image is not None:
                 image = None
+                text_cap = whole  # the picture alone was too much, so the words have their room back
 
 
 def _ok(payload, links=(), recovery=None, cap=None, image=None):
@@ -2544,7 +2545,7 @@ def record_measurement(conn, args, base_url):
         if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
             raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
     pid = project["id"]
-    before = conn.execute("SELECT * FROM measurements WHERE project_id = ? AND name = ?", (pid, name)).fetchone()
+    before = follow.row_of(conn, pid, name)
     with db.transaction(conn):
         offer = args.get("printed_before")
         if offer is not None:
@@ -2588,7 +2589,7 @@ def record_measurement(conn, args, base_url):
         },
     )
     if payload["stale_parts"]:
-        follow.changed(conn, pid, before)
+        follow.changed(conn, pid, name, before)
         payload["note"] = "nurb rebuilds and checks stale_parts by itself now, and the chat says so. Build one only to see it."
     return _ok(payload)
 
@@ -3075,8 +3076,8 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
         if ask.get("label") and ask.get("section"):
             label = f'{ask["label"]} at {ask["section"]["at_mm"]:g} mm'
         label = label[:1].upper() + label[1:]
-        line = None
-        stale = []
+        line, kept_as = None, {}
+        card = conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone()
         if skip:
             value, state = None, "dropped"
         elif size is None and (value := _on_file(conn, project_id, ask["name"])) is not None:
@@ -3085,7 +3086,7 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             value, state = ask["guess_mm"], "guessed"
             kept = ask.get("found") or "a guess, nobody has measured it"
             line = f"{label}: I don't know. Use {value:g} mm {'for now' if ask.get('found') else 'as a guess'}."
-            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, True)["stale_parts"]
+            kept_as = _keep_answer(conn, project_id, card, ask["name"], value, kept, True)
         else:
             typed, unit, value = _size_typed(size, unit)
             state = "measured"
@@ -3095,13 +3096,13 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             if ask.get("diagram") or ask.get("pocket"):
                 kept += ". " + ask["measure"]
             line = f"{label}: {shown}, {said}."
-            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
-        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id, stale=stale)
+            kept_as = _keep_answer(conn, project_id, card, ask["name"], value, kept, how == "camera")
+        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id, **kept_as)
         # A standalone part has one conversation. Generated cards name the
         # part, while questions from the agent can have no part on the row.
         part = ALL_CHATS
         if db.get_project(conn, project_id)["folder"]:
-            part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
+            part = _question_owner(card)
         asks = _asks(conn, project_id, part)
         if any(other["state"] == "open" for _, other, _ in asks) or found.waiting(conn, project_id, part):
             return {"say": None}
@@ -3114,15 +3115,25 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
     return {"say": say}
 
 
+def _keep_answer(conn, project_id, card, name, value, how, provisional):
+    """Write down the size that somebody gave on this card, and keep what `_rebuild_answers` needs once the batch ends."""
+    before = follow.row_of(conn, project_id, name)
+    stale = _keep_measurement(conn, project_id, name, value, how, provisional)["stale_parts"]
+    chat = {"part": card["part"]} if _question_owner(card) != EARLIER_CHAT else None
+    return {"name": name, "stale": stale, "was": dict(before) if before and stale else None, "chat": chat}
+
+
 def _rebuild_answers(conn, project_id, answers):
     """Save answers immediately, but rebuild once when the batch ends."""
+    for ask in answers:
+        if ask.get("stale"):
+            follow.changed(conn, project_id, ask["name"], ask.get("was"), ask.get("chat"))
     # A pocket may need checking before the source reads its new measurement.
-    affected = {name for ask in answers for name in ask.get("stale", [])}
     pockets = {ask["pocket"] for ask in answers if ask.get("pocket") and ask["state"] == "measured"}
-    if affected or pockets:
+    if pockets:
         engine_run.want_rebuild([
             row["id"] for row in db.parts_of(conn, project_id)
-            if row["kind"] == "part" and not row["archived"] and (row["name"] in affected or row["id"] in pockets)
+            if row["kind"] == "part" and not row["archived"] and row["id"] in pockets
         ], project_id)
 
 
