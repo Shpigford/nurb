@@ -54,7 +54,8 @@ export default function ProjectCard({
           className="absolute inset-0 z-10 rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         {system?.picture ? (
-          <div className="relative min-h-[148px] flex-1 overflow-hidden rounded-t-[6px] border-b border-line-soft">
+          // As tall as two rows of cards, also where nothing stands beside it.
+          <div className="relative flex-1 overflow-hidden rounded-t-[6px] border-b border-line-soft" style={{ minHeight: 380 }}>
             <img loading="lazy" decoding="async" src={system.picture(dark)} alt="" className="absolute inset-0 size-full object-contain p-5" />
           </div>
         ) : <div

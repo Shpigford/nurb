@@ -20,6 +20,7 @@ SHAPE, FLOOR = 1.35, 1.2
 EYES = {"wall": (0.42, -1.0, 0.42), "desk": (0.7, -0.75, 0.72), "drawer": (0.55, -0.8, 1.0), "stack": (0.7, -0.75, 0.6)}
 BESIDE = 10.0  # mm between two things where the fit has no steps
 SAME = 0.05
+SLOT = 0.06  # half of how wide a slot is drawn, of the way to the next one
 FEW = 3  # so many things are always one pile
 # What isn't printed, and the base under everything, light and dark.
 PALE = {False: "e9eef5", True: "5b6a80"}
@@ -260,6 +261,10 @@ def _on_the_base(whole, system, fit, some, between, base, shape, down):
     kind, steps = whole.kind, _Steps(fit["steps"])
     items = [(_item(part, row), row) for part, row in some]
     rail = steps.anywhere and base is None
+    mark = _mark(kind, fit, steps, shape) if base is None and not rail else None
+    if mark is not None and not steps.y:
+        # The fit says nothing about the other way. Its places then stand in rows with as much between them as they are high.
+        steps.y = 2 * float(np.ptp(mark.vertices[:, 1]))
     gap = 0.0 if kind == "drawer" else steps.x if 0 < steps.x <= 40 else BESIDE
     tall = (lambda item: item.high[1] - item.low[1]) if kind == "wall" else (lambda item: item.high[2])
     items.sort(key=lambda one: (-round(tall(one[0]), 1), -(one[0].high[0] - one[0].low[0])))
@@ -287,7 +292,7 @@ def _on_the_base(whole, system, fit, some, between, base, shape, down):
     elif rail:
         _rails(whole, placed, wide, shape)
     else:
-        _panel(whole, fit, steps, placed, low, high, shape)
+        _panel(whole, steps, mark, "hole" if kind == "wall" or fit["comes"] == "gives" else "base", low, high, down)
     return low[1] - (40.0 if rail else 0.0)
 
 
@@ -374,28 +379,40 @@ def _rails(whole, placed, wide, shape):
         whole.pieces.append(Piece([("base", trimesh.Trimesh(out, faces, process=False))], _at(middle, y), None, "base"))
 
 
-def _panel(whole, fit, steps, placed, low, high, shape):
-    """The bought thing on the wall or under everything: a sheet a little larger than what is on it, with its holes where they repeat."""
+def _mark(kind, fit, steps, shape):
+    """One place of a bought base from the front: the hole that a part goes into, or what stands there. On a wall something else hangs in it
+    first, like a bracket in its panel, so there it is a slot as high as that."""
+    import trimesh
+
+    if not shape or not steps.x:
+        return None
+    if fit["comes"] == "gives":
+        return _outline(shape["takes"])
+    if kind != "wall":
+        return trimesh.Trimesh(*shape["gives"], process=False)
+    up = np.asarray(shape["gives"][0], dtype=float)[:, 1]
+    return _box((-SLOT * steps.x, up.min(), -0.05), (SLOT * steps.x, up.max(), 0.05))
+
+
+def _panel(whole, steps, mark, role, low, high, down):
+    """The bought thing on the wall or under everything: a sheet a little larger than what is on it, with its places where they repeat."""
+    import trimesh
+
     edge = max(steps.x, 20.0) * 0.75
     x0, x1, y0, y1 = low[0] - edge, high[0] + edge, low[1] - edge, high[1] + edge
     whole.pieces.append(Piece([("base", _box((x0, y0, -3.0), (x1, y1, -0.05)))], np.eye(4), None, "base"))
-    if not shape or fit["comes"] != "gives" or not steps.x:
+    if mark is None:
         return
-    if (mark := _outline(shape["takes"])) is None:
-        return
-    import trimesh
-
-    wide, tall = mark.bounds[:, :2]
-    marks, ys = [], {round(y, 3) for _, _, y in placed}
-    if steps.y:
-        ys = [k * steps.y for k in range(math.ceil((y0 - wide[1]) / steps.y), math.floor((y1 - tall[1]) / steps.y) + 1)]
-    for y in ys:
-        for k in range(math.ceil((x0 - wide[0]) / steps.x) - 1, math.floor((x1 - tall[0]) / steps.x) + 2):
+    wide, tall = mark.bounds[:, :2].T
+    marks = []
+    for row in range(math.ceil((y0 - down - tall[0]) / steps.y), math.floor((y1 - down - tall[1]) / steps.y) + 1):
+        y = row * steps.y
+        for k in range(math.ceil((x0 - wide[1]) / steps.x) - 1, math.floor((x1 - wide[0]) / steps.x) + 2):
             x = k * steps.x + steps.left(y)
-            if x + wide[0] > x0 and x + tall[0] < x1:
-                marks.append(mark.copy().apply_translation((x, y, 0)))
+            if x + wide[0] > x0 and x + wide[1] < x1:
+                marks.append(mark.copy().apply_translation((x, y + down, 0)))
     if marks:
-        whole.pieces.append(Piece([("hole", trimesh.util.concatenate(marks))], np.eye(4), None, "hole"))
+        whole.pieces.append(Piece([(role, trimesh.util.concatenate(marks))], np.eye(4), None, role))
 
 
 def _outline(hole):

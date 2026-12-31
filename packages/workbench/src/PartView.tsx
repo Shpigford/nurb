@@ -63,6 +63,7 @@ import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
+import HoldsWhere, { type AnswerSize } from "./HoldsWhere"
 import LookedUp from "./LookedUp"
 import PickJoint from "./PickJoint"
 import FirstSet from "./FirstSet"
@@ -131,6 +132,8 @@ import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
 import SystemOverview from "./SystemOverview"
+import Refit from "./Refit"
+import { PRINTS, plateOnly, useRefit } from "./usePrints"
 import NameField from "./NameField"
 import { fileStem } from "./projectFiles"
 import ProjectStrip, { type FolderView, type StripActions } from "./ProjectStrip"
@@ -380,6 +383,7 @@ export default function PartView({
   onSuggestExportSettings,
   onPointAt,
   onSay,
+  onAnswerSize,
   pickedFeature,
   onPickFeature,
   onOpenInSlicer,
@@ -468,6 +472,8 @@ export default function PartView({
   onPointAt?: (text: string) => void
   /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
   onSay?: (text: string) => void
+  /** Takes the size typed on the stage to the agent, as the card in the chat does. */
+  onAnswerSize?: AnswerSize
   /** The sentence about the feature clicked on the part, which the chat holds for the next message.
    * The host clears it when that message goes, and the light on the part goes with it. */
   pickedFeature?: string | null
@@ -595,6 +601,19 @@ export default function PartView({
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
   }
+  // Which prints still go on after the fit changed. The line in the chat leads here from any part.
+  const { refit, say: sayPrints } = useRefit(project)
+  const misfits = refit?.parts.filter((one) => one.verdict === "again").length
+  const toPrints = useRef(() => {})
+  toPrints.current = () => {
+    showFolderView({ kind: "overview" })
+    void sayPrints({ closed: false }).catch(() => {})
+  }
+  useEffect(() => {
+    const go = () => toPrints.current()
+    window.addEventListener(PRINTS, go)
+    return () => window.removeEventListener(PRINTS, go)
+  }, [])
   // Anything a plate was laid out from changes with any active part's latest run or archive state.
   const buildKey = activeParts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
@@ -769,6 +788,7 @@ export default function PartView({
   const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
   // Only what is drawn, once nobody works on it any more.
   const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
+  const base = bare ? part?.base : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2284,13 +2304,24 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
-            {project.first_set ? (
+            {refit && !refit.closed ? (
+              <Refit
+                refit={refit}
+                parts={activeParts}
+                onSay={sayPrints}
+                onOpen={(name) => onSelectPart?.(name)}
+                onPrint={onSelectPart && (async (ids) => {
+                  await plateOnly(project.id, activeParts, project.plate, ids)
+                  showFolderView({ kind: "plate" })
+                })}
+              />
+            ) : project.first_set ? (
               <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
                 openPrint()
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
-              ? <SystemOverview key={project.id} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
+              ? <SystemOverview key={project.id} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
               : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
           </StageColumn>
         )
@@ -2449,6 +2480,8 @@ export default function PartView({
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
           <ThingsNeeded needed={needed} />
+        ) : base ? (
+          <HoldsWhere thing={base} onAnswer={onAnswerSize} wait={!!designer} />
         ) : lookedUp ? (
           <LookedUp found={lookedUp} />
         ) : glbUrl || drawing ? (

@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1413,7 +1413,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # What an electronics project takes, on the stage until there is a shape.
         # The ways the pieces of a new system could hold each other, until one is picked.
         **({"joints": ways} if (ways := pick_joint.of(conn, part)) else {}),
-        **({} if shown is not None else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
+        **({} if shown is not None else {"base": base} if (base := around.of(conn, part)) else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -4736,8 +4736,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.changed("part", part["id"], part["project_id"])
             if isinstance(sent.get("file"), str):
                 finished.handed(part["id"], part["project_id"], sent["file"][:512])
+                run = db.latest_ok_run(conn, part["id"])
+                refit.handed(conn, part["project_id"], sent["file"][:512], [(part["id"], run and json.loads(run["overrides"] or "{}"))])
             if isinstance(sent.get("printed"), bool):
-                wholes.say_printed(part["id"], part["project_id"], sent["printed"])
+                try:
+                    wholes.say_printed(conn, part["id"], part["project_id"], sent["printed"])
+                except ValueError as exc:
+                    raise _Refused(409, str(exc)) from None
             if sent.get("asked") is True:
                 finished.ask_no_more(part["id"])
             if sent.get("never") is True:
@@ -5955,6 +5960,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
         await query(lambda conn: fit_versions.handed_out(conn, project_id, [row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"]))
+        if systems.OPEN:
+            printed = await anyio.to_thread.run_sync(refit.on_plate, body, plan.groups[machine_id])
+            await query(lambda conn: refit.handed_by_name(conn, project_id, filename, printed))
         return body, filename, note
 
     async def part_source(request):
@@ -6166,6 +6174,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def base_picture(request):
+        """The thing a system is built around, as its sizes are now."""
+        drawn, dark = await query(lambda conn: around.picture(conn, request.path_params["project_id"])), request.query_params.get("theme") == "dark"
+        if drawn is None:
+            raise _Refused(404, "that drawing is gone")
+        return Response(await anyio.to_thread.run_sync(lambda: around._png(*drawn, dark)), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
@@ -6241,8 +6256,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     def print_done(status):
         with contextlib.suppress(OSError):
-            for found in finished.print_done((status["job"], status["file_name"])):
+            names = status["job"], status["file_name"]
+            if found := finished.print_done(names):
                 db.changed("part", *found)
+            if systems.OPEN:
+                with contextlib.closing(db.connect()) as own:
+                    refit.ended(own, names)
 
     readers = printer_status.Readers(deliver)
 
@@ -6408,6 +6427,28 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await query(work))
 
+    async def project_refit(request):
+        """Which prints of a system still go on after its fit changed. A POST says that the person has some, or has seen it."""
+        project_id = request.path_params["project_id"]
+        sent = await body_of(request) if request.method == "POST" else {}
+
+        def work(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            message = word(sent, "id", "id must say which change") or None
+            printed = sent.get("printed", [])
+            if not isinstance(printed, list) or not {row["id"] for row in db.parts_of(conn, project_id)} >= {one for one in printed if isinstance(one, str)} or not all(isinstance(one, str) for one in printed):
+                raise _Refused(400, "printed is a list of parts of this project")
+            try:
+                refit.has_printed(conn, project_id, printed, message)
+            except ValueError as exc:
+                raise _Refused(409, str(exc)) from None
+            if isinstance(sent.get("closed"), bool) and message:
+                refit.close(conn, project_id, message, sent["closed"])
+            return {"refit": refit.of(conn, project_id)}
+
+        return await acted(work)
+
     async def project_follow_undo(request):
         """Take back a changed measurement or shared file, for all parts that followed it."""
 
@@ -6503,6 +6544,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects", endpoint=projects),
         Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
+        Route("/api/projects/{project_id}/base.png", endpoint=answering(base_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
         Route("/api/first-set/{project_id}.png", endpoint=answering(first_set_picture)),
         Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
@@ -6559,6 +6601,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/refit", endpoint=answering(project_refit), methods=["GET", "POST"]),
         Route("/api/projects/{project_id}/followed/{message_id}/undo", endpoint=answering(project_follow_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),

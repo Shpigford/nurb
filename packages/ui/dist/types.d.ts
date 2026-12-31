@@ -364,7 +364,14 @@ export type MessagePayload = {
     seconds: number;
     problems: string[];
     undone: boolean;
-    undo: boolean;
+    undo: boolean; /** Several numbers that changed as one. */
+    changes?: {
+        name: string;
+        from: number;
+        to: number;
+        unit: string;
+    }[]; /** There may be prints to make again. */
+    prints?: boolean;
     tool?: string;
 } | {
     type: "ask";

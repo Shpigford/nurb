@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { identifier, INSTALLED, scratch, withIdentity } from "./tauri.mjs";
 
@@ -25,8 +26,8 @@ test("a release and every other command stay as they are", () => {
 });
 
 test("tauri dev never sees the person's settings or library, unless they say so", () => {
-  const data = "/work/moab/.context/tmp/dev/desktop";
-  assert.deepEqual(scratch(["dev"], "/work/moab", { CONDUCTOR_PORT: "1" }), { NURB_DESKTOP_DATA: data, NURB_HOME: `${data}/home`, XDG_CONFIG_HOME: `${data}/config` });
+  const data = resolve("/work/moab/.context/tmp/dev/desktop"); // with a drive on Windows
+  assert.deepEqual(scratch(["dev"], "/work/moab", { CONDUCTOR_PORT: "1" }), { NURB_DESKTOP_DATA: data, NURB_HOME: join(data, "home"), XDG_CONFIG_HOME: join(data, "config") });
   for (const args of [["dev", "--own-settings"], ["build", "--debug"], ["dev", "--release"]]) assert.deepEqual(scratch(args, "/work/moab", {}), {});
 });
 

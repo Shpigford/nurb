@@ -8,14 +8,20 @@ import pytest
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
-from nurb import arrange, builder, db, engine_run, finished, goes_on, in_use, mcp_server, share, systems, wholes
+from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, share, systems, wholes
 from nurb import folder as importing
 
 
 @pytest.fixture(autouse=True)
 def opened(monkeypatch):
     monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")  # for the build worker
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    # A build worker of its own: a spare one from another test was started while it was closed.
+    monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    yield
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one.end()
 
 
 def system_of(kind):
@@ -104,6 +110,31 @@ def test_each_holder_has_its_brackets_behind_it():
     assert [piece.part for piece in alone.pieces if piece.role == "part"] == ["bracket"]
 
 
+def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():
+    """Notch says how far apart its slots are, and nothing about up and down."""
+    system, shapes = system_of("notch")
+    whole = arrange.arrange(system, [part("notch", name) for name in ("hook_scissors", "shelf_basic", "holder_pliers")], shapes)
+    [slots] = [piece.meshes[0][1] for piece in whole.pieces if piece.role == "hole"]
+    middles = np.array([one.bounds.mean(0)[:2] for one in slots.split()])
+    assert len({y for y in middles[:, 1].round(1)}) > 1
+    hung = [(piece.at @ np.append(np.array(row["places"][0]).reshape(3, 4)[:, 3], 1.0))[:2] for piece in whole.pieces if piece.role == "part" for row in [part("notch", piece.part)["fits"][0]]]
+    assert all(np.abs(middles - at).max(1).min() < 0.1 for at in hung)
+
+
+def test_a_bought_plate_in_a_drawer_shows_its_studs():
+    system, shapes = system_of("drawer")
+    system = {**system, "base": {"name": "Bought plate", "how": "bought"}}  # a copy, because what is read once is kept
+    whole = arrange.arrange(system, [part("drawer", "bin", f"bin{k}") for k in range(4)], shapes)
+    sheet, studs = [piece.meshes[0][1] for piece in whole.pieces if piece.role == "base"]
+    assert len(studs.split()) > 20 and studs.bounds[1][2] > sheet.bounds[1][2]
+
+
+def test_a_test_print_is_in_no_whole_and_no_count(conn):  # noqa: F811
+    project, _ = importing.import_folder(conn, EXAMPLES / "notch")
+    names = {part["name"] for part in wholes._parts(conn, project)[1]}
+    assert len(names) == 12 and "fit_test" not in names and "hook_scissors" in names
+
+
 def test_a_part_without_a_fit_is_left_out_and_named():
     system, _ = system_of("cobble")
     loose = {**part("cobble", "tray", "loose"), "fits": []}
@@ -141,6 +172,17 @@ def test_the_page_gets_the_whole_and_what_is_printed(conn, client, cobble):  # n
     assert {id for id, one in saved.items() if one["on"]} == set(on) and not saved[ids["fit_test"]]["on"]
 
 
+def test_a_print_nurb_saw_finish_counts_and_a_file_alone_does_not(conn, cobble):  # noqa: F811
+    project, ids = cobble
+    printed = lambda: {id for id, one in wholes.told(conn, project)["parts"].items() if one["printed"]}  # noqa: E731
+    refit.handed(conn, project, "desk.3mf", [(ids["tray"], {}), (ids["pen_cup"], {})])
+    assert printed() == set()
+    refit.ended(conn, ["desk.gcode.3mf"])
+    assert printed() == {ids["tray"], ids["pen_cup"]}
+    wholes.say_printed(conn, ids["tray"], project, False)
+    assert printed() == {ids["pen_cup"]}
+
+
 def test_the_agent_marks_only_parts_of_the_system(conn, cobble, monkeypatch):  # noqa: F811
     project, _ = cobble
     ask = lambda **more: mcp_server.dispatch(conn, "mark_printed", {"project_id": project, **more}, "http://127.0.0.1:1")  # noqa: E731
@@ -155,7 +197,7 @@ def test_the_agent_marks_only_parts_of_the_system(conn, cobble, monkeypatch):  #
 def test_what_goes_public_says_nothing_about_prints(conn, cobble):  # noqa: F811
     project, ids = cobble
     before, size = wholes.public(conn, project)
-    finished.said_printed(ids["tray"], True)
+    wholes.say_printed(conn, ids["tray"], project, True)
     after, _ = wholes.public(conn, project)
     assert before == after and len(size) == 3 and min(size) > 20
     names = in_use._open(before).geometry
@@ -174,10 +216,10 @@ def test_while_systems_are_closed_nothing_is_there(conn, client, cobble, monkeyp
     assert client.get(f"/api/projects/{project}/whole.png").status_code == 404 and wholes.public(conn, project) == (None, None)
 
 
-@pytest.mark.parametrize("kind, name, sees", [("rail", "clip", "base"), ("panel", "bracket", "hole")])
+@pytest.mark.parametrize("kind, name, sees", [(HERE / "rail", "clip", "base"), (HERE / "panel", "bracket", "hole"), (EXAMPLES / "notch", "hook_scissors", "hole")])
 def test_the_bought_thing_under_it_is_drawn_by_the_build_worker(conn, kind, name, sees):  # noqa: F811
     """Only the project's own code knows what a rail or a slot looks like, and that runs in the worker alone."""
-    project, _ = importing.import_folder(conn, HERE / kind)
+    project, _ = importing.import_folder(conn, kind)
     db.approve_project(conn, project)
     [row] = [row for row in db.parts_of(conn, project) if row["name"] == name]
     assert engine_run.run_build(conn, row["id"])[1]["error"] is None

@@ -69,9 +69,10 @@ def _module(root, file):
         return held
     from . import builder
 
-    if held is not None:
+    here = root.resolve()
+    if held is not None or any(builder.of_a_project(one) and here not in pathlib.Path(one.__file__).resolve().parents for name, one in list(sys.modules.items()) if not name.startswith("_nurb_part_")):
         builder.forget()  # another project's, or this one's from an earlier copy, with all that it imported itself
-    builder._roots.add(root.resolve())  # so the next design doesn't get this one's shared file
+    builder._roots.add(here)  # so the next design doesn't get this one's shared file
     sys.path.insert(0, str(root))
     try:
         return importlib.import_module(file)
@@ -115,7 +116,7 @@ def _drawn(fit, root):
     gives, takes = shapes["gives"][0], shapes["takes"][0]
     return {
         "gives": _plain(gives), "takes": _plain(takes), "around": _plain(shapes["around"][0] - takes) if "around" in shapes else None,
-        "mark": _mark(fit, *(shape for _, shape in shapes.values())),
+        **dict(zip(("mark", "form"), _mark(fit, *(shape for _, shape in shapes.values())))),
     }
 
 
@@ -126,7 +127,8 @@ def _bounds(solid):
 
 def _mark(fit, *shapes):
     """What this version of a fit is: another mark, and it wouldn't go together with what was made before. Only from numbers the
-    kernel works out exactly, because triangles can change with an update of it."""
+    kernel works out exactly, because triangles can change with an update of it. With it comes the same without the steps, which
+    says whether anything but the spacing is another."""
     # A hair off the middle, so a number that ends in a five comes out the same on every computer.
     near = lambda n: round(float(n) + 1.3e-4, 3) + 0.0  # noqa: E731
     said = [
@@ -137,7 +139,7 @@ def _mark(fit, *shapes):
         box = shape.bounding_box()
         low, high = np.array(tuple(box.min)), np.array(tuple(box.max))
         said.append([near(n) for n in (*low, *high, _area(shape), *_eighths(shape, low, high))])
-    return hashlib.sha256(json.dumps(said).encode()).hexdigest()
+    return tuple(hashlib.sha256(json.dumps(one).encode()).hexdigest() for one in (said, said[1:]))
 
 
 def _area(shape):
@@ -303,7 +305,7 @@ def _row(one):
     flat = one.flat()
     apart = min((float(np.linalg.norm(b - a)) for n, a in enumerate(flat) for b in flat[n + 1 :]), default=None)
     return {
-        "fit": one.fit["name"], "says": one.fit["says"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
+        "fit": one.fit["name"], "says": one.fit["says"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "form": one.pair["form"], "count": len(one.places), **({"overhangs": True} if one.overhangs else {}),
         "places": [[round(float(v), 3) for v in place.ravel()] for place in one.places], **({"apart": round(apart, 3)} if apart else {}),
     }
 

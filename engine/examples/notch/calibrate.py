@@ -36,7 +36,7 @@ GAP = 6.0
 ROW_PITCH = 40.0  # coupons are 30mm tall, and height is what separates rows
 
 HERE = pathlib.Path(__file__).parent
-COUPON = HERE / "parts" / "fit_coupon.py"
+COUPON = HERE / "parts" / "fit_test.py"
 
 
 def rows(items):
