@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type SyntheticEvent } from "react"
 import { canMakeVideo, makeVideo } from "@nurb/ui"
 import { fetchPublishVideo, fetchSteps, keepPublishVideo } from "./api"
 import { filmFor, type Film } from "./savedVideo"
@@ -27,6 +27,14 @@ class Slow extends Error {
   constructor(readonly seconds: number) {
     super("slow")
   }
+}
+
+/** The web view of Linux now and then can't read a video out of the page's memory, and can the next time. */
+export function readAgain({ currentTarget: video }: SyntheticEvent<HTMLVideoElement>): void {
+  const tries = Number(video.dataset.tries ?? 0)
+  if (tries >= 5) return
+  video.dataset.tries = String(tries + 1)
+  video.load()
 }
 
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop) => {

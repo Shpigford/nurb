@@ -7,7 +7,7 @@ import {
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import type { Doing } from "./progress"
-import { usePageVideo, type PageVideo } from "./pageVideo"
+import { readAgain, usePageVideo, type PageVideo } from "./pageVideo"
 import PublishedPage from "./PublishedPage"
 import { askPlainer, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
@@ -466,7 +466,7 @@ function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (
       <div className="flex items-center gap-3">
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[4px] bg-raised text-ink">
           {/* The finished thing, which it begins with. */}
-          {!out && state === "ready" ? <video src={dark ? video.dark : video.light} muted playsInline preload="auto" className="size-full" /> : <Icon name={!out && state === "making" ? "loader" : "box"} className={clsx(!out && state === "making" ? "motion-safe:animate-spin" : "text-muted")} />}
+          {!out && state === "ready" ? <video src={dark ? video.dark : video.light} muted playsInline preload="auto" onError={readAgain} className="size-full" /> : <Icon name={!out && state === "making" ? "loader" : "box"} className={clsx(!out && state === "making" ? "motion-safe:animate-spin" : "text-muted")} />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-5">
           <p role="status" className="text-pretty text-ink-soft tabular-nums">{note}</p>

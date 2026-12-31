@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
-import type { Publishable } from "./api"
-import { lacksVideo, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
+import type { Publishable, PublishFile } from "./api"
+import { filesSaid, lacksVideo, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
 const ready = { exposed: [], sources: [], asks: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
@@ -71,4 +71,11 @@ test("an app the site takes nothing new from can only look and take down", () =>
 test("a page can get its video later, when the thing goes together out of pieces", () => {
   const page = (...kinds: string[]) => ({ list: { files: kinds.map((kind) => ({ kind })) } }) as unknown as SiteProject
   expect([page("design", "stl"), page("design", "steps"), page("design", "steps", "film")].map(lacksVideo)).toEqual([false, true, false])
+})
+
+test("the line under the download counts the print files, and nothing that only the page itself needs", () => {
+  const files = (...kinds: string[]) => kinds.map((kind) => ({ kind })) as PublishFile[]
+  expect(filesSaid(files("design", "view", "picture", "3mf", "steps", "shopping", "stl", "plan", "step"))).toBe("Four files in one ZIP. Free, and no account.")
+  expect(filesSaid(files("design", "3mf"))).toBe("One file. Free, and no account.")
+  expect(filesSaid([])).toBe("Free, and no account.")
 })

@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { usePageVideo } from "./pageVideo"
+import { readAgain, usePageVideo } from "./pageVideo"
 
 const made: { title: string; dark: boolean }[] = []
 const kept: string[] = []
@@ -48,4 +48,11 @@ test("it stops when it would take minutes, and goes on when somebody wants that"
   expect(kept).toEqual([])
   act(() => result.current.state === "slow" && result.current.anyway())
   await waitFor(() => expect(kept).toHaveLength(2), { timeout: 3000 })
+})
+
+test("a video that could not be read is read again, and not forever", () => {
+  const video = document.createElement("video")
+  const load = vi.spyOn(video, "load").mockImplementation(() => {})
+  for (let n = 0; n < 9; n++) readAgain({ currentTarget: video } as unknown as Parameters<typeof readAgain>[0])
+  expect(load).toHaveBeenCalledTimes(5)
 })

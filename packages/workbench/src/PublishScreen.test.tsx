@@ -6,7 +6,7 @@ import type { PageVideo } from "./pageVideo"
 import type { Publication } from "./publishing"
 
 let video: PageVideo = { state: "none" }
-vi.mock("./pageVideo", () => ({ usePageVideo: ({ on, run }: { on: boolean; run: string | null }) => (on && run ? video : { state: "none" }) }))
+vi.mock("./pageVideo", () => ({ readAgain: () => {}, usePageVideo: ({ on, run }: { on: boolean; run: string | null }) => (on && run ? video : { state: "none" }) }))
 let plan: object = { pictures: {} }
 let packed: Record<string, unknown> = {}
 const asked: string[] = []
