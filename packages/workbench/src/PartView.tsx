@@ -569,6 +569,7 @@ export default function PartView({
   }
   // Which prints still go on after the fit changed. The line in the chat leads here from any part.
   const { refit, say: sayPrints } = useRefit(project)
+  const misfits = refit?.parts.filter((one) => one.verdict === "again").length
   const toPrints = useRef(() => {})
   toPrints.current = () => {
     showFolderView({ kind: "overview" })
@@ -2263,7 +2264,7 @@ export default function PartView({
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
-              ? <SystemOverview key={project.id} project={project.name} system={project.system} unit={project.unit} {...home} />
+              ? <SystemOverview key={project.id} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} {...home} />
               : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
           </StageColumn>
         )
