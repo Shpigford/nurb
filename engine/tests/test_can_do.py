@@ -29,7 +29,8 @@ def test_every_guide_has_a_place_on_the_list():
 
 
 def test_every_topic_on_the_list_is_a_real_guide():
-    topics = set(guide.topics())
+    # Also those of systems while they are closed: the list and the switch come out in one release.
+    topics = set(guide.topics()) | {"systems", "own-system", "ways-to-hold", "from-parts", *guide.FOR_SYSTEMS}
     for item in LIST["items"]:
         assert item.get("topic") in topics | {None}, item["name"]
 
