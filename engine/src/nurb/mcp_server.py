@@ -3275,7 +3275,8 @@ def write_part_source(conn, args, base_url, deadline=None):
     row = _part(conn, project["id"], name)
     if row is not None and row["archived"]:
         raise Refused(f"{name} is archived; pick another name or ask the person to unarchive it first")
-    if row is not None and row["source"] is None and db.DRAFT_NAMES.match(name):
+    # Also once the placeholder is gone, as it is when a system gets its name.
+    if db.DRAFT_NAMES.match(name) and (row is None or row["source"] is None):
         raise Refused(f"{name} is a placeholder; write the part under a name that says what it is")
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):

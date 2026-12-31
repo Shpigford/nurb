@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from . import around, db, fit_rooms, pick_joint, systems
+from . import around, arrange, db, fit_rooms, pick_joint, systems
 
 BASE, PART = pick_joint.TONES[0], pick_joint.TONES[1]
 WIDE, TALL = 900, 460
@@ -138,8 +138,11 @@ def _drawn(mark, dark, pieces, turn, wide, tall):
     from . import raster
 
     meshes = []
-    for n, (glb, at, tone) in enumerate(pieces):
+    for n, (glb, at, tone, *said) in enumerate(pieces):
         mesh = raster._split(glb)[0].copy()
+        if said:
+            rows, fits = json.loads(said[0])
+            mesh = trimesh.util.concatenate([one for _, one in arrange.together({"meshes": [("", mesh)], "fits": rows}, fits)["meshes"]])
         mesh.apply_transform(np.array(at).reshape(4, 4))
         points = np.asarray(mesh.vertices) @ np.array(turn).reshape(3, 3).T
         meshes.append((f"color-{tone[1:]}-{n}", trimesh.Trimesh(points, np.asarray(mesh.faces), process=False)))
@@ -170,7 +173,9 @@ def shot(conn, project_id, only=None):
     if not only and base is None and (thing := around.beside(conn, project_id, system, parts[set_[0][0]])):
         glb, at, turn = thing
         return ((glb, tuple(np.eye(4).ravel()), BASE), (glbs[set_[0][0]], tuple(at.ravel()), PART)), tuple(turn.ravel())
-    return tuple((glbs[name], tuple(at.ravel()), BASE if name in gray or (base is None and n == 0 and not only) else PART) for n, (name, at) in enumerate(set_)), tuple(turn.ravel())
+    # A pin that prints beside its holder is in its hole here.
+    said = {name: (json.dumps([parts[name].get("fits") or [], {key: {"steps": fit["steps"], "follows": fit["follows"]} for key, fit in system["fits"].items()}]),) if not only else () for name in glbs}
+    return tuple((glbs[name], tuple(at.ravel()), BASE if name in gray or (base is None and n == 0 and not only) else PART, *said[name]) for n, (name, at) in enumerate(set_)), tuple(turn.ravel())
 
 
 def picture(found, mark, dark, small=False):

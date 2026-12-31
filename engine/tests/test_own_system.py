@@ -207,6 +207,8 @@ def test_only_one_that_goes_together_can_be_picked_and_then_it_is_kept(conn, qui
     asked = db.asked(conn, project)
     assert asked["part"] is None and asked["scoped"]  # what they said is in the system's own chat
     assert first_set.of(conn, project, True)["picked"]
+    # The placeholder went with it, and its name is still no name for a part.
+    assert "is a placeholder" in call(conn, "write_part_source", project, part_name="new_part_910674", source="x")[1]
 
 
 def test_with_the_switch_off_nothing_of_it_is_there(conn, monkeypatch):

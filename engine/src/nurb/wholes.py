@@ -234,7 +234,8 @@ def put_on_plate(conn, project_id):
     saved = db.plate_of(conn, project_id)["parts"]
     # Saved sizes that were on it are no part of the rest.
     chosen |= {key: {"on": False} for key in saved if "/" in key and key.partition("/")[0] in chosen}
-    plate.change(conn, project_id, chosen)
+    # Split at once when it needs more than one: nobody who wants all of it has another choice.
+    plate.change(conn, project_id, chosen, split=True)
     return {id: many for id, many in wanted.items() if id in chosen}
 
 

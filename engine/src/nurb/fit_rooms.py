@@ -375,10 +375,25 @@ def _starts(conn, project_id):
     return {name: fit["room"]["start"] for name, fit in system["fits"].items() if fit["room"]} if system else {}
 
 
+def _first_printer(conn, project_id):
+    """Somebody can print the test before they set up a printer in nurb. The answer is for that printer as soon as nurb knows it."""
+    rows = conn.execute("SELECT * FROM rooms WHERE project_id = ? AND printer = ''", (project_id,)).fetchall()
+    printer = _machine(conn, project_id)[0] if rows else ""
+    if not printer or conn.execute("SELECT 1 FROM rooms WHERE project_id = ? AND printer = ?", (project_id, printer)).fetchone():
+        return
+    with db.transaction(conn):
+        for row in map(dict, rows):
+            conn.execute("DELETE FROM rooms WHERE id = ?", (row["id"],))
+            row |= {"id": _id(project_id, row["fit"], (printer, row["material"], row["nozzle"])), "printer": printer}
+            conn.execute(f"INSERT INTO rooms ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+    db.changed("project", project_id, project_id)
+
+
 def refresh(conn, project_id, always=False):
     """Build again what has the room of another printer or filament, or an older answer. Quick for a project without any."""
     from . import engine_run
 
+    _first_printer(conn, project_id)
     if always or conn.execute("SELECT 1 FROM rooms WHERE project_id = ? LIMIT 1", (project_id,)).fetchone():
         engine_run.want_rebuild(out_of_date(conn, project_id), project_id)
 
@@ -407,7 +422,8 @@ def _asked(conn, part, stats):
         "SELECT id, metadata FROM print_exports WHERE part_id = ? AND json_extract(metadata, '$.room_steps') IS NOT NULL ORDER BY rowid DESC LIMIT 1", (part["id"],)
     ).fetchone()
     said = json.loads(row["metadata"]) if row else {}
-    if row and (said["machine"][0] or "", said["machine"][1], str(said["machine"][2])) != machine:
+    # A file from before there was a printer in nurb went to the one that is there now.
+    if row and (said["machine"][0] or machine[0], said["machine"][1], str(said["machine"][2])) != machine:
         said = {}
     wrong = {one["fit"] for one in conn.execute("SELECT fit FROM rooms WHERE export_id = ? AND outcome != 'fits'", (row["id"],))} if said else ()
     held = {one["fit"]: one for one in said.get("room_steps") or () if one["fit"] not in wrong}

@@ -6,6 +6,7 @@ import shutil
 
 import numpy as np
 import pytest
+import trimesh
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
@@ -48,6 +49,22 @@ def apart(whole):
     for n, (one, a) in enumerate(held):
         for other, b in held[n + 1 :]:
             assert (a[0] >= b[1]).any() or (b[0] >= a[1]).any(), (one, other)
+
+
+def test_a_pin_that_prints_beside_its_holder_stands_in_its_hole():
+    def cube(low, high):
+        return trimesh.creation.box(bounds=[low, high])
+
+    fits = {"lock": {"steps": [None, None], "follows": None}, "hook": {"steps": [{"way": (1, 0), "long": 20}, None], "follows": None}}
+    row = lambda side, *at: {"fit": "lock", "side": side, "places": [[1, 0, 0, at[0], 0, 1, 0, at[1], 0, 0, 1, at[2]]]}  # noqa: E731
+    holder = cube((0, 0, 0), (40, 30, 10))
+    said = {"name": "holder", "meshes": [("color-a", holder), ("color-b", cube((58, 8, 0), (62, 12, 6)))], "fits": [row("gives", 60, 10, 6), row("takes", 10, 10, 10)]}
+    (_, still), (_, pin) = arrange.together(said, fits)["meshes"]
+    assert np.allclose(still.bounds, holder.bounds) and np.allclose(pin.bounds, [(8, 8, 4), (12, 12, 10)])
+    # One body that holds and is held, like a tile, stays as it is, and so does a pin of a fit that repeats.
+    tile = said | {"meshes": said["meshes"][:1], "fits": [row("gives", 40, 15, 5), row("takes", 0, 15, 5)]}
+    assert arrange.together(tile, fits)["meshes"] == tile["meshes"]
+    assert arrange.together(said, {"lock": fits["hook"]}) is said
 
 
 KINDS = {
