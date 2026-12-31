@@ -36,7 +36,7 @@ export class Studio {
   /** Takes the place of the room for what is lit in a simple way. */
   private even = new AmbientLight(0xffffff, 0)
 
-  constructor(private scene: Scene) {
+  constructor(private scene: Scene, private dark = isDark) {
     this.lamp.castShadow = true
     this.lamp.shadow.mapSize.set(1024, 1024)
     this.lamp.shadow.radius = 5
@@ -94,8 +94,8 @@ export class Studio {
 
   /** The bed is almost black in the dark theme, so a shadow has to be stronger there to be seen at all. */
   tint(): void {
-    this.ground.material.color.setHex(isDark() ? 0x000000 : 0x1f3a5c)
-    this.ground.material.opacity = isDark() ? 0.6 : 0.24
+    this.ground.material.color.setHex(this.dark() ? 0x000000 : 0x1f3a5c)
+    this.ground.material.opacity = this.dark() ? 0.6 : 0.24
   }
 
   dispose(): void {

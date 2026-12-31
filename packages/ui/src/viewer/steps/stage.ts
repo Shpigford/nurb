@@ -182,7 +182,7 @@ export class StepStage {
     canvas.addEventListener("webglcontextlost", this.onLost)
     host.appendChild(canvas)
     ;(host as HTMLElement & { __nurbSteps?: StepStage }).__nurbSteps = this
-    this.studio = new Studio(this.scene)
+    this.studio = new Studio(this.scene, thing.dark)
     this.studio.furnish(this.renderer, !grade.plain)
     this.studio.simple(this.renderer, grade)
     this.lens.up.set(0, 0, 1)

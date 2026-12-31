@@ -120,10 +120,10 @@ export function usePublishing(): {
           says={design.title}
           actions={{
             open: () => setHere(design.partId),
-            openWithout: async (photo) => {
+            openWithout: async (what) => {
               await callOff();
               const { words } = await fetchPublishWords(design.partId);
-              await keepPublishWords(design.partId, { ...words, photos: words.photos?.filter((_, n) => n !== photo) });
+              await keepPublishWords(design.partId, what === "video" ? { ...words, video: false } : { ...words, photos: words.photos?.filter((_, n) => n !== what) });
               setFailed(null);
               setHere(design.partId);
             },

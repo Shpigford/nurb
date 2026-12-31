@@ -4678,6 +4678,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(404, "nurb has no picture of this file")
         return JSONResponse({"pages": found[0], "picture": f"data:image/png;base64,{base64.b64encode(found[1]).decode()}"}, headers={"Cache-Control": "no-store"})
 
+    async def publishing_film(request):
+        """A video of it going together. The page makes it, and asks for it again when the screen opens another time."""
+        path = f"{request.path_params['film']}.mp4"
+        if request.method == "PUT":
+            data = await request.body()
+            await on_publish_desk(lambda: publish_desk.add_film(*at_desk(request), path, request.query_params.get("title", ""), data), store=False)
+            return JSONResponse({}, status_code=201)
+        data = await on_publish_desk(lambda: publish_desk.film(*at_desk(request), path), store=False)
+        if data is None:
+            raise _Refused(404, "no such video")
+        return Response(data, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
     async def publishing_words(request):
         """Keeps what somebody typed, and says what in it they may not want to show."""
         sent = await body_of(request)
@@ -4701,7 +4713,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The fingerprint of the list as it is now, which the last question in nurb's modal is about."""
         sent = await body_of(request)
         keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
-        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps))})
+        without = sent.get("without") if sent.get("without") in ("late", "failed", "slow") else None
+        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps, without))})
 
     async def share_review(request):
         sent = await body_of(request)
@@ -6452,6 +6465,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/publishing/{run_id}/plan", endpoint=answering(publishing_plan)),
         Route("/api/parts/{part_id}/publishing/{run_id}/pictures/{path:path}", endpoint=answering(publishing_picture)),
         Route("/api/parts/{part_id}/publishing/{run_id}/look", endpoint=answering(publishing_look)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/{film:str}.mp4", endpoint=answering(publishing_film), methods=["GET", "PUT"]),
         Route("/api/parts/{part_id}/publishing/{run_id}/pack", endpoint=answering(publishing_pack), methods=["POST"]),
         Route("/api/parts/{part_id}/share/review", endpoint=answering(share_review), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),

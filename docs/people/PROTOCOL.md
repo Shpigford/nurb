@@ -140,7 +140,7 @@ What lies between two moments isn't seen, so somebody could hide a flash there. 
 
 The site hands a video out as it came, or makes it anew, as it does with photos. It isn't one of the files to download, and not in the ZIP of those. It may stand in `og:video`: Messages on a Mac or an iPhone plays an MP4 there by itself when everything in the preview is under 10 MB together.
 
-**Nobody has to have it.** When a video can't be made or stays too large, the app publishes without one and says so. When the site refuses it with `film`, the app offers to send the version without it.
+**Nobody has to have it.** When a video can't be made or stays too large, the app publishes without one and says so. When the site refuses it with `film`, the app offers to send the version without it. The project's name is in the video, so the app never sends one that was made with another name.
 
 ### Inside `design.json`
 

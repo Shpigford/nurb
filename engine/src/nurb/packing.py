@@ -185,7 +185,9 @@ class Gathered:
 class Packed:
     raw: bytes = field(repr=False)  # the list, to be sent exactly so
     files: dict = field(repr=False)  # {path: data}
-    seen: str | None = None  # the mark of the list with the board's files, when this is the one without them
+    seen: str | None = None  # the mark of the list the person saw, when this is the one without some of its kinds
+    dropped: tuple = ()  # those kinds
+    refused: bool = False  # the site looked at the video and said no
 
     @property
     def mark(self):
@@ -250,32 +252,32 @@ def sources_of(conn, part, shared):
     return list(out.values())
 
 
-def pack(gathered, said, *, photos=(), sources=None, app):
+def pack(gathered, said, *, photos=(), films=None, sources=None, app):
     """That, with what the person says: `title`, `license`, and maybe `about`, `news` and `built`. `photos` come from `photo`,
-    and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
+    `films` are the videos for a light and a dark page by their paths, and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
     its public version names. published.Refused says what is missing or not right."""
     add_plan(gathered)
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
     if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
+    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
     raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 
-def without_board(packed):
-    """The same without the files of its circuit board, for a site that doesn't know them yet. None when it has none."""
+def without(packed, *kinds, refused=False):
+    """The same without these kinds of files, for a site that doesn't know them yet, or that `refused` the video. None when it has none."""
     said = json.loads(packed.raw)
-    kept = [one for one in said["files"] if one["kind"] != "board"]
+    kept = [one for one in said["files"] if one["kind"] not in kinds]
     if len(kept) == len(said["files"]):
         return None
     raw = json.dumps({**said, "files": kept}, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     files = {one["path"]: packed.files[one["path"]] for one in kept}
     published.check(raw, files)
-    return Packed(raw, files, packed.mark)
+    return Packed(raw, files, packed.seen or packed.mark, (*packed.dropped, *kinds), refused)
 
 
 def _timeless(path, data):
@@ -372,9 +374,9 @@ def _gathered(design, whole, fixed, help_, glb, sources):
     gathered = Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
     before = len(entries)
     add_plan(gathered)
-    # The card for links and the photos come later, and there has to be room for them.
-    count = published.MOST - PHOTOS - sum(entry["kind"] not in ("mesh", "plan", "step") for entry, _ in entries) - 1
-    room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
+    # The card for links, the photos and both videos come later, and there has to be room for them.
+    count = published.MOST - PHOTOS - 2 - sum(entry["kind"] not in ("mesh", "plan", "step") for entry, _ in entries) - 1
+    room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - 2 * published.FILM - sum(len(data) for _, data in entries)
     taken, bare = {}, []
     for at, file in sorted(enumerate(made), key=lambda one: (WORTH.index(one[1].kind), one[0])):
         if fixed and file.kind in ("code", "wiring", "board"):

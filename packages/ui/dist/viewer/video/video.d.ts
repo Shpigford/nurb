@@ -11,6 +11,8 @@ export interface VideoWish {
     size?: VideoSize;
     /** For a project's page: much smaller, and never larger than this many bytes. */
     most?: number;
+    /** For a dark page. Without it, as this page is. */
+    dark?: boolean;
     signal?: AbortSignal;
     /** From 0 to 1. */
     progress?: (done: number) => void;
@@ -18,7 +20,7 @@ export interface VideoWish {
 /** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
 export declare function canMakeVideo(): Promise<boolean>;
 /** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
-export declare function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size, most, signal, progress }: VideoWish): Promise<{
+export declare function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size, most, dark, signal, progress }: VideoWish): Promise<{
     canvas: HTMLCanvasElement;
     seconds: number;
     draw: (t: number, ends?: boolean) => void;

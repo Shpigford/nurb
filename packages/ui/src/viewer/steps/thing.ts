@@ -26,6 +26,7 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { isDark } from "../../theme"
+import { turn } from "../turn"
 import { LIGHT, ORANGE, SLATE } from "../tints"
 import type { Grade } from "./grade"
 import { shapeOf, type Shape } from "./shape"
@@ -92,7 +93,7 @@ export interface Stood {
   low: number
 }
 
-const quietEdge = (color: Color) => color.clone().multiplyScalar(isDark() ? 0.45 : 0.62)
+const quietEdge = (color: Color, dark: boolean) => color.clone().multiplyScalar(dark ? 0.45 : 0.62)
 
 /** A piece that stands still: gray, slate or light gray like the finished thing, and what has a color of its own only calmer. */
 function calmOf(color: string | undefined): Color {
@@ -129,7 +130,7 @@ export class Thing {
   /** Its film would be too fast to follow with a visit to every screw. */
   short = false
 
-  constructor(readonly told: Told, private numbers: ArrayBuffer, order: string[], before: Thing | null = null) {
+  constructor(readonly told: Told, private numbers: ArrayBuffer, order: string[], before: Thing | null = null, /** As the page is, and a project's page has a video for each. */ readonly dark = isDark) {
     this.shapes = before && !before.gone ? before.shapes : { by: new Map(), users: 0 }
     this.shapes.users++
     for (const shape of told.shapes) if (shape.corners[0] + shape.corners[1] * 6 > numbers.byteLength) throw new Error("the shapes are cut short")
@@ -273,7 +274,7 @@ export class Thing {
     for (const i of objects) {
       if (this.made(i)) continue
       if (performance.now() - since > SLICE) {
-        await new Promise((done) => setTimeout(done))
+        await turn()
         if (this.gone || !still()) return false
         since = performance.now()
       }
@@ -422,7 +423,7 @@ export class Thing {
       const here = moving.get(i)
       if (here) return this.move(i, here[0], t, film, here[1] === phases[0] ? crossed : 0)
       let alpha = 0
-      let edge = quietEdge(piece.calm)
+      let edge = quietEdge(piece.calm, this.dark())
       const color = piece.calm.clone()
       if (before.has(i)) {
         alpha = !was || was.all.has(i) ? 1 : out(span(t, 0, FADE))
@@ -437,7 +438,7 @@ export class Thing {
       if (was?.own) {
         const calm = before.has(i) ? span(t, 0, FADE) : 0
         color.lerp(piece.color, 1 - calm)
-        edge = quietEdge(color)
+        edge = quietEdge(color, this.dark())
       }
       this.wear(i, { color, edge, alpha, veil: alpha < 0.996 })
     })
@@ -466,7 +467,7 @@ export class Thing {
       if (!piece.drawn) return
       const high = (piece.box.min.z / 2 + piece.box.max.z / 2 - this.box.min.z) / tall
       const color = piece.calm.clone().lerp(piece.color, real(high))
-      this.wear(i, { color, edge: quietEdge(color), alpha: end.has(i) ? 1 : 0, veil: false })
+      this.wear(i, { color, edge: quietEdge(color, this.dark()), alpha: end.has(i) ? 1 : 0, veil: false })
     })
     this.glue.count = 0
   }
@@ -480,7 +481,7 @@ export class Thing {
     const calm = there ? span(t, shown + APPEARS, end + 0.2) : film ? span(t, end, end + 0.2) : span(t, end + STAYS, end + STAYS + QUIET)
     const accent = this.real ? piece.color : new Color(ORANGE)
     // It stays outlined until the next step, for somebody who looks up late.
-    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: this.real ? quietEdge(accent) : quietEdge(accent).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5 && !this.real, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (isDark() ? 0.26 : 0.2) : 0 })
+    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: this.real ? quietEdge(accent, this.dark()) : quietEdge(accent, this.dark()).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5 && !this.real, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (this.dark() ? 0.26 : 0.2) : 0 })
     mesh.matrix.makeTranslation(piece.at)
     mesh.matrix.premultiply(new Matrix4().makeTranslation(way.about.clone().negate()))
     mesh.matrix.premultiply(new Matrix4().makeRotationFromQuaternion(turn))

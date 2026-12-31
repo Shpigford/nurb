@@ -2,14 +2,21 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import PublishButton, { type PublishActions } from "./PublishButton"
 import PublishScreen from "./PublishScreen"
+import type { PageVideo } from "./pageVideo"
 import type { Publication } from "./publishing"
 
+let video: PageVideo = { state: "none" }
+vi.mock("./pageVideo", () => ({ usePageVideo: ({ on, run }: { on: boolean; run: string | null }) => (on && run ? video : { state: "none" }) }))
+let plan: object = { pictures: {} }
+let packed: Record<string, unknown> = {}
 const asked: string[] = []
 let kept: Record<string, unknown> = {}
 let asks: { where: string; what: string }[] = []
 let lost: { what: string; why: string; in_make: boolean }[] = []
 beforeEach(() => {
   asked.length = 0
+  video = { state: "none" }
+  plan = { pictures: {} }
   kept = {}
   asks = []
   lost = []
@@ -25,7 +32,8 @@ beforeEach(() => {
     }
     if (path === "/words") return say({ title: "Hall bench", words: {}, found: [] })
     if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost, design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks })
-    if (path === "/r1/plan") return say({ pictures: {} })
+    if (path === "/r1/plan") return say(plan)
+    if (path === "/r1/pack") packed = JSON.parse(String(init?.body))
     if (path === "/r1/pack") return say({ mark: `mark of ${kept.title}` })
     return new Response("{}", { status: 404 })
   })
@@ -164,4 +172,33 @@ test("a project whose steps can't go along says so at the button, and other miss
   const said = await screen.findByText("The PDF with the building steps doesn’t go along. It’s 48 MB, and nurb.app takes files of up to 40 MB.")
   expect(said.closest("footer")).toBe(publish().closest("footer"))
   expect(screen.getByText("There’s no file for").parentElement!.textContent).toBe("There’s no file forLaser files: No laser yet. ")
+})
+
+test("a video that isn't done never holds up publishing, and can be left out", async () => {
+  plan = { pictures: {}, steps: [{ title: "Legs", picture: "legs" }] }
+  video = { state: "making", done: 0.4 }
+  const onAsk = vi.fn(async () => {})
+  open(onAsk)
+  await screen.findByText("Making it, 40%")
+  fireEvent.click(screen.getByRole("button", { name: "Not yet" }))
+  fireEvent.click(screen.getByRole("radio", { name: /^Anything, also selling it/ }))
+  screen.getByText("The video isn’t done yet. If you publish it now, it goes without one.")
+  fireEvent.click(publish())
+  await waitFor(() => expect(onAsk).toHaveBeenCalled())
+  expect(packed.without).toBe("late")
+  fireEvent.click(screen.getByRole("button", { name: "Leave it out" }))
+  screen.getByText("Left out. The page shows the picture.")
+  await waitFor(() => expect(kept.video).toBe(false))
+  fireEvent.click(screen.getByRole("button", { name: "Add the video" }))
+  await screen.findByText("Making it, 40%")
+})
+
+test("a computer that is slow at it is asked first", async () => {
+  plan = { pictures: {}, steps: [{ title: "Legs", picture: "legs" }] }
+  const anyway = vi.fn()
+  video = { state: "slow", minutes: 9, anyway }
+  open(async () => {})
+  await screen.findByText(/^Making it takes about 9 minutes on this computer/)
+  fireEvent.click(screen.getByRole("button", { name: "Make it anyway" }))
+  expect(anyway).toHaveBeenCalled()
 })

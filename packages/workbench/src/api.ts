@@ -2695,6 +2695,8 @@ export interface PublishWords {
   built?: boolean
   /** Names of photos that are kept with it. */
   photos?: string[]
+  /** False once they left the video out. */
+  video?: boolean
   /** What nurb pointed out and the person wants to show all the same. */
   left?: string[]
 }
@@ -2708,7 +2710,7 @@ export interface Exposed {
 
 export interface PublishFile {
   path: string
-  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "board" | "code" | "licenses"
+  kind: "design" | "view" | "picture" | "film" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "board" | "code" | "licenses"
   label?: string
   note?: string
   paper?: "letter" | "a4"
@@ -2719,6 +2721,8 @@ export interface PublishFile {
 /** Everything of one build that would go along. */
 export interface Publishable {
   run_id: string
+  /** The name in the videos that the engine still has for it. */
+  video?: string | null
   kind: "whole" | "fixed"
   size_mm: number[] | null
   pieces: { name: string; count: number }[]
@@ -2782,8 +2786,18 @@ export const publishPicture = (partId: string, run: string, path: string) => abs
 export const lookInto = (partId: string, run: string, path: string, page: number) => get<{ pages: number; picture: string }>(publishUrl(partId, `/${run}/look?path=${encodeURIComponent(path)}&page=${page}`))
 export const publishPhoto = (partId: string, name: string) => absolute(publishUrl(partId, `/photos/${name}.jpg`))
 export const publicPicture = (partId: string) => absolute(publishUrl(partId, "/public.png"))
+const publishVideo = (partId: string, run: string, dark: boolean) => publishUrl(partId, `/${run}/film${dark ? "-dark" : ""}.mp4`)
+export async function keepPublishVideo(partId: string, run: string, dark: boolean, title: string, video: Blob, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`${base}${publishVideo(partId, run, dark)}?title=${encodeURIComponent(title)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: video, signal })
+  if (!res.ok) throw await refusal(res, "nurb could not keep the video.")
+}
+export async function fetchPublishVideo(partId: string, run: string, dark: boolean): Promise<Blob> {
+  const res = await fetch(base + publishVideo(partId, run, dark))
+  if (!res.ok) throw await refusal(res, "nurb could not open the video.")
+  return res.blob()
+}
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = []) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps }).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow") => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

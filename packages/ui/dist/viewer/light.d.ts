@@ -2,12 +2,13 @@ import { Box3, Scene, WebGLRenderer } from 'three';
 /** The room a part is seen in: soft light from all around, one lamp overhead, and the shadow it leaves on the bed. */
 export declare class Studio {
     private scene;
+    private dark;
     private lamp;
     private ground;
     private room;
     /** Takes the place of the room for what is lit in a simple way. */
     private even;
-    constructor(scene: Scene);
+    constructor(scene: Scene, dark?: () => boolean);
     /** For a computer that is slow at drawing. */
     simple(renderer: WebGLRenderer, { plain, shadow }: {
         plain: boolean;

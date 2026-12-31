@@ -71,7 +71,12 @@ export const publicSince = (project: SiteProject) => {
   return first ? dayOf(first.on) : null
 }
 
+/** It goes together out of pieces, and its page has no video of that: it was published before nurb made them, or before the video was done. */
+export const lacksVideo = ({ list }: SiteProject) => !!list && list.files.some((file) => file.kind === "steps") && !list.files.some((file) => file.kind === "film")
+
 const photoAt = (reason?: Reason) => /^photos\/(\d+)\.jpg$/.exec(reason?.where ?? "")?.[1]
+/** What can be left out so that the rest is fine: a photo, counted from 0, or the video. */
+export const leftOut = (reason?: Reason): number | "video" | null => (/^film(-dark)?\.mp4$/.test(reason?.where ?? "") ? "video" : photoIn(reason))
 /** Which photo it is about, counted from 0, or null when it is about something else. */
 export const photoIn = (reason?: Reason) => (photoAt(reason) ? Number(photoAt(reason)) - 1 : null)
 
@@ -90,7 +95,7 @@ const SHOWS: Record<string, string> = {
 export function reasonSaid(reason: Reason | undefined, sure: boolean): string {
   const what = reason && SHOWS[reason.code]
   if (!reason || !what) return reason?.say ?? ""
-  const where = photoAt(reason) ? "photo" : PLACES[reason.where ?? ""] ?? "project"
+  const where = photoAt(reason) ? "photo" : leftOut(reason) === "video" ? "video" : PLACES[reason.where ?? ""] ?? "project"
   return `The ${where} ${sure ? "shows" : "may show"} ${what}.`
 }
 

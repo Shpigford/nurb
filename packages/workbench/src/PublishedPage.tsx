@@ -1,5 +1,6 @@
 import clsx from "clsx"
-import { Fragment, type ReactNode } from "react"
+import { Fragment, type CSSProperties, type ReactNode } from "react"
+import { useReducedMotion } from "motion/react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
 import type { Doing } from "./progress"
@@ -19,7 +20,7 @@ const lower = (word: string) => (/^[A-Z][a-z]/.test(word) ? word[0].toLowerCase(
 
 /** The project's page on nurb.app, as others would see it: from the same build and the same words that would be sent. It is a
  *  picture of the page, so nothing on it can be pressed. */
-export default function PublishedPage({ partId, wide, words, by, face, ready, plan, doing, picture, unit }: {
+export default function PublishedPage({ partId, wide, words, by, face, ready, plan, doing, picture, video, unit }: {
   partId: string
   wide: boolean
   words: PublishWords
@@ -32,8 +33,11 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   doing: Doing | null
   /** The design, until there is a photo. */
   picture: ReactNode
+  /** Plays in the picture's place, as on the page. */
+  video?: { light: string; dark: string } | null
   unit: "in" | "mm"
 }) {
+  const still = useReducedMotion() === true
   const dark = useIsDark()
   const shot: Shot = (name, className) => {
     const known = plan?.pictures?.[name]
@@ -53,7 +57,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
         Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
       </p>
       {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
-      <div className="my-6 grid min-h-[200px] place-items-center">{photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
+      <div className="my-6 grid min-h-[200px] place-items-center">{video ? <video key={dark ? video.dark : video.light} src={dark ? video.dark : video.light} autoPlay={!still} muted loop playsInline className="aspect-square w-full" /> : photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
         <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
@@ -105,7 +109,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
     </div>
   )
   return (
-    <div inert className="@container flex min-h-full flex-col bg-ground select-none">
+    <div inert className="@container flex min-h-full flex-col bg-ground select-none" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties /* the site's, and the video's ground */}>
       <div className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-12" : "h-16 px-5")}>
         <Lockup />
         <span className="flex items-center gap-4">
