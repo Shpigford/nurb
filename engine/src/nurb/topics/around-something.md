@@ -119,7 +119,26 @@ def pieces():
     return [fit_at(bar(), "bar", "gives", (0, 0, 0)), holder()]
 ```
 
-Its test print is the one of `rim_saddle`, with `"bar"`, `back()` and the number on the side of a front that is 12 mm thick there.
+```python
+from nurb import *
+from nurb.systems import fit_at, room_steps
+from system import *
+
+@part
+def fit_test():
+    body, places = Part(), []
+    for n, gap in enumerate(room_steps("bar")):
+        at = Pos((THICK + 24) * n, 0, 10) * Rot(0, -90, 0)  # on its side, so the lip bends along its layers
+        one = back() + Pos(0, -HIGH / 2, 6) * Box(20, 12, 12)
+        body += at * (one - mouth(gap))
+        body = add_text(body, str(n + 1), (at * Pos(10, -HIGH / 2, 6) * Rot(0, 90, 0) * Rectangle(10, 9)).face(), size=7.5)
+        places.append(at)
+    for at in places:
+        body = fit_at(body, "bar", "takes", at)
+    return body
+```
+
+A rod's test print is the same with `top()` and a grip in front of it.
 
 #### Hangs over a rod (`rod_hook`)
 

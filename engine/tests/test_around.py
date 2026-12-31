@@ -9,7 +9,7 @@ import pytest
 from test_asks import conn, project  # noqa: F401
 from test_found import PAGE, size
 
-from nurb import around, around_ready, db, engine_run, first_set, found, found_photo, guide, mcp_server, pages, pick_joint, systems
+from nurb import around, around_ready, db, first_set, found, found_photo, guide, mcp_server, pages, pick_joint, systems
 
 TOPIC = (pathlib.Path(around.__file__).parent / "topics/around-something.md").read_text(encoding="utf-8")
 OWN = re.findall(r"```python\n(.*?)```", TOPIC, re.S)[-1]
@@ -128,7 +128,7 @@ def test_a_product_is_drawn_from_guesses_first_and_then_from_its_page(conn, proj
     assert around.picture(conn, project)[0]["thing"][0][:, 2].min() == pytest.approx(-2.5, abs=1e-5), "drawn anew with what they typed"
 
 
-@pytest.mark.parametrize("kind", ["panel", "crate"])
+@pytest.mark.parametrize("kind", ["panel", "bar", "crate"])
 def test_from_a_picked_way_to_the_first_set_on_the_real_thing(conn, project, kind):  # noqa: F811
     call(conn, project, "show_base", ready={"kind": kind, "name": "Thing"})
     names = [{"name": "Drops in", "says": "Quick."}, {"name": "Turns", "says": "Holds."}]
@@ -149,7 +149,6 @@ def test_from_a_picked_way_to_the_first_set_on_the_real_thing(conn, project, kin
     assert begun["test"] == "fit_test" and [one["name"] for one in begun["parts"]] == ["fit_test", "hook"]
     drawn, _ = first_set.shot(conn, project)
     assert [tone for *_, tone in drawn] == [first_set.BASE, first_set.PART], "their own part on the gray thing"
-    engine_run.shutdown() if hasattr(engine_run, "shutdown") else None
 
 
 def test_a_step_file_or_a_scan_can_be_the_thing(tmp_path):
