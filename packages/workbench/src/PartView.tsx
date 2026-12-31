@@ -62,6 +62,7 @@ import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
+import HoldsWhere, { type AnswerSize } from "./HoldsWhere"
 import LookedUp from "./LookedUp"
 import PickJoint from "./PickJoint"
 import FirstSet from "./FirstSet"
@@ -354,6 +355,7 @@ export default function PartView({
   onSuggestExportSettings,
   onPointAt,
   onSay,
+  onAnswerSize,
   pickedFeature,
   onPickFeature,
   onOpenInSlicer,
@@ -441,6 +443,8 @@ export default function PartView({
   onPointAt?: (text: string) => void
   /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
   onSay?: (text: string) => void
+  /** Takes the size typed on the stage to the agent, as the card in the chat does. */
+  onAnswerSize?: AnswerSize
   /** The sentence about the feature clicked on the part, which the chat holds for the next message.
    * The host clears it when that message goes, and the light on the part goes with it. */
   pickedFeature?: string | null
@@ -748,6 +752,7 @@ export default function PartView({
   const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
   // Only what is drawn, once nobody works on it any more.
   const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
+  const base = bare ? part?.base : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2423,6 +2428,8 @@ export default function PartView({
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
           <ThingsNeeded needed={needed} />
+        ) : base ? (
+          <HoldsWhere thing={base} onAnswer={onAnswerSize} wait={!!designer} />
         ) : lookedUp ? (
           <LookedUp found={lookedUp} />
         ) : glbUrl || drawing ? (

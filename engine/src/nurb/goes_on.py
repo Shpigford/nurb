@@ -69,9 +69,10 @@ def _module(root, file):
         return held
     from . import builder
 
-    if held is not None:
+    here = root.resolve()
+    if held is not None or any(builder.of_a_project(one) and here not in pathlib.Path(one.__file__).resolve().parents for name, one in list(sys.modules.items()) if not name.startswith("_nurb_part_")):
         builder.forget()  # another project's, or this one's from an earlier copy, with all that it imported itself
-    builder._roots.add(root.resolve())  # so the next design doesn't get this one's shared file
+    builder._roots.add(here)  # so the next design doesn't get this one's shared file
     sys.path.insert(0, str(root))
     try:
         return importlib.import_module(file)
