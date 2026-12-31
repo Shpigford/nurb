@@ -63,6 +63,7 @@ LABELS = {
     "plug_blocked": "plug blocked",
     "cable_blocked": "cable blocked",
     "not_printed": "won't print",
+    "not_shown": "isn't shown",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -211,6 +212,7 @@ ACROSS = (
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
     "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
     "not_printed",  # A printed part that an assembly changed past recognition: `changed`.
+    "not_shown",  # What show_with() asked for in an assembly that only a part can do: `assembly._returned`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
@@ -340,6 +342,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
             placed = [one for one in (*(h.solid for h in scene.hinges), *scene.statics) if getattr(making.of(one), "how", None) != "bought"]
             found.extend(shown_findings(placed, scene.obstacles, (ctx or Context()).accepted.get("hardware_shown", 0)))
+        if not only or "not_shown" in only:
+            found.extend(Finding("not_shown", WARN, said, plain=plain) for said, plain in scene.unshown)
         found.extend(_pieces_print(scene, only))
         if not only or "text" in only:
             found.extend(_small_letters(scene))
