@@ -585,7 +585,7 @@ function App() {
     if (!project) return;
     const seen = seenFolder.current;
     seenFolder.current = { id: project.id, folder: project.folder };
-    if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null) return;
+    if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null || project.first_set) return;
     const first = project.messages.find((m) => m.part)?.part ?? project.parts.find((p) => !p.assembly)?.name;
     if (first) setPartName(first);
   }, [project, partName]);
@@ -650,7 +650,8 @@ function App() {
   const conversing = conversation !== null;
   useEffect(() => {
     if (!projectId || !conversing || !turn) return;
-    if (startedAs !== settledAs && settledAs && settledAs !== projectId) void invoke("turn_moved", { projectId, from: startedAs, to: settledAs }).catch(() => {});
+    // The project's own chat is a new place only for one that began before there was a project, like a system that just got its name.
+    if (startedAs !== settledAs && settledAs && (settledAs !== projectId || startedAs === null)) void invoke("turn_moved", { projectId, from: startedAs, to: settledAs }).catch(() => {});
     else if (resting && startedAs !== chatIs) void invoke("turn_focus", { projectId, chatId: chatIs }).catch(() => {});
   }, [projectId, conversing, !turn, startedAs, settledAs, resting, chatIs]);
 
@@ -1611,6 +1612,7 @@ function App() {
                 onOpenPart={showPart}
                 newPart={startingPart}
                 fromLibrary={fromLibrary}
+                choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints?.ways.length)}
               />
             ) : null
           }

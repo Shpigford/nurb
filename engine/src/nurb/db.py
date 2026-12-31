@@ -921,6 +921,20 @@ def promote_to_folder(conn, project_id, name):
     return name
 
 
+def make_system(conn, project_id, name):
+    """A new system gets its name before it has a part. What was said so far is about all of it, so it becomes the project's
+    own chat, and the empty part that the first message had started goes."""
+    with transaction(conn):
+        empty = [row["name"] for row in parts_of(conn, project_id) if row["kind"] == "part" and row["current_revision_id"] is None]
+        conn.execute("UPDATE projects SET folder = 1, name = ? WHERE id = ?", (name, project_id))
+        for row in conn.execute("SELECT id, part, payload FROM messages WHERE project_id = ?", (project_id,)).fetchall():
+            if row["part"] is None or row["part"] in empty:
+                conn.execute("UPDATE messages SET part = NULL, payload = ? WHERE id = ?", (json.dumps({**(json.loads(row["payload"] or "{}") or {}), "scoped": True}), row["id"]))
+        conn.execute("DELETE FROM parts WHERE project_id = ? AND kind = 'part' AND current_revision_id IS NULL", (project_id,))
+    changed("project", project_id, project_id)
+    return name
+
+
 def move_part(conn, part_id, project_id):
     """Carry a part into another project. Returns the project it came from.
 

@@ -19,7 +19,18 @@ import os
 import pathlib
 import re
 
-__all__ = ["fit_at", "room", "room_steps"]
+# The shapes among them are in `system_shapes.py`, which the serve never needs and never loads.
+SHAPES = ("bow", "click_foot", "click_rim", "disc", "foot", "prong_slot", "prongs", "rail_clip", "rail_head", "slide", "wedge")
+__all__ = ["fit_at", "room", "room_steps", *SHAPES]
+
+
+def __getattr__(name):
+    if name not in SHAPES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from . import system_shapes
+
+    return getattr(system_shapes, name)
+
 
 OPEN = json.loads(pathlib.Path(__file__).with_name("systems.json").read_text(encoding="utf-8"))["open"] or "NURB_SYSTEMS" in os.environ
 
@@ -216,8 +227,8 @@ def _fit(name, said, file, numbers, settings, made, used, wrong):
         wrong(BOTH_WAYS)
     if not isinstance(said.get("everywhere", False), bool):
         wrong("\"everywhere\" is True when the base has one at every step, and left out when not")
-    if said.get("everywhere") and (said.get("comes", "takes") != "takes" or "follows" in said):
-        wrong("\"everywhere\" is for a base that gives this fit at every step of its own, so \"comes\" is \"takes\" and it follows no other fit")
+    if said.get("everywhere") and "follows" in said:
+        wrong("\"everywhere\" is for a base that has one at every step of its own, so it follows no other fit")
     if said.get("turns", 1) not in (1, 2, 4, 6) or isinstance(said.get("turns", 1), bool):
         wrong("\"turns\" is how many ways round it goes on: 1, 2, 4 or 6")
     if said.get("comes", "takes") not in SIDES:
@@ -383,13 +394,13 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
     `side` is which side of the fit this part has: "gives" for the tab, "takes" for the hole. `at` is where the first place
     is in the part's own frame, with the fit's axes: a Location, or a point when they are the part's own. `count` places
     follow along the fit's steps, and `every` leaves some out: a rail on every fourth slot is `count=(3, 1), every=(4, 1)`.
-    A part with both sides calls it once for each. `overhangs` is for one that reaches over the edge of its base on purpose, like
+    A part with both sides calls it once for each. One foot that goes into two fits, on the plate and on another bin, names both:
+    `("grid", "stack")`. `overhangs` is for one that reaches over the edge of its base on purpose, like
     a coaster on the last tile: then only the places named here count, and not every step under the part.
     """
     from build123d import Location, Plane
 
     from .measurements import _caller_dir
-    from .meshpart import Mesh
 
     if side not in SIDES:
         raise ValueError(f"fit_at: side is \"gives\" or \"takes\", not {side!r}")
@@ -400,9 +411,18 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
             at = Location(tuple(float(n) for n in at))
         except (TypeError, ValueError):
             raise ValueError(f"fit_at: at is a Location or a point like (0, 0, 0), not {at!r}") from None
-    from . import fit_rooms
+    if isinstance(fit, (tuple, list)):
+        for name in fit:
+            shape = _noted(shape, name, side, at, count, every, overhangs, _caller_dir(2))
+        return shape
+    return _noted(shape, fit, side, at, count, every, overhangs, _caller_dir(2))
 
-    found, *project = known(fit, _caller_dir(2))
+
+def _noted(shape, fit, side, at, count, every, overhangs, folder):
+    from . import fit_rooms
+    from .meshpart import Mesh
+
+    found, *project = known(fit, folder)
     found = fit_rooms.bent(project[0], found)
     count, every = _pair(count, "count"), _pair(every, "every")
     steps = found["steps"]

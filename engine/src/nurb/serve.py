@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1411,6 +1411,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
+        # The ways the pieces of a new system could hold each other, until one is picked.
+        **({"joints": ways} if (ways := pick_joint.of(conn, part)) else {}),
         **({} if shown is not None else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
@@ -1582,7 +1584,9 @@ def _project(conn, project_id, part=None):
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
-        # Only while there are systems: a test print that nurb just asked about.
+        # Only while there are systems: the first parts of a new one, and a test print that nurb just asked about.
+        # Somebody else's system is no beginning of one's own, although only its first parts are here.
+        **({"first_set": begun} if not system_desk.whose(conn, project_id) and (begun := first_set.of(conn, project_id, row["folder"])) else {}),
         **({"asks_fit": asked} if (asked := system_start.asks(conn, project_id)) else {}),
         "measurements": [
             {
@@ -6130,6 +6134,38 @@ def _routes(conn, lock, server, token, pid, lent=None):
         one, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def first_set_picture(request):
+        """The first parts of a new system, together."""
+        only = request.query_params.get("part") or None
+        found = await query(lambda conn: first_set.shot(conn, request.path_params["project_id"], only))
+        if found is None:
+            raise _Refused(404, "that picture is gone")
+        mark, dark = request.query_params.get("mark", ""), request.query_params.get("theme") == "dark"
+        return Response(await anyio.to_thread.run_sync(lambda: first_set.picture(found, mark, dark, bool(only))), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def joint_picture(request):
+        """One of the ways the pieces of a new system could hold each other."""
+        params, dark = request.path_params, request.query_params.get("theme") == "dark"
+        png = await query(lambda conn: pick_joint.shown(conn, params["message_id"], params["n"], dark))
+        if png is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def joint_pick(request):
+        """Somebody pressed "Use this one"."""
+        name = word(await body_of(request), "name", "name is which one", 24)
+
+        def work(conn):
+            project_id = request.path_params["project_id"]
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            try:
+                return {"picked": system_start.pick(conn, project_id, name, "")["name"]}
+            except (pick_joint.Refused, mcp_server.Refused) as why:
+                raise _Refused(409, str(why)) from None
+
+        return await acted(work)
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
@@ -6468,6 +6504,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
+        Route("/api/first-set/{project_id}.png", endpoint=answering(first_set_picture)),
+        Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
+        Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),

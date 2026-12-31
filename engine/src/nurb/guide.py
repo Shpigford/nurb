@@ -136,7 +136,7 @@ def _heads():
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
-        if path.stem == "systems" and not systems.OPEN:
+        if path.stem in ("systems", "own-system", "ways-to-hold") and not systems.OPEN:
             continue
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
@@ -146,6 +146,12 @@ def _heads():
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found
+
+
+def page(*slugs):
+    """The text of these topics, for a tool that hands them over with its answer."""
+    heads = _heads()
+    return "\n\n".join(heads[slug][1] for slug in slugs if slug in heads)
 
 
 def _names(field):
