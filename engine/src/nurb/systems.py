@@ -348,27 +348,27 @@ def room(fit):
 
     Use it once, in the function of the side that is printed for this person. Used in both, it counts twice.
     """
+    from . import fit_rooms
     from .measurements import _caller_dir
 
-    found = known(fit, _caller_dir(2))[0]
+    found, root, *_ = known(fit, _caller_dir(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to ask for")
-    return found["room"]["start"]
+    return fit_rooms.room(root, found)
 
 
 def room_steps(fit, count=5):
-    """The `count` rooms a test print of this fit tries side by side, smallest first, around where it starts."""
+    """The `count` rooms a test print of this fit tries side by side, smallest first, around where it starts. When all of them were
+    wrong, the next ones go on where these end."""
+    from . import fit_rooms
     from .measurements import _caller_dir
 
-    found = known(fit, _caller_dir(2))[0]
+    found, root, *_ = known(fit, _caller_dir(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to try")
     if type(count) is not int or not 2 <= count <= 9:
         raise ValueError(f"room_steps: count is a whole number from 2 to 9, not {count!r}")
-    start, by = found["room"]["start"], found["room"]["by"]
-    values = [start + (n - count // 2) * by for n in range(count)]
-    lift = max(0.0, LEAST_ROOM - values[0])
-    return [round(one + lift, 3) for one in values]
+    return fit_rooms.steps(root, found, count)
 
 
 def _pair(value, name):
@@ -390,7 +390,6 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
     from build123d import Location, Plane
 
     from .measurements import _caller_dir
-    from .meshpart import Mesh
 
     if side not in SIDES:
         raise ValueError(f"fit_at: side is \"gives\" or \"takes\", not {side!r}")
@@ -409,9 +408,11 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
 
 
 def _noted(shape, fit, side, at, count, every, overhangs, folder):
+    from . import fit_rooms
     from .meshpart import Mesh
 
     found, *project = known(fit, folder)
+    found = fit_rooms.bent(project[0], found)
     count, every = _pair(count, "count"), _pair(every, "every")
     steps = found["steps"]
     for n in (0, 1):

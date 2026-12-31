@@ -19,6 +19,7 @@ import sys
 
 import numpy as np
 
+from . import fit_rooms
 from .systems import WAYS, Unreadable
 
 TOUCH = 0.5  # mm³ at one place that count as touching and no more
@@ -84,7 +85,8 @@ def pair(fit, root, sources, numbers):
     hole, and the mark. Drawn once for as long as no shared file and no measurement changes."""
     key = hashlib.blake2b(repr((str(root), fit["name"], sorted(sources.items()), sorted(numbers.items()))).encode(), digest_size=16).digest()
     if key not in _pairs:
-        _pairs[key] = _drawn(fit, root)
+        with fit_rooms.given({}):  # at the room it starts with, whatever somebody found on their own printer
+            _pairs[key] = _drawn(fit, root)
         while len(_pairs) > 64:
             _pairs.popitem(last=False)
     _pairs.move_to_end(key)
@@ -92,6 +94,7 @@ def pair(fit, root, sources, numbers):
 
 
 def _drawn(fit, root):
+    from .builder import recording
     from .meshpart import Mesh
 
     module, shapes = _module(root, fit["file"]), {}
@@ -99,7 +102,9 @@ def _drawn(fit, root):
         if fit[side] is None:
             continue
         name = fit[side]
-        shape = getattr(module, name)()
+        # In the middle of a part's build, so what the drawing notes, like a gridfinity foot or a screw, must not count as that part's.
+        with recording(root / "parts" / name):
+            shape = getattr(module, name)()
         if isinstance(shape, (list, tuple)):
             from build123d import Compound
 

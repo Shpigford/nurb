@@ -57,6 +57,8 @@ def keyhole(front, seat_x, seat_width, throat_width):
     # the pocket-to-throat transition comes out as an arc rather than a tangency.
     return Pos(seat_x, 0) * Circle(seat_width / 2) + slot
 
+TITLE = "Needle files holder"
+
 
 @part
 def holder_needle_files(
