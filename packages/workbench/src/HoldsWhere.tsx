@@ -18,13 +18,16 @@ export default function HoldsWhere({ thing, onAnswer, wait = false }: {
 }) {
   const dark = useIsDark()
   const { picture, need } = thing
+  const [drawn, setDrawn] = useState(false)
   return (
     <div className="@container-[size] absolute inset-0">
       <div className="absolute inset-0 flex items-center gap-8 overflow-y-auto px-8 py-6 [@container(max-width:640px)]:flex-col [@container(max-width:640px)]:gap-5 [@container(max-width:640px)]:px-4">
-        <div className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center [@container(max-width:640px)]:h-[45cqh] [@container(max-width:640px)]:w-full [@container(max-width:640px)]:flex-none">
+        <div className="relative flex h-full min-h-0 min-w-0 flex-1 items-center justify-center [@container(max-width:640px)]:h-[45cqh] [@container(max-width:640px)]:w-full [@container(max-width:640px)]:flex-none">
+          {drawn ? null : <p role="status" className="absolute text-[14px] leading-5 text-muted">Drawing it…</p>}
           <img
+            onLoad={() => setDrawn(true)}
             src={absolute(dark ? `${picture.url}&theme=dark` : picture.url)}
-            alt={picture.says}
+            alt={drawn ? picture.says : ""}
             draggable={false}
             className="h-auto max-h-full w-auto max-w-full object-contain transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none"
             style={{ aspectRatio: `${picture.width} / ${picture.height}`, width: picture.width }}
