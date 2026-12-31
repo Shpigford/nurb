@@ -2706,6 +2706,24 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** What became of the prints somebody has, after the fit of their system changed. */
+export interface Refit {
+  /** The change it is about. */
+  id: string
+  closed: boolean
+  /** The parts are still being built with the new fit. */
+  waiting?: boolean
+  parts: { id: string; verdict: "again" | "still" | "unknown" | "not_yet"; says?: string }[]
+  /** What the parts go on is printed too, so old prints still fit each other. */
+  printed_base?: boolean
+  /** Parts that others can see on nurb.app with the fit from before. */
+  public: string[]
+  version: number | null
+}
+
+export const fetchRefit = (projectId: string) => get<{ refit: Refit | null }>(projectUrl(projectId, "refit"))
+/** `printed` are parts the person has, made before the change. */
+export const sayRefit = (projectId: string, said: { id: string; printed?: string[]; closed?: boolean }) => post<{ refit: Refit | null }>(projectUrl(projectId, "refit"), said)
 /** Takes back a changed measurement or shared file, for every part that followed it. */
 export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })

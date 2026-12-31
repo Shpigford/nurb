@@ -127,7 +127,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
     undo = response.json()["undo"]
     assert undo["count"] == 2
     system = next(f for f in response.json()["files"] if f["name"] == "system")
-    assert [s["name"] for s in system["settings"]] == ["TOP_MARGIN", "CLEARANCE", "SIDE_CLEARANCE"]
+    assert [s["name"] for s in system["settings"]] == ["TOP_MARGIN", "CLEARANCE", "SIDE_CLEARANCE", "BRACKET_PLAY"]
     for width in (21.12, 21.06):
         if width == 21.06:
             assert client.post(url, json={"undo": undo["id"]}).status_code == 200

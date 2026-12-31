@@ -24,7 +24,7 @@ SYSTEM = {
         "dovetail": {
             "says": "A part slides down onto the bracket.", "gives": "bracket_plate", "takes": "channel",
             "steps": {"x": "bracket_pitch"}, "goes_in": "-y", "stays": "weight",
-            "room": {"start": "SIDE_CLEARANCE", "by": 0.05, "of": "gap"}, "version": 1,
+            "room": {"start": "SIDE_CLEARANCE", "by": 0.05, "of": "gap"}, "play": "BRACKET_PLAY", "version": 1,
         },
     },
 }
@@ -51,6 +51,7 @@ MIN_ITEM_HEIGHT = BRACKET_HEIGHT + TOP_MARGIN  # 28mm for full engagement
 
 CLEARANCE = 0.2        # slide fit, depth
 SIDE_CLEARANCE = 0.25  # slide fit, width
+BRACKET_PLAY = 0.35    # how much a part gives on its bracket, each way
 
 # 0.25 is the middle of the window, not a preference. 0.20 printed too tight to seat
 # and 0.30 slid on loosely, so the whole usable band is about 0.1mm wide -- the same
