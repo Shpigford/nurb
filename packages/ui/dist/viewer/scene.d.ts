@@ -1,10 +1,10 @@
-import { Box3, Color, Group, LineSegments, Mesh, Vector3, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
+import { Box3, Color, Group, LineSegments, Mesh, Quaternion, Vector3, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Severity } from '../types';
 export declare const palette: {
     readonly stage: 15069435;
     readonly part: 16732720;
-    readonly context: 11121826;
+    readonly context: 11055808;
     readonly text: 16053751;
     readonly gridMinor: 13623537;
     readonly gridMajor: 12374760;
@@ -81,6 +81,26 @@ export declare const nearBlack: (color: Color) => boolean;
 export declare function edgeOf(hex: number, shade?: number): Color;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
+/** How a design stands when it is used, as the engine wrote it into its GLB (`in_use.for_app`): in the design's own coordinates. */
+export interface Stands {
+    /** The rotation that stands it up, row by row. */
+    turn: number[];
+    /** What it holds covers it, so that is see-through. */
+    clear: boolean;
+    /** A bit of wall behind it, or of a desk under it. */
+    patch?: {
+        on: "wall" | "desk";
+        points: number[][];
+        faces: number[][];
+        color: string;
+        share: number;
+    };
+}
+export declare const turnOf: ({ turn: t }: Stands) => Quaternion;
+/** Draws the group the way it is used: its wall or desk, and what covers it see-through. */
+export declare function standUp(group: Group, { clear, patch }: Stands): void;
+/** The part of the box a picture keeps to: the made thing, and only so much of what is larger around it. */
+export declare function aroundMade(group: Group, all: Box3): Box3;
 /** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
 export declare const isScene: (group: Object3D) => boolean;
 /** The side to look at it from: this one, unless what is only shown around it hides it from there. */

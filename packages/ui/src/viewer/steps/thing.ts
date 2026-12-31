@@ -75,6 +75,7 @@ interface Piece {
   color: Color
   calm: Color
   soft: boolean
+  beside?: "thing" | "place"
   drawn: {
     mesh: Mesh<Shape["mesh"], Lit>
     line: LineSegments2 | LineSegments<BufferGeometry, LineBasicMaterial> | null
@@ -94,6 +95,10 @@ export interface Stood {
 }
 
 const quietEdge = (color: Color, dark: boolean) => color.clone().multiplyScalar(dark ? 0.45 : 0.62)
+
+/** A bit of wall or desk, and how much of it is seen: `in_use.py` has the same. */
+const PLACE = 0x64748b
+const PLACE_SHARE = 0.2
 
 /** A piece that stands still: gray, slate or light gray like the finished thing, and what has a color of its own only calmer. */
 function calmOf(color: string | undefined): Color {
@@ -139,7 +144,7 @@ export class Thing {
     this.shapes = before && !before.gone ? before.shapes : { by: new Map(), users: 0 }
     this.shapes.users++
     for (const shape of told.shapes) if (shape.corners[0] + shape.corners[1] * 6 > numbers.byteLength) throw new Error("the shapes are cut short")
-    this.pieces = told.objects.map(({ shape, at, color, soft }) => {
+    this.pieces = told.objects.map(({ shape, at, color, soft, beside }) => {
       // Its box, off the packed corners, so a piece nobody drew yet can already be looked at.
       const { corners, size } = told.shapes[shape]
       const packed = new Uint16Array(numbers, corners[0], corners[1] * 3)
@@ -149,7 +154,7 @@ export class Thing {
         if (packed[i] > high[i % 3]) high[i % 3] = packed[i]
       }
       const place = vec(at)
-      return { at: place, box: new Box3(vec(low).multiplyScalar(size / 65535).add(place), vec(high).multiplyScalar(size / 65535).add(place)), color: new Color(color ?? ORANGE), calm: calmOf(color), soft: !!soft, drawn: null }
+      return { at: place, box: new Box3(vec(low).multiplyScalar(size / 65535).add(place), vec(high).multiplyScalar(size / 65535).add(place)), color: new Color(beside === "place" ? PLACE : (color ?? ORANGE)), calm: beside ? new Color(beside === "place" ? PLACE : color) : calmOf(color), soft: !!soft, beside, drawn: null }
     })
     for (const id of order) {
       const step = told.steps[id]
@@ -178,6 +183,11 @@ export class Thing {
     this.glue.frustumCulled = false
     this.root.add(this.glue)
     this.root.matrixAutoUpdate = false
+  }
+
+  /** It hangs on a wall, so there is no table under it. */
+  get hangs(): boolean {
+    return this.pieces.some(({ beside, box }) => beside === "place" && box.max.z - box.min.z > 1)
   }
 
   get end(): number[] {
@@ -342,10 +352,12 @@ export class Thing {
     const own = bends ? shapeOf(this.told.shapes[n], this.numbers, this.real) : shape
     const mesh = new Mesh(own.mesh, this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     mesh.castShadow = mesh.receiveShadow = true
-    const line = own.lines.length && !piece.soft ? this.edged(own) : null
+    const line = own.lines.length && !piece.soft && piece.beside !== "place" ? this.edged(own) : null
     const ghost = new Mesh(shape.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, color: ORANGE, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
-    if (this.real) ghost.material.color.copy(piece.color)
-    const through = new Mesh(own.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, depthFunc: GreaterDepth, toneMapped: false, color: this.real ? piece.color : ORANGE }))
+    if (piece.beside === "place") mesh.receiveShadow = false
+    mesh.userData.beside = piece.beside
+    if (this.real || piece.beside) ghost.material.color.copy(piece.color)
+    const through = new Mesh(own.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, depthFunc: GreaterDepth, toneMapped: false, color: this.real || piece.beside ? piece.color : ORANGE }))
     // After all that stands and before the piece itself, so it never shows through itself.
     through.renderOrder = 1
     mesh.add(through)
@@ -427,6 +439,8 @@ export class Thing {
       was = null
     }
     const before = new Set(step.before)
+    // Once all of it is there and only what it is for goes on, the made thing has its own colors.
+    const made = this.isFor(step)
     const moving = new Map<number, [Item, Phase]>()
     for (const phase of phases) for (const item of phase.items) for (const i of item.part.objects) moving.set(i, [item, phase])
     this.pieces.forEach((piece, i) => {
@@ -446,7 +460,10 @@ export class Thing {
           if (aside) alpha = Math.min(alpha, 1 - Math.min(span(t, phase.from, phase.from + 0.3), 1 - span(t, aside.end, aside.end + 0.3)))
         }
       } else if (was?.all.has(i)) alpha = 1 - span(t, 0, FADE)
-      if (was?.own) {
+      if (made) {
+        color.lerp(piece.color, was?.own ? 1 : span(t, 0, FADE))
+        edge = quietEdge(color, this.dark())
+      } else if (was?.own) {
         const calm = before.has(i) ? span(t, 0, FADE) : 0
         color.lerp(piece.color, 1 - calm)
         edge = quietEdge(color, this.dark())
@@ -466,12 +483,18 @@ export class Thing {
     }, () => (was?.own ? 1 - came : 0))
   }
 
+  /** Whether a step only puts what the finished thing is for in its place. */
+  private isFor(step: Step): boolean {
+    return step.parts.length > 0 && step.parts.every(({ part }) => part.objects.every((i) => this.pieces[i].beside))
+  }
+
   /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
   finish(t: number, was: Before | null = null) {
     this.faint = 1
     const end = new Set(this.end)
     const tall = Math.max(this.box.max.z - this.box.min.z, 1)
-    const real = (high: number) => inOut(span(t, 0.35 + high * 0.8, 0.95 + high * 0.8))
+    const last = this.film.at(-1)
+    const real = (high: number) => last && this.isFor(last) ? 1 : inOut(span(t, 0.35 + high * 0.8, 0.95 + high * 0.8))
     const laid = this.told.laid ?? []
     this.laid((n) => (laid.includes(n) ? (!was || was.wires.includes(n) ? 1 : span(t, 0, OVER)) : was?.wires.includes(n) ? 1 - span(t, 0, OVER) : 0), (z) => real((z - this.box.min.z) / tall))
     this.pieces.forEach((piece, i) => {
@@ -490,9 +513,10 @@ export class Thing {
     const alpha = Math.max(out(crossed), there ? inOut(span(t, shown, shown + APPEARS)) : out(span(t, shown, shown + 0.24)))
     const { off, turn, give } = way.pose(farAt(legs, t - start, way.long))
     const calm = there ? span(t, shown + APPEARS, end + 0.2) : film ? span(t, end, end + 0.2) : span(t, end + STAYS, end + STAYS + QUIET)
-    const accent = this.real ? piece.color : new Color(ORANGE)
+    const own = this.real || !!piece.beside
+    const accent = own ? piece.color : new Color(ORANGE)
     // It stays outlined until the next step, for somebody who looks up late.
-    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: this.real ? quietEdge(accent, this.dark()) : quietEdge(accent, this.dark()).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5 && !this.real, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (this.dark() ? 0.26 : 0.2) : 0 })
+    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: own ? quietEdge(accent, this.dark()) : quietEdge(accent, this.dark()).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5 && !own, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (this.dark() ? 0.26 : 0.2) : 0 })
     mesh.matrix.makeTranslation(piece.at)
     mesh.matrix.premultiply(new Matrix4().makeTranslation(way.about.clone().negate()))
     mesh.matrix.premultiply(new Matrix4().makeRotationFromQuaternion(turn))
@@ -501,8 +525,9 @@ export class Thing {
   }
 
   private wear(i: number, { color, edge, alpha, veil, heavy = false, through = 0, ghost = 0 }: { color: Color; edge: Color; alpha: number; veil: boolean; heavy?: boolean; through?: number; ghost?: number }) {
-    const { at, drawn } = this.pieces[i]
+    const { at, drawn, beside } = this.pieces[i]
     const { mesh, line, mark, ghost: place, through: hidden } = drawn!
+    if (beside === "place") alpha *= PLACE_SHARE
     mesh.visible = alpha > 0.004
     place.visible = ghost > 0.01
     if (!mesh.visible) return

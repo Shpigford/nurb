@@ -1301,12 +1301,8 @@ def _rough_grams(solid, material, nozzle):
 
 
 def _beside(shape):
-    """What else it takes, as [{name, count}]: what the part is made for and shown with, such
-    as the batteries in a case, and what joins its pieces. A count of 0 is "some".
-    Not a wall or a desk, which is where it goes. Something nobody named says its size."""
-    from .instructions import PLACES
-    from .objects import Scan
-
+    """What else it takes, as [{name, count}]: what is bought, and what joins its pieces. A count of 0 is "some".
+    Never what a design only shows, like the phone in its stand: that is somebody's own already."""
     scene = getattr(shape, "_nurb_scene", None)
     out, unnamed = {}, {}
     ways = making.leaves(shape)
@@ -1320,15 +1316,10 @@ def _beside(shape):
         out.update(unseen(shape, bill(builder.placed_hardware(shape))))
     # Glued prints have no list of their own to be on.
     out.update({group["glue"]: 0 for group in making.glue(shape, making.gluing(shape))} if not ways and making.gluing(shape) else {})
-    # With made() in a design, that is how it says what to get, and what it only shows is already there.
-    drawn = [one["solid"] for one in making.drawn(shape)] if scene and not ways else []
-    for item in [] if ways else ([*scene.obstacles, *drawn] if scene else getattr(shape, "_nurb_shown", None)) or []:
-        name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
-        name = " ".join(name.replace("_", " ").split())
-        if PLACES.search(name.lower()):
-            continue
-        if name in ("", "an obstacle"):
-            # Two alike can measure a hair apart, and are still one kind of thing.
+    # What an assembly draws and doesn't say what it is: it may well have to be got.
+    for item in [one["solid"] for one in making.drawn(shape)] if scene and not ways else ():
+        name = " ".join((getattr(item, "label", "") or "").replace("_", " ").split())
+        if not name:  # Two alike can measure a hair apart, and are still one kind of thing.
             size = sorted(item.bounding_box().size, reverse=True)
             name = unnamed.setdefault(round(item.volume), "Object " + " × ".join(f"{v:.0f}" for v in size) + " mm")
         name = name[:1].upper() + name[1:]

@@ -189,11 +189,11 @@ def test_a_part_that_only_prints_one_way_says_why(conn, client, line, why):
     assert printed(client, part)[0].extents == pytest.approx((40, 30, 40), abs=0.01)
 
 
-def test_what_a_part_is_shown_with_is_listed_and_left_off_the_bed(conn, client):
+def test_what_a_part_is_shown_with_is_on_no_list_and_not_on_the_bed(conn, client):
     held = TEE.replace("    return ", "    cells = [Pos(60, y, 25) * Cylinder(7, 50) for y in (0, 20)]\n    for cell in cells:\n        cell.label = 'AA_battery'\n    return show_with(").rstrip() + ", *cells, Pos(0, 60, 0) * Box(9, 8, 7))\n"
     part = make(conn, tee=held)["tee"]
     seen = view(client, part)
-    assert seen["beside"] == [{"name": "AA battery", "count": 2}, {"name": "Object 9 × 8 × 7 mm", "count": 1}]
+    assert seen["beside"] == []
     glb = client.get(seen["plates"][0]["glb_url"])
     scene = trimesh.load(io.BytesIO(glb.content), file_type="glb")
     assert scene.extents == pytest.approx((40, 30, 40), abs=0.01)
@@ -205,8 +205,8 @@ def test_an_assembly_splits_into_a_plate_for_each_color(conn, client):
     whole = view(client, parts["box"])
     assert [p["name"] for p in whole["pieces"]] == ["body", "lid"]
     assert whole["colors"] == 2 and len(whole["plates"]) == 1
-    # The desk is where it stands, not something to go and get.
-    assert whole["beside"] == [{"name": "Sugar cube", "count": 1}]
+    # The desk is where it stands, and the sugar cube is somebody's own.
+    assert whole["beside"] == []
     split = view(client, parts["box"], by_color=True)
     assert [(p["pieces"], p["colors"]) for p in split["plates"]] == [([0], ["#e8704a"]), ([1], ["#1a1a1a"])]
     sizes = []
@@ -243,7 +243,8 @@ def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client, monkeyp
     while ((said := client.get(shown["moves"]).json())["state"] == "working" or said.get("more")) and time.monotonic() < until:
         time.sleep(0.02)
     assert said["state"] == "ready" and [s["id"] for s in shown["steps"] if s["id"] in said["steps"]] == list(said["steps"])
-    [lid] = list(said["steps"].values())[-1]["parts"]
+    [lid], [cube] = (step["parts"] for step in list(said["steps"].values())[-2:])
+    assert said["objects"][cube["objects"][0]]["beside"] == "thing"
     assert lid["way"][0]["off"][2] > 0 and said["objects"][lid["objects"][0]]["color"] == "#1a1a1a"
     numbers = client.get(f"{shown['shapes']}?n={said['n']}").content
     assert len(numbers) >= max(at + many * 6 for shape in said["shapes"] for at, many in (shape["corners"], shape["triangles"]))
@@ -549,12 +550,13 @@ def test_print_and_the_steps_call_each_piece_the_same(conn, client):
     parts = make(conn, shelf=SHELF, lid=LID, rack=RACK)
     said = client.post(f"/api/parts/{parts['rack']}/steps", json={}).json()
     assert said["needs"]["pieces"] == [{"name": "Shelf A", "count": 1}, {"name": "Shelf B", "count": 2}, {"name": "Lid", "count": 1}]
-    # The sugar cube can go in when the rack is finished, so it is only shown.
+    # The sugar cube goes in when the rack is finished, and is nothing to get.
     assert said["needs"]["things"] == []
     assert sorted(p["label"] for p in view(client, parts["rack"])["pieces"]) == ["Lid", "Shelf A", "Shelf B", "Shelf B"]
     # Every step says what goes on in it, in the names the list has.
     listed = {row["name"] for rows in said["needs"].values() for row in rows}
     steps = [s for s in said["steps"] if s["heading"].isdigit()]
+    assert steps.pop()["text"] == "Put the Sugar cube in its place."
     assert all(s["uses"] and set(s["uses"]) <= listed for s in steps) and {n for s in steps for n in s["uses"]} == listed
 
 

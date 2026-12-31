@@ -112,6 +112,8 @@ export declare class StepStage {
     /** How much of the canvas is seen, for whoever draws it elsewhere. */
     get faint(): number;
     get canvas(): HTMLCanvasElement;
+    /** The sides on which `reach` left something out: left, top, right, bottom. */
+    cut: boolean[];
     /** How far all that is there goes in the picture, in CSS pixels, as the last moment had it. */
     reach(): Room;
     turn(x: number, y: number): void;

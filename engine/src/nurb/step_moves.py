@@ -1073,7 +1073,7 @@ class _Pool:
                 self.list.append(self._shape(corners, faces))
             paint = "#" + "".join(f"{int(tone):02x}" for tone in raster._paint_of(name)) if not name.startswith(("body", "piece", "part")) else None
             self.by[id(mesh)] = len(self.known)
-            self.known.append({"shape": self.shapes[key], "at": _short(low, 3), **({"color": paint} if paint else {}), **({"soft": True} if mesh.metadata.get("sculpted") else {}), **({"limp": True} if id(mesh) in self.limp else {})})
+            self.known.append({"shape": self.shapes[key], "at": _short(low, 3), **({"color": paint} if paint else {}), **({"soft": True} if mesh.metadata.get("sculpted") else {}), **({"limp": True} if id(mesh) in self.limp else {}), **({"beside": mesh.metadata["beside"]} if "beside" in mesh.metadata else {})})
             self.known[-1]["_keep"] = mesh  # an id is only a name for as long as the mesh is there
         return self.by[id(mesh)]
 

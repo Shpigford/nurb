@@ -109,3 +109,20 @@ it("lets the finished thing go as a whole before the first piece comes", async (
   expect(thing.faint).toBe(1)
   thing.dispose()
 })
+
+// Orange is for what somebody made. Their own hammer goes on gray, and the hook under it has its colors by then.
+it("puts what the thing is for on in gray, with the made thing in its own color", async () => {
+  const thing = new Thing({ ...told, objects: [told.objects[0], { ...told.objects[1], color: "#a8b2c0", beside: "thing" }] }, numbers, ["a", "b"])
+  const [, b] = thing.steps
+  await thing.prepare(thing.needs(b))
+  const colors = () => (thing as unknown as { pieces: { drawn: { mesh: { material: { color: { getHexString: () => string } } } } }[] }).pieces.map(({ drawn }) => drawn.mesh.material.color.getHexString())
+  const [{ start, end }] = thing.timeline(b, true).phases[0].items
+  thing.pose(b, (start + end) / 2, true, 0, null)
+  const [made, hammer] = colors()
+  expect(hammer).toBe("a8b2c0")
+  thing.finish(0)
+  expect(colors()).toEqual([made, hammer])
+  thing.finish(5)
+  expect(colors()).toEqual([made, hammer])
+  thing.dispose()
+})

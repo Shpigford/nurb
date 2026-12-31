@@ -154,6 +154,20 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.fillText(text, words[0], words[1] + lift, w - words[0] * 2)
       pen.globalAlpha = 1
     }
+    /** What is cut off fades into the ground before the picture's edge, and never comes under the words. */
+    const fadeOut = ({ left, top, width, height }: Room, cut: boolean[]) => {
+      const over = Math.min(width, height) * 0.14
+      const rows: [number, number, number, number, number, number][] = [[left, 0, left + over, 0, 0, left + over], [0, top, 0, top + over, 0, top + over], [left + width, 0, left + width - over, 0, left + width - over, w], [0, top + height, 0, top + height - over, top + height - over, h]]
+      rows.forEach(([x0, y0, x1, y1, from, to], n) => {
+        if (!cut[n]) return
+        const paint = pen.createLinearGradient(x0, y0, x1, y1)
+        paint.addColorStop(0, ground)
+        paint.addColorStop(1, `${ground}00`)
+        pen.fillStyle = paint
+        if (n % 2) pen.fillRect(0, from, w, to - from)
+        else pen.fillRect(from, 0, to - from, h)
+      })
+    }
     const draw = (t: number, ends = made) => {
       it.still(t, at(t), false)
       it.still(t, inside(room, at(t), it.reach()))
@@ -164,6 +178,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.globalAlpha = it.faint
       pen.drawImage(it.canvas, 0, 0, w, h)
       pen.globalAlpha = 1
+      fadeOut(it.reach(), it.cut)
       const n = beatAt(t)
       if (n < 0) say(title, 1 - span(t, OPENS - 0.2, OPENS))
       else if (n < starts.length) {

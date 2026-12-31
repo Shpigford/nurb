@@ -181,7 +181,7 @@ export class StepStage {
     this.lens.up.set(0, 0, 1)
     this.scene.add(thing.root)
     const reach = thing.told.whole
-    this.studio.cast(this.renderer, new Box3(new Vector3(-reach / 2, -reach / 2, 0), new Vector3(reach / 2, reach / 2, reach * 0.8)))
+    this.studio.cast(this.renderer, new Box3(new Vector3(-reach / 2, -reach / 2, 0), new Vector3(reach / 2, reach / 2, reach * 0.8)), !thing.hangs)
     // At once, or a frame of the old size is seen stretched.
     this.watch = new ResizeObserver(() => this.state.mode !== "off" && this.draw())
     this.watch.observe(host)
@@ -310,22 +310,34 @@ export class StepStage {
   get canvas(): HTMLCanvasElement {
     return this.renderer.domElement
   }
+  /** The sides on which `reach` left something out: left, top, right, bottom. */
+  cut = [false, false, false, false]
   /** How far all that is there goes in the picture, in CSS pixels, as the last moment had it. */
   reach(): Room {
     const { w, h } = this.size
-    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+    // What the thing holds may be much larger, and is cut off then: the picture keeps to the thing. `in_use.py` has the same share.
+    const made = [Infinity, Infinity, -Infinity, -Infinity]
+    const all = [Infinity, Infinity, -Infinity, -Infinity]
     const point = new Vector3()
     this.scene.updateMatrixWorld()
     for (const one of this.thing.root.children) {
       if (!(one instanceof Mesh) || "isInstancedMesh" in one || !one.visible || one.material.opacity < 0.05) continue
       for (const corner of outermost(one.geometry)) {
         point.copy(corner).applyMatrix4(one.matrixWorld).project(this.lens)
-        left = Math.min(left, point.x)
-        right = Math.max(right, point.x)
-        top = Math.min(top, -point.y)
-        bottom = Math.max(bottom, -point.y)
+        for (const ends of one.userData.beside ? [all] : [all, made]) {
+          ends[0] = Math.min(ends[0], point.x)
+          ends[1] = Math.min(ends[1], -point.y)
+          ends[2] = Math.max(ends[2], point.x)
+          ends[3] = Math.max(ends[3], -point.y)
+        }
       }
     }
+    let [left, top, right, bottom] = all
+    if (made[0] < made[2]) {
+      const more = Math.max((made[2] - made[0]) * w, (made[3] - made[1]) * h) * 0.8
+      ;[left, top, right, bottom] = [Math.max(left, made[0] - more / w), Math.max(top, made[1] - more / h), Math.min(right, made[2] + more / w), Math.min(bottom, made[3] + more / h)]
+    }
+    this.cut = [left > all[0], top > all[1], right < all[2], bottom < all[3]]
     return { left: ((left + 1) * w) / 2, top: ((top + 1) * h) / 2, width: ((right - left) * w) / 2, height: ((bottom - top) * h) / 2 }
   }
 
