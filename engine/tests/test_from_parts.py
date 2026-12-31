@@ -239,3 +239,15 @@ def test_two_parts_that_only_have_a_width_in_common_are_no_hint(conn):
         "stand": "from nurb import *\n\n\n@part\ndef stand(wide=60.0, high=50.0):\n    leg = Box(wide, 5, high)\n    return leg + Pos(0, 20, -high / 2 + 3) * Box(wide, 45, 6)\n",
     })
     assert from_parts.note(conn, project, "stand") is None
+
+
+def test_the_same_lip_is_the_same_on_a_part_that_lies_down(conn):
+    lip = "Pos(0, 5, 0) * Box({wide}, 10, 4) + Pos(0, 8.5, -9) * Box({wide}, 3, 18)"
+    project = built(conn, {
+        "pens": f"from nurb import *\n\n\n@part\ndef pens():\n    return Pos(0, -20, -30) * Box(60, 40, 70) + {lip.format(wide=60)}\n",
+        "knife": f"from nurb import *\n\n\n@part\ndef knife():\n    return Rot(0, 90, 0) * (Pos(0, -6, -40) * Box(20, 12, 90) + {lip.format(wide=20)})\n",
+    })
+    knife = {"part": "knife", "low": [-19, 0.1, -10], "high": [3, 11, 10]}
+    wrong, said = call(conn, "offer_system", project, places=[{"part": "pens", "low": [-30, 0.1, -19], "high": [30, 11, 3]}, knife], **ASKED)
+    assert wrong and "a piece of the same length" in said
+    assert not call(conn, "offer_system", project, places=[{"part": "pens", "low": [-10, 0.1, -19], "high": [10, 11, 3]}, knife], **ASKED)[0]

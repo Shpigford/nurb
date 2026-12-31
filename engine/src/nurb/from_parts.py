@@ -27,6 +27,7 @@ NEAR = 0.6  # mm two places may differ in size and still be meant as the same
 SAME = 0.04  # mm: under this two shapes only differ in how their curves were cut into triangles
 MOST = 0.6  # of a part that a place it shares may be: beyond it the two are one thing twice
 WIDE, TALL = 860, 520
+WAYS_ROUND = [(*lying, turn) for lying in ((0, 0), (90, 0), (180, 0), (270, 0), (0, 90), (0, 270)) for turn in (0, 90, 180, 270)]  # all 24, degrees round x, y and then z
 FILE = "system"
 
 RULE = (
@@ -58,7 +59,7 @@ TOOLS = [
         + " nurb shows both parts with the place marked and two buttons, and refuses when the place isn't the same in both or it asked before: then say nothing of it.",
         ["shared", "next_one", "places"],
         {
-            "shared": {"type": "string", "minLength": 3, "maxLength": 60, "description": "What is the same in both, as the person would say it: The same foot, 62 × 62 mm."},
+            "shared": {"type": "string", "minLength": 3, "maxLength": 80, "description": "What is the same in both, as the person would say it: The same foot, 62 × 62 mm."},
             "next_one": {"type": "string", "minLength": 3, "maxLength": 80, "description": "A third thing that could join these two the same way, and how: a taller box for pens, stacks on both."},
             "places": {"type": "array", "minItems": 2, "maxItems": 4, "description": "The place on each part, as a box in the part's own axes in mm, just large enough to hold it.",
                        "items": {"type": "object", "additionalProperties": False, "required": ["part", "low", "high"], "properties": {"part": {"type": "string"}, "low": _POINT, "high": _POINT}}},
@@ -196,7 +197,7 @@ def _marked(places, quiet):
     for n, (_, solid, there) in enumerate(held):
         low, high = _bounds(solid)
         move = (right - low[0], -(low[1] + high[1]) / 2, -low[2])
-        right += high[0] - low[0] + max(20.0, 0.25 * (high[0] - low[0]))
+        right += high[0] - low[0] + max(20.0, 0.6 * (high[0] - low[0]))
         out += [((solid - there).translate(move), (ONE, OTHER)[n % 2]), (there.translate(move), MARK)]
     return out
 
@@ -209,21 +210,23 @@ def _bounds(solid):
 
 
 def _unlike(one, other):
-    """Why these two aren't the same shape, or None. A quarter turn doesn't matter."""
+    """Why these two aren't the same shape, or None. Which way each part is modeled doesn't matter."""
     import numpy as np
 
     best = None
     size = np.subtract(*_bounds(one)[::-1])
-    for turn in range(4):
-        there = other.rotate((0, 0, 90 * turn))
+    for way in WAYS_ROUND:
+        there = other.rotate(way)
         low, high = _bounds(there)
         off = float(np.abs(high - low - size).max())
+        if best is not None and off > NEAR and best[0] <= off:
+            continue
         both = one ^ there.translate(tuple(_bounds(one)[0] + size / 2 - (low + high) / 2))
         alike = both.volume() / max(one.volume(), other.volume())
         if best is None or (off <= NEAR, alike) > (best[0] <= NEAR, best[1]):
             best = off, alike
     if best[0] > NEAR:
-        return f"it is {best[0]:.1f} mm larger on one of them"
+        return f"it is {best[0]:.1f} mm larger on one of them. When it is only longer there, like a wider lip for the same rail, mark a piece of the same length on both"
     return None if best[1] > 0.9 else "it has about that size on both, and another shape"
 
 
@@ -550,7 +553,7 @@ def _said(one):
     if one.get("plain"):
         return one["plain"].rstrip(".") + "."
     if one.get("mm"):
-        return f"It would change by {one['mm']:g} mm." if not one.get("goes_on") else f"It goes on as it is, and is drawn {one['mm']:g} mm differently."
+        return f"It would change by {one['mm']:g} mm." if not one.get("goes_on") else f"It goes on as it is, but its shape is {one['mm']:g} mm different."
     return "nurb couldn't take it over."
 
 
@@ -659,7 +662,7 @@ def make_system(conn, args, base_url, deadline=None):
     db_note = "" if project["folder"] else " It has no name yet: ask in one short question what to call it, and call name_system with the answer."
     return mcp_server._ok({
         "saved": True, "parts": moved, **({"left_as_they_were": left} if left else {}),
-        "note": "The page shows this as one line with Undo" + (", and each part that doesn't fit it with a button to make it fit" if left else "") + ". So say in one sentence that they are a system now, and don't repeat the list. "
+        "note": "The page shows this as one line with Undo" + (", and each part that doesn't fit it with a button to make it fit" if left else "") + ". So say in one sentence that these parts are a system now, without the ones that were left, and don't repeat the list. "
                 + ("Parts with a new way to hold on need a test print first: write fit_test now, as read_guide(topic=\"fit-tests\") says." if args.get("new_shape") else "These parts fit as they did before, so don't make a test print unless they ask.") + db_note,
     })
 

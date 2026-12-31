@@ -10,7 +10,7 @@ it("says that the shapes are the same, and takes all of it back", async () => {
   const sent: string[] = []
   vi.stubGlobal("fetch", (url: string) => { sent.push(String(url)); return Promise.resolve(new Response("{}")) })
   render(<SystemMade message={row({})} />)
-  expect(screen.getByText("3 parts are part of the system now. Their shapes are the same.")).toBeTruthy()
+  expect(screen.getByText("3 parts are a system now. Their shapes are the same.")).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: "Undo this for all parts" }))
   await vi.waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toContain("/api/projects/p/followed/m/undo")

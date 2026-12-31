@@ -24,7 +24,7 @@ export default function SystemMade({ message }: { message: Message }) {
   }
   const line = it.undone
     ? "The parts are as they were before they became a system."
-    : `${parts(it.count)} ${it.count === 1 ? "is" : "are"} part of the system now.${it.changed ? "" : it.count === 1 ? " Its shape is the same." : " Their shapes are the same."}`
+    : `${it.count === 1 ? "1 part joined the system." : `${parts(it.count)} are a system now.`}${it.changed ? "" : it.count === 1 ? " Its shape is the same." : " Their shapes are the same."}`
   return (
     <div className="border-y border-line py-2 text-[13px] leading-[18px] text-muted">
       <div className="flex flex-wrap items-center gap-x-3">
