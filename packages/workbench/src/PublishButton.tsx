@@ -28,7 +28,7 @@ const quiet = "chrome rounded-[2px] text-[13px] leading-5 text-muted underline u
 
 /** The one button for everything public about a design. What it says is where the design stands, and what it opens says what
  *  comes next. Dark while there is something to do, an outline while there isn't. */
-export default function PublishButton({ publication, failure, here, says, assembles, actions }: {
+export default function PublishButton({ publication, failure, here, says, assembles, films = true, actions }: {
   publication: Publication | null
   failure: Failure | null
   /** The publish screen is open, so the button is the place the person is in. */
@@ -37,6 +37,8 @@ export default function PublishButton({ publication, failure, here, says, assemb
   says: string
   /** It is put together out of pieces, as Assemble shows. */
   assembles: boolean
+  /** There is a film of that, so its page can have a video. */
+  films?: boolean
   actions: PublishActions
 }) {
   const [open, setOpen] = useState(false)
@@ -92,7 +94,7 @@ export default function PublishButton({ publication, failure, here, says, assemb
   const reason = project?.waiting?.reason ?? project?.refused?.reason ?? project?.reason
   const part = leftOut(reason)
   const since = project && publicSince(project)
-  const lacks = at === "public" && project && assembles ? pageLacks(project) : null
+  const lacks = at === "public" && project && assembles ? pageLacks(project, films) : null
   const callOff = <Button disabled={busy} onClick={() => run(actions.callOff)}>Don’t publish it</Button>
   const write = <Button onClick={leave(() => actions.write(says))}>Write to a person</Button>
   const without = (label: string, variant: "accent" | "outline") => <Button variant={variant} disabled={busy} onClick={() => run(() => actions.openWithout(part!), () => setOpen(false))}>{label}</Button>

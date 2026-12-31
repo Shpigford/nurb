@@ -724,3 +724,19 @@ def test_a_build_never_reads_the_materials_table(build, monkeypatch):
     monkeypatch.setattr(cutter, "known", lambda: pytest.fail("a build asked for cutters.json"))
     for n, source in enumerate((DESIGNS["shirt"], DESIGNS["flowers"], DESIGNS["gift_box"])):
         assert build(re.search(r"def (\w+)", source)[1], source)["stats"]["_cutter"]
+
+
+NET = "score(extrude(Rectangle(120, 60), 0.3), ((-30, -30), (-30, 30)), ((30, -30), (30, 30)))"
+
+
+@pytest.mark.parametrize("name, body, film", [
+    ("glued_nets", f"nets = [made(Pos(0, 70 * n) * {NET}, 'cutter', f'Box {{n}}', material='65 lb cardstock') for n in range(2)]\n    for net in nets:\n        glued(net)\n    return nets", False),
+    ("sleeves", f"return [made(Pos(0, 70 * n) * {NET}, 'cutter', f'Sleeve {{n}}', material='65 lb cardstock') for n in range(2)]", False),
+    # Drawn as they stand in the finished box, so nurb knows where each goes.
+    ("panels", "floor = made(Box(60, 60, 2), 'cutter', 'Floor', material='2 mm chipboard')\n    walls = [made(Pos(29 * x, 0, 21) * Box(2, 60, 40), 'cutter', f'Wall {x}', material='2 mm chipboard') for x in (-1, 1)]\n    glued(floor, *walls)\n    return [floor, *walls]", True),
+])
+def test_what_is_folded_by_hand_has_steps_and_no_film(build, name, body, film):
+    """It showed flat sheets that lie on each other."""
+    found = build(name, f"\n@assembly\ndef {name}():\n    {body}\n")
+    steps = instructions.assembly_plan(found["glb_bytes"], "Box", str, bladed=plan(found))
+    assert ("whole" in steps[-1]) is film and making.by_hand(found["stats"]) is not film and len(steps) > 2
