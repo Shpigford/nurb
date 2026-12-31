@@ -371,6 +371,17 @@ def test_what_is_done_to_a_flat_piece_shows_it_flat(build):
     assert max(mesh.extents[2] for _, mesh in folded) > 2 * thick["Sheath"]
 
 
+def test_a_piece_beside_its_flat_size_lies_flat(build):
+    found = build("knife_sheath")
+    first, sizes, *_ = instructions.assembly_plan(found["glb_bytes"], "Sheath", lambda n: n, hides=found["stats"]["_leather"])
+    assert sizes["heading"] == "Leather" and [label.split(",")[0] for *_, label in sizes["pictures"]] == ["1 x Sheath", "1 x Welt"]
+    for (shot, *_), row in zip(sizes["pictures"], found["stats"]["_leather"]["rows"]):
+        ((_, mesh),) = shot.meshes
+        assert mesh.extents == pytest.approx([*row["size"], row["thick"]], abs=0.01)
+    # The page before it shows what it will be.
+    assert max(mesh.extents[2] for _, mesh in first["pictures"][0][0].meshes) > 2 * 2.8
+
+
 def test_needles_are_counted_and_leather_and_thread_are_not(build):
     found = build("knife_sheath")
     buy = {row["name"]: row["count"] for row in found["stats"]["making"]["rows"] if row["how"] == "bought"}

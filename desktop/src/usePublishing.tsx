@@ -118,6 +118,7 @@ export function usePublishing(): {
           failure={failure}
           here={here === design.partId}
           says={design.title}
+          assembles={design.assembles}
           actions={{
             open: () => setHere(design.partId),
             openWithout: async (what) => {

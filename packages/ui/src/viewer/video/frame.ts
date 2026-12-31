@@ -15,6 +15,20 @@ const roomOf = (room: Room, [x, y, size]: Eye): Room => {
   return { left: x - width / 2, top: y - height / 2, width, height }
 }
 
+/** How far the eye has to go back so that all that is there, `now`, stays inside, as a logarithm. */
+function over(room: Room, now: Room): number {
+  const [x, y] = [room.left + room.width / 2, room.top + room.height / 2]
+  return Math.max(0, Math.log(Math.max((2 * Math.max(x - now.left, now.left + now.width - x)) / (room.width * EDGE), (2 * Math.max(y - now.top, now.top + now.height - y)) / room.height)) || 0)
+}
+
+/** The room of one picture, or one farther back where something would stick out. What comes and goes at once can fall between two measurements. */
+export function inside(room: Room, into: Room, now: Room): Room {
+  const k = Math.exp(-over(room, now))
+  if (!(k > 0 && k < 1)) return into
+  const [x, y] = [room.left + room.width / 2, room.top + room.height / 2]
+  return { left: x + (into.left - x) * k, top: y + (into.top - y) * k, width: into.width * k, height: into.height * k }
+}
+
 /** Finds for every moment the room in which all that is there fills the picture and stands in its middle. `reach` says how far it goes when it is given a room. */
 export async function framed(seconds: number, room: Room, reach: (at: number, room: Room) => Room, turn: () => Promise<void>): Promise<(at: number) => Room> {
   const middle: [number, number] = [room.left + room.width / 2, room.top + room.height / 2]
@@ -48,14 +62,13 @@ export async function framed(seconds: number, room: Room, reach: (at: number, ro
     return [x, y, size]
   })
   // Where something came or went at once, the calm way can cut it off for a moment. So the eye goes back a bit there, and calmly too.
-  const over: number[] = []
+  const sticks: number[] = []
   for (let n = 0; n < count; n++) {
     const now = reach(Math.min(n * EVERY, seconds), roomOf(room, calm[n]))
-    const [x, y] = [middle[0], middle[1]]
-    over.push(Math.max(0, Math.log(Math.max((2 * Math.max(x - now.left, now.left + now.width - x)) / (room.width * EDGE), (2 * Math.max(y - now.top, now.top + now.height - y)) / room.height)) || 0))
+    sticks.push(over(room, now))
     if (n % 8 === 7) await turn()
   }
-  const most = over.map((_, n) => Math.max(...near(n).map((i) => over[i])))
+  const most = sticks.map((_, n) => Math.max(...near(n).map((i) => sticks[i])))
   most.forEach((_, n) => {
     const back = near(n).reduce((sum, i, k) => sum + most[i] * weights[k], 0) / all
     const [x, y, size] = calm[n]

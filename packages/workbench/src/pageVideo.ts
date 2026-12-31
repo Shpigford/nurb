@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { canMakeVideo, makeVideo } from "@nurb/ui"
-import { fetchPublishVideo, fetchSteps, keepPublishVideo } from "./api"
+import { fetchPublishVideo, fetchSteps, keepPublishVideo, publishVideoAt } from "./api"
 import { filmFor, type Film } from "./savedVideo"
 import { whatHelps } from "./SaveVideo"
 
@@ -47,6 +47,8 @@ export function usePageVideo({ partId, run, title, on, kept }: { partId: string;
     const { signal } = off
     const shown: string[] = []
     const show = (videos: Blob[]) => {
+      // The web view of Linux plays nothing over about 2 MB out of the page's memory, and everything from an address. A Mac's only plays from an address that hands out pieces, which the engine doesn't.
+      if (/Linux/.test(navigator.userAgent)) return setVideo({ state: "ready", light: publishVideoAt(partId, run!, false, title), dark: publishVideoAt(partId, run!, true, title) })
       shown.push(...videos.map((one) => URL.createObjectURL(one)))
       setVideo({ state: "ready", light: shown[0], dark: shown[1] })
     }

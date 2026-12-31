@@ -71,8 +71,11 @@ export const publicSince = (project: SiteProject) => {
   return first ? dayOf(first.on) : null
 }
 
-/** It goes together out of pieces, and its page has no video of that: it was published before nurb made them, or before the video was done. */
-export const lacksVideo = ({ list }: SiteProject) => !!list && list.files.some((file) => file.kind === "steps") && !list.files.some((file) => file.kind === "film")
+/** What the page of a design that goes together could have by now and hasn't, or null. An older nurb made no video, and for some designs no steps either. So only the design itself knows whether it goes together, and never the files from back then. */
+export function pageLacks({ list }: SiteProject): "Add a video" | "Add steps and a video" | null {
+  if (!list || list.files.some((file) => file.kind === "film")) return null
+  return list.files.some((file) => file.kind === "steps") ? "Add a video" : "Add steps and a video"
+}
 
 const photoAt = (reason?: Reason) => /^photos\/(\d+)\.jpg$/.exec(reason?.where ?? "")?.[1]
 /** What can be left out so that the rest is fine: a photo, counted from 0, or the video. */
@@ -152,6 +155,12 @@ const ROWS: { id: string; title: string; kinds: PublishFile["kind"][]; note?: (f
   { id: "board", title: "Circuit board", kinds: ["board"] },
   { id: "code", title: "Code", kinds: ["code", "licenses"], note: () => "What runs on the board" },
 ]
+const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+/** What stands under "Download the files", in the site's own words (`projectPage` there): everything to make it from counts, print files too. */
+export function filesSaid(files: PublishFile[]): string {
+  const many = files.filter((file) => ROWS.some(({ kinds }) => kinds.includes(file.kind))).length
+  return `${many ? `${NUMBERS[many] ?? many} ${many === 1 ? "file" : "files in one ZIP"}. ` : ""}Free, and no account.`
+}
 const firstSentence = (note = "") => (/^.*?[.!?](?=\s|$)/.exec(note)?.[0] ?? note).replace(/\.$/, "")
 /** From this many on, the pages of nurb.app show files of one kind as one row, with these same words. */
 const MANY = 6

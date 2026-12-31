@@ -4,7 +4,7 @@ import { useReducedMotion } from "motion/react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
 import type { Doing } from "./progress"
-import { fileRows } from "./publishing"
+import { fileRows, filesSaid } from "./publishing"
 import ToolPicture from "./ToolPicture"
 
 const TOOLS: Record<string, string> = { saw: "circular-saw", drill: "drill", printer: "3d-printer", laser: "laser-cutter", cnc: "cnc-machine", cutter: "cricut" }
@@ -47,7 +47,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   }
   const from = ready?.sources.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
   const rows = ready ? fileRows(ready.files) : []
-  const pdfs = ready?.files.filter((file) => file.path.endsWith(".pdf") && file.paper !== "a4").length ?? 0
+  const messages = plan?.need?.some(({ name }) => name.startsWith("Phone with the nurb app"))
   const photo = words.photos?.[0]
   const top = (
     <div className={clsx("flex flex-col bg-stage", wide ? "w-[400px] shrink-0 px-12 pb-12" : "px-5 pb-8")}>
@@ -62,8 +62,8 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
       <div className="mt-6 grid grid-cols-2 gap-2.5">
         <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
         <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
-        <p className="text-[14px] leading-5 text-ink-soft">{pdfs ? `${pdfs === 1 ? "One PDF" : `${pdfs} PDFs`} to print. ` : ""}Free, and no account.</p>
-        <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "As a fixed shape, in a free app for your computer." : "To change it first, in a free app for your computer."}</p>
+        <p className="text-[14px] leading-5 text-ink-soft">{filesSaid(ready?.files ?? [])}</p>
+        <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "In a free app for your computer. Its size can’t be changed." : `${messages ? "To change it, and to get its messages on your phone." : "To change the size first."} nurb is a free app for your computer.`}</p>
       </div>
       {ready?.size_mm ? (
         <dl className="mt-6 flex gap-6 border-t border-stage-line pt-3 text-[15px] leading-[22px]">
