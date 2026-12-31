@@ -160,7 +160,8 @@ def takes(system, fits):
         return None
     if fit["follows"]:
         return f"{row['count']} place{'' if row['count'] == 1 else 's'}"
-    return f"{covers[0]} × {covers[1]} {'holes' if fit['comes'] == 'gives' else 'places'}"
+    square = system["whole"] == "drawer" and fit["steps"][0]["long"] == fit["steps"][1]["long"]
+    return f"{covers[0]} × {covers[1]} {'squares' if square else 'holes' if fit['comes'] == 'gives' else 'places'}"
 
 
 @dataclass
@@ -339,10 +340,12 @@ def _design(gathered):
     return design
 
 
-def first_said(row, size):
+def first_said(part, size):
     """What the page calls something that somebody needs first, and says of it."""
+    row, stats = part.row, json.loads(part.run["stats"] or "{}") if part.run else {}
     if _is_test(row["name"]):
-        return {"name": "The test print", "say": "Print it first, and keep the number that holds without force."}
+        numbered = "keep the number that holds without force" if stats.get("room_steps") else "try whether it goes together and apart without force"
+        return {"name": "The test print", "say": f"Print it first, and {numbered}."}
     wide = " × ".join(f"{round(n):g}" for n in (size or ())[:2])
     return {"name": project_files.titled(row), "say": f"Each one is {wide} mm." if wide else None}
 
@@ -383,7 +386,7 @@ def core(conn, project_id, system, first, along):
             printed = printed or (path if kind in ("3mf", "stl") else None)
         entries.append(({"path": f"steps/{slug}.png", "kind": "step"}, _little(had.glb)))
         rows.append({
-            **first_said(one.row, had.size),
+            **first_said(one, had.size),
             "file": printed, "picture": slug, **({"test": True} if test else {}),
         })
         pieces += [piece for piece in had.pieces if piece not in pieces]
