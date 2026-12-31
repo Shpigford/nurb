@@ -52,6 +52,7 @@ The audience is a hobbyist with a printer, not a programmer. They talk to their 
 - Sentence case, second person, plain English. Say what changed and what they can now do, then stop. No rationale, no design defense.
 - No em-dashes, no exclamation points, no emoji, no marketing fluff.
 - Each line gets a tag: `new`, `improved`, or `fixed`. Only `new` also carries the class (`<b class="tag new">`); the other two are `<b class="tag">improved</b>` and `<b class="tag">fixed</b>`.
+- Sort the lines of a version by tag: `new`, then `improved`, then `fixed`. Within a tag, what people care about most comes first. The GitHub release's notes list them in the same order.
 - A headline capability may lead its line with a bold two-or-three-word name: `<b>Assemblies.</b>`.
 
 ## Step 4: Write the page
