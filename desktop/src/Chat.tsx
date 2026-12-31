@@ -607,7 +607,7 @@ function Chat({
   /** A message that waits for an answer first. */
   held?: HeldView | null;
   /** Asks before a message goes to the agent. True when it waits for that. */
-  onHold?: (message: TurnMessage) => Promise<TurnMessage | null>;
+  onHold?: (message: TurnMessage, saw: boolean) => Promise<TurnMessage | null>;
   /** A message that comes back into the box, with its files. */
   back?: TurnMessage | null;
   onBack?: () => void;
@@ -923,10 +923,10 @@ function Chat({
   const holds = useRef(onHold);
   holds.current = onHold;
   useEffect(() => {
-    if (!back) return;
+    if (!back || hidden) return;
     takeBack([back]);
     onBack?.();
-  }, [back]);
+  }, [back, hidden]);
 
   // A stopped or failed turn is the person's move: what it left unsent comes back
   // to the composer, in order, ahead of anything typed since.
@@ -1064,6 +1064,7 @@ function Chat({
       }
       setPrimed(true);
     }
+    const saw = !!held?.card;
     sending.current = sending.current.then(async () => {
       const taken = await files;
       // A photo that failed to save leaves nothing to send.
@@ -1075,7 +1076,7 @@ function Chat({
         // One that was typed while another still waited goes by how it stands now.
         if (holds.current && !busy && !(onStart && taken.length > 0)) {
           setLeaving(outgoing);
-          const next = await holds.current(outgoing);
+          const next = await holds.current(outgoing, saw);
           if (!next) return;
           setLeaving((outgoing = next));
         }

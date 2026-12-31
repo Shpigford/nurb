@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import JoinQuestion, { JoinStage } from "./JoinQuestion";
 import { answered, askFirst, publicSystems, type MadePart, type Question } from "./joining";
@@ -32,7 +32,10 @@ export function useJoining({ on, onJoined, onLook }: {
     else held.current.delete(key);
     draw((n) => n + 1);
   };
-  const back = (key: string, message: TurnMessage) => {
+  // The chat of a part that was only begun is gone once somebody looks elsewhere, so its words wait for any chat of the project.
+  const begun = (project: string) => chatOf(project, "begun");
+  const back = (project: string, message: TurnMessage) => {
+    const key = message.newPart ? begun(project) : chatOf(project, message.chatId);
     const waits = returned.current.get(key);
     returned.current.set(key, waits ? together(message, waits) : message);
     draw((n) => n + 1);
@@ -43,14 +46,15 @@ export function useJoining({ on, onJoined, onLook }: {
   // It only keeps nurb from asking the same again, so the message never depends on it.
   const isNo = ({ project, question }: Held) => (question ? answered(project, question.kind === "grid" ? { no: [question.system.id] } : { seen: question.parts.map((one) => one.id) }).catch(() => {}) : Promise.resolve());
 
-  /** What goes to the agent now, or null when nurb asks something first, and then it goes from here. With `asks` false only what waits already counts. */
-  const hold = async (project: string, part: string | null, message: TurnMessage, asks = true): Promise<TurnMessage | null> => {
+  /** What goes to the agent now, or null when nurb asks something first, and then it goes from here. With `asks` false only what waits already
+   *  counts. `saw` says that the question was there when they sent this. */
+  const hold = async (project: string, part: string | null, message: TurnMessage, saw = false, asks = true): Promise<TurnMessage | null> => {
     const key = chatOf(project, message.chatId);
     const waits = held.current.get(key);
     if (waits) {
       const whole = together(waits.message, message);
-      // While nurb works on an answer or still looks, this goes along with it.
-      if (waits.busy || !waits.question) return put(key, { ...waits, message: whole }), null;
+      // Without the question in front of them, or while nurb works on their answer, this only goes along.
+      if (waits.busy || !waits.question || !saw) return put(key, { ...waits, message: whole }), null;
       // Something else instead is a no.
       put(key, null);
       void isNo(waits);
@@ -68,7 +72,7 @@ export function useJoining({ on, onJoined, onLook }: {
     try {
       await invoke("turn_send", { projectId: project, message });
     } catch {
-      back(chatOf(project, message.chatId), message);
+      back(project, message);
     }
   };
   const doing = (key: string, work: (one: Held) => Promise<void>) => {
@@ -101,7 +105,7 @@ export function useJoining({ on, onJoined, onLook }: {
   const open = (key: string, part: MadePart) => doing(key, async (one) => {
     await onLook(part);
     void isNo(one);
-    back(key, letGo(key));
+    back(one.project, letGo(key));
   });
   const at = (project: string | null, chat: string | null | undefined) => {
     const key = project && chatOf(project, chat);
@@ -121,7 +125,10 @@ export function useJoining({ on, onJoined, onLook }: {
       const here = at(project, chat);
       return here?.one.question && project !== LIBRARY && here.one.part === part ? <JoinStage question={here.one.question} busy={here.one.busy} onOpen={(made) => open(here.key, made)} onNo={() => no(here.key)} /> : null;
     },
-    back: (project: string, chat: string | null | undefined) => returned.current.get(chatOf(project, chat)) ?? null,
-    onBack: useCallback((project: string, chat: string | null | undefined) => { returned.current.delete(chatOf(project, chat)); draw((n) => n + 1); }, []),
+    back: (project: string, chat: string | null | undefined) => returned.current.get(begun(project)) ?? returned.current.get(chatOf(project, chat)) ?? null,
+    onBack: (project: string, chat: string | null | undefined) => {
+      if (!returned.current.delete(begun(project))) returned.current.delete(chatOf(project, chat));
+      draw((n) => n + 1);
+    },
   };
 }

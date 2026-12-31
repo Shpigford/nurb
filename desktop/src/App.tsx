@@ -1671,9 +1671,9 @@ function App() {
                 back={joining.back(projectId, conversation.id)}
                 onBack={() => joining.onBack(projectId, conversation.id)}
                 // Only what can be a new part is asked about, and never while somebody talks about one that is there.
-                onHold={joins ? async (message) => {
+                onHold={joins ? async (message, saw) => {
                   if (begins && !project?.folder) await answered(projectId, { begins: true }).catch(() => {});
-                  return joining.hold(projectId, partName, message, !begins && (startingPart || !partName || !project?.folder));
+                  return joining.hold(projectId, partName, message, saw, !begins && (startingPart || !partName || !project?.folder));
                 } : undefined}
                 fromLibrary={fromLibrary}
                 choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints?.ways.length)}
@@ -1760,7 +1760,7 @@ function App() {
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
               held={joining.view(LIBRARY, null)}
-              onHold={joins ? (message) => joining.hold(LIBRARY, null, message) : undefined}
+              onHold={joins ? (message, saw) => joining.hold(LIBRARY, null, message, saw) : undefined}
               back={joining.back(LIBRARY, null)}
               onBack={() => joining.onBack(LIBRARY, null)}
             />
