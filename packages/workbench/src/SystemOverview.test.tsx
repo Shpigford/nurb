@@ -119,9 +119,10 @@ test("the step leads to the test print, to its question, or to the chat while th
   const with_ = (your_fit: object) => { cleanup(); open({ system: { ...system, your_fit } as SystemOf, onTest, onAsk }) }
   with_({ test: "fit_test", state: "new", here: h2c, others: [] })
   fireEvent.click(screen.getByRole("button", { name: "Print the test" }))
+  fireEvent.click(screen.getByRole("button", { name: "Printed it already? Say which one fits" }))
   with_({ test: "fit_test", state: "answer", here: h2c, others: [] })
   fireEvent.click(screen.getByRole("button", { name: "Say which one fits" }))
-  expect(onTest.mock.calls).toEqual([["fit_test", false], ["fit_test", true]])
+  expect(onTest.mock.calls).toEqual([["fit_test", false], ["fit_test", true], ["fit_test", true]])
   with_({ test: null, state: "new", here: h2c, others: [] })
   fireEvent.click(screen.getByRole("button", { name: "Ask for a test print" }))
   expect(onAsk).toHaveBeenCalledOnce()

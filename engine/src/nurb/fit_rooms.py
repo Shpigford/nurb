@@ -114,8 +114,18 @@ def steps(root, fit, count):
     values = _around(middle, spare["by"], count)
     if (tried := TRIED.get()) is not None:
         first = 1 + sum(len(one["values"]) for other, one in tried.items() if other != name)
-        tried[name] = {"fit": name, "values": values, "first": first, "of": spare["of"], "by": spare["by"], "says": fit["says"]}
+        tried[name] = {"fit": name, "values": values, "first": first, "of": spare["of"], "by": spare["by"], "says": fit["says"], "start": spare["start"]}
     return values
+
+
+def made_for(stats):
+    """The numbers of a test print that others get which its system's files are made for, one for each fit. [] when a build doesn't say."""
+    out = []
+    for one in stats.get("room_steps") or ():
+        if "start" not in one or (values := _around(one["start"], one["by"], len(one["values"]))).count(round(one["start"], 3)) != 1:
+            return []
+        out.append(one["first"] + values.index(round(one["start"], 3)))
+    return out
 
 
 def bent(root, fit):

@@ -52,7 +52,7 @@ def stored(conn, project, name, **stats):
     return part
 
 
-STEPS = [{"fit": "edge", "values": [0.1, 0.2, 0.3, 0.4, 0.5], "first": 1, "of": "gap", "by": 0.1, "says": "Drops in."}]
+STEPS = [{"fit": "edge", "values": [0.1, 0.2, 0.3, 0.4, 0.5], "first": 1, "of": "gap", "by": 0.1, "start": 0.3, "says": "Drops in."}]
 
 
 @pytest.fixture
