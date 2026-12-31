@@ -254,7 +254,11 @@ def arrange(system, parts, shapes=None):
     elif base is not None:
         on_base = {row["fit"] for row in base["fits"] if not row["added"]} - {row["fit"] for row in base["fits"] if row["added"]}
     else:
-        on_base = set(roots)
+        # What goes into a part that hangs on the base itself, like a pin that locks a holder, goes on that part and not on the base.
+        on_base = roots - {
+            row["fit"] for part in parts for row in part["fits"]
+            if not row["added"] and any(other["added"] and other["fit"] != row["fit"] for other in part["fits"])
+        }
     between = {name: _carrier(system, parts, name) for name in fits}
 
     def root(name):

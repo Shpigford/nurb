@@ -140,6 +140,25 @@ def slotless(tmp_path):
     return root
 
 
+def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
+    """Two hooks go into the board, and a pin through the holder. The pin has a fit of its own that nothing follows."""
+    import trimesh
+
+    def block(size, middle):
+        return [("body", trimesh.creation.box(size, trimesh.transformations.translation_matrix(middle)))]
+
+    def row(fit, added, *places):
+        return {"fit": fit, "side": "gives" if added else "takes", "added": added, "count": len(places), "covers": [2, 1], "places": [[1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z] for x, y, z in places]}
+
+    panel, shapes = system_of("panel")
+    system = {**panel, "fits": {"slot": panel["fits"]["slot"], "lock": {**panel["fits"]["slot"], "steps": [None, None], "follows": None}}}
+    holder = {"name": "holder", "meshes": block((60, 40, 6), (0, -10, 3)), "fits": [row("slot", True, (-12.7, 0, 0), (12.7, 0, 0)), row("lock", False, (0, -20, 6))]}
+    pin = {"name": "pin", "meshes": block((10, 10, 6), (0, 0, 3)), "fits": [row("lock", True, (0, 0, 0))]}
+    whole = arrange.arrange(system, [pin, holder], shapes)
+    at = {piece.part: piece.at[:3, 3] for piece in whole.pieces if piece.role == "part"}
+    assert whole.left == [] and at["pin"] - at["holder"] == pytest.approx([0, -20, 6])
+
+
 @pytest.mark.parametrize("tilted", [False, True])
 def test_a_project_with_brackets_opens_and_counts_them(conn, tmp_path, tilted):  # noqa: F811
     project, _ = importing.import_folder(conn, slotless(tmp_path) if tilted else HERE / "panel")
