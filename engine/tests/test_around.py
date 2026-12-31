@@ -15,6 +15,7 @@ TOPIC = (pathlib.Path(around.__file__).parent / "topics/around-something.md").re
 OWN = re.findall(r"```python\n(.*?)```", TOPIC, re.S)[-1]
 WAYS = {kind: way for kind, way in around_ready.WAYS.items() if kind != "drawer"}
 PANEL = around_ready.source("panel", "Slotted panel", PAGE)
+BOARD = {"kind": "panel", "name": "Pegboard", "count": [23, 32], "sizes": {"sheet_thickness": 6.35, "slot_width": 6.35, "slot_length": 6.35, "slot_spacing": 25.4, "slot_spacing_up": 25.4}}
 CRATE = {"kind": "crate", "name": "Wooden crate", "sizes": {"rim_thickness": 12}}
 
 
@@ -63,10 +64,11 @@ def test_each_thing_nurb_draws_by_itself_and_its_hook(tmp_path, kind):
 
 
 def test_a_round_hole_and_a_thicker_sheet(tmp_path):
-    for n, sizes in enumerate(({"slot_width": 6, "slot_length": 6, "sheet_thickness": 1.2}, {"sheet_thickness": 3, "room_behind": 9})):
-        root = folder(tmp_path / str(n), PANEL, guesses("panel") | sizes)  # the second time from another copy, in the same build worker
+    for n, sizes in enumerate(({"slot_width": 6, "sheet_thickness": 1.2}, {"sheet_thickness": 9, "room_behind": 9})):
+        base, sizes = around_ready.source("panel", "Panel", one=("slot_length",)) if n == 0 else PANEL, guesses("panel") | sizes
+        root = folder(tmp_path / str(n), base, sizes)  # the second time from another copy, in the same build worker
         source, pieces = pick_joint.tried()["slot_hook"]
-        (root / "system.py").write_text(source.replace("DROP = 5.0", f"DROP = {2.0 if n == 0 else 5.0}"), encoding="utf-8")
+        (root / "system.py").write_text(pick_joint._sized(source, around_ready.fitting("slot_hook", base, sizes)), encoding="utf-8")
         (root / "pieces.py").write_text(pieces, encoding="utf-8")
         answer = pick_joint.drawn(root)
         assert "wrong" not in answer, answer["wrong"]
@@ -108,6 +110,20 @@ def test_one_call_draws_a_thing_without_a_maker_and_asks_for_two_sizes(conn, pro
     assert around.sizes(conn, project)["rim_thickness"] == (9.5, "known"), "a guess never takes the place of what they measured"
 
 
+def test_a_round_hole_is_one_size_and_the_ready_hook_fits_what_they_measured(conn, project):  # noqa: F811
+    call(conn, project, "show_base", ready=BOARD, ask=["slot_width", "slot_length", "slot_spacing"])
+    assert [ask["name"] for _, ask, _ in mcp_server._asks(conn, project)] == ["slot_width", "slot_spacing"]
+    for (ask_id, _, _), mm in zip(mcp_server._asks(conn, project), ("6.2", "25")):
+        mcp_server.answer_ask(conn, project, ask_id, ask_id, mm)
+    ways = [{"name": "Drops in", "says": "Quick.", "tried": "slot_hook"}, {"name": "Turns", "says": "Holds."}]
+    assert json.loads(call(conn, project, "offer_joints", question="How?", ways=ways).content[0].text)["drawn"] == "Drops in"
+    source = json.loads(pick_joint._row(conn, project)["payload"])["ways"][0]["source"]
+    assert "DROP = 1.9" in source and "IN = 12.0" in source and "slot_spacing_up" not in source
+    call(conn, project, "show_base", ready=BOARD)
+    assert "ROUND = True" in around._source(conn, project), "again with the first guesses: what they measured is still one round hole"
+    assert around_ready.same("panel", {"slot_width": 2.6}, {"slot_length": 25.4}) == {}, "a slot stays one when only its width is said again"
+
+
 def test_a_product_is_drawn_from_guesses_first_and_then_from_its_page(conn, project):  # noqa: F811
     call(conn, project, "show_base", ready={"kind": "panel", "name": "Slotted panel", "count": [6, 5]})
     part = db.draft_of(conn, project)
@@ -128,7 +144,7 @@ def test_a_product_is_drawn_from_guesses_first_and_then_from_its_page(conn, proj
     assert around.picture(conn, project)[0]["thing"][0][:, 2].min() == pytest.approx(-2.5, abs=1e-5), "drawn anew with what they typed"
 
 
-@pytest.mark.parametrize("kind", ["panel", "bar", "crate"])
+@pytest.mark.parametrize("kind", ["panel", "bar", "crate", "edge"])
 def test_from_a_picked_way_to_the_first_set_on_the_real_thing(conn, project, kind):  # noqa: F811
     call(conn, project, "show_base", ready={"kind": kind, "name": "Thing"})
     names = [{"name": "Drops in", "says": "Quick."}, {"name": "Turns", "says": "Holds."}]

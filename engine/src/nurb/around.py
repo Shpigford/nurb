@@ -29,6 +29,7 @@ MOST_PLACES = 2500
 LOOKED_AT = 400  # places held against the drawing, evenly over all of them
 TOUCH = 0.5  # mm³ in the way that count as touching and no more
 BESIDE = 1.0  # mm a hole is moved to see whether there is something round it
+ROUGH = 0.06  # mm off a round shape, or a board with a thousand round holes is half a million triangles
 OUTSIDE = 0.02  # share of an edge that may lie outside the thing
 DEEP = 40.0  # mm
 MOST_ASKED = 3  # sizes somebody measures before there is anything to choose from
@@ -61,7 +62,7 @@ TOOL = types.Tool.model_validate({
                     "kind": {"type": "string", "enum": list(around_ready.KINDS)},
                     "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "What it is, in their words: Wooden crate."},
                     "link": {"type": "string", "maxLength": 800, "description": "Its https page, when they gave one."},
-                    "sizes": {"type": "object", "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 5000}, "description": "Your honest guess for each of its sizes. One that was measured or found already stays what it is."},
+                    "sizes": {"type": "object", "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 5000}, "description": "Your honest guess for each of its sizes. For round holes only slot_width, or the same for slot_length, and as far apart up as across only slot_spacing: then one is measured for both. One that was measured or found already stays what it is."},
                     "count": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1, "maximum": 50}, "description": "For a panel: how many holes across and up, counted on the photo or worked out from its size."},
                     "between": {"type": "boolean", "description": "For a panel: true when there are the same holes once more, half a step aside and half a step up."},
                 },
@@ -236,12 +237,12 @@ def drawn(scratch_root):
                     from build123d import Compound
 
                     shape = Compound(children=list(shape))
-                made = None if shape is None else goes_on._of(shape)
-                if made is None or made.status() != manifold3d.Error.NoError:
+                made = None if shape is None else goes_on._solid(*goes_on._triangles(shape)).simplify(ROUGH)
+                if made is None or made.is_empty() or made.status() != manifold3d.Error.NoError:
                     raise Refused(f"{name}() in base.py has to return a solid")
                 return made
 
-            thing = solid(base["draws"])
+            thing = uncut = solid(base["draws"])
             shapes = [solid(place["shape"]) for place in base["places"]]
             # nurb cuts every hole itself: hundreds take the kernel a minute, and like this none is where BASE doesn't say.
             for place, shape in zip(base["places"], shapes):
@@ -249,7 +250,7 @@ def drawn(scratch_root):
                     thing = thing - goes_on._add(shape.translate(at) for at in every(place))
             whole, wrong, marks = thing, [], []
             for place, shape in zip(base["places"], shapes):
-                wrong += _held(whole, place, shape)
+                wrong += _held(uncut if place["side"] == "takes" else whole, place, shape)
                 some = _marks(whole, place, shape)
                 marks += some
                 for one in some if place["side"] == "gives" else ():
@@ -266,10 +267,12 @@ def _held(thing, place, shape):
     from . import goes_on
 
     where = every(place)
+    # What is right beside a hole, against the thing before it was cut: one with hundreds of holes takes seconds for each look.
+    beside = [shape.translate(off) - shape for off in ((BESIDE, 0, 0), (-BESIDE, 0, 0), (0, BESIDE, 0), (0, -BESIDE, 0))]
     for at in where[:: math.ceil(len(where) / LOOKED_AT)]:
         here = shape.translate(at)
         if place["side"] == "takes":
-            if not any((here.translate(off) ^ thing).volume() > 0 for off in ((BESIDE, 0, 0), (-BESIDE, 0, 0), (0, BESIDE, 0), (0, -BESIDE, 0))):
+            if not any((ring.translate(at) ^ thing).volume() > 0 for ring in beside):
                 return [f"{place['what']}: at {goes_on._at(at)} there is nothing of the thing round the hole, so nothing can hold on there"]
         elif (out := shape.volume() - (here ^ thing).volume()) > max(TOUCH, OUTSIDE * shape.volume()):
             return [f"{place['what']}: at {goes_on._at(at)} {out:.1f} mm³ of {place['shape']}() are outside the drawing. It draws a piece of the thing itself, exactly where it is"]
@@ -433,11 +436,13 @@ def show(conn, args, base_url):
     part = server._to_sketch(conn, project, args.get("part_name"))
     now = sizes(conn, pid)
     if ready:
-        guesses = _guesses(ready, args.get("ask") or [], now)
+        one = around_ready.same(ready["kind"], ready.get("sizes") or {}, {name: mm for name, (mm, _) in now.items()})
+        ask = list(dict.fromkeys(one.get(name, name) for name in args.get("ask") or []))
+        guesses = {name: mm for name, mm in _guesses(ready, ask, now).items() if name not in one}
         now |= {name: (mm, "guess") for name, mm in guesses.items()}
-        source = around_ready.source(ready["kind"], " ".join(ready["name"].split()), ready.get("link"), ready.get("count"), ready.get("between", False))
+        source = around_ready.source(ready["kind"], " ".join(ready["name"].split()), ready.get("link"), ready.get("count"), ready.get("between", False), one)
     else:
-        source, guesses = args["source"], {}
+        source, guesses, ask = args["source"], {}, []
     try:
         base = read(source, {name: mm for name, (mm, _) in now.items()})
         answer = _build(conn, pid, source, now)[1]
@@ -451,7 +456,7 @@ def show(conn, args, base_url):
     if row is None or row["source"] != source:
         server.write_shared_source(conn, {"project_id": pid, "name": FILE, "source": source, "note": None}, base_url)
     server._record(conn, pid, TOOL.name, None, f"drew the {base['name']}", {"base_for": part["id"]})
-    for name in args.get("ask") or []:
+    for name in ask:
         _, measure, why = around_ready.KINDS[ready["kind"]][1][name]
         server.ask_measurement(conn, {"project_id": pid, "name": name, "measure": measure, "why": why, "unit": "mm", "guess_mm": now[name][0]}, base_url)
     sketch.drop(part["id"])
@@ -491,6 +496,12 @@ def names(conn, project_id):
     if not source:
         return None
     return {name for one in ast.parse(source).body for name in shared._makes(one)}
+
+
+def fitting(conn, project_id, way):
+    """The numbers of a tried way for the thing as it is measured now."""
+    source = _source(conn, project_id)
+    return around_ready.fitting(way, source, {name: mm for name, (mm, _) in sizes(conn, project_id).items()}) if source else {}
 
 
 def _mm(value):
