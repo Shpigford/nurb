@@ -290,10 +290,10 @@ def sources_of(conn, part, shared):
 SCAN_FIRST = "This design needs your scan. Say first whether it may go along."
 
 
-def pack(gathered, said, *, photos=(), films=None, sources=None, app):
+def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None):
     """That, with what the person says: `title`, `license`, and maybe `about`, `news` and `built`. `photos` come from `photo`,
     `films` are the videos for a light and a dark page by their paths, and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
-    its public version names. published.Refused says what is missing or not right."""
+    its public version names. `also` is what the list says of a system, see `system_desk`. published.Refused says what is missing or not right."""
     if gathered.scan and gathered.kind == "whole" and not gathered.scan["in"]:
         raise Refused(SCAN_FIRST)
     add_plan(gathered)
@@ -304,7 +304,7 @@ def pack(gathered, said, *, photos=(), films=None, sources=None, app):
     entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
-    raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
+    raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, **(also or {}), "app": app}, entries)
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 

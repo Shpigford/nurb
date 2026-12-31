@@ -13,11 +13,11 @@ import { askPlainer, askToDraw, changes, exposedSaid, fileRows, openSaid, public
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const MOST_PHOTOS = 8
-const input = "w-full rounded-[4px] border border-panel-edge bg-ground px-3 text-[14px] leading-5 text-ink placeholder:text-muted focus:border-accent focus:shadow-[0_0_0_1px_var(--color-accent)] focus:outline-none"
-const link = "chrome shrink-0 rounded-[2px] text-[13px] leading-5 font-medium text-ink underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+export const input = "w-full rounded-[4px] border border-panel-edge bg-ground px-3 text-[14px] leading-5 text-ink placeholder:text-muted focus:border-accent focus:shadow-[0_0_0_1px_var(--color-accent)] focus:outline-none"
+export const link = "chrome shrink-0 rounded-[2px] text-[13px] leading-5 font-medium text-ink underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 
 /** The computer has no connection at all. A press still tries, because only the site's answer is sure. */
-function useOffline() {
+export function useOffline() {
   const [offline, setOffline] = useState(!navigator.onLine)
   useEffect(() => {
     const look = () => setOffline(!navigator.onLine)
@@ -176,7 +176,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined, before?.for?.system))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
@@ -355,7 +355,7 @@ function ScanQuestion({ picture, names, needed, choice, was, onChoice, onDraw }:
   )
 }
 
-function Row({ title, note, onLook }: { title: string; note: string; onLook?: () => void }) {
+export function Row({ title, note, onLook }: { title: string; note: string; onLook?: () => void }) {
   return (
     <div className="flex items-start gap-2.5">
       <div className="min-w-0 flex-1 text-[13px] leading-[19px]">
@@ -368,7 +368,7 @@ function Row({ title, note, onLook }: { title: string; note: string; onLook?: ()
 }
 
 /** The page at its real width, made smaller when the stage has less room for it. */
-function Preview({ wide, children }: { wide: boolean; children: ReactNode }) {
+export function Preview({ wide, children }: { wide: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
   useEffect(() => {
@@ -421,42 +421,54 @@ function Fields({ partId, words, video, nc, warned, update, onChange, onLeaveIn,
         <label className="flex flex-col gap-1.5"><Label>In your words</Label><textarea value={words.about ?? ""} maxLength={2000} rows={4} placeholder="What it’s for, and what you’d tell a friend about it" onChange={(e) => onChange({ about: e.target.value })} className={clsx(input, "field-sizing-content max-h-[240px] min-h-[84px] resize-none py-2")} /></label>
         {warning("about")}
       </div>
-      <Photos partId={partId} names={words.photos ?? []} onChange={(photos) => onChange({ photos })} onTrouble={onTrouble} />
+      <Photos add={(photo) => addPublishPhoto(partId, photo)} shown={(name) => publishPhoto(partId, name)} names={words.photos ?? []} onChange={(photos) => onChange({ photos })} onTrouble={onTrouble} />
       {video}
       {update ? null : (
         <>
-          <fieldset data-open="built" className="flex flex-col">
-            <legend className="mb-1.5"><Label>Have you built it?</Label></legend>
-            <div className="grid grid-cols-2 gap-2">
-              {([[true, "Yes, I built it"], [false, "Not yet"]] as const).map(([value, label]) => (
-                <button key={label} type="button" aria-pressed={words.built === value} onClick={() => onChange({ built: value })} className={clsx("chrome h-9 rounded-[4px] border text-[14px] leading-5 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", words.built === value ? "border-ink font-medium shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>{label}</button>
-              ))}
-            </div>
-          </fieldset>
-          <fieldset data-open="license" className="flex flex-col">
-            <legend className="mb-1.5"><Label>What may others do with it?</Label></legend>
-            <div className="flex flex-col gap-2">
-              {([
-                ["CC-BY-4.0", "Anything, also selling it", "They may sell what they make and changed plans, if they name you. CC BY 4.0"],
-                ["CC-BY-NC-4.0", "Anything but selling it", "Not what they make, not the plans. They have to name you. CC BY-NC 4.0"],
-              ] as const).map(([value, title, note]) => (
-                <label key={value} className={clsx("flex gap-2.5 rounded-[6px] border px-3 py-2.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent", words.license === value ? "border-ink shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>
-                  <input type="radio" name="license" disabled={nc && value === "CC-BY-4.0"} checked={words.license === value} onChange={() => onChange({ license: value })} className="mt-0.5 size-[18px] shrink-0 accent-ink outline-none" />
-                  <span className="min-w-0"><span className="block text-[14px] leading-5 font-medium text-ink">{title}</span><span className="block text-[13px] leading-[19px] text-muted">{nc && value === "CC-BY-4.0" ? "Not possible here: you made this from a project that nobody may sell." : note}</span></span>
-                </label>
-              ))}
-            </div>
-            <p className="mt-2 text-[13px] leading-5 text-muted">You can’t take this back from people who have a copy.</p>
-          </fieldset>
+          <Built built={words.built} onChange={onChange} />
+          <License words={words} nc={nc} onChange={onChange} />
         </>
       )}
     </>
   )
 }
 
-const Label = ({ children }: { children: ReactNode }) => <span className="text-[14px] leading-5 font-semibold text-ink">{children}</span>
+export function Built({ built, onChange }: { built?: boolean; onChange: (next: { built: boolean }) => void }) {
+  return (
+    <fieldset data-open="built" className="flex flex-col">
+      <legend className="mb-1.5"><Label>Have you built it?</Label></legend>
+      <div className="grid grid-cols-2 gap-2">
+        {([[true, "Yes, I built it"], [false, "Not yet"]] as const).map(([value, label]) => (
+          <button key={label} type="button" aria-pressed={built === value} onClick={() => onChange({ built: value })} className={clsx("chrome h-9 rounded-[4px] border text-[14px] leading-5 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", built === value ? "border-ink font-medium shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>{label}</button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
-function Photos({ partId, names, onChange, onTrouble }: { partId: string; names: string[]; onChange: (names: string[]) => void; onTrouble: (why: string | null) => void }) {
+export function License({ words, nc, asks = "What may others do with it?", onChange }: { words: PublishWords; nc: boolean; asks?: string; onChange: (next: Partial<PublishWords>) => void }) {
+  return (
+    <fieldset data-open="license" className="flex flex-col">
+      <legend className="mb-1.5"><Label>{asks}</Label></legend>
+      <div className="flex flex-col gap-2">
+        {([
+          ["CC-BY-4.0", "Anything, also selling it", "They may sell what they make and changed plans, if they name you. CC BY 4.0"],
+          ["CC-BY-NC-4.0", "Anything but selling it", "Not what they make, not the plans. They have to name you. CC BY-NC 4.0"],
+        ] as const).map(([value, title, note]) => (
+          <label key={value} className={clsx("flex gap-2.5 rounded-[6px] border px-3 py-2.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent", words.license === value ? "border-ink shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>
+            <input type="radio" name="license" disabled={nc && value === "CC-BY-4.0"} checked={words.license === value} onChange={() => onChange({ license: value })} className="mt-0.5 size-[18px] shrink-0 accent-ink outline-none" />
+            <span className="min-w-0"><span className="block text-[14px] leading-5 font-medium text-ink">{title}</span><span className="block text-[13px] leading-[19px] text-muted">{nc && value === "CC-BY-4.0" ? "Not possible here: you made this from a project that nobody may sell." : note}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-2 text-[13px] leading-5 text-muted">You can’t take this back from people who have a copy.</p>
+    </fieldset>
+  )
+}
+
+export const Label = ({ children }: { children: ReactNode }) => <span className="text-[14px] leading-5 font-semibold text-ink">{children}</span>
+
+export function Photos({ add: send, shown, names, onChange, onTrouble }: { /** Keeps it and says its name. */ add: (photo: Blob) => Promise<string>; /** Its address. */ shown: (name: string) => string; names: string[]; onChange: (names: string[]) => void; onTrouble: (why: string | null) => void }) {
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
@@ -466,7 +478,7 @@ function Photos({ partId, names, onChange, onTrouble }: { partId: string; names:
     let all = names
     try {
       for (const file of files.slice(0, MOST_PHOTOS - names.length)) {
-        const name = await addPublishPhoto(partId, file)
+        const name = await send(file)
         if (!all.includes(name)) all = [...all, name]
       }
     } catch (e) {
@@ -487,7 +499,7 @@ function Photos({ partId, names, onChange, onTrouble }: { partId: string; names:
         <ul className="grid grid-cols-3 gap-2">
           {names.map((name, n) => (
             <li key={name} className="relative">
-              <img src={publishPhoto(partId, name)} alt={`Photo ${n + 1}`} className="aspect-4/3 w-full rounded-[4px] object-cover" />
+              <img src={shown(name)} alt={`Photo ${n + 1}`} className="aspect-4/3 w-full rounded-[4px] object-cover" />
               <button type="button" aria-label={`Take photo ${n + 1} out`} title="Take it out" onClick={() => onChange(names.filter((one) => one !== name))} className="absolute top-1 right-1 grid size-6 place-items-center rounded-[3px] bg-ground text-ink shadow-[var(--shadow-control)] focus-visible:outline-2 focus-visible:outline-accent"><Icon name="xmark" /></button>
             </li>
           ))}

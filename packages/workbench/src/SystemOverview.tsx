@@ -143,7 +143,7 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
 }
 
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ again, project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onSettings }: {
+export default function SystemOverview({ again, project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
   /** Prints that no longer go on since the fit changed, once their list was put away. */
   again?: { count: number; onShow: () => void }
   project: string
@@ -169,6 +169,7 @@ export default function SystemOverview({ again, project, projectId, system, part
   onMake?: (name: string, way: Way) => void
   onOrderBoard?: (name: string) => void
   onCopy?: (text: string) => Promise<unknown> | void
+  onLink?: (url: string) => void
   onSettings?: () => void
 }) {
   const [view, setView] = useState<View>("all")
@@ -199,8 +200,17 @@ export default function SystemOverview({ again, project, projectId, system, part
   const open = (part: Part) => onOpen(part.name)
   const base = system.base
   const step = base && base.how !== "printed" ? stepSaid(system.fits[0].steps, unit) : null
+  const { theirs } = system
+  const comes = active.filter((part) => part.name === system.base?.part || isTest(part))
   const lead = (
     <>
+      {theirs ? (
+        <section className="flex flex-col items-start gap-2 border-b border-line-soft px-4 py-[13px]">
+          <h2 className={heading}>For {theirs.title}{theirs.name ? `, by ${theirs.name}` : ""}</h2>
+          {comes.length ? <p className={clsx(soft, "text-pretty")}>{upper(listed(comes.map((part) => `the ${isTest(part) ? "test print" : low(spokenName(part))}`)))} {comes.length === 1 ? "is" : "are"} in here too.</p> : null}
+          {theirs.address && onLink ? <Button onClick={() => onLink(theirs.address!)}>Open its page</Button> : null}
+        </section>
+      ) : null}
       {again ? (
         <section className="border-b border-line-soft px-4 py-[13px]">
           <h3 className={heading}>{again.count === 1 ? "1 print no longer fits" : `${again.count} prints no longer fit`}</h3>

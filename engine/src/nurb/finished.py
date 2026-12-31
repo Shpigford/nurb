@@ -71,14 +71,28 @@ def handed(part_id, project_id, name):
     _keep(part_id, file={"name": name, "project": project_id, "on": _now().isoformat()})
 
 
+def plate_handed(part_ids, project_id, name):
+    """These designs went out together as this one file."""
+    for part_id in part_ids:
+        _keep(part_id, file={"name": name, "project": project_id, "on": _now().isoformat(), "with": sorted(part_ids)})
+
+
+def said_printed(part_id, printed):
+    """The person says that they have it, or that they don't."""
+    if printed:
+        return _keep(part_id, printed=_now().isoformat())
+    publish_desk._write(part_id, FILE, {key: value for key, value in publish_desk._read(part_id, FILE).items() if key not in ("printed", "file")})
+
+
 def print_done(names):
-    """(design, project) whose print a printer has just finished, by what it calls the job, or None."""
+    """[(design, project)] whose print a printer has just finished, by what it calls the job. Several only when they went out as one file."""
     stems, lately, found = _calls(names), (_now() - LATELY).isoformat(), []
     for path in _folder().glob(f"*/{FILE}"):
         file = publish_desk._read(path.parent.name, FILE).get("file")
         if file and file["on"] > lately and _stem(file["name"]) in stems:
-            found.append((path.parent.name, file["project"]))
-    if len(found) != 1:
-        return None
-    _keep(found[0][0], printed=_now().isoformat())
-    return found[0]
+            found.append((path.parent.name, file["project"], tuple(file.get("with", ())) or path.parent.name))
+    if len({together for *_, together in found}) != 1:
+        return []
+    for part_id, *_ in found:
+        _keep(part_id, printed=_now().isoformat())
+    return [(part_id, project) for part_id, project, _ in found]

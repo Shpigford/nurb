@@ -33,6 +33,8 @@ export interface SystemOf {
   /** Its parts by id. The test print isn't one. `needs` is what a part hangs on, by name. */
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
   picture: string | null
+  /** Somebody else's system that the parts here are made for. */
+  theirs?: { title: string; name: string | null; address: string | null }
 }
 
 /** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */
@@ -419,8 +421,6 @@ export interface Project {
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
   unit?: "in"
-  /** While nurb knows systems: see `systems.py`. Left out otherwise. */
-  systems?: boolean
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
@@ -447,6 +447,8 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
+  /** Systems are open in this nurb. */
+  systems?: boolean
   /** This project is one. */
   system?: SystemOf
 }
@@ -2958,7 +2960,7 @@ export async function fetchPublishVideo(partId: string, run: string, dark: boole
   return res.blob()
 }
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow") => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without }).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow", system?: string) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without, system }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

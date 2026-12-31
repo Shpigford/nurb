@@ -1,0 +1,373 @@
+import clsx from "clsx"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { Button, Icon, SegmentedControl } from "@nurb/ui"
+import { ApiError } from "./api"
+import PublishedSystem from "./PublishedSystem"
+import { exposedSaid, publicSince, type Failure } from "./publishing"
+import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords } from "./systemPublishing"
+
+const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
+const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
+
+/** A tick, also one that is half set. */
+function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; half?: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
+  return <input ref={box} type="checkbox" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="size-[18px] shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
+}
+
+/** Something in a part that everybody could read. */
+function Exposed({ found, title, onAgent, onLeaveIn }: { found: ReadyPart["exposed"][number]; title: string; onAgent?: (text: string) => void; onLeaveIn: (text: string) => void }) {
+  return (
+    <div className="mt-1.5 mb-1 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-[19px] text-pretty text-ink">
+      <p>There’s {exposedSaid(found.what)} in it: <b className="font-semibold break-all">{found.text}</b>. Everybody could read it.</p>
+      <div className="flex flex-wrap gap-2">
+        {onAgent ? <Button variant="ink" onClick={() => onAgent(`Take "${found.text}" out of “${title}”. I want to publish it, and everybody could read that.`)}>Ask nurb to take it out</Button> : null}
+        <Button onClick={() => onLeaveIn(found.text)}>Leave it in</Button>
+      </div>
+    </div>
+  )
+}
+
+/** The parts with a tick each, and one for all of them. The list scrolls by itself, so what stands under it stays in sight. */
+function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, onAgent }: {
+  parts: SystemPart[]
+  words: SystemWords
+  ready: Record<string, ReadyPart>
+  thumb: (id: string) => string | null
+  /** What to say of a part in place of what it takes. */
+  note: (part: SystemPart) => string | null
+  /** It goes along whatever they tick. */
+  fixed: (part: SystemPart) => boolean
+  onTick: (parts: SystemPart[], on: boolean) => void
+  onLeaveIn: (text: string) => void
+  onAgent?: (text: string) => void
+}) {
+  const can = parts.filter((part) => !part.why)
+  const on = can.filter((part) => goes(part, words))
+  return (
+    <div className="flex min-h-[150px] flex-1 flex-col">
+      <label className="flex shrink-0 items-center gap-2.5 border-b border-line pb-2">
+        <Tick label="All parts" on={on.length > 0 && on.length === can.length} half={on.length > 0 && on.length < can.length} disabled={!can.some((part) => !fixed(part))} onChange={(all) => onTick(can.filter((part) => !fixed(part)), all)} />
+        <span className="text-[13px] leading-[19px] font-semibold text-ink tabular-nums">{on.length} of {parts.length} {parts.length === 1 ? "part" : "parts"}</span>
+      </label>
+      <ul tabIndex={0} aria-label="Parts" className="-mr-4 min-h-0 flex-1 overflow-y-auto pt-1.5 pr-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+        {parts.map((part) => {
+          const picture = thumb(part.id)
+          const found = goes(part, words) ? ready[part.id]?.exposed.find((one) => !words.left?.includes(one.text)) : undefined
+          return (
+            <li key={part.id} data-open={found ? "part" : undefined} className="py-1">
+              <label className="flex items-center gap-2.5">
+                <Tick label={part.title} on={goes(part, words)} disabled={!!part.why || fixed(part)} onChange={(on) => onTick([part], on)} />
+                <span className={clsx("grid h-9 w-11 shrink-0 place-items-center rounded-[4px] bg-stage", part.why && "opacity-60")}>{picture ? <img src={picture} alt="" loading="lazy" className="max-h-[30px] max-w-[38px]" /> : <Icon name="box" className="text-muted" />}</span>
+                <span className="min-w-0 flex-1 text-[13px] leading-[18px]">
+                  <span className="block truncate font-semibold text-ink" title={part.title}>{part.title}</span>
+                  {part.why ? <span className="block text-ink-soft">Stays here</span> : note(part) ? <span className="block text-muted">{note(part)}</span> : null}
+                </span>
+              </label>
+              {part.why ? (
+                <div className="mt-1.5 mb-1 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-[19px] text-pretty text-ink">
+                  <p>{part.why}</p>
+                  {part.ask && onAgent ? <Button onClick={() => onAgent(part.ask!)}>Ask nurb to fix it</Button> : null}
+                </div>
+              ) : found ? (
+                <Exposed found={found} title={part.title} onAgent={onAgent} onLeaveIn={onLeaveIn} />
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, one after the other, and nothing leaves
+ * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
+ */
+export default function PublishSystem({ projectId, state, by, face, publication, thumb, onVideos, onAsk, onAgent, onLeave }: {
+  projectId: string
+  /** Changes with every build in the project: then what changed is made ready anew. */
+  state: string
+  by: string | null
+  face?: ReactNode
+  publication: SystemPublication | null
+  /** A part's picture as the library has it. */
+  thumb: (id: string) => string | null
+  /** Makes the videos anew that these parts would lose, and says which one it is at. */
+  onVideos?: (parts: string[], say: (doing: string) => void) => Promise<void>
+  onAsk: (about: SystemAsk) => Promise<void>
+  onAgent?: (text: string) => void
+  onLeave: () => void
+}) {
+  const [draft, setDraft] = useState<SystemDraft | null>(null)
+  const [words, setWords] = useState<SystemWords>({})
+  const [found, setFound] = useState<SystemDraft["found"]>([])
+  const [ready, setReady] = useState<Record<string, ReadyPart>>({})
+  const [stuck, setStuck] = useState<{ says: string; ask?: string } | null>(null)
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [filming, setFilming] = useState<string | null>(null)
+  const [wide, setWide] = useState(false)
+  const [looking, setLooking] = useState(false)
+  const [again, setAgain] = useState(0)
+  const project = publication?.project ?? null
+  const theirs = publication?.theirs ?? null
+  const before = project?.latest ? project.list ?? null : null
+  const update = !!before
+  const start = useRef(before)
+  start.current = before
+
+  const first = useRef(true)
+  useEffect(() => {
+    let live = true
+    setStuck(null)
+    setReady({})
+    fetchSystemDraft(projectId).then((got) => {
+      if (!live) return
+      const now = start.current
+      setDraft(got)
+      setFound(got.found)
+      // A build changes the parts and never what somebody is typing.
+      if (first.current) setWords({ ...(now ? { title: now.title, about: now.about ?? "", built: now.built ?? undefined } : { title: got.title }), ...got.words, ...(now ? { license: now.license } : {}) })
+      first.current = false
+    }, (e) => live && setStuck({ says: said(e) }))
+    return () => { live = false }
+  }, [projectId, state, again])
+
+  // What there is to say about: everything the first time, and later only what is new or changed.
+  const offered = useMemo(() => {
+    if (!draft) return []
+    if (!update && !theirs) return draft.parts
+    const wanted = new Set([...(publication?.new ?? []), ...(publication?.changed ?? [])])
+    // What they took out, or what has a problem, is still in the list.
+    return draft.parts.filter((part) => wanted.has(part.id) || !publication?.parts[part.id])
+  }, [draft, publication, update, theirs])
+  // Once a fit no longer goes together with what is public, all of it goes up or nothing.
+  const together = !!publication?.fits.length
+  const along = offered.filter((part) => goes(part, words) || (together && !part.why && !!publication?.changed.includes(part.id)))
+  const reworded = !!before && ((words.title ?? "").trim() !== before.title || (words.about ?? "") !== (before.about ?? "") || !!words.news?.trim() || !!words.photos?.length)
+  const whole = !theirs && (!update || publication?.whole === true || reworded)
+
+  // One part after the other, so the first ones are there while the rest are made. A tick more, and only that one is.
+  const needs = useMemo(() => [...(whole && draft ? draft.first.map((one) => one.id) : []), ...along.map((part) => part.id)], [draft, whole, along.map((part) => part.id).join()])
+  const next = needs.find((id) => !ready[id])
+  useEffect(() => {
+    if (!next || !draft || stuck) return
+    let live = true
+    makeReady(projectId, next).then(
+      (got) => { if (live) setReady((all) => ({ ...all, [next]: got })) },
+      (e) => {
+        if (!live) return
+        // One part that can't be had stays here with its reason, and the others go on.
+        if (draft.first.some((one) => one.id === next)) return setStuck({ says: said(e), ask: e instanceof ApiError ? e.ask : undefined })
+        setDraft({ ...draft, parts: draft.parts.map((part) => (part.id === next ? { ...part, why: said(e), ask: e instanceof ApiError ? e.ask ?? null : null } : part)) })
+      }
+    )
+    return () => { live = false }
+  }, [next, draft, projectId, stuck])
+  const made = needs.filter((id) => ready[id]).length
+  const making = !draft || made < needs.length
+
+  const waits = useRef<{ timer: number; words: SystemWords } | null>(null)
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
+  const flush = useCallback(() => {
+    const last = waits.current
+    if (last) {
+      waits.current = null
+      clearTimeout(last.timer)
+      saving.current = saving.current.catch(() => {}).then(() => keepSystemWords(projectId, last.words)).then((now) => { if (!waits.current) setFound(now) }, (e) => { setTrouble(said(e)); throw e })
+      saving.current.catch(() => {})
+    }
+    return saving.current
+  }, [projectId])
+  useEffect(() => () => void flush(), [flush])
+  const change = (next: Partial<SystemWords>) => {
+    const now = { ...words, ...next }
+    setWords(now)
+    if (waits.current) clearTimeout(waits.current.timer)
+    waits.current = { words: now, timer: window.setTimeout(() => void flush(), 350) }
+  }
+
+  const offline = useOffline()
+  const warned = found.filter((one) => !words.left?.includes(one.text))
+  const open = [
+    !theirs && !words.title?.trim() ? { id: "title", said: "it needs a name" } : null,
+    warned.length ? { id: warned[0].where, said: `there’s ${exposedSaid(warned[0].what)} in the text` } : null,
+    needs.some((id) => ready[id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: "one part has something in it that you may not want to show" } : null,
+    !update && !theirs && words.built === undefined ? { id: "built", said: "say whether you’ve built it" } : null,
+    !words.license ? { id: "license", said: "say what others may do with it" } : null,
+  ].filter((one) => one !== null)
+  // What everybody needs first has no tick, and is read all the same.
+  const inFirst = whole ? draft?.first.flatMap((one) => { const found = ready[one.id]?.exposed.find((text) => !words.left?.includes(text.text)); return found ? [{ found, title: one.title }] : [] })[0] : undefined
+  const nothing = !whole && !along.length
+  const screen = useRef<HTMLDivElement>(null)
+  const go = (id: string) => {
+    const at = screen.current?.querySelector<HTMLElement>(`[data-open="${id}"]`)
+    at?.scrollIntoView({ block: "center" })
+    at?.querySelector<HTMLElement>("input, textarea, button")?.focus({ preventScroll: true })
+  }
+  const press = async () => {
+    if (asking || making || nothing) return
+    if (open.length) return go(open[0].id)
+    setAsking(true)
+    setTrouble(null)
+    try {
+      if (waits.current === null) waits.current = { words, timer: 0 }
+      await flush()
+      const parts = along.map((part) => part.id)
+      await onVideos?.(parts, setFilming)
+      setFilming(null)
+      await onAsk({ parts, whole, stamp: await packSystem(projectId, parts, whole) })
+    } catch (e) {
+      const failure = e as Partial<Failure>
+      setTrouble(typeof failure.says === "string" ? failure.says : said(e))
+    } finally {
+      setFilming(null)
+      setAsking(false)
+    }
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      event.preventDefault()
+      if (looking) setLooking(false)
+      else onLeave()
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [looking, onLeave])
+
+  const title = theirs?.title ?? (words.title?.trim() || "it")
+  const there = draft?.parts.filter((part) => publication?.parts[part.id] || along.includes(part)) ?? []
+  const shown = draft ? [...draft.first.filter((one) => !one.test), ...(update ? there : along)].map((one) => one.id) : []
+  const [picture, setPicture] = useState<string | null>(null)
+  const key = shown.join()
+  // The old picture stays until the new one is drawn.
+  useEffect(() => {
+    if (!draft || theirs) return
+    const url = `${systemPicture(projectId, shown)}&v=${encodeURIComponent(state)}`
+    const image = new Image()
+    image.onload = () => setPicture(url)
+    image.src = url
+    return () => { image.onload = null }
+  }, [key, state, draft === null])
+
+  const heading = theirs ? `Add to ${title}` : update ? `Update ${title}’s page` : `Publish ${title}`
+  const news = along.filter((part) => !publication?.parts[part.id]).length
+  const summary = theirs || update ? updateSaid(news, along.length - news, whole) : withParts(title, along.length)
+  const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false) || "new parts"}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`
+  const since = project && publicSince(project)
+  const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.apart.includes(part.id) ? "Public already. Its address stays." : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
+  const fixed = (part: SystemPart) => together && !part.why && !!publication?.changed.includes(part.id)
+  const list = draft ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
+  function setAndKeep(parts: SystemPart[], on: boolean) {
+    change(ticked(words, parts, on))
+  }
+  const warning = (where: "title" | "about" | "news") => warned.filter((one) => one.where === where).slice(0, 1).map((one) => (
+    <div key={one.text} className="mt-2 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-ink">
+      <p>There’s {exposedSaid(one.what)} in here. Everybody could read it.</p>
+      <Button onClick={() => change({ left: [...(words.left ?? []), one.text] })}>Leave it in</Button>
+    </div>
+  ))
+
+  return (
+    <div ref={screen} className="flex min-h-0 min-w-0 flex-1 gap-4">
+      <section aria-label={heading} className="panel flex w-[328px] shrink-0 flex-col overflow-hidden xl:w-[340px]">
+        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+          <h2 className="min-w-0 truncate text-[15px] leading-[22px] font-semibold text-ink">{heading}</h2>
+          <button type="button" onClick={onLeave} className="chrome flex shrink-0 items-center gap-1.5 rounded-[2px] text-[13px] leading-5 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Icon name="xmark" />Leave</button>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-4 py-3.5">
+          {together ? <p className="rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-[19px] text-pretty text-ink">How the parts hold has changed. New parts don’t go on what people printed before, so everything goes up together.</p> : null}
+          {theirs ? null : (
+            <>
+              <div data-open="title"><label className="flex flex-col gap-1.5"><Label>Name</Label><input value={words.title ?? ""} maxLength={80} onChange={(e) => change({ title: e.target.value })} className={clsx(input, "h-9")} /></label>{warning("title")}</div>
+              <div data-open="about"><label className="flex flex-col gap-1.5"><Label>In your words</Label><textarea value={words.about ?? ""} maxLength={2000} rows={4} placeholder="What it’s for, and what you’d tell a friend about it" onChange={(e) => change({ about: e.target.value })} className={clsx(input, "field-sizing-content max-h-[240px] min-h-[84px] resize-none py-2")} /></label>{warning("about")}</div>
+              {update ? <div data-open="news"><label className="flex flex-col gap-1.5"><Label>What’s new?</Label><textarea value={words.news ?? ""} maxLength={200} rows={2} placeholder="One sentence for people who have it already. You can leave it out." onChange={(e) => change({ news: e.target.value.replace(/\n/g, " ") })} className={clsx(input, "resize-none py-2")} /></label>{warning("news")}</div> : null}
+              <Photos add={(photo) => addSystemPhoto(projectId, photo)} shown={(name) => systemPhoto(projectId, name)} names={words.photos ?? []} onChange={(photos) => change({ photos })} onTrouble={setTrouble} />
+            </>
+          )}
+          {update || theirs ? null : <Built built={words.built} onChange={change} />}
+          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={false} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
+        </div>
+      </section>
+
+      <section aria-label="Preview" className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-10 shrink-0 items-center justify-between gap-3">
+          <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{theirs ? `These go on the page of ${title}` : update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
+          {theirs ? null : <SegmentedControl fit label="Preview as on" value={wide ? "computer" : "phone"} onValueChange={(value) => setWide(value === "computer")} options={[{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }]} />}
+        </div>
+        {theirs ? (
+          <ul className="grid grid-cols-2 gap-x-5 gap-y-6 overflow-y-auto pt-2 xl:grid-cols-3">
+            {along.map((part) => <li key={part.id}><span className="panel grid h-[158px] place-items-center">{thumb(part.id) ? <img src={thumb(part.id)!} alt="" className="max-h-[122px] max-w-[80%]" /> : null}</span><span className="mt-2.5 block text-[16px] leading-[22px] font-semibold text-ink">{part.title}</span><span className="block text-[14px] leading-5 text-on-stage-muted">{part.say}</span></li>)}
+          </ul>
+        ) : (
+          <Preview wide={wide}>{draft ? <PublishedSystem wide={wide} words={words} draft={draft} parts={update ? there : along} by={by} face={face} picture={picture} thumb={thumb} /> : null}</Preview>
+        )}
+      </section>
+
+      <section aria-label="What goes along" className="panel flex w-[288px] shrink-0 flex-col overflow-hidden xl:w-[320px]">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-3.5 pb-4">
+          <h3 className="flex shrink-0 items-baseline justify-between text-[14px] leading-5 font-semibold text-ink">Everybody can take these{made ? <button type="button" aria-label="Look at the files" className={link} onClick={() => setLooking(true)}>Look</button> : null}</h3>
+          {whole && draft?.first.length ? <p className="shrink-0 text-[13px] leading-[19px]"><span className="block font-semibold text-ink">{draft.first.map((one, n) => (one.test ? "the test print" : `${n ? "" : "The "}${lower(one.title)}`)).join(" and ")}</span><span className="block text-muted">What everybody needs first</span></p> : null}
+          {inFirst ? <div data-open="part" className="shrink-0"><Exposed found={inFirst.found} title={inFirst.title} onAgent={onAgent} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} /></div> : null}
+          {list}
+          <div className="shrink-0">
+            <h3 className="text-[14px] leading-5 font-semibold text-ink">Doesn’t go along</h3>
+            <ul className="text-[13px] leading-[21px] text-ink-soft"><li>Your printer and your own fit</li><li>What you have printed</li><li>Your chats, photos and notes</li></ul>
+          </div>
+        </div>
+        <footer className="flex shrink-0 flex-col gap-2.5 border-t border-line p-4">
+          <Button variant="accent" className={clsx("h-11! text-[14px]! tabular-nums", (making || asking) && "text-ink!")} disabled={making || asking || !!stuck || nothing} onClick={() => void press()}>
+            {(making && !stuck) || asking ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}
+            <span className="min-w-0 truncate">{filming ?? (asking ? "One moment…" : null) ?? ( making && !stuck ? `Getting it ready${needs.length ? `, ${made} of ${needs.length}` : ""}` : label)}</span>
+          </Button>
+          {stuck ? (
+            <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-pretty text-ink">
+              <p>{stuck.says}</p>
+              <div className="flex flex-wrap gap-2">{stuck.ask && onAgent ? <Button variant="ink" onClick={() => onAgent(stuck.ask!)}>Ask nurb to change that</Button> : null}<Button onClick={() => setAgain(again + 1)}>Try again</Button></div>
+            </div>
+          ) : (
+            <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length || offline ? "text-ink" : "text-muted")}>
+              {trouble ?? (asking ? "Nothing is public yet. nurb asks once more."
+                : nothing ? "Tick at least one part."
+                : open.length ? `${making ? "Meanwhile" : "Still open"}: ${open[0].said}.`
+                : offline ? "You’re offline. You can publish it once you’re back."
+                : `${summary}. nurb asks once more.${update && since ? ` Until then, everybody keeps seeing the one from ${since}.` : ""}`)}
+            </p>
+          )}
+        </footer>
+      </section>
+      {looking ? <Files draft={draft!} ready={ready} ids={needs} onClose={() => setLooking(false)} /> : null}
+    </div>
+  )
+}
+
+const KINDS: Record<string, string> = { "3mf": "Print file", stl: "One piece by itself", "cut-list": "Cut list", steps: "Building steps", "true-size": "Pattern at true size", shopping: "Shopping list", wiring: "Wiring", board: "Circuit board", code: "Code for its board", licenses: "Licenses", svg: "Drawing", dxf: "Drawing" }
+
+/** Every file that would go along, by part. */
+function Files({ draft, ready, ids, onClose }: { draft: SystemDraft; ready: Record<string, ReadyPart>; ids: string[]; onClose: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => dialog.current?.focus(), [])
+  const titles = new Map([...draft.first, ...draft.parts].map((one) => [one.id, one.title]))
+  return createPortal(
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/40 p-8" onClick={(event) => event.target === event.currentTarget && onClose()}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label="What everybody can take" tabIndex={-1} className="panel flex max-h-full w-[520px] flex-col outline-none">
+        <header className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4"><h2 className="text-[15px] leading-[22px] font-semibold text-ink">What everybody can take</h2><button type="button" aria-label="Close" onClick={onClose} className="chrome grid size-7 place-items-center rounded-[4px] text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"><Icon name="xmark" /></button></header>
+        <ul className="min-h-0 overflow-y-auto px-4 py-1">
+          {ids.filter((id) => ready[id]).map((id) => (
+            <li key={id} className="border-line-soft py-2.5 text-[13px] leading-[19px] not-first:border-t">
+              <p className="font-semibold text-ink">{titles.get(id)}</p>
+              <p className="text-pretty text-muted">{ready[id].fixed ?? "The design, so they can change a copy of their own"}</p>
+              {ready[id].files.map((file) => <p key={file.path} className="flex justify-between gap-3 text-ink-soft"><span className="min-w-0 truncate">{KINDS[file.kind] ?? file.path}</span><span className="shrink-0 text-muted tabular-nums">{file.bytes < 1048576 ? `${Math.max(1, Math.round(file.bytes / 1024))} KB` : `${(file.bytes / 1048576).toFixed(1)} MB`}</span></p>)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>,
+    document.body
+  )
+}

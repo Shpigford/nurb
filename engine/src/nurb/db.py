@@ -358,7 +358,15 @@ MIGRATIONS = [
     lambda conn: _add_rooms(conn),
     # What each finished print of a part had to go together with: see refit.py.
     lambda conn: _add_printed_fits(conn),
+    # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
+    lambda conn: _add_system_links(conn),
 ]
+
+
+def _add_system_links(conn):
+    from . import system_desk
+
+    system_desk.add_table(conn)
 
 
 def _trust_built_projects(conn):
@@ -391,6 +399,7 @@ SYNCED = {
     "fit_versions": ("id", ("projects", "project_id")),
     "rooms": ("id", ("projects", "project_id")),
     "printed_fits": ("id", ("parts", "part_id")),
+    "system_links": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
