@@ -1,0 +1,94 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import SystemOverview, { restSaid, stepSaid } from "./SystemOverview"
+import type { Part, SystemOf } from "./api"
+import { part } from "./fixtures"
+import { toShow } from "./whole"
+
+const parts = ["bracket", "calipers_holder", "pen_cup", "wide_shelf", "fit_test"].map((name) => ({ ...part(name, `/glb/${name}.glb`), id: `id-${name}` })) as Part[]
+const system: SystemOf = {
+  whole: "wall", first: ["fit_test", "bracket"], base: { name: "Slotted panel", how: "bought" }, picture: "k1",
+  fits: [{ name: "slot", says: "Hooks into one slot.", stays: "weight", steps: [25.4, null] }, { name: "slide", says: "Slides down onto the bracket.", stays: "weight", steps: null }],
+  parts: { "id-bracket": { printed: true }, "id-calipers_holder": { printed: true, needs: { bracket: 2 } }, "id-pen_cup": { printed: false, needs: { bracket: 1 } }, "id-wide_shelf": { printed: false, needs: { bracket: 4 } } },
+}
+let rest: Record<string, number>
+const sent: { path: string; body: unknown }[] = []
+
+beforeEach(() => {
+  sent.length = 0
+  rest = { "id-pen_cup": 1, "id-wide_shelf": 1, "id-bracket": 5 }
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace(/^.*?\/api/, "")
+    if (init?.method === "POST") sent.push({ path, body: JSON.parse(String(init.body)) })
+    if (path.endsWith("/whole/where")) return Response.json({ key: "k1", across: 4, parts: ["id-bracket", "id-calipers_holder", "id-pen_cup"], left: [], where: [0, 4, 3, 2, 2, 2] })
+    if (path.endsWith("/whole/rest") || path.endsWith("/whole/plate")) return Response.json({ parts: rest })
+    return Response.json({})
+  })
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const open = (more: Partial<Parameters<typeof SystemOverview>[0]> = {}) => {
+  const does = { onOpen: vi.fn(), onPlate: vi.fn() }
+  render(<SystemOverview project="Hooks" projectId="p" system={system} parts={parts} printer plateKey="k" saved={null} {...does} {...more} />)
+  return does
+}
+const cards = () => screen.getAllByRole("button", { name: /^Open / }).map((one) => one.getAttribute("aria-label")!.slice(5))
+
+test("what is printed, what isn't, and one by its name", () => {
+  open()
+  expect(screen.getAllByRole("radio").map((one) => one.textContent)).toEqual(["All 4", "Printed 2", "Not printed 2"])
+  expect(cards()).toHaveLength(5) // the test print too, which is no part of the count
+  fireEvent.click(screen.getByRole("radio", { name: "Not printed 2" }))
+  expect(cards().sort()).toEqual(["Pen cup", "Wide shelf"])
+  fireEvent.change(screen.getByLabelText("Find a part"), { target: { value: "shelf" } })
+  expect(cards()).toEqual(["Wide shelf"])
+  fireEvent.change(screen.getByLabelText("Find a part"), { target: { value: "drill" } })
+  screen.getByText("No part here is called “drill”.")
+})
+
+test("the rest goes on the plate with what it hangs on", async () => {
+  const { onPlate } = open()
+  await screen.findByText("The pen cup, the wide shelf and the 5 brackets they hang on.")
+  fireEvent.click(screen.getByRole("button", { name: "Print plate" }))
+  await waitFor(() => expect(onPlate).toHaveBeenCalled())
+  expect(sent).toEqual([{ path: "/projects/p/whole/plate", body: {} }])
+})
+
+test("prints that no longer fit stay in sight after their list was put away", () => {
+  const onShow = vi.fn()
+  open({ again: { count: 3, onShow } })
+  screen.getByText("3 prints no longer fit")
+  fireEvent.click(screen.getByRole("button", { name: "Show them" }))
+  expect(onShow).toHaveBeenCalled()
+})
+
+test("a click on the picture opens the part that is there", async () => {
+  const { onOpen } = open()
+  const picture = screen.getByRole("img", { name: /^All of it together/ }).parentElement!
+  picture.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 }) as DOMRect
+  await screen.findByText("1 more part below") // the map is there, and one part isn't on it
+  fireEvent.click(picture, { clientX: 350, clientY: 150 })
+  expect(onOpen).toHaveBeenLastCalledWith("calipers_holder")
+  fireEvent.click(picture, { clientX: 50, clientY: 150 })
+  expect(onOpen).toHaveBeenLastCalledWith("pen_cup")
+  fireEvent.click(picture, { clientX: 50, clientY: 20 })
+  expect(onOpen).toHaveBeenCalledTimes(2)
+})
+
+test("what is left, in a sentence", () => {
+  const say = (of: Record<string, number>, more: Partial<SystemOf> = {}) => restSaid(Object.fromEntries(Object.entries(of).map(([name, n]) => [`id-${name}`, n])), parts, { ...system, ...more })
+  expect(say({ pen_cup: 1, bracket: 1 })).toBe("The pen cup and the bracket it hangs on.")
+  expect(say({ bracket: 7 })).toBe("7 brackets.")
+  const desk = { parts: { "id-pen_cup": { printed: false } }, base: { name: "Boxes", how: "printed" as const, part: "bracket" } }
+  expect(say({ pen_cup: 1, wide_shelf: 1, bracket: 4 }, desk)).toBe("The pen cup, the wide shelf and the 4 brackets they stand on.")
+  expect(stepSaid([20, 20])).toBe("Every 20 mm")
+  expect(stepSaid([25.4, null], "in")).toBe("Every 1 in")
+  expect([stepSaid([80, 40]), stepSaid([0, null]), stepSaid(null)]).toEqual([null, null, null])
+})
+
+test("a system opens on all of it, and stays there", () => {
+  const project = { name: "Hooks", folder: true, parts, messages: [] }
+  expect(toShow({ ...project, parts: [{ ...parts[1], name: "hooks" }] }, null, undefined, true)).toBe("hooks")
+  expect(toShow({ ...project, system, parts: [{ ...parts[1], name: "hooks" }] }, null, undefined, true)).toBe(null)
+})

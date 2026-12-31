@@ -129,6 +129,7 @@ import { sideCalled, sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
+import SystemOverview from "./SystemOverview"
 import Refit from "./Refit"
 import { PRINTS, plateOnly, useRefit } from "./usePrints"
 import NameField from "./NameField"
@@ -572,6 +573,7 @@ export default function PartView({
   }
   // Which prints still go on after the fit changed. The line in the chat leads here from any part.
   const { refit, say: sayPrints } = useRefit(project)
+  const misfits = refit?.parts.filter((one) => one.verdict === "again").length
   const toPrints = useRef(() => {})
   toPrints.current = () => {
     showFolderView({ kind: "overview" })
@@ -2159,6 +2161,42 @@ export default function PartView({
     />
   )
 
+  // What a project's overview and a system's both take.
+  const home: Omit<ComponentProps<typeof SystemOverview>, "project" | "system" | "unit"> | null = project && {
+    marks: marks,
+    exportProps: {
+                  dragRegion,
+                  suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
+                  plate: () => showFolderView({ kind: "plate" }),
+                },
+    projectId: project.id,
+    needsApproval: project.needs_approval,
+    walled: project.walled,
+    parts: parts,
+    onOpen: (name) => onSelectPart?.(name),
+    onNewPart: onNewPart,
+    onMovePart: onMovePart,
+    onRenamed: onPartRenamed,
+    saved: project.hardware ?? null,
+    onManageHardware: manageHardware,
+    onPlate: onSelectPart && (() => showFolderView({ kind: "plate" })),
+    onMake: onSelectPart && ((name, way) => {
+                  cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
+                  openPrint()
+                  onSelectPart(name)
+                }),
+    onOrderBoard: onSelectPart && ((name) => {
+                  openAssemble()
+                  setToBoard(true)
+                  onSelectPart(name)
+                }),
+    counts: project.plate?.parts,
+    onCopy: onCopyText,
+    printer: !!bedOf(project),
+    plateKey: JSON.stringify([buildKey, project.printer, project.plate ?? null]),
+    onSettings: onOpenProject,
+  }
+
   return (
     <UnitContext.Provider value={unit}>
     <OnHandContext.Provider value={ownedList}>
@@ -2230,45 +2268,9 @@ export default function PartView({
                 openPrint()
                 onSelectPart?.(test.name)
               }} />
-            ) : (
-            <FolderOverview
-              key={project.id}
-              folder={project.name}
-              marks={marks}
-              exportProps={{
-                dragRegion,
-                suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
-                plate: () => showFolderView({ kind: "plate" }),
-              }}
-              projectId={project.id}
-              needsApproval={project.needs_approval}
-              walled={project.walled}
-              parts={parts}
-              onOpen={(name) => onSelectPart?.(name)}
-              onNewPart={onNewPart}
-              onMovePart={onMovePart}
-              onAsk={ask}
-              onRenamed={onPartRenamed}
-              saved={project.hardware ?? null}
-              onManageHardware={manageHardware}
-              onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
-              onMake={onSelectPart && ((name, way) => {
-                cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
-                openPrint()
-                onSelectPart(name)
-              })}
-              onOrderBoard={onSelectPart && ((name) => {
-                openAssemble()
-                setToBoard(true)
-                onSelectPart(name)
-              })}
-              counts={project.plate?.parts}
-              onCopy={onCopyText}
-              printer={!!bedOf(project)}
-              plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
-              onSettings={onOpenProject}
-            />
-            )}
+            ) : home && (project.system
+              ? <SystemOverview key={project.id} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} {...home} />
+              : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
           </StageColumn>
         )
       ) : onAssemble ? (

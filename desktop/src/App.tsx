@@ -168,6 +168,7 @@ function App() {
   const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [systems, setSystems] = useState(false);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
   // Until the engine has said what there is, an empty list says nothing about somebody's parts.
   const [libraryKnown, setLibraryKnown] = useState(false);
@@ -360,6 +361,7 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    setSystems(!!data.systems);
     if (library) setLibraryKnown(true);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
@@ -1706,6 +1708,7 @@ function App() {
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}
+          onNewSystem={systems ? (ask) => ask("I want my own system for ") : undefined}
           onAddToProject={(part) => {
             setMoveError(null);
             setPicking(part);

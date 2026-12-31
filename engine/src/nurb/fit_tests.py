@@ -19,6 +19,11 @@ def is_coupon(part):
     return part["name"].endswith("_fit_test")
 
 
+def tries_a_system(name):
+    """The test print of a system by its name. It is no part of the system, in no picture and in no count."""
+    return name.endswith(("fit_test", "fit_coupon"))
+
+
 def default_values(run, values):
     defaults = {param["name"]: param["default"] for param in json.loads(run["params"])}
     return all(name in defaults and defaults[name] == value for name, value in values.items())

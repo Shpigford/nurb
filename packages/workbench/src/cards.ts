@@ -46,7 +46,7 @@ export function cardStatus(part: CardPart): PartCardPart["status"] {
 /** A part as a card draws it, in the library and on a folder's overview. */
 export function partCard(
   part: CardPart,
-  { folder = null, designing = false, pieces = 0, mark }: { folder?: string | null; designing?: boolean; pieces?: number; mark?: PartCardPart["mark"] } = {}
+  { folder = null, designing = false, pieces = 0, mark, printed }: { folder?: string | null; designing?: boolean; pieces?: number; mark?: PartCardPart["mark"]; printed?: boolean } = {}
 ): PartCardPart {
   const build = part.build
   const status = cardStatus(part)
@@ -62,6 +62,7 @@ export function partCard(
     folder,
     designing,
     mark,
+    printed,
     pieces: pieces || undefined,
     mixed: !!build?.stats?.making,
   }

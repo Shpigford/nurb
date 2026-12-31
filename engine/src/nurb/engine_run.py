@@ -1632,6 +1632,22 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
+def _shapes_in_process(scratch_root, **_):
+    """What each fit of this project's system gives and takes, as triangles, for the picture of the whole."""
+    from . import goes_on
+
+    root, sources, numbers = systems._here(pathlib.Path(scratch_root))
+    system = systems.find(sources, numbers)
+    return {"shapes": {name: {side: [part.tolist() for part in found[side]] for side in ("gives", "takes")} for name, fit in (system or {"fits": {}})["fits"].items() for found in [goes_on.pair(fit, root, sources, numbers)]}}
+
+
+def fit_shapes(database_path, project_id):
+    result = _on_worker({"op": "fit_shapes", "scratch_root": None, "database_path": database_path, "project_id": project_id}, 60)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    return result["shapes"]
+
+
 def _attached_in_process(**request):
     from . import attached
 
@@ -1673,7 +1689,7 @@ def _refit_in_process(**request):
     return refit.in_process(**request)
 
 
-OPS = {"base": _base_in_process, "joint": _joint_in_process, "fits": _fits_in_process, "refit": _refit_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
+OPS = {"base": _base_in_process, "joint": _joint_in_process, "fits": _fits_in_process, "refit": _refit_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process, "fit_shapes": _shapes_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
