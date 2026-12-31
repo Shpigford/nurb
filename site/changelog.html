@@ -82,6 +82,31 @@
 </div>
 
 <main class="wrap">
+  <article class="release" id="v1.56.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.56.0</span><time datetime="2026-12-31">December 31, 2026</time></div>
+    <ul>
+      <li><b class="tag">fixed</b><span><b>Closing nurb while it builds does no harm.</b> Before, the design you were making counted as failed after the next start. Now nurb builds it when you open the app again, also if an older version left it that way.</span></li>
+      <li><b class="tag">improved</b><span><b>Steps open sooner after an update.</b> nurb keeps what it worked out about how a design goes together, so it doesn’t start over each time.</span></li>
+      <li><b class="tag">improved</b><span><b>“Watch it go together” stays where it is.</b> In a large design, the button could go away for a few seconds. What you fold by hand, like card stars and paper lanterns, has steps and pictures but no film.</span></li>
+      <li><b class="tag">improved</b><span><b>Assembly films give you time to follow.</b> In a big design some steps were on for half a second. Now each one stays long enough to see it and read its name, and a film takes up to a minute and a half. The same goes for the videos you save and publish.</span></li>
+      <li><b class="tag">fixed</b><span><b>Every printed part of an assembly is on the plate.</b> A part that the assembly cuts, joins or rounds now prints in its changed shape, and one that’s too big for the bed prints in its pieces. If something can’t be printed from there, Print names it.</span></li>
+      <li><b class="tag">improved</b><span><b>Add a video to projects you’ve already published.</b> The menu of a public project now offers it for every design that goes together, also when an older nurb published it. If its page has no building steps yet, you add both at once: “Add steps and a video”.</span></li>
+      <li><b class="tag">improved</b><span><b>People see your model first.</b> On a project’s page, a button plays the video over the 3D model, once. The video ends with the finished thing, blends in with the page, and no longer cuts a piece off. The preview before you publish shows the same, and counts all your files.</span></li>
+      <li><b class="tag">fixed</b><span><b>nurb says right away what’s public.</b> After the start, a public project could say “Publish…” until you left the window and came back.</span></li>
+      <li><b class="tag">improved</b><span><b>Saving a video on Linux</b> works with the .deb, tried on Ubuntu 22.04 and 24.04, and now also in the AppImage on Ubuntu 22.04. On a newer Linux, the AppImage tells you to take the .deb.</span></li>
+      <li><b class="tag">fixed</b><span><b>More designs come out.</b> nurb no longer gives up on a design because one rounded or beveled edge doesn’t work, reads SVG drawings it used to turn down, and builds when your settings folder is a link.</span></li>
+      <li><b class="tag">fixed</b><span><b>Print times work with OrcaSlicer on Linux</b> when a design sets its own walls, infill or brim. Before, slicing broke off.</span></li>
+      <li><b class="tag new">new</b><span><b>Shaper Origin has its own tile</b> in your tools. If you had saved it as a CNC machine, it moves there by itself and keeps its bit.</span></li>
+      <li><b class="tag">improved</b><span><b>Setup goes on by itself</b> when your internet drops and comes back, and tells you when your disk is full. On Windows, an update waits longer for a file that another program still has open.</span></li>
+      <li><b class="tag new">new</b><span><b>Small joys.</b> Point at a part in the library and nurb says what it’s about as big as, like a bank card. In Assemble, a check marks what you’ve used up. A shopping list says when you have everything, and your tools make a little move when you tick them.</span></li>
+      <li><b class="tag">fixed</b><span><b>Short names show in the tabs.</b> A part called Lid, Tag or Clip had only its picture there.</span></li>
+      <li><b class="tag">fixed</b><span><b>Films that never came now do.</b> In some designs, like nurb’s bird feeder, nurb worked on the film for more than an hour. Now it’s there after about a minute.</span></li>
+      <li><b class="tag">fixed</b><span><b>The steps only talk about wires where there are some.</b> For a lid with nothing but a key in it, they said that wires go over to it.</span></li>
+      <li><b class="tag">fixed</b><span><b>Nothing keeps running after you close nurb.</b> A long calculation could go on by itself for up to an hour.</span></li>
+      <li><b class="tag">improved</b><span><b>Leather lies flat in the printed steps</b> where you see the size to cut it to.</span></li>
+    </ul>
+  </article>
+
   <article class="release" id="v1.55.0">
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.55.0</span><time datetime="2026-12-31">December 31, 2026</time></div>
     <ul>
