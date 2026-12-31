@@ -2879,7 +2879,8 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : restoreSaid(viewing)}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                // The one thing to press is the way onto the page, while there is one.
+                <Button variant={joined?.alone ? "ink" : "accent"} size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
                   {making ? "Make this" : "Print this part"}
                 </Button>
               )}

@@ -894,7 +894,7 @@ pub async fn people_add(app: AppHandle, door: State<'_, Door>, project: String, 
     let other = |why: String| json!({ "code": "other", "says": why });
     let people = door.open().map_err(other)?;
     let Some(kept) = people.kept().map_err(other)?.filter(|one| one.name.is_some()) else {
-        return Err(json!({ "code": "show_page", "says": "You create your profile first." }));
+        return Err(json!({ "code": "show_page", "says": "Look at its page once. You create your profile on the way." }));
     };
     let shown = if kept.shown.is_empty() { kept.name.unwrap_or_default() } else { kept.shown };
     let about = json!({ "project": project, "part": part, "host": people.host, "shown": shown });
