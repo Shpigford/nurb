@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Button, useIsDark, useSizeSaid } from "@nurb/ui"
 import { absolute, type FirstSet as Begun, type Part } from "./api"
 import { spokenName } from "./cards"
@@ -15,6 +16,7 @@ const sizeOf = (part: Part) => {
  */
 export default function FirstSet({ set, parts, onOpen, onPrint }: { set: Begun; parts: Part[]; onOpen: (name: string) => void; onPrint: (part: Part) => void }) {
   const dark = useIsDark()
+  const [drawn, setDrawn] = useState<string>()
   const said = useSizeSaid()
   const shown = set.parts.flatMap(({ name, many, tries, picture }) => {
     const part = parts.find((one) => one.name === name)
@@ -38,12 +40,14 @@ export default function FirstSet({ set, parts, onOpen, onPrint }: { set: Begun; 
           <h2 className="text-[28px] leading-9 font-semibold tracking-[-0.02em] text-ink [@container(max-width:640px)]:text-[20px] [@container(max-width:640px)]:leading-7">Your first set</h2>
           {test ? <Button variant="accent" size="lg" onClick={() => onPrint(test)}>Print the test first</Button> : null}
         </div>
-        <div className="flex min-h-[200px] flex-1 items-center justify-center py-2">
+        <div className="relative flex min-h-[200px] flex-1 items-center justify-center py-2">
+          {picture && drawn !== picture ? <p role="status" className="absolute text-[14px] leading-5 text-on-stage-muted">Drawing it…</p> : null}
           {picture ? (
             <img
               key={picture}
+              onLoad={() => setDrawn(picture)}
               src={absolute(dark ? `${picture}&theme=dark` : picture)}
-              alt={set.picture ? "The first parts together" : "The way they hold together"}
+              alt={drawn !== picture ? "" : set.picture ? "The first parts together" : "The way they hold together"}
               draggable={false}
               className="max-h-[52cqh] w-auto max-w-full object-contain transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none"
             />

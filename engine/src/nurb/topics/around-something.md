@@ -21,16 +21,15 @@ Each of these is `source`, `pieces` and its test print, and passes nurb's check 
 
 #### Goes into a slot and drops (`slot_hook`)
 
-For a panel. `DROP` is how far it drops: for small round holes about a third of the hole.
+For a panel. `DROP` is how far it drops: at most 0.4 of `PASS`, or the neck gets too thin, so 2 mm in ordinary pegboard. `IN` is the thickness and 5 mm more. With `tried` nurb sets both. When holes are as far apart up as across, there is only `slot_spacing`: then `steps` has it twice.
 
 ```python
 from build123d import *
-from base import BEHIND, TALL, THICK, WIDE, sheet, slot
+from base import BEHIND, ROUND, TALL, THICK, WIDE, sheet, slot
 from nurb.systems import fit_at, room
 
 DROP = 5.0  # how far it drops
 IN = 10.0  # how far it goes in
-ROUND = abs(WIDE - TALL) < 0.01
 NECK = 0.6 * WIDE if ROUND else WIDE - 0.6  # side to side, and what goes through the hole at once
 PASS = 0.78 * TALL if ROUND else TALL - 0.4
 
@@ -273,6 +272,26 @@ def holder():
 
 def pieces():
     return [fit_at(edge(), "edge", "gives", (0, 0, 0)), holder()]
+```
+
+```python
+from nurb import *
+from nurb.systems import fit_at, room_steps
+from system import *
+
+@part
+def fit_test():
+    body, places = Part(), []
+    for n, gap in enumerate(room_steps("edge")):
+        turned = n % 2  # back to back, so nothing lies in another one's mouth
+        at = Pos((THICK + 24) * (n // 2) + (THICK + 8) * turned, -42 * turned, 12) * Rot(0, 0, 180 * turned) * Rot(0, -90, 0)
+        one = jaws() + Pos(0, -11, (4 - THICK - 12) / 2) * Box(24, 8, THICK + 16)
+        body += at * (one - mouth(gap) - Pos(0, 20, -THICK - 8) * Cylinder(2.25, 20))
+        body = add_text(body, str(n + 1), (at * Pos(12, -7.5, -10) * Rot(0, 90, 0) * Rectangle(13, 12)).face(), size=8)
+        places.append(at)
+    for at in places:
+        body = fit_at(body, "edge", "takes", at)
+    return body
 ```
 
 **A drawer** needs a plate or boxes of their own that lie in there: the `peg_grid` of the page `ways-to-hold` is a `tried` way for it, with `STEP` for the bins. `from base import DEEP, WIDE` has the inside, and the plate is that less 1 mm. Bigger than their printer? Then it is several plates side by side.
