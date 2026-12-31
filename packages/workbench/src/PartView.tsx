@@ -246,7 +246,7 @@ export interface SystemDesign {
   projectId: string
   title: string
   /** Somebody else's, that the parts here are made for, and which of these are the person's own. */
-  theirs: { title: string; name: string | null; own: string[] } | null
+  theirs: { title: string; name: string | null; address: string | null; own: string[] } | null
   /** Changes with every build in it. */
   state: string
   /** The picture of all of it. */

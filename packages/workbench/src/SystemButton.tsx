@@ -21,7 +21,7 @@ const site = (address: string) => address.replace(/^https?:\/\//, "")
 const quiet = "chrome rounded-[2px] text-[13px] leading-5 text-muted underline underline-offset-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
 
 /** The one button for everything public about a system: where it stands, and what comes next. */
-export default function SystemButton({ publication, title, here, busy: preparing, trouble, thumb, whole, actions }: {
+export default function SystemButton({ publication, title, here, busy: preparing, trouble, thumb, whole, page = null, actions }: {
   publication: SystemPublication | null
   title: string
   /** Its publish screen is open. */
@@ -33,6 +33,8 @@ export default function SystemButton({ publication, title, here, busy: preparing
   thumb: (id: string) => string | null
   /** The picture of all of it. */
   whole: string | null
+  /** Of somebody else's system, where it stands. */
+  page?: string | null
   actions: SystemActions
 }) {
   const [open, setOpen] = useState(false)
@@ -93,7 +95,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
           {going && (at === "going" || at === "stopped") ? <Sending going={going} thumb={thumb} whole={whole} busy={busy} address={project?.address ?? null} onStop={() => run(actions.stop)} onVisit={actions.visit} /> : (
             <>
               <div className="flex flex-col gap-1">
-                <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{at === "down" ? "You took it down" : at === "removed" ? "nurb took it down" : at === "hidden" ? "Nobody can see it right now" : at === "held" ? "Waiting for a look" : at === "checking" ? "Being checked" : at === "refused" ? "It wasn’t published" : theirs ? `On the page of ${theirs.title}` : since ? `Public since ${since}` : count ? "Public" : "Not public yet"}</h2>
+                <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{at === "down" ? "You took it down" : at === "removed" ? "nurb took it down" : at === "hidden" ? "Nobody can see it right now" : at === "held" ? "Waiting for a look" : at === "checking" ? "Being checked" : at === "refused" ? "It wasn’t published" : theirs ? `On ${theirs.title}${theirs.title.endsWith("s") ? "’" : "’s"} page` : since ? `Public since ${since}` : count ? "Public" : "Not public yet"}</h2>
                 <p className="text-[14px] leading-5 text-pretty text-ink-soft">{at === "down" ? "The page is gone. People may still have copies. On this computer nothing has changed." : ["removed", "hidden", "held", "refused"].includes(at) ? reasonSaid(reason, at !== "held") || "A person looks at it. You get an email." : at === "checking" ? "A program looks at it first. That usually takes less than a minute." : theirs ? (count ? `${count === 1 ? "One part" : `${count} parts`} of yours, with your name.` : `Your parts can stand on ${theirs.name ? `${theirs.name}’s` : "its"} page, with your name.`) : `${withParts(project?.list?.title ?? title, count)}. Everybody can see ${count ? "them" : "it"}.`}</p>
               </div>
               {project?.address && project.shown ? <p className="truncate rounded-[3px] border border-line bg-raised px-2.5 py-1.5 text-[14px] leading-5 text-ink select-all">{site(project.address)}</p> : null}
@@ -102,7 +104,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
                   <Button variant="accent" aria-live="polite" onClick={() => run(() => actions.copy(project.address!), () => setCopied(true))}>{copied ? "Copied" : "Copy the address"}</Button>
                   <Button onClick={leave(() => actions.visit(project.address!))}>Open the page</Button>
                 </div>
-              ) : at === "down" || at === "refused" ? <div><Button variant={at === "refused" ? "accent" : "outline"} onClick={leave(actions.open)}>{at === "refused" ? "Change it" : "Publish it again"}</Button></div> : null}
+              ) : theirs && page ? <div><Button onClick={leave(() => actions.visit(page))}>Open the page</Button></div> : at === "down" || at === "refused" ? <div><Button variant={at === "refused" ? "accent" : "outline"} onClick={leave(actions.open)}>{at === "refused" ? "Change it" : "Publish it again"}</Button></div> : null}
               <p className="flex flex-wrap gap-x-3 gap-y-1">
                 {project?.shown || theirs ? <button type="button" className={quiet} onClick={leave(actions.open)}>{theirs ? "Choose the parts…" : "Update the page…"}</button> : null}
                 {project && at !== "down" && at !== "removed" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button> : null}

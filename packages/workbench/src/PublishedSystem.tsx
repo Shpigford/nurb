@@ -61,7 +61,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
             {draft.buy ? row("buy", null, draft.buy, "You buy this one.") : null}
             {[...draft.first].sort((a, b) => Number(b.test) - Number(a.test)).map((one) => row(one.id, one.id, one.said.name, one.said.say))}
           </ul>
-          {parts.length ? <h2 className="pt-9 pb-4 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">All parts</h2> : null}
+          {parts.length ? <h2 className="pt-9 pb-4 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">{by ? `${by.split(" ")[0]}’s first set` : "The first set"}</h2> : null}
           <ul className={clsx("grid gap-x-5 gap-y-7", wide ? "grid-cols-3" : "grid-cols-2")}>
             {parts.map((part) => (
               <li key={part.id}>

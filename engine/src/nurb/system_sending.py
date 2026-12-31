@@ -13,7 +13,7 @@ import shutil
 import threading
 import uuid
 
-from . import db, fit_versions, packing, private_line, publish_desk, published, requirements, share, system_desk, systems
+from . import db, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -357,7 +357,8 @@ def answers(library):
             _, system = _project(conn, about)
             first = [one.row["id"] for one in system_desk.parts_of(conn, about["project"], system)[1]]
             glb, _ = system_desk.picture(conn, about["project"], [*first, *about["parts"]])
-            title = system_desk.draft(about["project"]).get("title") or db.get_project(conn, about["project"])["name"]
+            row = conn.execute("SELECT * FROM parts WHERE id = ?", (about["parts"][0],)).fetchone() if len(about["parts"]) == 1 and about.get("whole") is not True else None
+            title = project_files.titled(row) if row else system_desk.draft(about["project"]).get("title") or db.get_project(conn, about["project"])["name"]
         return publish_desk._card(title, None, share.cutout(glb)) if glb else None
 
     return {"system-card": card, "system": state, "system-go": on, "system-stop": stop, "systems-going": waits}

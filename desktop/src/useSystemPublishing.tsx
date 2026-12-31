@@ -159,6 +159,7 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
           trouble={says}
           thumb={design.thumb}
           whole={design.whole}
+          page={design.theirs?.address}
           actions={{
             open: () => { setTrouble(null); setHere(design.projectId); },
             addNew: () => { const at = known(design)!; return add(design.projectId, at.new, at); },
