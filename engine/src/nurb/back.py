@@ -11,6 +11,7 @@ TALL = 15.0  # mm: what is lower lies there and hangs on nothing
 GRIP = 14.0  # mm: what holds on to a hook or a rail of the wall is no deeper than this in the back
 HELD, PLATE = 0.01, 0.6  # of that side: less grips by chance, and the plate it is in fills at least so much
 BACK, FRONT = 0.7, 0.65  # a flat back fills this much of its side, and what stands out in front of it reaches over at most that much
+STANDS = 100.0  # mm: what is deeper than this, and as large in front as behind, stands by itself, and what looks like a slot is a dial or a key
 LOW = 0.4  # of how deep it is: what is lower than that lies there, and a flat side says nothing
 SPOTS = 120  # places that are asked what they look at
 
@@ -38,10 +39,11 @@ def back_of(own, screws=()):
         whole, toward = span.prod() / span[side[0]], across @ way(side)
         deep = (corners @ way(side)).max() - own @ way(side)
         flat = toward[(toward > 0.99 * areas) & (deep.min(axis=1) < 0.3)].sum() / whole
-        if flat >= BACK and span[2] >= LOW * span[side[0]]:
-            out = np.ptp(corners[deep.ravel() > span[side[0]] / 2], axis=0)
-            if np.delete(out, side[0]).prod() <= FRONT * whole:
-                backs.append(side)
+        smaller = np.delete(np.ptp(corners[deep.ravel() > span[side[0]] / 2], axis=0), side[0]).prod() <= FRONT * whole
+        if smaller and flat >= BACK and span[2] >= LOW * span[side[0]]:
+            backs.append(side)
+        if not smaller and span[side[0]] > STANDS:
+            continue
         share, down = _grip(own, side, toward, areas, deep, whole, flat)
         if share >= HELD:
             grips.append((share, down, side))

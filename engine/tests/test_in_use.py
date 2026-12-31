@@ -123,6 +123,9 @@ def test_the_shape_says_which_side_is_against_the_wall():
     shell = [plate, ((-40, 0, 0), (-6, 2, 50)), ((-40, 38, 0), (-6, 40, 50))]
     for unsure in ([((0, 0, 0), (60, 40, 20))], [plate], shell):
         assert in_use.back_of(solids(*unsure)) is None
+    # A slot in a holder as large in front as behind is a slot. In a rack that stands on the floor it was the gap round a dial.
+    box = lambda deep: solids(*SLOTTED, ((-deep, 0, 0), (-10, 40, 50)))  # noqa: E731
+    assert in_use.back_of(box(60)) == (0, 1) and in_use.back_of(box(230)) is None
 
 
 def test_a_holder_is_seen_from_the_front(conn):
