@@ -51,6 +51,7 @@ def test_the_line_says_what_it_can_and_nothing_else():
         with pytest.raises(ValueError, match="plain line"):
             in_use.said(wrong, strict=True)
         assert in_use.said(wrong) is None
+    assert in_use.said('IN_USE = {"on": "wall", "back": "+X"}')["back"] == "+X" and in_use.said('IN_USE = {"up": "+X", "back": "-X"}') is None
     for up in in_use.WAYS:  # a rotation, never a mirror, with that side up
         assert np.linalg.det(in_use.turn(up)) == pytest.approx(1) and np.allclose(in_use.turn(up) @ in_use.WAYS[up], (0, 0, 1))
     assert in_use.size([60, 80, 45], WALL) == [60, 45, 80] and in_use.size([60, 80, 45], "") == [60, 80, 45]
@@ -100,6 +101,42 @@ def test_a_design_that_says_nothing_stays_as_it_is(conn):
     run, _ = engine_run.run_build(conn, db.create_part(conn, project, "box", source))
     glb = conn.execute("SELECT glb FROM build_runs WHERE id = ?", (run,)).fetchone()["glb"]
     assert in_use.scene(glb, source) is glb and in_use.for_app(glb, source) is glb
+
+
+def solids(*boxes):
+    """Triangles of boxes, each as (from, to)."""
+    return np.concatenate([trimesh.creation.box(bounds=ends).triangles for ends in boxes])
+
+
+# A plate on a rail behind it, x to the wall: its slot is wider inside than at its mouth. And the hook in front of it.
+SLOTTED = [((-10, 0, 0), (-4, 40, 50)), ((-4, 0, 0), (0, 8, 50)), ((-4, 32, 0), (0, 40, 50)), ((-2, 8, 0), (0, 12, 50)), ((-2, 28, 0), (0, 32, 50))]
+HOOK_OUT = ((-40, 15, 0), (-10, 25, 10))
+
+
+def test_the_shape_says_which_side_is_against_the_wall():
+    assert in_use.back_of(solids(*SLOTTED, HOOK_OUT)) == (0, 1)
+    turned = solids(*SLOTTED, HOOK_OUT) @ np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])
+    assert in_use.back_of(turned) == (1, 1)
+    plate = ((-6, 0, 0), (0, 40, 50))
+    assert in_use.back_of(solids(plate, HOOK_OUT)) == (0, 1)
+    assert in_use.back_of(solids(plate), [np.array((-1, 0, 0))]) == (0, -1), "screws say it best"
+    shell = [plate, ((-40, 0, 0), (-6, 2, 50)), ((-40, 38, 0), (-6, 40, 50))]
+    for unsure in ([((0, 0, 0), (60, 40, 20))], [plate], shell):
+        assert in_use.back_of(solids(*unsure)) is None
+
+
+def test_a_holder_is_seen_from_the_front(conn):
+    source = "from nurb import *\n{}@part\ndef holder():\n    return Pos(-3, 0, 0) * Box(6, 40, 50) + Pos(-20, 0, 0) * Box(30, 10, 10)\n"
+    project = db.create_project(conn, "Holder")
+    run, _ = engine_run.run_build(conn, db.create_part(conn, project, "holder", source.format("")))
+    glb = conn.execute("SELECT glb FROM build_runs WHERE id = ?", (run,)).fetchone()["glb"]
+    shown = in_use.scene(glb, source.format(""))
+    assert in_use.told(shown)["from"] == [-0.7, -0.75, 0.6] and [m.bounds.tolist() for m in meshes(shown).values()] == [m.bounds.tolist() for m in meshes(glb).values()]
+    picture = np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))
+    assert not np.array_equal(picture, np.asarray(Image.open(io.BytesIO(raster.render(glb, 320, 240, "iso")))))
+    # On a wall its bit of wall is behind it, and the design can say another side.
+    wall = lambda line: meshes(in_use.scene(glb, source.format(line)))["context@@999"].bounds[:, 0]  # noqa: E731
+    assert wall('IN_USE = {"on": "wall"}\n') == pytest.approx([0.02, 0.02], abs=0.01) and wall('IN_USE = {"on": "wall", "back": "-X"}\n') == pytest.approx([-35.02, -35.02], abs=0.01)
 
 
 def test_the_print_files_do_not_turn(conn):
