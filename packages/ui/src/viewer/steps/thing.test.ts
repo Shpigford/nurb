@@ -46,6 +46,23 @@ it("has exactly those wires there that nothing hits, for as long as anything mov
   thing.dispose()
 })
 
+it("makes no shape again for a better answer about the same design", async () => {
+  const named: Told = { ...told, shapes: [{ ...told.shapes[0], name: "one" }] }
+  const first = new Thing(named, numbers, ["a", "b"])
+  await first.prepare(first.needs())
+  const better = new Thing(named, numbers, ["a", "b"], first)
+  await better.prepare(better.needs())
+  const shape = (thing: Thing) => (thing as unknown as { pieces: { drawn: { mesh: { geometry: { addEventListener: (what: string, done: () => void) => void } } } }[] }).pieces[0].drawn.mesh.geometry
+  expect(shape(better)).toBe(shape(first))
+  let gone = 0
+  shape(better).addEventListener("dispose", () => gone++)
+  first.dispose()
+  first.dispose()
+  expect(gone).toBe(0)
+  better.dispose()
+  expect(gone).toBe(1)
+})
+
 // Orange says "this moves now" in the app. In a video that somebody posts it's a wrong color.
 it("wears the design's own colors all the time in a video, and only when somebody chose them", async () => {
   const colors = async (color: string | undefined, own: boolean) => {

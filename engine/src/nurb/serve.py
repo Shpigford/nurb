@@ -656,6 +656,9 @@ def _asked_size(request):
     return [2 * min(max(int(v), 240), 2400) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
 
 
+LARGE_DESIGN = 12  # pieces, from which on somebody would notice that the engine does nothing else while it works out the steps
+
+
 def _sharp(request, width, height):
     """How many times more pixels each way than `width` by `height` a picture needs for the room it has on somebody's screen,
     in half steps, so that windows of nearly one size share a picture. A page that doesn't say gets the plain size."""
@@ -3712,14 +3715,28 @@ def _routes(conn, lock, server, token, pid, lent=None):
         async with one_plan:
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
-                await make_plan(its, basis)
+                await make_plan(its, basis, quietly=bool(sent.get("ahead")))
             return its, plans[its.run_id][1]
 
-    async def make_plan(its, basis):
-        from . import raster
+    async def make_plan(its, basis, quietly=False):
+        from . import instructions, raster, step_moves
+
+        def make():
+            key = hashlib.sha256(its.glb).hexdigest()
+            known = step_moves.facts(key)
+            if not known and its.glb.count(b'"mesh"') > LARGE_DESIGN and not instructions.outdated(its.glb):
+                known = step_moves.measured(its, engine_run._telling(its.waiting), quietly)
+                if known:
+                    step_moves.keep_facts(key, known)
+            instructions.recall(known)
+            try:
+                return its.steps()
+            finally:
+                if (new := instructions.remembered()).keys() - known.keys():
+                    step_moves.keep_facts(key, new)
 
         try:
-            steps = await anyio.to_thread.run_sync(its.steps)
+            steps = await anyio.to_thread.run_sync(make)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         except Exception:
@@ -3755,7 +3772,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if told:
                 # The first of several is for somebody who waits for the film, which goes on from no picture.
                 if not (more and not row["shapes"]):
-                    eyes.update(eyes or step_moves.eyes(steps, ids))
+                    eyes.update(eyes or told.get("eyes") or step_moves.eyes(steps, ids))
                 told = {**told, "eyes": eyes, "n": len(row["shapes"]), **({"more": True} if more else {})}
             row["shapes"].append(shapes)
             row.update(told=told, over=not more)
@@ -3769,9 +3786,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 with one_moving:
                     wanted.remove(row)
                     say(0, 0)
-                    found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True))
-                step_moves.keep(row["key"], found)
-            answer(found)
+                    found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True), lambda: ids.index(row["at"]) if row.get("at") in ids else None)
+                answer(found)
+                step_moves.keep(row["key"], ({**found[0], "eyes": eyes}, found[1]) if found[0] else found)
+            else:
+                answer(found)
         except step_moves.Outdated:
             pass
         except TimeoutError:
@@ -3818,12 +3837,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def part_step_moves(request):
         """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until something is known, which starts with the first page that asks, and "none" when there is nothing to put together.
-        With `more` nurb still looks for better ways, and `n` says which shapes belong to this answer."""
+        With `more` nurb still looks for better ways, at the step `at` first, and `n` says which shapes belong to this answer."""
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
+            row["at"] = request.query_params.get("at")
             if new:
                 threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one

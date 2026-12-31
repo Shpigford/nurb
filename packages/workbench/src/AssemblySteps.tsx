@@ -18,6 +18,8 @@ const ROOM_STEP = 256
 const PAUSE = 150
 /** How long a sharper picture takes to come over the soft one, in ms. */
 const FADES = 200
+/** From when on somebody wonders whether anything comes, in ms. */
+const PATIENCE = 700
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. A sharper one of the same takes its place once it is here. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
@@ -35,6 +37,12 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
   const [top, setTop] = useState<string | null>(null)
   if (layers.at(-1) !== src) setLayers(what(layers[0]) === what(src) ? [...layers.filter((one) => one !== src), src] : [src])
   const here = top !== null && layers.includes(top)
+  // Most are here in half a second, and a spinner for that long is only a flicker.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), PATIENCE)
+    return () => clearTimeout(timer)
+  }, [])
   useEffect(() => {
     if (layers.length < 2 || top !== layers.at(-1)) return
     const timer = setTimeout(() => setLayers([top]), FADES + 50)
@@ -42,7 +50,7 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
   }, [top, layers])
   return (
     <div ref={box} className="absolute inset-0 isolate">
-      {here || failed ? null : <span role="status" aria-label="Drawing the picture" className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
+      {here || failed || !slow ? null : <span role="status" aria-label="Drawing the picture" className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
       {layers.map((one, n) => (
         <img
           key={one}

@@ -161,6 +161,11 @@ def eye(shot, view, width, height):
     if isinstance(shot, tuple):
         ends = np.vstack([mesh.vertices for one in shot for _, mesh in one.meshes])
         view, pool = _direction(view), None
+    elif isinstance(shot, Shot):
+        # Only how far it reaches counts, and welding it for that took a design of forty pieces a quarter of a second for each picture.
+        ends = np.concatenate([np.asarray(mesh.vertices, dtype=np.float32) for _, mesh in shot.meshes if len(mesh.faces) and "picture" not in mesh.metadata]).astype(np.float64)
+        view = _direction(view)
+        pool = _pool(ends, (ends.min(axis=0) + ends.max(axis=0)) / 2, view / np.linalg.norm(view))
     else:
         mesh, ghost = _split(shot)
         whole = np.asarray(mesh.vertices, dtype=np.float64)

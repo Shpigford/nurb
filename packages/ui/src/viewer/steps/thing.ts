@@ -112,7 +112,8 @@ export class Thing {
   /** All of them. A piece that nurb has no way in for appears in its place. */
   film: Step[] = []
   private pieces: Piece[]
-  private shapes = new Map<number, Shape>()
+  /** Its shapes by name. A better answer about the same design takes them over, and the last one that has them throws them away. */
+  private shapes: { by: Map<string, Shape>; users: number }
   private bends = new Map<number, Bend[]>()
   private screws = new Map<number, { way: Vector3; held: number; kind: "hex" | "slot" | "cross" }>()
   private marks = new Map<string, ShapeGeometry>()
@@ -128,7 +129,9 @@ export class Thing {
   /** Its film would be too fast to follow with a visit to every screw. */
   short = false
 
-  constructor(readonly told: Told, private numbers: ArrayBuffer, order: string[]) {
+  constructor(readonly told: Told, private numbers: ArrayBuffer, order: string[], before: Thing | null = null) {
+    this.shapes = before && !before.gone ? before.shapes : { by: new Map(), users: 0 }
+    this.shapes.users++
     for (const shape of told.shapes) if (shape.corners[0] + shape.corners[1] * 6 > numbers.byteLength) throw new Error("the shapes are cut short")
     this.pieces = told.objects.map(({ shape, at, color, soft }) => {
       // Its box, off the packed corners, so a piece nobody drew yet can already be looked at.
@@ -283,6 +286,9 @@ export class Thing {
     return objects.every((i) => this.made(i))
   }
 
+  private named(n: number): string {
+    return this.told.shapes[n].name ?? `${n}`
+  }
   private lit(roughness: number, more: object): Lit {
     return this.grade.plain ? new MeshLambertMaterial(more) : new MeshStandardMaterial({ metalness: 0, roughness, ...more })
   }
@@ -303,7 +309,7 @@ export class Thing {
       if (!drawn.line) return
       drawn.line.removeFromParent()
       drawn.line.material.dispose()
-      drawn.line = this.edged(drawn.rest?.shape ?? this.shapes.get(this.told.objects[i].shape)!)
+      drawn.line = this.edged(drawn.rest?.shape ?? this.shapes.by.get(this.named(this.told.objects[i].shape))!)
       if (drawn.rest) drawn.line.frustumCulled = false
       drawn.mesh.add(drawn.line)
     })
@@ -318,8 +324,8 @@ export class Thing {
     if (piece.drawn || this.gone) return
     const n = this.told.objects[i].shape
     const bends = this.bends.has(i)
-    let shape = this.shapes.get(n)
-    if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers, this.real)))
+    let shape = this.shapes.by.get(this.named(n))
+    if (!shape) this.shapes.by.set(this.named(n), (shape = shapeOf(this.told.shapes[n], this.numbers, this.real)))
     // What bends has a shape of its own.
     const own = bends ? shapeOf(this.told.shapes[n], this.numbers, this.real) : shape
     const mesh = new Mesh(own.mesh, this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
@@ -569,6 +575,7 @@ export class Thing {
   }
 
   dispose() {
+    if (this.gone) return
     this.gone = true
     for (const { drawn } of this.pieces) {
       if (!drawn) continue
@@ -577,7 +584,7 @@ export class Thing {
       drawn.rest?.shape.edges.dispose()
       drawn.rest?.shape.thin?.dispose()
     }
-    for (const { mesh, edges, thin } of this.shapes.values()) {
+    if (!--this.shapes.users) for (const { mesh, edges, thin } of this.shapes.by.values()) {
       mesh.dispose()
       edges.dispose()
       thin?.dispose()

@@ -32,7 +32,9 @@ it("has the next steps drawn while this one is read, one at a time, and says whe
   rerender(at(3))
   expect(asked.at(-1)!.src).toBe("/s/4/0.png")
 
-  expect(container.querySelector(".animate-spin, [class*=animate-spin]")).not.toBeNull()
+  // Not for the half second that most take.
+  expect(container.querySelector(".animate-spin, [class*=animate-spin]")).toBeNull()
+  await vi.waitFor(() => expect(container.querySelector(".animate-spin, [class*=animate-spin]")).not.toBeNull())
   fireEvent.load(screen.getByAltText("Step 4"))
   expect(container.querySelector("[class*=animate-spin]")).toBeNull()
 })

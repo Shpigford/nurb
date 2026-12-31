@@ -63,7 +63,7 @@ export interface PictureEye {
 export interface Told {
   whole: number
   box: [Vec3, Vec3]
-  shapes: { corners: [number, number]; triangles: [number, number]; size: number; wide?: boolean }[]
+  shapes: { corners: [number, number]; triangles: [number, number]; size: number; wide?: boolean; /** The same in every answer about a design. */ name?: string }[]
   objects: { shape: number; at: Vec3; color?: string; soft?: boolean; limp?: boolean }[]
   end: number[]
   steps: Record<string, Moves | { still: string; wires?: Laid }>
