@@ -61,6 +61,7 @@ import { isDraft, moveTargets } from "./parts";
 import { moveDraft, stashDraft, unstashDraft } from "./chatDraft";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
+import { askedFor } from "./askLink";
 import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
@@ -267,7 +268,9 @@ function App() {
   const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
   // What a size typed over the part asks of the agent. It goes out as a message at once.
   const [saying, setSaying] = useState<{ projectId: string; id: number; text: string } | null>(null);
-  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
+  // By project, so two that come at once each reach their own box.
+  const [composerSeeds, setComposerSeeds] = useState<Record<string, string>>({});
+  const seedComposer = useCallback((id: string, text: string) => setComposerSeeds((all) => ({ ...all, [id]: text })), []);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
@@ -1156,27 +1159,26 @@ function App() {
     async (text: string) => {
       const id = await newPart();
       if (!id) return;
+      setSettingsSection(null);
       setProjectPanel(null);
       setPartChatHidden(false);
-      setComposerSeed({ projectId: id, text });
+      seedComposer(id, text);
     },
-    [newPart],
+    [newPart, seedComposer],
   );
 
   askNewRef.current = askNew;
 
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
+  const lastAsked = useRef({ link: "", at: 0 });
   const askFromLink = useCallback(
     async (link: string) => {
-      // One line: a link must not tuck more of a message below what the box shows.
-      let text: string | undefined;
-      try {
-        text = new URL(link).searchParams.get("text")?.replace(/\s+/g, " ").trim().slice(0, 500);
-      } catch {
-        return;
-      }
-      if (text) await askNew(text);
+      const text = askedFor(link);
+      // A second click on the same button would make a second part.
+      if (!text || (lastAsked.current.link === link && Date.now() - lastAsked.current.at < 10_000)) return;
+      lastAsked.current = { link, at: Date.now() };
+      await askNew(text);
     },
     [askNew],
   );
@@ -1592,7 +1594,7 @@ function App() {
                 }
               : undefined
           }
-          onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          onPointAt={(text) => projectId && seedComposer(projectId, text)}
           onSay={projectId ? (text) => setSaying({ projectId, id: Date.now(), text }) : undefined}
           onAnswerSize={projectId ? (ask, size) => answerSize.current ? answerSize.current(ask, size) : Promise.reject(new Error("Open the chat first.")) : undefined}
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
@@ -1617,7 +1619,7 @@ function App() {
             const begun = projectId!;
             const { project_id } = await takeOther(system.id, 0, "make");
             await joined(project_id, begun);
-            setComposerSeed({ projectId: project_id, text: HOLDER });
+            seedComposer(project_id, HOLDER);
           }} /> : undefined)}
           marks={marks}
           dragRegion
@@ -1650,8 +1652,8 @@ function App() {
                 defaultAgent={defaultAgent}
                 agents={chatAgents}
                 hidden={!chatVisible}
-                seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
-                onSeed={() => setComposerSeed(null)}
+                seed={(chatVisible && composerSeeds[projectId]) || null}
+                onSeed={() => setComposerSeeds(({ [projectId]: _, ...rest }) => rest)}
                 say={chatVisible && saying?.projectId === projectId ? saying : null}
                 onSaid={() => setSaying(null)}
                 answerSize={answerSize}
@@ -1701,7 +1703,7 @@ function App() {
               } else if (seed) {
                 openPart(projectId, null);
                 setPartChatHidden(false);
-                setComposerSeed({ projectId, text: seed });
+                seedComposer(projectId, seed);
               } else openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}
@@ -1812,7 +1814,7 @@ function App() {
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
               if (part) setPartChatHidden(false);
-              setComposerSeed({ projectId: projectPanel.id, text });
+              seedComposer(projectPanel.id, text);
               setProjectPanel(null);
               openPart(projectPanel.id, part);
             }}
