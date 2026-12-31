@@ -171,8 +171,8 @@ impl Once {
     fn report(&self, fault: Option<FileFault>, during: &str, said: &str) {
         let title = match fault {
             Some(fault) => fault.title().to_owned(),
-            // A dropped connection and quitting are nothing to fix here.
-            None if said.starts_with("Could not reach the internet") || said == "app is shutting down" => return,
+            // A dropped connection, a full disk and quitting are nothing to fix here.
+            None if ["Could not reach the internet", "This computer is full", "app is shutting down"].iter().any(|start| said.starts_with(start)) => return,
             None => format!("Setup did not finish: {}", setup_step(said)),
         };
         let sent = if fault.is_some() { &self.file } else { &self.setup };
@@ -364,6 +364,7 @@ mod tests {
         let events = sentry::test::with_captured_events(|| {
             once.report(None, "setup", "Could not reach the internet for the CAD engine download. Check your connection");
             once.report(None, "setup", "app is shutting down");
+            once.report(None, "setup", "This computer is full, so nurb could not finish the agent install. Make some room, then Try again. (x)");
             once.report(None, "setup", r"the agent install failed: npm error C:\Users\Ada\x");
             once.report(None, "setup", "the CAD engine unpack failed: tar");
         });
