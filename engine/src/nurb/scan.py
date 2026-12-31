@@ -78,7 +78,14 @@ def load(path, units=None):
             mesh.units = "mm"
             mesh.metadata["objects"] = objects
         else:
-            mesh = trimesh.load(str(path), force="mesh")
+            try:
+                mesh = trimesh.load(str(path), force="mesh")
+            except Exception:
+                mesh = None
+            # A PLY or GLB that reads well and has no triangles is a point cloud, below. An STL can't be one.
+            if mesh is None or not path.stat().st_size or path.suffix.lower() == ".stl" and not len(getattr(mesh, "faces", ())):
+                # What the reader itself says is about bytes, like "chunk was not expected length!".
+                raise ValueError(f"{path.name} can't be read. It may be damaged or only partly downloaded. Download or export it again and attach the new file")
     except ValueError:
         raise
     except Exception as exc:

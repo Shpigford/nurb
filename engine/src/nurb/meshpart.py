@@ -155,9 +155,11 @@ class Mesh:
         factors = np.array([x, x if y is None else y, x if z is None else z], dtype=float)
         if not np.all(factors > 0):
             raise ValueError("scale factors must be positive; a negative one turns the mesh inside out")
+        if self.pegboards and not np.all(factors == 1):
+            raise ValueError("scale the mesh before its pegboard hooks or slots go on: scaled with it, they no longer fit the board")
         matrix = np.diag([*factors, 1.0])
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources, self.fixed)
-        out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.pegboards = self.pegboards
         out.sculpted, out.fielded = self.sculpted, self.fielded
         return out
 
