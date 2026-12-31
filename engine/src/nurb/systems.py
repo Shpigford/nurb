@@ -44,9 +44,12 @@ STAYS = ("weight", "friction", "snap", "screw", "magnet")
 WAYS = {f"{sign}{axis}": tuple((1.0 if sign == "+" else -1.0) if n == k else 0.0 for k in range(3)) for n, axis in enumerate("xyz") for sign in "+-"}
 GOES = ("-z", "-y", "+y", "-x", "+x")
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
-FIELDS = {"nurb", "whole", "base", "first", "fits"}
+FIELDS = {"nurb", "whole", "base", "first", "fits", "invented"}
 BASE = {"name", "how", "part", "size", "id", "version"}
 FIT = {"says", "gives", "takes", "around", "steps", "follows", "everywhere", "turns", "comes", "goes_in", "stays", "bends", "room", "play", "up", "version"}
+INVENTED = {"by": 100, "link": 300, "label": 40, "license": 200}  # who had the idea, when it is a known one of somebody else's
+# An ordinary address with a name in it, so that people read where it leads: no port, no password.
+LINK = re.compile(r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]*(?:[/?#][^\s\\]*)?")
 LEAST_ROOM = 0.05
 BOTH_WAYS = "say either where it repeats, like \"steps\": {\"x\": 20, \"y\": 20}, or \"follows\" with the name of another fit"
 
@@ -119,6 +122,7 @@ def _read(sources, numbers):
         under = _under(_one(below[0], sources[below[0]], numbers))
         system["fits"] |= under["fits"]
         system["measured"] |= under["measured"]
+        system["base"]["invented"] = under["invented"]
     return system
 
 
@@ -175,7 +179,25 @@ def _one(file, source, numbers):
             seen.append(at["follows"])
             at = out[at["follows"]]
         fit["steps"] = at["steps"]
-    return {"file": file, "whole": said["whole"], "base": _base(said.get("base"), numbers, settings, wrong, used), "first": list(first), "fits": out, "measured": frozenset(used)}
+    return {"file": file, "whole": said["whole"], "base": _base(said.get("base"), numbers, settings, wrong, used), "first": list(first), "fits": out, "measured": frozenset(used), "invented": _invented(said.get("invented"), wrong)}
+
+
+def _invented(said, wrong):
+    """{"by", "link", "label", "license"} of whoever had the idea, or None. The page shows each as it stands."""
+    if said is None:
+        return None
+    if not isinstance(said, dict) or not isinstance(said.get("by"), str) or not said["by"].strip():
+        wrong("\"invented\" is for an idea somebody else had, and \"by\" is their name, like {\"by\": \"Ada Hoyt\"}")
+    if strange := sorted(map(str, set(said) - set(INVENTED))):
+        wrong(f"\"invented\" knows no {', '.join(strange)}. It has {', '.join(INVENTED)}")
+    for key, most in INVENTED.items():
+        if key in said and (not isinstance(said[key], str) or not said[key].strip() or len(said[key]) > most or not said[key].isprintable()):
+            wrong(f"\"{key}\" in \"invented\" is one line of up to {most} characters")
+    if ("link" in said) != ("label" in said):
+        wrong("\"link\" and \"label\" in \"invented\" go together: where it leads, and what the link says, like \"The video\"")
+    if "link" in said and not LINK.fullmatch(said["link"]):
+        wrong("\"link\" in \"invented\" is an https address")
+    return {key: said[key].strip() for key in INVENTED if key in said}
 
 
 def _or(words):

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import type { Invented } from "./api"
 import PublishSystem from "./PublishSystem"
 import SystemButton, { type SystemActions } from "./SystemButton"
 import { partSaid } from "./SystemPart"
@@ -15,12 +16,18 @@ let words: SystemWords = {}
 let asked: { path: string; body: Record<string, unknown> }[] = []
 let lost: Record<string, string> = {}
 let found: Record<string, string> = {}
+let sizes: Record<string, string[]> = {}
+let missing: Record<string, { what: string; why: string }[]> = {}
+let invented: Invented | null = null
 beforeEach(() => {
   parts = [part("Cup"), part("Tray"), part("Hook", { why: "One foot misses its hole.", ask: "Please fix the hook.", on: false })]
   words = { built: true, license: "CC-BY-4.0" }
   asked = []
   lost = {}
   found = {}
+  sizes = {}
+  missing = {}
+  invented = null
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -30,8 +37,8 @@ beforeEach(() => {
     const say = (said: unknown, status = 200) => new Response(JSON.stringify(said), { status })
     if (path === "/words") return say({ found: [] })
     if (path === "/pack") return say({ stamp: "stamp" })
-    if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0 })
-    return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null })
+    if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0, sizes: sizes[body.part] ?? [], missing: missing[body.part] ?? [] })
+    return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented })
   })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -147,4 +154,27 @@ test("a part goes to the page by itself while there is one, also one that was ta
 test("once the site takes nothing new, only a page that is up is still there", () => {
   expect(onlyItsPage(here())).toBe(null)
   expect(systemStanding(onlyItsPage(here({ project: up, new: ["Cup"], changed: ["Tray"], whole: true })))).toBe("public")
+})
+
+test("whoever had the idea stands first, and once", async () => {
+  invented = { by: "Ada Hoyt", link: "https://www.example.com/hexnest", label: "The video", license: "Hexnest has the MIT license, © 2023 Ada Hoyt" }
+  words = { ...words, about: "Invented by Ada Hoyt.\n\nA drawer where everything has its place.\n\nVideo: example.com/hexnest" }
+  open(null)
+  const page = within(await screen.findByRole("region", { name: "Preview" }))
+  expect((await page.findByText("Invented by Ada Hoyt.")).parentElement!.textContent).toBe("Invented by Ada Hoyt. The videoMaya started this page.")
+  expect(page.getByText("The first set")).toBeTruthy()
+  expect(within(screen.getByRole("region", { name: "Invented by" })).getByText("The video: example.com/hexnest")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Take it out here" }))
+  expect((screen.getByLabelText("In your words") as HTMLTextAreaElement).value).toBe("A drawer where everything has its place.")
+  expect(screen.queryByRole("button", { name: "Take it out here" })).toBe(null)
+})
+
+test("the sizes to choose from are on the page, and one that stays here says why", async () => {
+  sizes = { Tile: ["4 × 4", "5 × 5"] }
+  missing = { Tile: [{ what: "9 × 9", why: "It doesn’t fit on one bed of 256 × 256 mm." }] }
+  open(null)
+  const page = within(await screen.findByRole("region", { name: "Preview" }))
+  expect(await page.findByText("5 × 5")).toBeTruthy()
+  fireEvent.click(await screen.findByRole("button", { name: "Look at the files" }))
+  expect(screen.getByText("Without 9 × 9. It doesn’t fit on one bed of 256 × 256 mm.")).toBeTruthy()
 })

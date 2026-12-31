@@ -173,6 +173,11 @@ def _means(project, words):
 # --- finding ------------------------------------------------------------------
 
 
+def inventor(said):
+    """Who had the idea of a system, as the site says it, or None."""
+    return (_text(said["invented"].get("by"), 100) if isinstance(said.get("invented"), dict) else "") or None
+
+
 def _card(host, one):
     if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
         return None
@@ -180,7 +185,7 @@ def _card(host, one):
     return {
         "id": one["id"], "title": _text(one["title"]), "by": _maker(host, one["id"], one.get("by")),
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
-        "picture": tile, "photo": one.get("is_photo") is True, **({"system": True} if systems.OPEN and isinstance(one.get("system"), dict) else {}),
+        "picture": tile, "photo": one.get("is_photo") is True, **({"system": True, "invented": inventor(one["system"])} if systems.OPEN and isinstance(one.get("system"), dict) else {}),
     }
 
 

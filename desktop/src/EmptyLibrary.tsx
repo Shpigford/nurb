@@ -6,7 +6,7 @@ import type { Owned, PrinterProfile } from "@nurb/workbench/api";
 import type { Have, Reach, StarterPick } from "@nurb/workbench/starterPicks";
 import { answered, type Draft } from "@nurb/workbench/toolsDraft";
 import { pictureOf, useStarters } from "@nurb/workbench/useStarters";
-import { findOthers, otherPicture, type OtherProject } from "./others";
+import { findOthers, otherPicture, whose, type OtherProject } from "./others";
 import Tile from "./Tile";
 import { hasRows, MachineRows, ToolTiles } from "./ToolWall";
 
@@ -76,7 +76,7 @@ export default function EmptyLibrary({ question, have, reach, onPick, onDescribe
               <ul className="grid grid-cols-3 gap-x-4 gap-y-6">
                 {others.map((one) => (
                   <li key={one.id} className="flex min-w-0">
-                    <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => onFind(one)} />
+                    <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => onFind(one)} />
                   </li>
                 ))}
               </ul>

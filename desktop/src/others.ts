@@ -5,7 +5,9 @@ import { wishOf } from "./joinWords.ts";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
 export type Maker = { name: string; shown: string; /** The name of their photo, for `otherPicture` with the project's id. */ picture: string | null };
-export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true; /** What its owner would like somebody to make, as they wrote it. */ wish?: string; /** Parts that fit one another, by everybody. */ system?: true };
+export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true; /** What its owner would like somebody to make, as they wrote it. */ wish?: string; /** Parts that fit one another, by everybody. */ system?: true; /** Who had the idea of that system, when it is somebody else's. */ invented?: string | null };
+/** Under a project's name: whose it is. Whoever had the idea comes before whoever started the page. */
+export const whose = (one: { by: Maker; invented?: string | null }) => (one.invented ? `Invented by ${one.invented}` : `By ${one.by.shown}`);
 export type OtherDetails = {
   id: string;
   version: number;
@@ -26,7 +28,7 @@ export type OtherDetails = {
   /** Which of the tools it takes are here. */
   have: string[];
   /** Only when it is a system: its parts, each on a page of its own. */
-  system?: { fits: Record<string, number> };
+  system?: { fits: Record<string, number>; invented?: { by: string; link?: string; label?: string } };
   parts?: { id: string; title: string; say: string | null; /** For `otherPicture` with the system's id. */ picture: string | null }[];
 };
 /** What nurb says when it can't. */

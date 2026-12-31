@@ -304,7 +304,7 @@ def ready(conn, project_id, part_id):
             held[part_id] = had
     finally:
         _gathering.release()
-    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data)} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes)}
+    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "missing": [{"what": what, "why": why} for what, why in had.sizes.missing]}
 
 
 def _little(glb):
@@ -376,17 +376,20 @@ def core(conn, project_id, system, first, along):
     entries, rows, pieces, buy = [], [], [], []
     for one, had in zip(first, all_):
         title, slug = project_files.titled(one.row), _name(project_files.titled(one.row))
-        test, printed = _is_test(one.row["name"]), None
+        test, printed, sizes = _is_test(one.row["name"]), None, []
         for entry, data in had.entries:
             kind = entry["kind"]
             if not entry["path"].startswith("files/") or kind == "stl" and any(other["kind"] == "3mf" for other, _ in had.entries):
                 continue  # the plates have all of the single pieces
-            path = f"files/{slug}.{kind}" if kind == "3mf" and printed is None else f"files/{slug}-{entry['path'].removeprefix('files/')}"[:86]
-            entries.append(({**entry, "path": path, "label": title}, data))
-            printed = printed or (path if kind in ("3mf", "stl") else None)
+            path = f"files/{slug}-{entry['path'].removeprefix('files/')}" if entry["path"] in had.sizes.names else f"files/{slug}.{kind}" if kind == "3mf" and printed is None else f"files/{slug}-{entry['path'].removeprefix('files/')}"[:86]
+            named = had.sizes.names.get(entry["path"])
+            entries.append(({**entry, "path": path, "label": entry["label"] if named else title}, data))
+            sizes += [{"name": named, "file": path}] if named else []
+            if kind in ("3mf", "stl") and (printed is None or named and entry["path"] == had.sizes.usual):
+                printed = path
         entries.append(({"path": f"steps/{slug}.png", "kind": "step"}, _little(had.glb)))
         rows.append({
-            **first_said(one, had.size),
+            **first_said(one, had.size), **({"say": "Take the largest one your printer can print.", "sizes": sizes} if sizes else {}),
             "file": printed, "picture": slug, **({"test": True} if test else {}),
         })
         pieces += [piece for piece in had.pieces if piece not in pieces]
@@ -406,6 +409,7 @@ def core(conn, project_id, system, first, along):
     )
     return made, {
         "whole": system["whole"], "first": [{key: value for key, value in row.items() if value is not None} for row in rows], "facts": facts(system),
+        **({"invented": system["invented"]} if system["invented"] else {}),
         "fits": {name: version for name, version in _versions(conn, project_id, system).items()},
     }
 
@@ -426,6 +430,8 @@ def facts(system):
         out.append({"name": "Spacing", "say": "Anywhere along it" if not any(longs) else f"Every {mm(longs[0])}" if len(set(longs)) == 1 else f"{mm(longs[0])} across, {mm(longs[1])} up" if system["whole"] == "wall" else f"{mm(longs[0])} by {mm(longs[1])}"})
     if fit:
         out.append({"name": "Holds", "say": fit["says"][:200]})
+    if (base := system["base"] or {}).get("invented"):  # the page names the system underneath, and not whose idea that was
+        out.append({"name": "Stands on", "say": f"{base['name']}, invented by {base['invented']['by']}"[:200]})
     return out
 
 

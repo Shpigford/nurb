@@ -4,12 +4,10 @@ docs/people/PROTOCOL.md has the rules, and `published` reads both fields with th
 import re
 
 from . import published
-from .systems import WHOLES
+from .systems import INVENTED, LINK, WHOLES
 
 FIT = re.compile(r"[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?")  # "cobble.foot" is one of the system that this one stands on
-# An ordinary address with a name in it, so that people read where it leads: no port, no password.
-LINK = re.compile(r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]*(?:[/?#][^\s\\]*)?")
-FITS, FIRST, FACTS, WISHES = 40, 20, 8, 3
+FITS, FIRST, FACTS, WISHES, SIZES = 40, 20, 8, 3, 20
 
 
 def _fits(value, where):
@@ -34,7 +32,7 @@ def belongs(take, value):
 
 def system(take, value, sent):
     """`system`, or None for a kind of whole that came later, in a list from the site: then it is a project like any other."""
-    one = take.object(value, "system", ("whole", "first", "facts", "wishes", "fits"))
+    one = take.object(value, "system", ("whole", "first", "facts", "invented", "wishes", "fits"))
     if one.get("whole") not in WHOLES:
         if sent or not isinstance(one.get("whole"), str):
             raise published.Refused("field", "system.whole")
@@ -42,20 +40,40 @@ def system(take, value, sent):
         return None
     one["first"] = [_first(take, row, f"system.first[{n}]") for n, row in enumerate(take.list(one.get("first"), "system.first", FIRST))]
     one["facts"] = [_fact(take, row, f"system.facts[{n}]") for n, row in enumerate(take.list(one.get("facts"), "system.facts", FACTS))]
+    if "invented" in one:
+        one["invented"] = _idea(take, one["invented"])
     if "wishes" in one:
         one["wishes"] = [_wish(take, row, f"system.wishes[{n}]") for n, row in enumerate(take.list(one["wishes"], "system.wishes", WISHES))]
     one["fits"] = _fits(one.get("fits"), "system.fits")
     return one
 
 
+def _idea(take, value):
+    """Who had it, when it isn't the owner's: it stands first on the page, and the owner started the page."""
+    one = take.object(value, "system.invented", tuple(INVENTED))
+    if ("link" in one) != ("label" in one):
+        raise published.Refused("field", f"system.invented.{'label' if 'link' in one else 'link'}")
+    out = {key: published._text(one.get(key), f"system.invented.{key}", most) for key, most in INVENTED.items() if key in one or key == "by"}
+    if "link" in out and not LINK.fullmatch(out["link"]):
+        raise published.Refused("field", "system.invented.link")
+    return out
+
+
+def _size(take, value, where):
+    one = take.object(value, where, ("name", "file"))
+    return {"name": published._text(one.get("name"), f"{where}.name", 40), "file": published._text(one.get("file"), f"{where}.file", 100)}
+
+
 def _first(take, value, where):
-    one = take.object(value, where, ("name", "say", "count", "file", "picture", "link", "test"))
+    one = take.object(value, where, ("name", "say", "count", "file", "sizes", "picture", "link", "test"))
     one["name"] = published._text(one.get("name"), f"{where}.name", 100)
     for key, most in (("say", 200), ("file", 100), ("picture", 60), ("link", 300)):
         if key in one:
             one[key] = published._text(one[key], f"{where}.{key}", most)
     if "count" in one:
         one["count"] = published._number(one["count"], f"{where}.count", 1, 10_000, whole=True)
+    if "sizes" in one:
+        one["sizes"] = [_size(take, row, f"{where}.sizes[{n}]") for n, row in enumerate(take.list(one["sizes"], f"{where}.sizes", SIZES))]
     if "link" in one and not LINK.fullmatch(one["link"]):
         raise published.Refused("field", f"{where}.link")
     if not isinstance(one.get("test", False), bool):
@@ -89,6 +107,15 @@ def together(said, sent):
                 if sent:
                     raise published.Refused("field", f"system.first[{n}].{key}")
                 del one[key]
+        if "sizes" in one:
+            for m, size in enumerate(one["sizes"]):
+                if sent and kinds.get(size["file"]) not in ("3mf", "stl"):
+                    raise published.Refused("field", f"system.first[{n}].sizes[{m}].file")
+            one["sizes"] = [size for size in one["sizes"] if kinds.get(size["file"]) in ("3mf", "stl")]
+            if not any(size["file"] == one.get("file") for size in one["sizes"]):
+                if sent:
+                    raise published.Refused("field", f"system.first[{n}].sizes")
+                del one["sizes"]
 
 
 def agree(said):
