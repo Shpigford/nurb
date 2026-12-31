@@ -219,12 +219,10 @@ def looked(record, project_id):
     if not wanted:
         return {}
     allowed, out = None, {}
-    for link, quote in wanted:
-        file = _file(link)
-        try:
-            at = file.stat().st_mtime
-        except OSError:
-            at = None
+    todo = list(wanted)
+    while todo:
+        link, quote = todo.pop()
+        file, at = _file(link), _written(link)
         if at is not None:
             key = link, quote, at
             if key not in _verdicts:
@@ -236,8 +234,8 @@ def looked(record, project_id):
         if at is None or time.time() - at > KEPT["closed" if out[link, quote] == "closed" else "ok"]:
             if allowed is None:
                 allowed = set(_load(_folder() / "allowed.json", []))
-            if _named(link) in allowed:
-                _want(link, project_id)
+            if _named(link) in allowed and not _want(link, project_id, at):
+                todo.append((link, quote))  # it came in this very moment
     return out
 
 
@@ -260,15 +258,26 @@ def waiting(project_id):
         return sum(project_id in projects for projects in _waiting.values())
 
 
-def _want(url, project_id):
+def _written(url):
+    try:
+        return _file(url).stat().st_mtime
+    except OSError:
+        return None
+
+
+def _want(url, project_id, had):
+    """Has this page opened, unless it was written since whoever asks looked for it, which was at `had`: then it says False, and nobody opens it twice."""
     global _worker
     with _lock:
+        if url not in _waiting and _written(url) != had:
+            return False
         if _held_back.get(url, 0) > time.monotonic():
-            return
+            return True
         _waiting.setdefault(url, set()).add(project_id)
         if _worker is None:
             _worker = threading.Thread(target=_work, name="sources", daemon=True)
             _worker.start()
+        return True
 
 
 def _work():
