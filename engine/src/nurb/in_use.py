@@ -68,7 +68,9 @@ def size(bbox, source):
 
 
 def told(glb):
-    """What `scene` wrote into a GLB, or None."""
+    """What `scene` wrote into a GLB, or what `framed` said of a picture's meshes, or None."""
+    if (said := getattr(glb, "used", None)) is not None:
+        return said
     if not isinstance(glb, (bytes, bytearray)) or glb[:4] != b"glTF" or b'"in_use"' not in glb[20 : 20 + (long := struct.unpack("<I", glb[12:16])[0])]:
         return None
     return (json.loads(glb[20 : 20 + long]).get("asset") or {}).get("extras", {}).get("in_use")
@@ -257,6 +259,44 @@ def scene(glb, source, public=False):
         mesh.metadata.update(look={"color": PATCH, "clear": True, "share": PATCH_SHARE}, beside="place")
         add("context@@999", mesh)
     return _signed(out.export(file_type="glb"), use.told())
+
+
+def upright(glb, source):
+    """The build stood up for its steps, with where its screws go. An assembly is drawn upright already, and stays as it is."""
+    import trimesh
+
+    line = said(source)
+    if not line or line["up"] == "+Z":
+        return glb
+    loaded, out, turned = _open(glb), trimesh.Scene(), turn(line["up"])
+    if any(row.get("kind") == "part" for mesh in loaded.geometry.values() for row in mesh.metadata.get("placed") or ()):
+        return glb
+    whole = np.eye(4)
+    whole[:3, :3] = turned
+    for node in loaded.graph.nodes_geometry:
+        name, mesh = loaded.graph[node][1], _triangles(loaded, node).apply_transform(whole)
+        for row in mesh.metadata.get("placed") or ():
+            row |= {key: (turned @ np.asarray(row[key], dtype=float)).round(5).tolist() for key in ("mouth", "way") if key in row}
+        out.add_geometry(mesh, node_name=name, geom_name=name)
+    return out.export(file_type="glb")
+
+
+def around(use, meshes, beside, eye):
+    """What `raster` needs to frame a picture of these the way the page's is: on the made thing, `meshes`, with `beside` cut off where it is larger."""
+    own = np.concatenate([np.asarray(mesh.vertices, dtype=float) for _, mesh in meshes])
+    window, cut = _window(own, np.concatenate([np.asarray(mesh.vertices, dtype=float) for _, mesh in beside]), np.asarray(eye, dtype=float))
+    return {"from": [float(v) for v in eye], "window": [float(v) for v in window], "cut": cut, "placed": bool(use and use.patch is not None)}
+
+
+def patch_of(use):
+    """The bit of wall or desk as a mesh for pictures and the film, or None."""
+    import trimesh
+
+    if use is None or use.patch is None:
+        return None
+    mesh = trimesh.Trimesh(*use.patch, process=False)
+    mesh.metadata.update(beside="place", share=PATCH_SHARE)
+    return mesh
 
 
 def for_app(glb, source):

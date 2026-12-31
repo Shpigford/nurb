@@ -75,7 +75,8 @@ export interface Told {
         at: Vec3;
         color?: string;
         soft?: boolean;
-        limp?: boolean;
+        limp?: boolean; /** Not made: what the thing holds, or a bit of the wall or desk it is on. */
+        beside?: "thing" | "place";
     }[];
     end: number[];
     steps: Record<string, Moves | {

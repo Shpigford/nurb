@@ -16,7 +16,7 @@ import re
 
 import numpy as np
 
-from . import alike, between, facing, first_steps, kept_answers, leather_known, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
+from . import alike, between, facing, first_steps, in_use, kept_answers, leather_known, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
 from .between import TOUCH, _span
 from .document import page
 from .lettered import letter
@@ -493,6 +493,9 @@ def _leaves(glb_bytes):
         elif row.get("kind") == "part":
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))
+        elif row.get("kind") == "shown":
+            if not row.get("scan"):
+                things.append({"name": row.get("name") or "", "meshes": [(THING, mesh)], "rests": True})
         elif row.get("kind") == "obstacle":
             look = mesh.metadata.get("look") or {}
             things.append({"name": row["name"], "meshes": [(f"color-{look['color'][1:]}-0" if "color" in look else THING, mesh)]})
@@ -948,7 +951,7 @@ def _place(blocks, driven=()):
     out = []
     for i, block in blocks.items():
         called = places.search(block["label"].lower())
-        if not block["thing"] or not (called or _size(block["meshes"]) > max(map(_size, printed))):
+        if not block["thing"] or not (called or not block.get("said") and _size(block["meshes"]) > max(map(_size, printed))):
             continue
         ends = _span(block["meshes"])
         middle, across = np.mean(ends, axis=0), ends[1] - ends[0]
@@ -1295,7 +1298,7 @@ class Nothing(ValueError):
     """A design that has no steps, and needs none."""
 
 
-def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None, hides=None):
+def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None, hides=None, source=None):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
@@ -1318,8 +1321,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     from `laser.plan`, `bladed` for the cutting machine, from `cutter.plan`,
     and `routed` for the CNC router, from `cnc.plan`. `wired` is the table with the electronics on it, from
     `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`.
-    `hides` is what a build says about its leather, whose steps `leather_steps` has."""
+    `hides` is what a build says about its leather, whose steps `leather_steps` has.
+    `source` says how the design is used (`in_use`): it stands so in every picture, and what it is for goes on at the very end."""
+    use = in_use.of(glb_bytes, source)
+    glb_bytes = in_use.upright(glb_bytes, source)
     leaves, things = _leaves(glb_bytes)
+    rests, things = ([t for t in things if bool(t.get("rests")) == own] for own in (True, False))
     if not leaves:
         raise Nothing("there is nothing here to put together")
     painted = {**(wired.painted(leaves) if wired else {}), **{place: leaf["paint"] for place, leaf in leaves.items() if "paint" in leaf}}  # only drawn, and never measured with
@@ -1352,6 +1359,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         ends = [(plain(item["name"]), any(_through(item, leaf["meshes"], end=True) for leaf in leaves.values() if "how" not in leaf)) for item in bought.values() if item["fastens"]]
         printed = {name for name, _ in ends} - {name for name, there in ends if not there}
     blocks = _blocks(leaves, things, named, wired.boards if wired else (), bought.values())
+    if use is not None and use.patch is not None:  # the design says itself what it is on, so a large thing in it is no wall
+        for block in blocks.values():
+            block["said"] = True
     eyes = _eyes(glb_bytes)
     if wired:
         wired.corners = eyes
@@ -1399,9 +1409,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         # It hangs on the wall by these, so it goes there last and is built without it.
         blocks = {i: b for i, b in blocks.items() if i not in wall}
     looks, order = _only_shown(blocks, joins)
+    # What the finished thing is for. In a design with wires its own steps say what goes where.
+    rests = [] if wired else rests + [{"name": blocks[i]["label"], "meshes": blocks[i]["meshes"]} for i in looks]
     blocks = {i: b for i, b in blocks.items() if i not in looks}
-    beside = [b["label"] for i, b in blocks.items() if b["thing"] and i not in wall]
-    shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
 
     parts = {}
     for leaf in (leaves if mixed else every).values():
@@ -1417,14 +1427,14 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     kinds = [row["named"] or _inside_a_sentence(row["glue"]) for leaf in every.values() for row in leaf.get("glued", ())]
     bring = list({name.lower(): name for name in reversed(bring + kinds)}.values())[::-1] if kinds else bring
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
-             "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
+             "things": [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title, hides)
         needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
-        first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
+        first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, bring)
         plan = [first, *pages, *more]
     else:
-        plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
+        plan = _with_hardware(plan[0], hardware, items, inside, bring)
     plan += sewing
     puts = []  # (the first picture of a step, what moves in it)
     plan += _readied(leaves, inside, puts)
@@ -1543,9 +1553,18 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)
     careful = _try_it(title, every) if mixed else ""
+    done = [(_scene(standing), _corners(blocks, eyes)[0], "")]
+    patch = in_use.patch_of(use)
+    behind = [("context", patch)] if patch is not None else []
+    if rests and not _nets(leaves):
+        page, done, standing = _goes_on(rests, standing, behind, use, eyes, leaves, puts)
+        plan.append(page)
+    elif behind:
+        done = [(raster.Shot(standing + behind, in_use.around(use, standing, behind, use.eye)), tuple(use.eye), "")]
+        standing = standing + behind
     if _nets(leaves) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
         standing = folded  # its pieces lie flat, as they are cut, and nobody ends with that
-    plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks, eyes)[0], "")], (), ()))
+    plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else done, (), ()))
 
     # A crowded page is one nobody can tell the parts on.
     pages = []
@@ -1567,7 +1586,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             what.shown = shown
             step["puts"] = what
     if not (_nets(leaves) or bladed and any(row["scores"] for row in bladed["rows"])):
-        plan[-1]["whole"] = step_moves.Puts(standing, shown=shown)
+        plan[-1]["whole"] = step_moves.Puts([m for m in standing if m not in _table(behind)], shown=shown)
     if wired:  # each step says its tools, and the first page has every one of them
         for step in plan:
             if step["heading"].isdigit():
@@ -1938,14 +1957,42 @@ def _names(items):
     return list(dict.fromkeys(item["name"] for item in items))
 
 
-def _with_hardware(parts, hardware, items, inside, shown, bring):
+def _table(behind):
+    """The bit of desk under the thing, which the film leaves out: it has a ground of its own with a shadow on it."""
+    return [(name, mesh) for name, mesh in behind if np.ptp(mesh.vertices[:, 2]) < 1e-6]
+
+
+def _goes_on(rests, standing, behind, use, eyes, leaves, puts):
+    """(the step in which somebody puts what the finished thing is for in its place, the picture of the end, all that stands there then).
+    It is theirs already, so it is on no list and stays gray."""
+    meshes = [m for thing in rests for m in thing["meshes"]]
+    for _, mesh in meshes:
+        mesh.metadata["beside"] = "thing"
+    meshes = [(f"color-{in_use.GRAY[1:]}-0" if name == THING else name, mesh) for name, mesh in meshes]
+    names = list(dict.fromkeys(_the(name, True) for thing in rests if (name := _spoken(thing["name"])) and thing["name"] != "an obstacle"))
+    block = lambda some, thing: {"leaves": {}, "label": "", "thing": thing, "meshes": some}  # noqa: E731
+    with progress.heard(lambda what: None):  # nobody waits for this one by itself
+        steps = _order({0: block(standing, False), 1: block(meshes, True)}, [], [])
+    way = next((step["ways"][1] for step in steps[1:] if 1 in step["ids"]), UP)
+    eye = use.eye if use is not None and use.patch is not None else np.asarray(eyes[0], dtype=float)
+    # Right over its place, so that the picture shows both.
+    apart = _apart({"ids": [1], "ways": {1: way}, "near": 0.12 * _size(standing)}, {1: meshes}, standing, _size(standing))
+    shot = lambda some: raster.Shot(standing + behind + some, in_use.around(use, standing, behind + some, eye))  # noqa: E731
+    one = len(rests) == 1
+    page = (None, f"Put {_listed(names) if names else 'what it holds'} in {'its' if one else 'their'} place{'' if one else 's'}.", [(shot(apart), tuple(eye), "")], (), ())
+    puts.append((page[2][0][0], step_moves.Puts([m for m in standing + behind if m not in _table(behind)], {"rests": meshes}, {"rests": way}, hold={place: leaf["meshes"] for place, leaf in leaves.items()})))  # without a name: a video only has those of pieces
+    done = shot(meshes)
+    done.used["clear"] = bool(use and use.clear)
+    return page, [(done, tuple(eye), "")], standing + behind + meshes
+
+
+def _with_hardware(parts, hardware, items, inside, bring):
     """The page of parts, and one of everything that is not printed when there is anything."""
     drawn = {item["name"]: item for item in reversed(items)}
     pictures = [(hardware_picture(drawn[row["name"]]), CORNERS[0], f"{row['count']}x {plain(row['name'])}") for row in hardware if row["name"] in drawn]
-    text = ["Get these before you start."] if hardware or shown else []
+    text = ["Get these before you start."] if hardware else []
     if any(row["kind"] == "insert" for row in hardware):
         text.append("You also need a soldering iron to set the inserts.")
-    pictures += [(_scene(meshes), CORNERS[0], name[:1].upper() + name[1:]) for name, meshes in shown.items()]
     words = [f"{row['count']}x {plain(row['name'])}" for row in hardware if row["name"] not in drawn] + bring
     if words:
         text.append(f"Also have ready: {', '.join(words)}.")
@@ -2170,7 +2217,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             standing = standing + _of(mine)
         if kept and "said" not in step:
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
-        uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
+        uses = [leaf["label"] for i in step.get("names", ids) if not blocks[i]["thing"] for leaf in blocks[i]["leaves"].values()]  # what is only shown is on no list
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         many = len(step.get("was", (n,)))
         placed += mine if puts is None else ()

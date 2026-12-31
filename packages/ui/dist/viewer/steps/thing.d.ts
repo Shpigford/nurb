@@ -55,6 +55,8 @@ export declare class Thing {
     /** Its film would be too fast to follow with a visit to every screw. */
     short: boolean;
     constructor(told: Told, numbers: ArrayBuffer, order: string[], before?: Thing | null, /** As the page is, and a project's page has a video for each. */ dark?: () => boolean);
+    /** It hangs on a wall, so there is no table under it. */
+    get hangs(): boolean;
     get end(): number[];
     has(id: string | undefined): boolean;
     /** All that is in the picture once a step is done. */
@@ -96,6 +98,8 @@ export declare class Thing {
     /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
      * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
     pose(step: Step, t: number, film: boolean, crossed: number, was: Before | null): void;
+    /** Whether a step only puts what the finished thing is for in its place. */
+    private isFor;
     /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
     finish(t: number, was?: Before | null): void;
     private move;

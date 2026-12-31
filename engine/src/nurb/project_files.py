@@ -156,6 +156,7 @@ class Together:
     bit: object = None
     wires: dict = None
     hides: dict = None
+    source: str = None
 
     def steps(self):
         from . import instructions, wiring_steps  # trimesh and the page fonts, only when asked
@@ -164,7 +165,7 @@ class Together:
         with progress.heard(engine_run._telling(self.waiting)):
             return instructions.assembly_plan(
                 glb, self.title, lambda name: self.names.get(name, name.replace("_", " ").capitalize()), hardware=self.hardware,
-                sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
+                source=self.source, sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
             )
 
 
@@ -181,6 +182,7 @@ def together(conn, part, run, **plans):
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
         (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=(kept := json.loads(run["stats"] or "{}").get("_leather")) and {**kept, "laser": laser.machine_of(have) is not None},
+        source=(row := conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()) and row["source"],
     )
 
 

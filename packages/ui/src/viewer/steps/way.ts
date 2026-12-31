@@ -64,7 +64,7 @@ export interface Told {
   whole: number
   box: [Vec3, Vec3]
   shapes: { corners: [number, number]; triangles: [number, number]; size: number; wide?: boolean; /** The same in every answer about a design. */ name?: string }[]
-  objects: { shape: number; at: Vec3; color?: string; soft?: boolean; limp?: boolean }[]
+  objects: { shape: number; at: Vec3; color?: string; soft?: boolean; limp?: boolean; /** Not made: what the thing holds, or a bit of the wall or desk it is on. */ beside?: "thing" | "place" }[]
   end: number[]
   steps: Record<string, Moves | { still: string; wires?: Laid }>
   /** Each way that a wire lies at some time. It never moves: one that lies otherwise later is another one. */

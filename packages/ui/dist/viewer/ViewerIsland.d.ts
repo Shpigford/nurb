@@ -63,6 +63,8 @@ export interface ViewerIslandProps {
     gridfinity?: boolean;
     /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
     targetUrl?: string | null;
+    /** Shows the design the way it is used, standing or hanging, where its GLB says how. */
+    inUse?: boolean;
     targetOffset?: Vec3;
     holes?: HoleControl[];
     activeSize?: string;

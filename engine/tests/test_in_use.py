@@ -106,3 +106,25 @@ def test_the_print_files_do_not_turn(conn):
     without, _ = built(conn, line="")
     one, two = (engine_run.export_geometry(engine_run.part_identity(conn, conn.execute("SELECT r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run["id"],)).fetchone()["part_id"]), "stl")[0] for run in (line, without))
     assert one == two
+
+
+def test_the_steps_end_with_what_it_is_for(conn):
+    from nurb import instructions, project_files, step_moves
+
+    source = HOOK.format(line=WALL, tool=20, wide=600, held="held").replace("    held = ", "    body -= wall_screw_hole(Pos(0, 32, 6) * Rot(180, 0, 0), depth=6)\n    held = ")
+    part = db.create_part(conn, db.create_project(conn, "Screwed"), "hook", source)
+    run, told = engine_run.run_build(conn, part)
+    assert told["error"] is None, told["error"]
+    row = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run,)).fetchone()
+    steps = project_files.together(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part,)).fetchone(), row).steps()
+    assert [step["heading"] for step in steps][-3:] == ["1", "2", "Done"] and steps[-2]["text"] == "Put your tool in its place."
+    # Nobody has to get it, in any list.
+    assert "tool" not in repr([steps[0]["needs"], [(step["uses"], [name for *_, name in step["hardware"]]) for step in steps]]).lower()
+    # One print on a screw has a film, which ends with it, on the wall and upright.
+    film, _ = step_moves.first(steps, [str(n) for n in range(len(steps))])
+    beside = [film["objects"][n].get("beside") for n in film["end"]]
+    assert beside.count("thing") == 1 and beside.count("place") == 1 and "parts" in film["steps"][str(len(steps) - 2)]
+    low, high = film["box"]
+    assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"
+    # The end is the page's own picture: the long tool is cut off.
+    assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60

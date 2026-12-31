@@ -136,7 +136,7 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
     outlines that are seen there: see `_seen_on`. `sharp` is how many times more pixels it has than its lines are meant for:
     a picture shown at the same size with twice the pixels has lines of twice as many."""
-    used = in_use.told(glb_bytes) if scene and cut is None and view == "iso" else None
+    used = in_use.told(glb_bytes) if cut is None and (isinstance(glb_bytes, Shot) or scene and view == "iso") else None
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
     if used:
@@ -194,6 +194,11 @@ def along(shot, view, width, height, points):
 def eye(shot, view, width, height):
     """How the picture that `frame` or `pointed_out` makes of this at that size is looked at, for a page that goes on from it in 3D
     without a jump: {"toward": where the eye is, "middle": the point in the picture's middle, "tall": how many mm its height shows}."""
+    if used := in_use.told(shot):
+        x0, y0, x1, y1 = used["window"]
+        corners = _corners(used)
+        scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
+        return {"toward": (np.array(used["from"]) / np.linalg.norm(used["from"])).round(4).tolist(), "middle": corners.mean(axis=0).round(3).tolist(), "tall": round(height / scale, 3)}
     if isinstance(shot, tuple):
         ends = np.vstack([mesh.vertices for one in shot for _, mesh in one.meshes])
         view, pool = _direction(view), None
@@ -753,10 +758,10 @@ def _stroke_lines(pts, depth, edges, kind, zbuf, width, scale):
 
 
 class Shot:
-    """(node name, mesh) pairs to draw, in place of a GLB of them."""
+    """(node name, mesh) pairs to draw, in place of a GLB of them. `used` frames them as `in_use.around` says."""
 
-    def __init__(self, meshes):
-        self.meshes = list(meshes)
+    def __init__(self, meshes, used=None):
+        self.meshes, self.used = list(meshes), used
 
 
 class _Picture:
@@ -822,6 +827,12 @@ def _split(glb_bytes, scene=False):
                 continue
             if "picture" in mesh.metadata:
                 sheets.append((np.array(mesh.vertices, dtype=np.float64), mesh.metadata["picture"]))
+                continue
+            beside = mesh.metadata.get("beside")
+            if beside == "place" or beside and (glb_bytes.used or {}).get("clear"):
+                through = trimesh.Trimesh(np.asarray(mesh.vertices), mesh.faces, process=False)
+                through.metadata.update(share=mesh.metadata.get("share", in_use.CLEAR_SHARE), edged=beside != "place")
+                glass.append((through, _hex(in_use.PATCH if beside == "place" else in_use.GRAY)))
                 continue
             # As a GLB would hold them, so the picture is the same either way.
             parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
