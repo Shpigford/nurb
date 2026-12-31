@@ -39,6 +39,8 @@ const LINE = 1.15
 const FADE = 0.26
 /** How long the thing is drawn in one go before the page gets a turn, in ms. */
 const SLICE = 6
+/** From this share of the design on, a chosen color is what it looks like. */
+const OWN = 0.25
 const UP = new Vector3(0, 0, 1)
 /** How long pieces that nurb has no way for take to be there. */
 const APPEARS = 0.5
@@ -116,6 +118,8 @@ export class Thing {
   private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshStandardMaterial({ color: GLUE, roughness: 0.35 }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
+  /** Every piece wears its own color all the time, see `wearOwn`. */
+  private real = false
   private grade: Pick<Grade, "thin" | "plain"> = { thin: false, plain: false }
   /** Its film would be too fast to follow with a visit to every screw. */
   short = false
@@ -220,6 +224,22 @@ export class Thing {
     return this.lines.get(key)![film ? "brisk" : "slow"]
   }
 
+  /** For a video that somebody posts: orange for what moves is a help in the app, and there it's only a wrong color. So each piece has its own from the
+   * start, when the design has any. One in nurb's automatic colors stays as it is. Before anything is made. */
+  wearOwn() {
+    const size = ({ box }: Piece) => {
+      const { x, y, z } = box.getSize(new Vector3())
+      return x * y + y * z + z * x
+    }
+    // Screws and a board always have a color, and say nothing about the design.
+    const [all, chosen] = this.end.reduce(([all, chosen], i) => {
+      const [much, { color }] = [size(this.pieces[i]), this.told.objects[i]]
+      return [all + much, chosen + (color && ![SLATE, LIGHT, ORANGE].includes(new Color(color).getHex()) ? much : 0)]
+    }, [0, 0])
+    this.real = chosen > all * OWN
+    if (this.real) for (const piece of this.pieces) piece.calm = piece.color.clone()
+  }
+
   /** From now on the film shows only the main things. */
   shorten() {
     this.short = true
@@ -293,14 +313,15 @@ export class Thing {
     const n = this.told.objects[i].shape
     const bends = this.bends.has(i)
     let shape = this.shapes.get(n)
-    if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers)))
+    if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers, this.real)))
     // What bends has a shape of its own.
-    const own = bends ? shapeOf(this.told.shapes[n], this.numbers) : shape
+    const own = bends ? shapeOf(this.told.shapes[n], this.numbers, this.real) : shape
     const mesh = new Mesh(own.mesh, this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     mesh.castShadow = mesh.receiveShadow = true
     const line = own.lines.length && !piece.soft ? this.edged(own) : null
     const ghost = new Mesh(shape.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, color: ORANGE, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
-    const through = new Mesh(own.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, depthFunc: GreaterDepth, toneMapped: false, color: ORANGE }))
+    if (this.real) ghost.material.color.copy(piece.color)
+    const through = new Mesh(own.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, depthFunc: GreaterDepth, toneMapped: false, color: this.real ? piece.color : ORANGE }))
     // After all that stands and before the piece itself, so it never shows through itself.
     through.renderOrder = 1
     mesh.add(through)
@@ -323,7 +344,7 @@ export class Thing {
     mesh.castShadow = mesh.receiveShadow = true
     mesh.visible = false
     this.root.add(mesh)
-    this.wires[n] = { mesh, color: own, calm: own.clone().lerp(new Color(CALM), 0.5), high: points.reduce((sum, [, , z]) => sum + z, 0) / points.length }
+    this.wires[n] = { mesh, color: own, calm: this.real ? own : own.clone().lerp(new Color(CALM), 0.5), high: points.reduce((sum, [, , z]) => sum + z, 0) / points.length }
   }
 
   /** Shows wires, each as much as this says, from its quiet color at 0 to its own at 1. */
@@ -383,7 +404,7 @@ export class Thing {
       const color = piece.calm.clone()
       if (before.has(i)) {
         alpha = !was || was.all.has(i) ? 1 : out(span(t, 0, FADE))
-        if (was?.fresh.has(i)) edge = new Color(ORANGE).lerp(edge, span(t, 0, FADE))
+        if (was?.fresh.has(i) && !this.real) edge = new Color(ORANGE).lerp(edge, span(t, 0, FADE))
         for (const phase of phases) {
           const now = Math.min(span(t, phase.from + phase.travel * 0.5, phase.from + phase.travel), 1 - span(t, phase.until - 0.1, phase.until + 0.25))
           if (phase.look.pale?.includes(i)) alpha = Math.min(alpha, MathUtils.lerp(1, 0.16, now))
@@ -434,9 +455,9 @@ export class Thing {
     const alpha = Math.max(out(crossed), there ? inOut(span(t, shown, shown + APPEARS)) : out(span(t, shown, shown + 0.24)))
     const { off, turn, give } = way.pose(farAt(legs, t - start, way.long))
     const calm = there ? span(t, shown + APPEARS, end + 0.2) : film ? span(t, end, end + 0.2) : span(t, end + STAYS, end + STAYS + QUIET)
-    const accent = new Color(ORANGE)
+    const accent = this.real ? piece.color : new Color(ORANGE)
     // It stays outlined until the next step, for somebody who looks up late.
-    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: quietEdge(accent).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (isDark() ? 0.26 : 0.2) : 0 })
+    this.wear(i, { color: accent.clone().lerp(piece.calm, calm), edge: this.real ? quietEdge(accent) : quietEdge(accent).lerp(accent, calm), alpha, veil: false, heavy: calm > 0.5 && !this.real, through: 0.35 * (1 - calm) * alpha, ghost: way.long ? alpha * (1 - span(span(t, start, end), 0.55, 0.95)) * (isDark() ? 0.26 : 0.2) : 0 })
     mesh.matrix.makeTranslation(piece.at)
     mesh.matrix.premultiply(new Matrix4().makeTranslation(way.about.clone().negate()))
     mesh.matrix.premultiply(new Matrix4().makeRotationFromQuaternion(turn))

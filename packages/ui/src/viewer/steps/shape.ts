@@ -14,8 +14,43 @@ export interface Shape {
   thin?: BufferGeometry
 }
 
+/** Loose bits of a line shorter than this, by the size of the shape, are only where a rounding runs out. */
+const BIT = 0.05
+/** And so is something closed that is smaller than this: one triangle of a rounding, and no hole. */
+const DOT = 0.012
+
+/** The lines without such bits, which look like specks. What closes can be much smaller and stays: a hole or an eye. */
+export function neat(lines: Float32Array, size: number): Float32Array {
+  const ends = Array.from({ length: lines.length / 3 }, (_, i) => `${Math.round(lines[i * 3] * 1e3)},${Math.round(lines[i * 3 + 1] * 1e3)},${Math.round(lines[i * 3 + 2] * 1e3)}`)
+  const at = new Map<string, number[]>()
+  ends.forEach((end, i) => void (at.get(end)?.push(i >> 1) ?? at.set(end, [i >> 1])))
+  const seen = new Set<number>()
+  const kept: number[] = []
+  for (let first = 0; first < ends.length / 2; first++) {
+    if (seen.has(first)) continue
+    const one = [first]
+    seen.add(first)
+    let closes = true
+    const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]
+    for (let n = 0; n < one.length; n++)
+      for (const i of [one[n] * 2, one[n] * 2 + 1]) {
+        const meet = at.get(ends[i])!
+        if (meet.length < 2) closes = false
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], lines[i * 3 + k])
+          high[k] = Math.max(high[k], lines[i * 3 + k])
+        }
+        for (const next of meet) if (!seen.has(next)) (seen.add(next), one.push(next))
+      }
+    if (Math.hypot(...high.map((top, k) => top - low[k])) > size * (closes ? DOT : BIT)) kept.push(...one)
+  }
+  const out = new Float32Array(kept.length * 6)
+  kept.forEach((n, i) => out.set(lines.subarray(n * 6, n * 6 + 6), i * 6))
+  return out
+}
+
 /** A shape out of the engine's numbers, smooth where it is round and sharp at its edges. Every corner is there once, which makes this quick. */
-export function shapeOf(row: Told["shapes"][number], numbers: ArrayBuffer): Shape {
+export function shapeOf(row: Told["shapes"][number], numbers: ArrayBuffer, tidy = false): Shape {
   const packed = new Uint16Array(numbers, row.corners[0], row.corners[1] * 3)
   const corners = new Float32Array(packed.length)
   for (let i = 0; i < packed.length; i++) corners[i] = (packed[i] / 65535) * row.size
@@ -63,6 +98,7 @@ export function shapeOf(row: Told["shapes"][number], numbers: ArrayBuffer): Shap
   const welded = new BufferGeometry()
   welded.setAttribute("position", new BufferAttribute(corners, 3))
   welded.setIndex(new BufferAttribute(faces, 1))
-  const lines = edgesOf(welded, 25)
+  const drawn = edgesOf(welded, 25)
+  const lines = tidy ? neat(drawn, row.size) : drawn
   return { mesh, edges: new LineSegmentsGeometry().setPositions(lines), lines }
 }
