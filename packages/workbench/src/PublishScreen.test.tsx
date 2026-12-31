@@ -192,3 +192,13 @@ test("a video that isn't done never holds up publishing, and can be left out", a
   fireEvent.click(screen.getByRole("button", { name: "Add the video" }))
   await screen.findByText("Making it, 40%")
 })
+
+test("a computer that is slow at it is asked first", async () => {
+  plan = { pictures: {}, steps: [{ title: "Legs", picture: "legs" }] }
+  const anyway = vi.fn()
+  video = { state: "slow", minutes: 9, anyway }
+  open(async () => {})
+  await screen.findByText(/^Making it takes about 9 minutes on this computer/)
+  fireEvent.click(screen.getByRole("button", { name: "Make it anyway" }))
+  expect(anyway).toHaveBeenCalled()
+})

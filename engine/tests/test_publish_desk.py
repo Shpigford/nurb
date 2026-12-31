@@ -396,7 +396,7 @@ def test_both_videos_go_along_unless_left_out_or_with_another_name(conn, app):  
     assert not kinds(part, run)
 
 
-@pytest.mark.parametrize("why,says", [("late", "isn’t done yet"), ("failed", "couldn’t make the video")])
+@pytest.mark.parametrize("why,says", [("late", "isn’t done yet"), ("failed", "couldn’t make the video"), ("slow", "would take long")])
 def test_without_a_video_it_is_published_all_the_same_and_said(conn, app, why, says):  # noqa: F811
     part, run = opened(conn)
     seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run, without=why))

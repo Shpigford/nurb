@@ -226,6 +226,7 @@ def pack(conn, part_id, run_id, keeps=(), without=None):
 WITHOUT = {
     "late": [["The video isn’t done yet, so it doesn’t go along.", True], [" The page shows the picture.", False]],
     "failed": [["nurb couldn’t make the video, so it doesn’t go along.", True], [" The page shows the picture.", False]],
+    "slow": [["No video goes along.", True], [" Making it would take long on this computer. The page shows the picture.", False]],
     "kind": [["The video doesn’t go along.", True], [" The site can’t take it yet. The page shows the picture.", False]],
     "refused": [["nurb.app didn’t take the video.", True], [" You can go on without it, and the page shows the picture.", False]],
 }

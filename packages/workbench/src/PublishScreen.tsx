@@ -168,7 +168,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" ? "failed" : undefined))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" || video.state === "slow" ? video.state : undefined))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
@@ -458,6 +458,7 @@ function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (
   const note = out ? "Left out. The page shows the picture."
     : state === "ready" ? "Plays at the top of the page. It shows how the pieces go together."
     : state === "failed" ? `${video.why} The page shows the picture.`
+    : state === "slow" ? `Making it takes about ${video.minutes} minutes on this computer, and nurb is slow meanwhile. Without it, the page shows the picture.`
     : state === "making" && video.done !== null ? `Making it, ${Math.round(video.done * 100)}%` : "Working out how the pieces go together"
   return (
     <div className="flex flex-col gap-1.5">
@@ -469,7 +470,7 @@ function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (
         </span>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-5">
           <p role="status" className="text-pretty text-ink-soft tabular-nums">{note}</p>
-          {out || state !== "failed" ? <button type="button" className={link} onClick={() => onOut(!out)}>{out ? "Add the video" : "Leave it out"}</button> : null}
+          {state === "slow" && !out ? <button type="button" className={link} onClick={video.anyway}>Make it anyway</button> : out || state !== "failed" ? <button type="button" className={link} onClick={() => onOut(!out)}>{out ? "Add the video" : "Leave it out"}</button> : null}
         </div>
       </div>
     </div>
