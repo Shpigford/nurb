@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from . import db, fit_rooms, pick_joint, systems
+from . import around, db, fit_rooms, pick_joint, systems
 
 BASE, PART = pick_joint.TONES[0], pick_joint.TONES[1]
 WIDE, TALL = 900, 460
@@ -41,7 +41,7 @@ def of(conn, project_id, folder):
     address = lambda ids, name="": f"/api/first-set/{project_id}.png?mark={hashlib.sha256(json.dumps([ids, name]).encode()).hexdigest()[:24]}{f'&part={name}' if name else ''}"  # noqa: E731
     own = _runs(conn, [built[name][0] for name in order if name in built])
     return {
-        **({"picture": address(sorted(runs.items()))} if ready else {"picked": picked} if picked else {}),
+        **({"picture": address([sorted(runs.items()), around.mark(conn, project_id)])} if ready else {"picked": picked} if picked else {}),
         "test": test,
         "parts": [{
             "name": name, "many": max(1, many.get(name, 1)), **({"picture": address(own[name], name)} if name in own else {}),
@@ -167,6 +167,9 @@ def shot(conn, project_id, only=None):
         set_ = _placed(system, parts, {name: _solid(raster._split(glb)[0]) for name, glb in glbs.items()})
         first = next(iter(parts[set_[0][0]].get("fits") or ()), None)
         turn = pick_joint._upright(system["whole"], np.array(first["places"][0]).reshape(3, 4)[:, :3]) if first else np.eye(3)
+    if not only and base is None and (thing := around.beside(conn, project_id, system, parts[set_[0][0]])):
+        glb, at, turn = thing
+        return ((glb, tuple(np.eye(4).ravel()), BASE), (glbs[set_[0][0]], tuple(at.ravel()), PART)), tuple(turn.ravel())
     return tuple((glbs[name], tuple(at.ravel()), BASE if name in gray or (base is None and n == 0 and not only) else PART) for n, (name, at) in enumerate(set_)), tuple(turn.ravel())
 
 

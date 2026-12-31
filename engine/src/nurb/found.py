@@ -287,7 +287,7 @@ def unlock(conn, project_id, plan):
 
 def ask(conn, args, base_url):
     """The tool ask_found."""
-    from . import mcp_server as server
+    from . import around, mcp_server as server
 
     pid = server._project(conn, args["project_id"])["id"]
     part = server._ask_part(conn, pid)
@@ -310,6 +310,8 @@ def ask(conn, args, base_url):
             size["name"] = server._measurement_name(conn, pid, size["name"])
     if wrong := problem(given):
         raise server.Refused(wrong)
+    if around.names(conn, pid) and any(len(ask := [size["name"] for size in kept(one)["sizes"] if to_measure(size)]) > around.MOST_ASKED for one in given):
+        raise server.Refused(f"They would have to measure {', '.join(ask)}, and {around.MOST_ASKED} is the most before there is something to choose from. Keep the ones that decide the hook, and leave out the others that nobody publishes: nurb goes on with your guess, or work them out from what is published and give that with its source.")
     if any(row["sequence_number"] > server._last_said(conn, pid) for row in server._tool_cards(conn, pid, part)):
         raise server.Refused("The person has the card about their tools to answer first. End your turn, and call this after it.")
     best = given[0]["name"].strip(), given[0]["link"].strip()

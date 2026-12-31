@@ -42,11 +42,17 @@ def test_every_design_of_nurbs_own_opens_with_one_click():
 
 
 def test_what_the_guide_shows_is_plain():
+    from nurb import around_ready, pick_joint
+
+    bases = {kind: around_ready.source(kind, "Thing") for kind in around_ready.KINDS}
+    assert all(plain._design(source, {}) == [] for source in bases.values())
     for path in [ENGINE / "src/nurb/doctrine.md", *(path for path in (ENGINE / "src/nurb/topics").rglob("*.md") if not path.name.startswith("electronics"))]:
-        shared = ""  # the file `system` that the next one takes from, as a page shows it
+        shared = base = ""  # the files that the next one takes from, as a page shows it: `system`, and the drawing of a thing somebody has
         for source in re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL):
+            if names := pick_joint._from_base(source) if "from base import" in source else ():
+                base = next(text for text in bases.values() if all(f"def {name}(" in text or f"{name}, " in text or f"{name} = " in text for name in names))
             if "import" in source:  # and no excerpt of one
-                assert plain._design(source, {"system": plain._Gives(shared, True)}) == [], path
+                assert plain._design(source, {"system": plain._Gives(shared, True), "base": plain._Gives(base, True)}) == [], (path, source)
             if "SYSTEM = " in source:
                 shared = source
 

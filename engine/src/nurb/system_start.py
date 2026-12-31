@@ -37,9 +37,9 @@ TOOLS = [
                         "says": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One or two short sentences, about 90 characters together, on what it is good at and what it isn't, for somebody who has never designed anything: Drops in from above and can't slide apart. The easiest to rearrange."},
                         "tried": {
                             "type": "string", "enum": list(pick_joint.tried()),
-                            "description": "Only in the first call, and for one way at most: one that nurb has tried, so its picture is there at once. puzzle_edge, side_click and loose_key join flat tiles, peg_grid stands bins on a plate, click_stack stacks boxes, rail_clip and slide_down hang a holder on a wall, side_magnets joins open bins. Only when it is one of the best for this wish and those are the pieces they mean. Invent the others.",
+                            "description": "Only in the first call, and for one way at most: one that nurb has tried, so its picture is there at once. puzzle_edge, side_click and loose_key join flat tiles, peg_grid stands bins on a plate, click_stack stacks boxes, rail_clip and slide_down hang a holder on a wall, side_magnets joins open bins. Around what show_base drew with ready: slot_hook for a panel, bar_hook, rod_hook, rim_saddle for a crate, edge_clamp, and peg_grid for a drawer. Only when it is one of the best for this wish and those are the pieces they mean. Invent the others.",
                         },
-                        "sizes": {"type": "object", "additionalProperties": {"type": "number", "exclusiveMinimum": 1, "maximum": 400}, "description": "With tried, other sizes in mm: SIDE and HIGH for tiles, STEP for bins, UNIT for boxes, HIGH for a rail."},
+                        "sizes": {"type": "object", "additionalProperties": {"type": "number", "exclusiveMinimum": 1, "maximum": 400}, "description": "With tried, other sizes in mm: SIDE and HIGH for tiles, STEP for bins, UNIT for boxes, HIGH for a rail, DROP for slot_hook."},
                         "source": {"type": "string", "minLength": 1, "maxLength": 50000, "description": "The whole shared file as it will be kept when they pick this one: sizes, SYSTEM and the functions it names."},
                         "pieces": {"type": "string", "minLength": 1, "maxLength": 50000, "description": "Python that is only for the picture: from system import *, and a function pieces() that returns 2 to 8 small pieces, each where it is when they are together."},
                     },
@@ -76,7 +76,8 @@ AFTER = (
 
 FIRST = (
     " A system of their own, several things that go together in a way that is new, like tiles that lock, boxes that stack, a grid for a drawer or a rail with holders, "
-    "starts another way too, whatever else you were told about a first sketch: one short sentence and offer_joints, with no sketch, no guide and no question before it."
+    "starts another way too, whatever else you were told about a first sketch: one short sentence and offer_joints, with no sketch, no guide and no question before it. "
+    "When they have the thing already that it goes on or into, a panel, a rail, a table, a crate or a drawer that they name, show or link, that call is show_base with ready in place of offer_joints, also before you search or open their link."
 )
 SIZE = "with their word as the name. "
 ANOTHER = "But another box, bin, hook or holder like one that is there, only lower or wider and for other things, like \"another box like that for paper clips\", is a new part and no saved size: more may follow, and they can fit together. "

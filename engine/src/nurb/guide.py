@@ -7,7 +7,7 @@ the tool's own files and a stale copy would teach the wrong rules after an upgra
 import pathlib
 import re
 
-from . import __version__
+from . import __version__, systems
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
@@ -22,6 +22,8 @@ TOPICS = pathlib.Path(__file__).with_name("topics")
 PARTS = "electronics-parts"
 # One of CircuitPython's drivers to a page, or the ones that some words can mean: "electronics-drivers/bme280".
 DRIVERS = "electronics-drivers"
+# Nobody is told of these while `systems.OPEN` is closed.
+FOR_SYSTEMS = ("around-something",)
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -163,6 +165,7 @@ def topics():
     return {
         slug: (_names(fields["functions"]), fields["covers"], body)
         for slug, (fields, body) in _heads().items()
+        if systems.OPEN or slug not in FOR_SYSTEMS
     }
 
 

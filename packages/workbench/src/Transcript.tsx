@@ -68,7 +68,7 @@ function Note({ content, open, onFound }: { content: string; open: boolean; onFo
 
 const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || payload?.type === "system_made" || settledTools(payload) || settledFound(payload)
 
-export default function Transcript({ messages }: { messages: Message[] }) {
+export default function Transcript({ messages, onStage }: { messages: Message[]; /** The size that the stage asks for, so the chat doesn't ask it too. */ onStage?: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   const { notes, repeats } = useMemo(() => tell(messages.map(entryOf), false), [messages])
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
@@ -148,7 +148,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
         )
       })}
       <FoundCard ask={askedFound(messages)} />
-      <SizeCard asks={askedSizes(messages)} />
+      <SizeCard asks={askedSizes(messages).some((ask) => ask.id === onStage) ? [] : askedSizes(messages)} />
       <ToolsCard ask={askedTools(messages)} />
     </div>
   )

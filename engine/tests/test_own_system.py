@@ -276,7 +276,7 @@ def test_a_shape_that_cant_be_read_again_is_never_said_to_fit(tmp_path):
     assert flush != source and "1 mm past the face" in drawn(tmp_path, flush, pieces)["wrong"][0]
 
 
-@pytest.mark.parametrize("way", pick_joint.tried())
+@pytest.mark.parametrize("way", [name for name, (source, _) in pick_joint.tried().items() if not pick_joint._from_base(source)])  # the others are in test_around
 def test_each_way_of_the_guide_goes_together_as_it_stands(tmp_path, way):
     source, pieces = pick_joint.tried()[way]
     answer = drawn(tmp_path, source, pieces)

@@ -175,13 +175,14 @@ def check(shape, records):
             continue
         fit = mine[0]["fit"]
         side, shapes = _tried_shapes(root, fit, one)
+        around = goes_on._of(getattr(goes_on._module(pathlib.Path(root).resolve(), fit["file"]), fit["around"])()) if side == "takes" and fit["around"] else None
         mine = [spec for spec in mine if spec["side"] == side]
         places = [goes_on._moved(goes_on._matrix(spec["at"]), x, y) for spec in mine for x, y in spec["places"]]
         if len(places) != len(one["values"]):
             found.append(_wrong(one, f"{one['fit']} is tried in {len(one['values'])} rooms, and fit_at names {len(places)} places for \"{side}\". Name each of them once, in the order of room_steps"))
             continue
         for n, place in enumerate(places):
-            if (why := _place(part, side, shapes, n, place)) is not None:
+            if (why := _place(part, side, shapes, n, place, around)) is not None:
                 found.append(_wrong(one, f"number {one['first'] + n} has to be {fit[side]}() with {one['values'][n]:g} mm, and {why}", place[:, 3]))
                 break
         else:
@@ -218,10 +219,13 @@ def _tried_shapes(root, fit, one):
     return changes[0], by_side[changes[0]]
 
 
-def _place(part, side, shapes, n, place):
+def _place(part, side, shapes, n, place, around=None):
     """What is wrong at one place, or None: between its own room and the next one the part has to look like its own."""
     mine, other = shapes[n], shapes[n + 1]
-    more, less = (other - mine).transform(place), (mine - other).transform(place)
+    more = other - mine
+    if around is not None:
+        more ^= around  # a mouth that goes over an edge is open further than the part goes
+    more, less = more.transform(place), (mine - other).transform(place)
     solid = lambda zone: (part ^ zone).volume() / zone.volume() if zone.volume() > 1e-4 else None  # noqa: E731
     where_more, where_less = solid(more), solid(less)
     if side == "takes":

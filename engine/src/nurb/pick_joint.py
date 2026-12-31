@@ -17,7 +17,7 @@ import pathlib
 import re
 import time
 
-from . import db, engine_run, guide, materialize, systems
+from . import around, db, engine_run, guide, materialize, systems
 from .platform_support import portable_component
 
 TOOL = "offer_joints"
@@ -27,6 +27,7 @@ SECONDS = 60
 FILE = "system"
 WIDE, TALL = 420, 328
 TONES = ("#d5dde7", "#4c9b8f", "#e8b64a")  # what is there, what is added, and what holds the two
+FROM_THE_SIDE = (-1.0, -0.6, 0.35)  # what goes into a thing on a wall is behind the rest from anywhere else, and the hooks of the guide are flush with this side
 APART = 0.05  # mm between two places that are meant to be one
 TAKES = 70  # seconds until three are there: 21 to 96 with real agents, when one of them was tried already 21 to 57
 
@@ -38,12 +39,18 @@ class Refused(ValueError):
 @functools.cache
 def tried():
     """{name: (source, pieces)} of the ways that the guide has whole, which nurb's tests build."""
-    text = (guide.TOPICS / "ways-to-hold.md").read_text(encoding="utf-8")
     out = {}
-    for part in text.split("\n### ")[1:]:
-        code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
-        out[re.search(r"\(`(\w+)`\)", part.split("\n")[0])[1]] = code[0], code[1]
+    for page in ("ways-to-hold", "around-something"):
+        for part in re.split(r"\n###+ ", (guide.TOPICS / f"{page}.md").read_text(encoding="utf-8"))[1:]:
+            code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
+            if name := re.search(r"\(`(\w+)`\)", part.split("\n")[0]):
+                out[name[1]] = code[0], code[1]
     return out
+
+
+def _from_base(source):
+    """What a way takes from the drawing of a thing somebody has."""
+    return [alias.name for node in ast.parse(source).body if isinstance(node, ast.ImportFrom) and node.module == around.FILE for alias in node.names]
 
 
 def _sized(source, sizes):
@@ -165,7 +172,7 @@ def _checked(system, made, noted):
         points, faces = goes_on._plain(solid.translate(tuple(float(v) for v in move)))
         out.append(((points @ turn.T).astype(np.float32), faces, tone))
     return {
-        "pieces": out,
+        "pieces": out, **({"view": FROM_THE_SIDE} if system["whole"] == "wall" and (system["base"] or {}).get("how") == "bought" else {}),
         "goes": {"in": [way for way, _ in first["goes_in"]], "stays": first["stays"], "fits": sorted(system["fits"]), "marks": sorted({side.pair["mark"] for _, sides in pieces for side in sides})},
     }
 
@@ -318,7 +325,7 @@ def _tones(solids, joined):
 # ---------------------------------------------------------------- in the serve
 
 
-def picture(pieces, dark):
+def picture(pieces, dark, view=None):
     """The pieces as a PNG on nothing, at twice the size it is shown at."""
     import numpy as np
     import trimesh
@@ -326,7 +333,7 @@ def picture(pieces, dark):
     from . import raster
 
     meshes = [(f"color-{tone[1:]}-{n}", trimesh.Trimesh(np.asarray(points), np.asarray(faces), process=False)) for n, (points, faces, tone) in enumerate(pieces)]
-    return raster.encode_png(raster.frame(raster.Shot(meshes), raster.VIEW, WIDE * 2, TALL * 2, shadow=None, page=raster.PAGE[dark], sharp=2))
+    return raster.encode_png(raster.frame(raster.Shot(meshes), view or raster.VIEW, WIDE * 2, TALL * 2, shadow=None, page=raster.PAGE[dark], sharp=2))
 
 
 def _row(conn, project_id):
@@ -361,6 +368,9 @@ def offer(conn, project_id, part, question, ways, start):
         raise Refused("Send tried with the first call, the one with all the names.")
     if ready:
         source, pieces = tried()[ready[0]["tried"]]
+        there = around.names(conn, project_id) or set()
+        if missing := [name for name in _from_base(source) if name not in there]:
+            raise Refused(f"{ready[0]['tried']} is for another thing: it needs {', '.join(missing)} in what show_base drew. Take one that fits, or draw all of them yourself.")
         source = _sized(source, ready[0].get("sizes") or {})
     if not drawing:
         kept = {one["name"].casefold(): one for one in (held or {}).get("ways", ()) if one.get("pictures") and not held.get("picked")}
@@ -377,7 +387,8 @@ def offer(conn, project_id, part, question, ways, start):
             put = _put(conn, project_id, ready[0]["name"], ready[0]["says"], source, pieces)
             said["drawn"] = ready[0]["name"] if put["shown"] else put
         left_ = [name for name in names if name != said.get("drawn")]
-        return {**said, **({} if again else {"guide": f"{guide.page('own-system', 'ways-to-hold', 'systems')}\n\n{guide.BUILD123D_SHEET}"}),
+        pages = ("own-system", "around-something" if around.names(conn, project_id) else "ways-to-hold", "systems")
+        return {**said, **({} if again else {"guide": f"{guide.page(*pages)}\n\n{guide.BUILD123D_SHEET}"}),
                 "next": "The person sees the names and waits for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + f"Draw {' and '.join(left_)}, one call for each, the simplest at once: its name, its sentence, source and pieces."}
     if len(drawing) != 1 or len(ways) != 1:
         raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
@@ -411,11 +422,11 @@ def _put(conn, project_id, name, says, source, pieces):
         raise Refused(f"{name} isn't on the screen any more.")
     goes = answer["goes"]
     for way in held["ways"]:
-        if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) & set(goes["marks"]):
+        if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) == set(goes["marks"]):
             return {"shown": False, "wrong": [f"it holds with the very same shapes as {way['name']}"], "next": "Think of another way for the pieces to hold each other, and send the names again if it needs another one."}
     held["ways"][at] = {
         "name": held["ways"][at]["name"], "says": " ".join(says.split()), "source": source, "pieces": pieces, "goes": goes,
-        "pictures": {theme: base64.b64encode(picture(answer["pieces"], dark)).decode("ascii") for theme, dark in (("light", False), ("dark", True))},
+        "pictures": {theme: base64.b64encode(picture(answer["pieces"], dark, answer.get("view"))).decode("ascii") for theme, dark in (("light", False), ("dark", True))},
         "at": time.time(),
     }
     _keep(conn, row, held)

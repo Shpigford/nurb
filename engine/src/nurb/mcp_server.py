@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -101,7 +101,7 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    more = [*([refit.TOOL, system_tools.TOOL, *system_start.TOOLS, *from_parts.TOOLS, wholes.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    more = [*([refit.TOOL, system_tools.TOOL, around.TOOL, *system_start.TOOLS, *from_parts.TOOLS, wholes.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
     return [*tools, *more] if more else tools
 
 
@@ -4376,6 +4376,7 @@ HANDLERS = {
     "parts_on_hand": parts_on_hand,
     "save_hardware": save_hardware,
     "ask_found": found.ask,
+    **around.HANDLERS,
     "ask_tools": ask_tools,
     "save_tools": save_tools,
     **system_start.HANDLERS,

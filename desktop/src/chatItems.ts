@@ -94,6 +94,8 @@ const ACTIVITY: [RegExp, string][] = [
   [/^profile_object$/, "checking the scan"],
   [/^ask_found$/, "checking which one you have"],
   [/^ask_measurement$/, "asking for a size"],
+  [/^show_base$/, "drawing what you have"],
+  [/^offer_joints$/, "drawing ways to hold together"],
   [/^(ask|save)_tools$/, "checking what you can use"],
   [/^find_photos$/, "looking at the photos"],
   [/^(set|delete)_label$/, "labelling the part"],

@@ -11,6 +11,7 @@ import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cue, duration, ease, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
+import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
 import {
   configure,
   createProject,
@@ -592,6 +593,9 @@ function App() {
   // The part on screen, the way the workbench picks it when none is named.
   // A folder with no part chosen has the whole folder on screen.
   const stagePart = project?.folder ? partName : partName ?? project?.parts.find((p) => !p.assembly)?.name ?? null;
+  // The one size a thing on the stage still needs is typed there, and its card in the chat stands back.
+  const sizeOnStage = project?.parts.find((p) => p.name === stagePart)?.base?.need?.id ?? null;
+  const answerSize = useRef<AnswerSize | null>(null);
   const conversation = useMemo(() => {
     if (!project || project.id !== projectId) return null;
     if (!project.folder) return { id: null, messages: project.messages };
@@ -1546,6 +1550,7 @@ function App() {
           }
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
           onSay={projectId ? (text) => setSaying({ projectId, id: Date.now(), text }) : undefined}
+          onAnswerSize={projectId ? (ask, size) => answerSize.current ? answerSize.current(ask, size) : Promise.reject(new Error("Open the chat first.")) : undefined}
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
@@ -1597,6 +1602,8 @@ function App() {
                 onSeed={() => setComposerSeed(null)}
                 say={chatVisible && saying?.projectId === projectId ? saying : null}
                 onSaid={() => setSaying(null)}
+                answerSize={answerSize}
+                sizeOnStage={chatVisible ? sizeOnStage : null}
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}

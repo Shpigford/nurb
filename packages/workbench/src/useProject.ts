@@ -17,6 +17,7 @@ export function withShape(part: Part, id: string, shape: EarlyShape): Part {
     needed: undefined,
     looked_up: undefined,
     joints: undefined,
+    base: undefined,
     build: {
       id,
       status: "ok",

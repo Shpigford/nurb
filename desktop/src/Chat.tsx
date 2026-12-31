@@ -10,8 +10,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-} from "react";
+  useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -65,6 +64,7 @@ import Followed from "@nurb/workbench/Followed";
 import SystemMade from "@nurb/workbench/SystemMade";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
 import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
+import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
 import SizesCard, { sizesLast } from "@nurb/workbench/SizesCard";
 import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
@@ -511,6 +511,8 @@ function Chat({
   seed,
   say,
   onSaid,
+  answerSize,
+  sizeOnStage = null,
   onSeed,
   feature,
   onFeatureDone,
@@ -557,6 +559,10 @@ function Chat({
   /** A sentence the person has already sent, by pressing Enter on a size over the part. */
   say?: { id: number; text: string } | null;
   onSaid?: () => void;
+  /** Where the stage finds the way to answer a size, because this chat is who sends it. */
+  answerSize?: RefObject<AnswerSize | null>;
+  /** The size that is asked for on the stage right now, so its card isn't here as well. */
+  sizeOnStage?: string | null;
   onSeed?: () => void;
   /** The feature picked on the part, as a sentence. It goes with the next message, and another pick replaces it. */
   feature?: string | null;
@@ -841,6 +847,12 @@ function Chat({
     const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
     await invoke("turn_size", { projectId, ask: ask.id, size, message });
   };
+
+  useEffect(() => {
+    if (!answerSize) return;
+    answerSize.current = answerCard;
+    return () => { answerSize.current = null; };
+  });
 
   // Everything the agent has put on screen, counted so a reply that is still
   // streaming moves the number. The user's own lines are not news to the user.
@@ -1989,7 +2001,7 @@ function Chat({
           />
         )}
         <FoundCard ask={foundAsked} onAnswer={answerCard} wait={busy} />
-        <SizeCard asks={foundAsked ? [] : sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <SizeCard asks={foundAsked || sizes.some((ask) => ask.id === sizeOnStage) ? [] : sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         <ToolsCard ask={toolsAsked} owned={owned ?? null} onAnswer={answerCard} wait={busy} />
         {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while

@@ -123,7 +123,7 @@ export default function App() {
             <p className="text-caption text-muted">The agent talks here through the nurb connection.</p>
           }
         >
-          <Transcript messages={messages} />
+          <Transcript messages={messages} onStage={part?.base?.need?.id} />
         </ChatPanel>
       }
     />
