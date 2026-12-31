@@ -1370,7 +1370,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "build": build,
         **said,
         **_to_make(conn, part, build, shown),
-        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
+        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part) or bool((build or {}).get("stats", {}).get("room_steps")),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),

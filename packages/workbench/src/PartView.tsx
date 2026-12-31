@@ -2675,7 +2675,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp ? (
+        {drawing && !needed && !lookedUp && !joints ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."
