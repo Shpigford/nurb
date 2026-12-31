@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, found, found_photo, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, found, found_photo, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1394,7 +1394,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
-        **({} if shown is not None else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
+        **({} if shown is not None else {"base": base} if (base := around.of(conn, part)) else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -6047,6 +6047,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         one, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def base_picture(request):
+        """The thing a system is built around, as its sizes are now."""
+        drawn, dark = await query(lambda conn: around.picture(conn, request.path_params["project_id"])), request.query_params.get("theme") == "dark"
+        if drawn is None:
+            raise _Refused(404, "that drawing is gone")
+        return Response(await anyio.to_thread.run_sync(lambda: around._png(*drawn, dark)), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects)})
 
@@ -6346,6 +6353,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects", endpoint=projects),
         Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
+        Route("/api/projects/{project_id}/base.png", endpoint=answering(base_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),

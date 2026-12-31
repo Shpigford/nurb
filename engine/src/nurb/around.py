@@ -1,0 +1,448 @@
+"""Something somebody has, drawn on the stage with the places where things can hold on: a panel, a rail, a drawer, the edge of a
+table, a crate. It is what a system of their own is built around.
+
+The agent writes it as the shared file base.py, with a plain constant BASE that says what is where, and functions that draw the
+thing and one place. nurb never runs BASE, and says the numbers itself: how many places, how far apart. It holds each place
+against the drawing, so a hole that isn't there and an edge that is somewhere else are found before anybody chooses a hook.
+
+The drawing is made from the sizes as they are now: measured, else found on a page, else the guess a card asks about. So a size
+somebody types is seen at once. The hooks take their hole or edge from the same file (`from base import slot`), so what is on
+the stage is what they are checked against."""
+
+import ast
+import base64
+import collections
+import hashlib
+import json
+import math
+import pathlib
+import threading
+
+import mcp_types as types
+
+from . import db, engine_run, found, materialize, systems
+
+FILE = "base"
+FIELDS = {"name", "link", "whole", "draws", "places", "facts"}
+PLACE = {"what", "says", "takes", "gives", "first", "steps", "count"}
+MOST_PLACES = 2500
+LOOKED_AT = 400  # places held against the drawing, evenly over all of them
+TOUCH = 0.5  # mm³ in the way that count as touching and no more
+BESIDE = 1.0  # mm a hole is moved to see whether there is something round it
+OUTSIDE = 0.02  # share of an edge that may lie outside the thing
+DEEP = 40.0  # mm
+SECONDS = 60
+WIDE, TALL = 720, 640
+THING, MARK = "#8494a7", "#d9532c"
+VIEWS = {"wall": (0.34, -1.0, 0.2)}
+SIDES = {"wall": ("up", "tall"), "drawer": ("back", "deep"), "desk": ("back", "deep"), "stack": ("back", "deep")}
+
+TOOL = types.Tool.model_validate({
+    "name": "show_base",
+    "title": "Show where things can hold on",
+    "description": (
+        "Draw a thing the person has, like a panel, a rail, a drawer, the edge of a table or a crate, and show on the stage where "
+        "things can hold on it. Call it when they want a system of their own around it: right after ask_found, in the same turn, or "
+        "once they gave the sizes. Read read_guide(topic=\"around-something\") first. Again with the whole file when something about "
+        "the thing changes, and not for a new size: nurb draws it anew by itself."
+    ),
+    "inputSchema": {
+        "type": "object", "additionalProperties": False, "required": ["project_id", "source"],
+        "properties": {
+            "project_id": {"type": "string", "description": "From list_projects or create_project."},
+            "part_name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Only when the project has other parts already and this is for one of them that has no design yet."},
+            "source": {"type": "string", "maxLength": 40000, "description": "base.py: BASE and the functions it names. Sizes are measured(\"<name>\") with the names you gave ask_found or ask_measurement."},
+        },
+    },
+    "annotations": {"readOnlyHint": False, "destructiveHint": False},
+})
+
+
+class Refused(ValueError):
+    """Why it can't be shown, in words the agent can act on."""
+
+
+# ---------------------------------------------------------------- reading BASE
+
+
+def read(source, numbers):
+    """BASE with its numbers filled in, and the names of the measurements it takes. Reads and never runs."""
+    from . import shared
+
+    def wrong(what):
+        raise Refused(f"BASE: {what}")
+
+    try:
+        body = ast.parse(source).body
+    except SyntaxError as exc:
+        raise Refused(f"base.py does not parse: line {exc.lineno}: {exc.msg}") from None
+    node = next((one.value for one in body if isinstance(one, ast.Assign) and any(isinstance(to, ast.Name) and to.id == "BASE" for to in one.targets)), None)
+    try:
+        said = ast.literal_eval(node) if node is not None else None
+    except ValueError:
+        said = None
+    if not isinstance(said, dict):
+        raise Refused("base.py needs a plain dictionary BASE at the top, with nothing worked out in it. Write a size as the name of a measurement, like \"slot_spacing\"")
+    if strange := sorted(map(str, set(said) - FIELDS)):
+        wrong(f"it knows no {', '.join(strange)}. It has {', '.join(sorted(FIELDS))}")
+    settings = {one["name"]: one["value"] for one in shared.settings(source)}
+    made = {name for one in body for name in shared._makes(one)}
+    used = set()
+
+    def number(value, field):
+        try:
+            return systems._number(value, numbers, settings, lambda what: wrong(f"{what}. Ask for that size first, with ask_found or ask_measurement"), field, used)
+        except KeyError:
+            wrong(f"\"{field}\" needs a number")
+
+    def words(value, field, most):
+        if not isinstance(value, str) or not value.strip() or len(value) > most:
+            wrong(f"\"{field}\" is a few plain words for the person, at most {most} letters")
+        return " ".join(value.split())
+
+    def drawn(name, field):
+        if not isinstance(name, str) or name not in made:
+            wrong(f"\"{field}\" is the name of a function in base.py, and {name!r} isn't there")
+        return name
+
+    if said.get("whole") not in systems.WHOLES:
+        wrong(f"\"whole\" says how it is used: {systems._or(systems.WHOLES)}")
+    places = said.get("places")
+    if not isinstance(places, (list, tuple)) or not 1 <= len(places) <= 3 or not all(isinstance(one, dict) for one in places):
+        wrong("\"places\" is a list of one to three kinds of places where something can hold on")
+    out = []
+    for one in places:
+        if strange := sorted(map(str, set(one) - PLACE)):
+            wrong(f"a place knows no {', '.join(strange)}. It has {', '.join(sorted(PLACE))}")
+        if ("takes" in one) == ("gives" in one):
+            wrong("a place either \"takes\" something, with a function that draws the hole, or \"gives\" an edge or a rail to hold on to, with a function that draws a piece of it")
+        side = "takes" if "takes" in one else "gives"
+        first = one.get("first", (0, 0, 0))
+        if not isinstance(first, (list, tuple)) or len(first) != 3:
+            wrong("\"first\" is where the first place is in the drawing, like [-200, -200, 0]")
+        first = [number(n, "first") for n in first]
+        steps = one.get("steps", {})
+        steps = systems._steps(steps, lambda n, field: number(n, field), wrong) if steps else [None, None]
+        count = one.get("count", [1, 1])
+        if not isinstance(count, (list, tuple)) or len(count) != 2 or not all(type(n) is int and n >= 1 for n in count) or count[0] * count[1] > MOST_PLACES:
+            wrong(f"\"count\" is how many places there are along x and y, like [11, 11], {MOST_PLACES} at most")
+        for n in (0, 1):
+            if count[n] > 1 and (steps[n] is None or not steps[n]["long"]):
+                wrong(f"\"count\" says {count[n]} along {'xy'[n]}, and \"steps\" has no step that way")
+        out.append({"what": words(one.get("what"), "what", 30), "says": words(one.get("says"), "says", 90), "side": side, "shape": drawn(one[side], side), "first": first, "steps": steps, "count": list(count)})
+    facts = said.get("facts", [])
+    if not isinstance(facts, (list, tuple)) or len(facts) > 3 or not all(isinstance(one, dict) and set(one) == {"what", "size", "says"} for one in facts):
+        wrong("\"facts\" is a list of at most three more sizes that matter for a hook, each with \"what\", \"size\" and \"says\"")
+    told = []
+    for one in facts:
+        size = one["size"] if isinstance(one["size"], (list, tuple)) else [one["size"]]
+        if not 1 <= len(size) <= 3:
+            wrong("the \"size\" of a fact is one number, or up to three like [\"slot_width\", \"slot_length\"]")
+        told.append({"what": words(one["what"], "what", 30), "says": words(one["says"], "says", 90), "names": [n for n in size if isinstance(n, str)], "size": [number(n, "size") for n in size]})
+    link = said.get("link")
+    if link is not None and not (isinstance(link, str) and link.startswith("https://") and len(link) <= 800):
+        wrong("\"link\" is the https page of the thing")
+    for asked in _asked(source):
+        if asked not in numbers:
+            raise Refused(f"base.py reads measured(\"{asked}\"), and there is no such size. Ask for it first, with ask_found or ask_measurement")
+        used.add(asked)
+    return {"name": words(said.get("name"), "name", 60), "link": link, "whole": said["whole"], "draws": drawn(said.get("draws"), "draws"), "places": out, "facts": told, "used": sorted(used)}
+
+
+def _asked(source):
+    return db.measurement_names(source)
+
+
+def every(place):
+    """Where each of its places is, as (x, y, z)."""
+    (x, y, z), (a, b) = place["first"], place["steps"]
+    along = lambda step, n, axis: n * step["long"] * step["way"][axis] if step else 0.0  # noqa: E731
+    return [(x + along(a, i, 0) + along(b, j, 0), y + along(a, i, 1) + along(b, j, 1), z) for j in range(place["count"][1]) for i in range(place["count"][0])]
+
+
+# ---------------------------------------------------------------- the sizes as they are now
+
+
+def sizes(conn, project_id):
+    """{name: (mm, how it is known)}, which is "known", "found" or "guess"."""
+    from . import mcp_server as server
+
+    out = {}
+    for _, ask, _ in server._asks(conn, project_id):
+        if ask["state"] == "open":
+            out[ask["name"]] = float(ask["guess_mm"]), "found" if ask.get("found") else "guess"
+    for _, card in found._open(conn, project_id, server.ALL_CHATS):
+        for size in card["products"][card["picked"]]["sizes"]:
+            both = found.values(size)
+            out[size["name"]] = float(both[0] if both else size["guess_mm"]), "found" if len(both) == 1 else "guess"
+    for row in db.measurements_of(conn, project_id):
+        if row["unit"] == "mm":
+            how = "known" if not row["provisional"] else "found" if row["how"].startswith(found.FOUND) else "guess"
+            out[row["name"]] = float(row["value"]), how
+    return out
+
+
+def _source(conn, project_id):
+    from . import mcp_server as server
+
+    row = server._shared(conn, project_id, FILE)
+    return row and row["source"]
+
+
+def _key(source, now):
+    said = sorted((name, now[name][0]) for name in _asked(source) if name in now)
+    return hashlib.sha256(repr((source, said, sorted((n, v) for n, (v, _) in now.items() if n in source))).encode()).hexdigest()[:20]
+
+
+# ---------------------------------------------------------------- in the build worker
+
+
+def drawn(scratch_root):
+    """The thing and its places as triangles, and what doesn't agree: {"thing", "marks", "wrong"} or only {"wrong"}."""
+    import manifold3d
+
+    from . import builder, goes_on
+
+    root = pathlib.Path(scratch_root).resolve()
+    source = (root / f"{FILE}.py").read_text(encoding="utf-8")
+    with builder.recording(root / "parts" / "none.py"):
+        try:
+            base = read(source, systems._here(root)[2])
+            module = goes_on._module(root, FILE)
+
+            def solid(name):
+                shape = getattr(module, name)()
+                if isinstance(shape, (list, tuple)):
+                    from build123d import Compound
+
+                    shape = Compound(children=list(shape))
+                made = None if shape is None else goes_on._of(shape)
+                if made is None or made.status() != manifold3d.Error.NoError:
+                    raise Refused(f"{name}() in base.py has to return a solid")
+                return made
+
+            thing = whole = solid(base["draws"])
+            wrong, marks = [], []
+            for place in base["places"]:
+                shape = solid(place["shape"])
+                wrong += _held(whole, place, shape)
+                some = _marks(whole, place, shape)
+                marks += some
+                for one in some if place["side"] == "gives" else ():
+                    thing = thing - one  # two faces in one place would show through each other
+        except Refused as why:
+            return {"wrong": [str(why)]}
+        except Exception as exc:  # the agent's own code, which can fail in any way
+            return {"wrong": [f"it didn't build: {type(exc).__name__}: {exc}"]}
+    return {"thing": goes_on._plain(thing), "marks": [goes_on._plain(one) for one in marks], "wrong": wrong}
+
+
+def _held(thing, place, shape):
+    """Whether the drawing has these places where BASE says they are."""
+    from . import goes_on
+
+    where = every(place)
+    for at in where[:: math.ceil(len(where) / LOOKED_AT)]:
+        here = shape.translate(at)
+        both = here ^ thing
+        if place["side"] == "takes":
+            if goes_on._most(both) > TOUCH:
+                return [f"{place['what']}: at {goes_on._at(at)} the hole is filled by {both.volume():.1f} mm³ of the drawing, so {place['shape']}() and {'the steps' if at != where[0] else 'first'} don't agree with it"]
+            if not any((here.translate(off) ^ thing).volume() > 0 for off in ((BESIDE, 0, 0), (-BESIDE, 0, 0), (0, BESIDE, 0), (0, -BESIDE, 0))):
+                return [f"{place['what']}: at {goes_on._at(at)} there is nothing of the drawing round the hole, so nothing can hold on there"]
+        elif (out := shape.volume() - both.volume()) > max(TOUCH, OUTSIDE * shape.volume()):
+            return [f"{place['what']}: at {goes_on._at(at)} {out:.1f} mm³ of {place['shape']}() are outside the drawing. It draws a piece of the thing itself, exactly where it is"]
+    return []
+
+
+def _marks(thing, place, shape):
+    """What is orange: a few places side by side in the middle, a hole filled as deep as the thing is there."""
+    import manifold3d
+
+    from . import goes_on
+
+    where, across = every(place), place["count"][0]
+    middle = (place["count"][1] // 2) * across + max(0, across // 2 - 1)
+    some = dict.fromkeys(n for n in (middle, middle + 1 if across > 1 else middle, middle - across) if 0 <= n < len(where))
+    low, high = (one[2] for one in goes_on._bounds(thing))
+    out = []
+    for n in some:
+        one = shape.translate(where[n])
+        if way := next((one["way"] for one in place["steps"] if one and not one["long"]), None):
+            one = _all_along(thing, place, one, way)
+        if place["side"] == "takes":
+            a, b = goes_on._bounds(one)
+            floor, top = max(a[2], low), min(b[2], high)
+            if top - floor > DEEP:  # of a hole like a drawer only its floor, or there would be nothing else to see
+                top = floor + 1.5
+            one = one ^ manifold3d.Manifold.cube((b[0] - a[0] + 2, b[1] - a[1] + 2, max(top - floor, 0.3))).translate((a[0] - 1, a[1] - 1, floor))
+        if not one.is_empty():
+            out.append(one)
+    return out
+
+
+def _all_along(thing, place, one, way):
+    """Something that goes on anywhere is orange as far as that is true."""
+    from . import goes_on
+
+    low, high = goes_on._bounds(one)
+    long = float(abs((high - low)[:2] @ way))
+    more = [one]
+    for toward in (1, -1):
+        for n in range(1, 60):
+            next_one = one.translate((toward * n * long * way[0], toward * n * long * way[1], 0))
+            inside = (next_one ^ thing).volume()
+            if inside < (1 - OUTSIDE) * next_one.volume() if place["side"] == "gives" else inside > TOUCH:
+                break
+            more.append(next_one)
+    return goes_on._add(more)
+
+
+# ---------------------------------------------------------------- in the serve
+
+_built = collections.OrderedDict()
+_guard = threading.Lock()
+
+
+def _build(conn, project_id, source, now):
+    """The drawing made in a copy of the project, by the build worker, because it runs the agent's code. Kept while no size changes."""
+    key = _key(source, now)
+    with _guard:
+        if key in _built:
+            _built.move_to_end(key)
+            return key, _built[key]
+    if engine_run.needs_approval(conn, project_id):
+        raise engine_run.ask_first()
+    with materialize.trial_folder(project_id) as folder:
+        root = materialize.materialize(conn, project_id, into=folder)
+        (root / f"{FILE}.py").write_text(source, encoding="utf-8", newline="\n")
+        kept = [dict(row) for row in db.measurements_of(conn, project_id)]
+        have = {row["name"] for row in kept}
+        kept += [{"name": name, "value": mm, "unit": "mm", "how": "not measured yet", "provisional": True} for name, (mm, _) in now.items() if name not in have]
+        (root / "measurements.toml").write_text(materialize.measurements_toml(kept), encoding="utf-8")
+        with engine_run._worker_for({"op": "base", "scratch_root": str(root), "quiet": True}) as run:
+            answer = run(SECONDS)
+    if "wrong" not in answer:
+        return key, {"wrong": ["it took too long to draw. Draw it with less on it, and cut all holes at once"] if answer.get("timed_out") else [answer.get("error") or "nurb couldn't draw it"]}
+    with _guard:
+        _built[key] = answer
+        while len(_built) > 16:
+            _built.popitem(last=False)
+    return key, answer
+
+
+def _png(answer, whole, dark):
+    """The thing as a PNG on nothing, at twice the size it is shown at."""
+    import numpy as np
+    import trimesh
+
+    from . import raster
+
+    # A wall is drawn lying down in its own frame, and stands on the page.
+    turn = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]]) if whole == "wall" else np.eye(3)
+    meshes = [
+        (f"color-{tone[1:]}-{n}", trimesh.Trimesh(np.asarray(points) @ turn.T, np.asarray(faces), process=False))
+        for n, (tone, (points, faces)) in enumerate([(THING, answer["thing"]), *((MARK, one) for one in answer["marks"])])
+    ]
+    return raster.encode_png(raster.frame(raster.Shot(meshes), VIEWS.get(whole, raster.VIEW), WIDE * 2, TALL * 2, shadow=None, page=raster.PAGE[dark], sharp=2))
+
+
+def picture(conn, project_id):
+    """What is drawn for this project's thing now: (geometry, how it is used), or None. Drawing it needs no store."""
+    source = _source(conn, project_id)
+    if not source or not systems.OPEN:
+        return None
+    now = sizes(conn, project_id)
+    answer = _build(conn, project_id, source, now)[1]
+    return (answer, read(source, {name: mm for name, (mm, _) in now.items()})["whole"]) if "thing" in answer else None
+
+
+def show(conn, args, base_url):
+    """The tool show_base."""
+    from . import mcp_server as server, sketch
+
+    project = server._project(conn, args["project_id"])
+    pid, source = project["id"], args["source"]
+    part = server._to_sketch(conn, project, args.get("part_name"))
+    now = sizes(conn, pid)
+    try:
+        base = read(source, {name: mm for name, (mm, _) in now.items()})
+        answer = _build(conn, pid, source, now)[1]
+    except (Refused, systems.Unreadable) as why:
+        raise server.Refused(str(why)) from None
+    if answer["wrong"]:
+        raise server.Refused("Nothing is shown yet. " + "; ".join(answer["wrong"][:4]))
+    row = server._shared(conn, pid, FILE)
+    if row is None or row["source"] != source:
+        server.write_shared_source(conn, {"project_id": pid, "name": FILE, "source": source, "note": None}, base_url)
+    server._record(conn, pid, TOOL.name, None, f"drew the {base['name']}", {"base_for": part["id"]})
+    sketch.drop(part["id"])
+    db.changed("sketch", part["id"], pid)
+    unsure = [name for name in base["used"] if now.get(name, (0, "known"))[1] != "known"]
+    said = server._ok({
+        "shown": base["name"], "rows": [[row["what"], row["value"], row["note"]] for row in _rows(base, now)], **({"not_measured": unsure} if unsure else {}),
+        "next": "Look at the picture beside their photo: do the holes, the edges and their number agree? If not, fix base.py and call this again. "
+                "When a card waits for them, end your turn with one short sentence. nurb draws the thing anew when they type a size. "
+                "Once no card waits, go on with the ways to hold on to it: read_guide(topic=\"own-system\") and offer_joints.",
+    })
+    said.content.append(types.ImageContent(type="image", data=base64.b64encode(_png(answer, base["whole"], False)).decode("ascii"), mime_type="image/png"))
+    return said
+
+
+def _mm(value):
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _rows(base, now):
+    """What holds on where, in numbers that nurb took from the drawing's own record."""
+    out = []
+    for place in base["places"]:
+        many, (a, b) = place["count"][0] * place["count"][1], place["steps"]
+        free = any(one and not one["long"] for one in (a, b))
+        out.append({"what": place["what"], "value": "Anywhere" if free else str(many) if many > 1 else "", "note": place["says"]})
+        step = [one["long"] if one and count > 1 else None for one, count in zip((a, b), place["count"])]
+        up, tall = SIDES[base["whole"]]
+        room = lambda mm, word: f"So a part can be {_mm(mm)} or {_mm(2 * mm)} mm {word}, and so on"  # noqa: E731
+        if step[0] and step[1] and abs(step[0] - step[1]) < 0.01:
+            out.append({"what": f"Side to side and {up}", "value": f"{_mm(step[0])} mm", "note": room(step[0], "wide")})
+        else:
+            if step[0]:
+                out.append({"what": "Side to side", "value": f"{_mm(step[0])} mm", "note": room(step[0], "wide")})
+            if step[1]:
+                out.append({"what": up[:1].upper() + up[1:], "value": f"{_mm(step[1])} mm", "note": room(step[1], tall)})
+    for fact in base["facts"]:
+        guess = any(now.get(name, (0, "known"))[1] == "guess" for name in fact["names"])
+        out.append({"what": fact["what"], "value": f"{'about ' if guess else ''}{' × '.join(map(_mm, fact['size']))} mm", "note": fact["says"]})
+    return out
+
+
+def of(conn, part):
+    """What the page shows of the thing for a part without a shape, or None. A size that was typed is in it at once."""
+    from . import mcp_server as server
+
+    if not systems.OPEN:
+        return None
+    row = conn.execute(
+        "SELECT 1 FROM messages WHERE project_id = ? AND json_extract(payload, '$.base_for') = ? LIMIT 1", (part["project_id"], part["id"])
+    ).fetchone()
+    source = row and _source(conn, part["project_id"])
+    if not source:
+        return None
+    now = sizes(conn, part["project_id"])
+    try:
+        base = read(source, {name: mm for name, (mm, _) in now.items()})
+    except (Refused, systems.Unreadable):
+        return None
+    asks = [(ask_id, ask) for ask_id, ask, _ in server._asks(conn, part["project_id"]) if ask["state"] == "open"]
+    need = None
+    # One question at a time: is it the one, and then its sizes.
+    if asks and not found._open(conn, part["project_id"], server.ALL_CHATS):
+        ask_id, ask = asks[0]
+        need = {"id": ask_id, "what": ask.get("label") or ask["name"].replace("_", " ").capitalize(), "measure": ask["measure"], "why": ask["why"], "unit": ask["unit"], "guess_mm": ask["guess_mm"]}
+    return {
+        "name": base["name"], "rows": _rows(base, now), "need": need,
+        "picture": {"url": f"/api/projects/{part['project_id']}/base.png?at={_key(source, now)}", "width": WIDE, "height": TALL, "says": f"Drawing of the {base['name']}, with some of the places marked where something can hold on"},
+    }
+
+
+HANDLERS = {TOOL.name: show}

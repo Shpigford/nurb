@@ -179,6 +179,8 @@ export interface Part {
   needed?: WhatItTakes
   /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
   looked_up?: WhatIsKnown
+  /** A thing they have and want their own system around, until there is a shape. */
+  base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -559,6 +561,15 @@ export interface WhatIsKnown {
   rows: { what: string; value: string; note?: string }[]
   open_title: string
   open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
+}
+
+/** A thing somebody has, drawn with the places where something can hold on: see `HoldsWhere`. */
+export interface BaseThing {
+  name: string
+  rows: { what: string; value: string; note: string }[]
+  /** The size nurb asks for next, which is also a card in the chat. */
+  need: { id: string; what: string; measure: string; why: string; unit: "mm" | "in"; guess_mm: number } | null
   picture: { url: string; width: number; height: number; says: string }
 }
 

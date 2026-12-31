@@ -1632,7 +1632,14 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
+def _base_in_process(scratch_root):
+    """A thing somebody has, for the system they want around it. See `around`."""
+    from . import around
+
+    return around.drawn(scratch_root)
+
+
+OPS = {"base": _base_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
