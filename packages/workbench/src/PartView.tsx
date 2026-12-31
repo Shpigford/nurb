@@ -2383,7 +2383,7 @@ export default function PartView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
         {askFit ? (
-          <WhichFits part={part!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
         ) : joints ? (
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
@@ -2555,7 +2555,7 @@ export default function PartView({
             ) : null}
           </div>
         )}
-        {glbUrl ? (
+        {glbUrl && !askFit ? (
           <StageTools
             ref={tools}
             viewItems={[
@@ -2694,7 +2694,7 @@ export default function PartView({
           setFault(wires)
           setOpen("assemble")
         }} onLook={showCode} onAsk={ask} />
-      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      ) : part && !askFit && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}

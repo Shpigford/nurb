@@ -6049,6 +6049,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def first_set_picture(request):
         """The first parts of a new system, together."""
+        if test := request.query_params.get("test"):
+            glb = await query(lambda conn: _run_glb(conn, request.path_params["project_id"], test, request.query_params.get("mark", "")))
+            if glb is None:
+                raise _Refused(404, "that picture is gone")
+            return Response(await anyio.to_thread.run_sync(lambda: first_set.numbered(glb)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
         only = request.query_params.get("part") or None
         found = await query(lambda conn: first_set.shot(conn, request.path_params["project_id"], only))
         if found is None:

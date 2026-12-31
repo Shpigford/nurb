@@ -13,7 +13,7 @@ const NONE = {
 const partsSaid = (many: number) => (many === 1 ? "1 part has" : `${many} parts have`)
 
 /** The question about a system's test print. One answer, and every part of the system follows it on this printer. */
-export default function WhichFits({ part, system, onDone }: { part: Part; system: string; /** Goes to the test print itself. */ onDone: () => void }) {
+export default function WhichFits({ part, projectId, system, onDone }: { part: Part; projectId: string; system: string; /** Goes to the test print itself. */ onDone: () => void }) {
   const dark = useIsDark()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -37,8 +37,8 @@ export default function WhichFits({ part, system, onDone }: { part: Part; system
       <section aria-label="Which one fits?" className="flex min-h-full flex-col items-center justify-center px-6 py-6 text-center">
         <h2 className="text-[28px] leading-9 font-semibold tracking-[-0.02em] text-ink">{holds ? "Which one holds?" : "Which one fits?"}</h2>
         <p className="mt-1.5 text-[15px] leading-[22px] text-on-stage-muted">Every {system} part follows your answer.</p>
-        {part.build?.thumbnail_url ? (
-          <img src={absolute(dark ? `${part.build.thumbnail_url}&theme=dark` : part.build.thumbnail_url)} alt="The test print with its numbers" draggable={false} className="my-4 max-h-[42cqh] w-[min(640px,100%)] object-contain" />
+        {part.build?.glb_url ? (
+          <img src={absolute(`/api/first-set/${projectId}.png?mark=${part.build.id}&test=${part.name}${dark ? "&theme=dark" : ""}`)} alt="The test print with its numbers" draggable={false} className="my-6 max-h-[42cqh] w-[min(720px,100%)] object-contain" />
         ) : null}
         <div className="flex flex-col gap-6">
           {fits.map((fit) => (
