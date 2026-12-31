@@ -340,6 +340,20 @@ MIGRATIONS = [
     """,
     # What each version of a fit was that went out: see fit_versions.py.
     lambda conn: _add_fit_versions(conn),
+    # The sizes of a real product that somebody said is theirs, with the page each is from: see found.py. Never synced.
+    """
+    CREATE TABLE found (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        measurement TEXT NOT NULL,
+        state TEXT NOT NULL,
+        link TEXT NOT NULL,
+        says TEXT NOT NULL,
+        at TEXT NOT NULL,
+        UNIQUE (project_id, measurement)
+    );
+    """,
     # What each finished print of a part had to go together with: see refit.py.
     lambda conn: _add_printed_fits(conn),
 ]

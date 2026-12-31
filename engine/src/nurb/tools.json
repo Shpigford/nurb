@@ -928,9 +928,9 @@
          "standard",
          "measured",
          "asked",
-         "doctrine"
+         "doctrine", "found"
         ],
-        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one)."
+        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one), found (from a product's page, and nobody confirmed or measured it yet)."
        },
        "provisional": {
         "type": "boolean",
@@ -1209,9 +1209,9 @@
          "standard",
          "measured",
          "asked",
-         "doctrine"
+         "doctrine", "found"
         ],
-        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one)."
+        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one), found (from a product's page, and nobody confirmed or measured it yet)."
        },
        "provisional": {
         "type": "boolean",
@@ -1428,7 +1428,7 @@
  {
   "name": "ask_measurement",
   "title": "Ask for a measurement",
-  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity) or one that is already on file.",
+  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity), a product's size you can look up (ask_found) or one that is already on file.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2520,6 +2520,173 @@
     "style": {
      "type": "string",
      "description": "For nuts: hex, lock, nyloc, square, flange, wing, cap, jam, coupling, tee, knurled. For washers: flat, lock, fender, spring, wave, star, nylon, shim."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "ask_found",
+  "title": "Ask whether this is the product",
+  "description": "Put a card on the person's screen that asks \"Is this the one?\": the product you looked up, its photo, the sizes you found and where each is from. Call it once, before you plan, for every real product they name or show in a photo whose size decides something, then end your turn. Never for a thing that isn't a certain product, for a published standard alone, or again for one they confirmed. With one size found, the others go on the card with found empty. Without any, show no card: say so in one sentence and use ask_measurement. Sizes only as you read them on a page, never from memory or off a photo.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "confirmed": {
+     "type": "string",
+     "maxLength": 100,
+     "description": "Only when a card is waiting and they said yes in words: the name of the product they mean, and nothing else in this call."
+    },
+    "products": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 3,
+     "description": "The best match first. More than one only when you can't tell which they have.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "about",
+       "link",
+       "from",
+       "sizes"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 80,
+        "description": "Maker and model, as it is sold."
+       },
+       "about": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 80,
+        "description": "How to tell it from the others: size, version, year, color."
+       },
+       "link": {
+        "type": "string",
+        "maxLength": 800,
+        "description": "Its page, the maker's when there is one. You opened it."
+       },
+       "from": {
+        "type": "string",
+        "enum": [
+         "maker",
+         "shop",
+         "other"
+        ],
+        "description": "Whose page that is."
+       },
+       "photo": {
+        "type": "string",
+        "maxLength": 800,
+        "description": "The https address of a photo of it, when you saw one. Without it nurb takes the page's own. Empty for no photo."
+       },
+       "sizes": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "description": "Only the sizes your design depends on.",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "label",
+          "measure",
+          "found"
+         ],
+         "properties": {
+          "name": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 60,
+           "description": "Its name in measured(), snake_case."
+          },
+          "label": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 40,
+           "description": "In plain words, and exactly what the page measured: \"Slider, across\". Never \"with case\" for a bare phone."
+          },
+          "measure": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 200,
+           "description": "Where to hold the calipers, one short sentence."
+          },
+          "found": {
+           "type": "array",
+           "maxItems": 4,
+           "description": "What each page says. Every page that differs belongs here, because nurb then has them measure it. Empty when nobody says.",
+           "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "value_mm",
+             "from",
+             "link",
+            "quote"
+            ],
+            "properties": {
+             "value_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100000
+             },
+             "from": {
+              "type": "string",
+              "enum": [
+               "maker_drawing",
+               "maker",
+               "standard",
+               "shop",
+               "other"
+              ],
+              "description": "Whose page it is: the maker's drawing or datasheet, the maker's page, a published standard, a shop, or any other."
+             },
+             "link": {
+              "type": "string",
+              "maxLength": 800,
+              "description": "The page with this number."
+           },
+           "quote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "The words with the number, letter by letter as they stand on that page. nurb opens it and looks. The summary of a search is not the page."
+           }
+            }
+           }
+          },
+          "decides_fit": {
+           "type": "boolean",
+           "description": "True for the one size that decides whether it fits. They are asked to measure it."
+          },
+          "guess_mm": {
+           "type": "number",
+           "exclusiveMinimum": 0,
+           "maximum": 100000,
+           "description": "Only when found is empty: what to use when they can't measure it."
+          }
+         }
+        }
+       }
+      }
+     }
     }
    }
   },
