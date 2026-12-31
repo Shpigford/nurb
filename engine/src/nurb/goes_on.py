@@ -67,9 +67,8 @@ def _module(root, file):
         return held
     from . import builder
 
-    if held is not None and builder.of_a_project(held):
-        del sys.modules[file]  # another project's file of that name
-
+    if held is not None:
+        builder.forget()  # another project's, or this one's from an earlier copy, with all that it imported itself
     builder._roots.add(root.resolve())  # so the next design doesn't get this one's shared file
     sys.path.insert(0, str(root))
     try:
@@ -92,6 +91,7 @@ def pair(fit, root, sources, numbers):
 
 
 def _drawn(fit, root):
+    from .builder import recording
     from .meshpart import Mesh
 
     module, shapes = _module(root, fit["file"]), {}
@@ -99,7 +99,9 @@ def _drawn(fit, root):
         if fit[side] is None:
             continue
         name = fit[side]
-        shape = getattr(module, name)()
+        # In the middle of a part's build, so what the drawing notes, like a gridfinity foot or a screw, must not count as that part's.
+        with recording(root / "parts" / name):
+            shape = getattr(module, name)()
         if isinstance(shape, (list, tuple)):
             from build123d import Compound
 
@@ -291,7 +293,7 @@ def _row(one):
     flat = one.flat()
     apart = min((float(np.linalg.norm(b - a)) for n, a in enumerate(flat) for b in flat[n + 1 :]), default=None)
     return {
-        "fit": one.fit["name"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
+        "fit": one.fit["name"], "says": one.fit["says"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
         "places": [[round(float(v), 3) for v in place.ravel()] for place in one.places], **({"apart": round(apart, 3)} if apart else {}),
     }
 
@@ -639,6 +641,7 @@ def together(root):
     """{fit: [what is wrong]} for the two shapes of each fit, without any part. In the build worker."""
     from . import builder, systems
 
+    builder.forget()  # a build does that when it loads its part, and here there is none
     with builder.recording(pathlib.Path(root) / "parts" / "none.py"):
         try:
             _, sources, numbers = systems._here(pathlib.Path(root))

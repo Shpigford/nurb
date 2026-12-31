@@ -1383,8 +1383,11 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     into = [item for item in items if item["kind"] == "wall_screw" and item["seat"] == "countersink"]
     wall = _place(blocks, [*(item for item in bought.values() if item["fastens"]), *into])
     onto = {i: blocks[i] for i in wall}
+    if in_use.said(source):  # what stands beside such a design is what it's for. Without a name it is no step above, and goes on at the end too
+        rests += [{**thing, "rests": True} for thing in things if thing["name"] in ("", "an obstacle")]
     if mixed:
         # What somebody has to get for it went through made(), so the rest is only there to look at.
+        rests += [{"name": b["label"], "meshes": b["meshes"]} for i, b in blocks.items() if b["thing"] and i not in wall and in_use.said(source)]
         blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
     cut = any("cell" in leaf for leaf in leaves.values())
     if len(leaves) < 2 and not items and not bought:
@@ -1995,7 +1998,8 @@ def _goes_on(rests, standing, behind, use, eyes, leaves, puts):
     apart = _apart({"ids": [1], "ways": {1: way}, "near": 0.12 * _size(standing)}, {1: meshes}, standing, _size(standing))
     shot = lambda some: raster.Shot(standing + behind + some, in_use.around(use, standing, behind + some, eye))  # noqa: E731
     one = len(rests) == 1
-    page = (None, f"Put {_listed(names) if names else 'what it holds'} in {'its' if one else 'their'} place{'' if one else 's'}.", [(shot(apart), tuple(eye), "")], (), ())
+    where = "its place" if not names or one and not re.search(r"[^s]s$", names[0]) else "their place" if one else "their places"
+    page = (None, f"Put {_listed(names) if names else 'what it holds'} in {where}.", [(shot(apart), tuple(eye), "")], (), ())
     puts.append((page[2][0][0], step_moves.Puts([m for m in standing + behind if m not in _table(behind)], {"rests": meshes}, {"rests": way}, hold={place: leaf["meshes"] for place, leaf in leaves.items()})))  # without a name: a video only has those of pieces
     done = shot(meshes)
     done.used["clear"] = bool(use and use.clear)

@@ -7,6 +7,7 @@ Every route rejects non-loopback Host headers so DNS rebinding cannot expose loc
 
 import asyncio
 import base64
+import concurrent.futures
 import hashlib
 import contextlib
 import datetime
@@ -30,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, follow, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -552,6 +553,8 @@ def _message_payload(conn, row, payload):
         return {key: payload.get(key) for key in ("type", "part_id", "name", "values", "size_mm")}
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
+    if payload.get("type") == "found":
+        return found.for_page(conn, row, payload)
     if payload.get("type") == "tools":
         return {key: payload.get(key) for key in ("type", "state", "offered", "printers", "tools")}
     if payload.get("type") == "ask":
@@ -2508,6 +2511,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         answer_id = word(sent, "id", "id must name this answer", 64)
         if "tools" in sent:
             return await tools_answered(request, sent, answer_id)
+        if "product" in sent or "different" in sent:
+            return await found_answered(request, sent, answer_id)
         size = word(sent, "size", "size must be what was typed", 40) or None
         unit = word(sent, "unit", "unit must be mm or in") or "mm"
         how = word(sent, "how", "how must be calipers, ruler, camera or lookup") or None
@@ -2557,6 +2562,31 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def found_answered(request, sent, answer_id):
+        picked, different = sent.get("product"), word(sent, "different", "different must be what was typed", 500)
+        if not answer_id or (type(picked) is not int) == (not different):
+            raise _Refused(400, "an answer needs its id, and which product it is or what's different")
+
+        def work(conn):
+            ids = request.path_params["project_id"], request.path_params["ask_id"]
+            try:
+                return found.answer(conn, *ids, answer_id, picked, different or None)
+            except LookupError as exc:
+                raise _Refused(409, str(exc.args[0])) from None
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+
+        return await acted(work)
+
+    async def found_picture(request):
+        """The photo nurb drew anew for the card that asks "Is this the one?"."""
+        ids = request.path_params
+        here = await read("SELECT 1 FROM messages WHERE id = ? AND project_id = ?", (ids["card_id"], ids["project_id"]))
+        jpeg = here and found_photo.of(ids["card_id"], ids["n"])
+        if not jpeg:
+            raise _Refused(404, "there is no photo of it")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
     async def project_close_asks(request):
         """A new conversation starts, and the one that asked for these is over."""
 
@@ -2581,6 +2611,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if project["folder"]:
                         part = row["name"]
             mcp_server._close_tool_cards(conn, project_id, part)
+            found.close(conn, project_id, part)
             return {"closed": mcp_server._retire_asks(conn, project_id, lambda ask, at: True, part)}
 
         return await acted(work)
@@ -3269,10 +3300,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
             finer = plate.finer_of(conn, part["project_id"])
-            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)])
+            # The steps of a design with wires put on nothing at the end, and with made() what is only shown is on no list anyway.
+            stats = json.loads(run["stats"] or "{}")
+            drawn = None if stats.get("_circuit") or stats.get("making") else (run["glb"], _run_source(conn, part["project_id"], part["name"], run["id"]))
+            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)]), drawn
 
         try:
-            identity, now, finer, key = await query(prepare)
+            identity, now, finer, key, drawn = await query(prepare)
             # Asked twice at once, for the plates and for their price, it is still one layout.
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
@@ -3280,7 +3314,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     def work():
                         made = saved_beds.find(key)
                         if made is None:
-                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                            from . import instructions
+
+                            # The order of assembly takes a big one many seconds, so it is worked out from the build on the page while the worker lays the plates.
+                            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                                last = drawn and pool.submit(instructions.goes_on_last, *drawn)
+                                made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                                made["beside"] = engine_run.without_last(made["beside"], made.pop("shown"), last.result() if last else [])
                             saved_beds.keep(key, made)
                         return made
 
@@ -6395,6 +6435,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
+        Route("/api/projects/{project_id}/found/{card_id}/{n:int}.jpg", endpoint=answering(found_picture)),
         Route("/api/projects/{project_id}/asks", endpoint=answering(project_close_asks), methods=["POST"]),
         Route("/api/projects/{project_id}/asks/{ask_id}", endpoint=answering(project_answer), methods=["POST"]),
         Route("/api/projects/{project_id}/measurements/{name}", endpoint=answering(project_measurement), methods=["PATCH"]),
