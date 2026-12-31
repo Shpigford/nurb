@@ -48,6 +48,7 @@ import {
   inches,
   UnitContext,
   sizeIn,
+  partInside,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
@@ -781,6 +782,12 @@ export default function PartView({
     setBuilding(false)
     setValues(part?.overrides ?? {})
   }, [part?.revision_id])
+
+  // A measurement or shared file changed: of all the parts that follow, the engine builds the one on the stage first.
+  const outdated = part?.build?.stale ? part.id : null
+  useEffect(() => {
+    if (outdated) void openPart(outdated).catch(() => {})
+  }, [outdated])
 
   useEffect(() => {
     if (!part) return
@@ -1809,7 +1816,7 @@ export default function PartView({
                 ? () => {
                     setChosen(null)
                     pickFeature(chosenAt.current)
-                    ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
+                    ask(`Change the ${partInside(clicked.part)}: `)
                   }
                 : undefined
             }
@@ -2874,7 +2881,7 @@ const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys
 /** What is not on the stage, for the line that brings it back. */
 function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
-  if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
+  if (left.length === 1 && hidden.length > 1) return `Showing only ${partInside(left[0].part)}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 

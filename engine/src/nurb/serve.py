@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -544,12 +544,16 @@ def _message_payload(conn, row, payload):
         # Only the newest change can be taken back, because a later one builds on it.
         now = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (payload["program_id"],)).fetchone()
         return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
+    if payload.get("type") == follow.KIND or payload.get("shared_revisions") and payload.get("checked_parts") and not row["content"]:
+        return follow.told(conn, row, payload)
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
         return {key: payload.get(key) for key in ("type", "part_id", "name", "values", "size_mm")}
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
+    if payload.get("type") == "found":
+        return found.for_page(conn, row, payload)
     if payload.get("type") == "tools":
         return {key: payload.get(key) for key in ("type", "state", "offered", "printers", "tools")}
     if payload.get("type") == "ask":
@@ -1325,6 +1329,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "created_at": part["created_at"],
@@ -1441,6 +1446,7 @@ def _card_entry(conn, project_id, part, grouping):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
@@ -2504,6 +2510,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         answer_id = word(sent, "id", "id must name this answer", 64)
         if "tools" in sent:
             return await tools_answered(request, sent, answer_id)
+        if "product" in sent or "different" in sent:
+            return await found_answered(request, sent, answer_id)
         size = word(sent, "size", "size must be what was typed", 40) or None
         unit = word(sent, "unit", "unit must be mm or in") or "mm"
         how = word(sent, "how", "how must be calipers, ruler, camera or lookup") or None
@@ -2553,6 +2561,31 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def found_answered(request, sent, answer_id):
+        picked, different = sent.get("product"), word(sent, "different", "different must be what was typed", 500)
+        if not answer_id or (type(picked) is not int) == (not different):
+            raise _Refused(400, "an answer needs its id, and which product it is or what's different")
+
+        def work(conn):
+            ids = request.path_params["project_id"], request.path_params["ask_id"]
+            try:
+                return found.answer(conn, *ids, answer_id, picked, different or None)
+            except LookupError as exc:
+                raise _Refused(409, str(exc.args[0])) from None
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+
+        return await acted(work)
+
+    async def found_picture(request):
+        """The photo nurb drew anew for the card that asks "Is this the one?"."""
+        ids = request.path_params
+        here = await read("SELECT 1 FROM messages WHERE id = ? AND project_id = ?", (ids["card_id"], ids["project_id"]))
+        jpeg = here and found_photo.of(ids["card_id"], ids["n"])
+        if not jpeg:
+            raise _Refused(404, "there is no photo of it")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
     async def project_close_asks(request):
         """A new conversation starts, and the one that asked for these is over."""
 
@@ -2577,6 +2610,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if project["folder"]:
                         part = row["name"]
             mcp_server._close_tool_cards(conn, project_id, part)
+            found.close(conn, project_id, part)
             return {"closed": mcp_server._retire_asks(conn, project_id, lambda ask, at: True, part)}
 
         return await acted(work)
@@ -3297,7 +3331,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
             offered = bool(bed.made.get("finer")) and plate.offers_finer(conn, project_id)
-            return offered, {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
+            return offered, {row["name"]: (row["id"], part_names.called(row)) for row in db.parts_of(conn, project_id)}
 
         offered, named = await query(ids)
         # Called what the assembly steps call it.
@@ -6239,6 +6273,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await query(work))
 
+    async def project_follow_undo(request):
+        """Take back a changed measurement or shared file, for all parts that followed it."""
+
+        def work(conn):
+            try:
+                follow.undo(conn, request.path_params["project_id"], request.path_params["message_id"])
+            except LookupError as exc:
+                raise _Refused(404, str(exc)) from None
+            except (ValueError, trials.Refused) as exc:
+                raise _Refused(409, str(exc)) from None
+            return {"ok": True}
+
+        return await acted(work)
+
     async def project_board_test(request):
         sent = await body_of(request)
         wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
@@ -6369,6 +6417,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/followed/{message_id}/undo", endpoint=answering(project_follow_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
         Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),
@@ -6376,6 +6425,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
+        Route("/api/projects/{project_id}/found/{card_id}/{n:int}.jpg", endpoint=answering(found_picture)),
         Route("/api/projects/{project_id}/asks", endpoint=answering(project_close_asks), methods=["POST"]),
         Route("/api/projects/{project_id}/asks/{ask_id}", endpoint=answering(project_answer), methods=["POST"]),
         Route("/api/projects/{project_id}/measurements/{name}", endpoint=answering(project_measurement), methods=["PATCH"]),

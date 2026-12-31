@@ -38,6 +38,7 @@ import {
   StageWaiting,
   type MenuItem,
   Lockup,
+  partWords,
 } from "@nurb/ui";
 import {
   archivePart,
@@ -56,7 +57,6 @@ import {
   folders,
   libraryCards,
   matchesSearch,
-  titleCase,
   type LibrarySort,
 } from "./parts";
 import { projectMark, type Mark } from "@nurb/workbench/mine";
@@ -787,7 +787,7 @@ export default function Library({
       ) : null}
       {confirm && "part" in confirm ? (
         <ConfirmDialog
-          title={`Delete ${confirm.part.title ?? titleCase(confirm.part.name)}?`}
+          title={`Delete ${confirm.part.title ?? partWords(confirm.part.name)}?`}
           confirmLabel="Delete"
           hold
           onConfirm={() => void remove(confirm)}
