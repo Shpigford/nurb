@@ -79,7 +79,7 @@ export function usePageVideo({ partId, run, title, on, kept }: { partId: string;
           const now = Math.floor(all * 100)
           if (now !== last) setVideo({ state: "making", done: (last = now) / 100 })
         }
-        videos.push(await makeVideo(...film.current!.film, { shape: "square", title, made: true, size: 720, most: MOST, dark, signal, progress }))
+        videos.push(await makeVideo(...film.current!.film, { shape: "square", title, made: false, size: 720, most: MOST, dark, signal, progress }))
       }
       await Promise.all(videos.map((one, n) => keepPublishVideo(partId, run, n === 1, title, one, signal)))
       signal.throwIfAborted()

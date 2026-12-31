@@ -23,6 +23,8 @@ export type VideoSize = 1080 | 720
 const BITS = { 1080: 4e6, 720: 2e6 }
 /** For a page that somebody opens on a phone. With half of it a Mac's encoder saves on the ground of whole pictures, and it gets a purple edge. */
 const PAGE = 1e6
+/** Seconds that the finished thing stands at the end there, where nothing else comes. */
+const HOLDS = 2
 const CODEC = "avc1.640028"
 /** Frames the encoder may be behind. */
 const BEHIND = 4
@@ -33,7 +35,7 @@ const FONT = `Satoshi, "Instrument Sans", system-ui, sans-serif`
 export interface VideoWish {
   shape: VideoShape
   title: string
-  /** Ends with "Made with nurb". */
+  /** Ends with "Made with nurb", which is for the ones that somebody sends around. */
   made: boolean
   size?: VideoSize
   /** For a project's page: much smaller, and never larger than this many bytes. */
@@ -86,7 +88,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     const lasts = pace(natural())
     const starts = lasts.reduce((all, one) => [...all, all[all.length - 1] + one], [OPENS])
     const end = starts[lasts.length]
-    const seconds = end + CLOSES
+    const seconds = end + (most ? HOLDS : CLOSES)
     const { marks, end: over } = it.film
     const beatAt = (t: number) => (t < OPENS ? -1 : t >= end ? lasts.length : starts.findIndex((from, n) => t >= from && t < starts[n + 1]))
     /** From a moment of the video to the same one of the film in the app. */
