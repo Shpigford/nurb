@@ -51,6 +51,8 @@ export interface PartCardPart {
   pieces?: number
   /** Whether others can see it, on nurb.app. The footer says that instead of the revision. */
   mark?: { says: string; seen: boolean }
+  /** In a system: whether they have it. The footer says that alone. */
+  printed?: boolean
   /** Some of it is cut, ordered or bought instead of printed. */
   mixed?: boolean
 }
@@ -161,7 +163,7 @@ export default function PartCard({
             />
           ) : part.status === "fix" ? (
             <span className="text-fail" role="img" aria-label={part.mixed ? "Needs a fix before you make it" : "Needs a fix before printing"}><Icon name="warning" /></span>
-          ) : part.status === "built" ? (
+          ) : part.status === "built" && part.printed === undefined ? (
             <span className="text-pass"><DrawnCheck draw={wasNew} /></span>
           ) : null}
         </div>
@@ -177,7 +179,12 @@ export default function PartCard({
         </div>
       </div>
       <div className={`text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${markedFoot(!!part.mark && !failed)}`}>
-        {draft ? (
+        {part.printed !== undefined && !draft && !failed ? (
+          <span className={`flex items-center gap-1.5 normal-case ${part.printed ? "text-pass" : ""}`}>
+            {part.printed ? <Icon name="check" /> : null}
+            {part.printed ? "Printed" : "Not printed"}
+          </span>
+        ) : draft ? (
           <span className="flex items-center gap-2">
             {part.designing ? (
               <span aria-hidden="true" className="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
@@ -191,7 +198,7 @@ export default function PartCard({
           <SeenMark {...part.mark} />
         ) : (
           <span className={`min-w-0 truncate pl-3 ${failed ? "text-warn" : ""}`}>
-            {failed ? "Failed" : (folder ?? (draft ? "" : rev(part.revision)))}
+            {failed ? "Failed" : (folder ?? (draft || part.printed !== undefined ? "" : rev(part.revision)))}
           </span>
         )}
       </div>
