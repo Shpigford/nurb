@@ -6750,7 +6750,13 @@ def run(port=None):
         on_hand.ask = app_line.parts
         app_line.listen(line, lambda: _end_with(app_pid))
     try:
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
+        class Server(uvicorn.Server):
+            def handle_exit(self, sig, frame):
+                engine_run.CLOSING.set()
+                stop.set()  # no further build of nurb's own
+                super().handle_exit(sig, frame)
+
+        server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:
