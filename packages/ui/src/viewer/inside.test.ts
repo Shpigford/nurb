@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PerspectiveCamera, Plane, Vector3 } from "three"
 import { closeCase, insideGroup, openCase, placeRulers, type InsideLook } from "./inside"
-import { buildPartGroup, palette } from "./scene"
+import { buildPartGroup, lightPiece, palette } from "./scene"
 
 const node = (name: string, extra: object = {}) => {
   const mesh = new Mesh(new BoxGeometry(10, 10, 10), new MeshBasicMaterial())
@@ -91,4 +91,22 @@ it("tells the case from the board when a smaller assembly draws both in one mesh
   closeCase(part)
   expect(mesh.material).toBe(own)
   expect(mesh.geometry.groups).toEqual([])
+})
+
+it("lights a piece while the case is open, and leaves no light behind when it closes", () => {
+  // Pieces of one color can share a mesh, and an open case gives each of them a material of its own.
+  const part = buildPartGroup(
+    new Group().add(node("part@face@0", { placed: [{ piece: "0", faces: 6 }, { piece: "1", faces: 6 }] })),
+    new Plane(new Vector3(0, 0, 1), 1e6),
+    palette
+  )
+  const lit = () => ([] as MeshStandardMaterial[]).concat((part.children[0] as Mesh).material as MeshStandardMaterial).map((one) => one.emissive.getHex() !== 0)
+  lightPiece(part, "face")
+  openCase(part, look, 1)
+  lightPiece(part, "face")
+  expect(lit()).toEqual([true, true])
+  lightPiece(part, null)
+  expect(lit()).toEqual([false, false])
+  closeCase(part)
+  expect(lit()).toEqual([false])
 })
