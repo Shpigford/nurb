@@ -58,6 +58,8 @@ def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tm
 
     models = next(one["models"] for one in owned.common() if one["name"] == tool)
     for model in models:
+        if "reach" not in model:
+            continue  # a Shaper Origin, held in the hand
         reach = sorted(float(side) for side in model["reach"]["mm"].removesuffix(" mm").split(" × "))
         fits = all(a >= b for a, b in zip(reach, sorted(least)))
         assert refused(name=model["name"]) == (not fits), model

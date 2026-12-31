@@ -34,7 +34,7 @@ function steps(sheet: CncPlan["sheets"][number], stock: Stock | undefined, unit:
   ]
 }
 
-const ORIGIN: Tool = { way: "cnc", picture: "router", called: "Shaper Origin", file: "Shaper Origin file", sheet: "sheet", elsewhere: "Origin", place: "On your Shaper Origin" }
+const ORIGIN: Tool = { way: "cnc", picture: "shaper-origin", called: "Shaper Origin", file: "Shaper Origin file", sheet: "sheet", elsewhere: "Origin", place: "On your Shaper Origin" }
 
 /** What somebody does at the wood with an Origin, in order. Each file says the kind and depth of its cuts, and the depth is still theirs to set. */
 function byHand(files: NonNullable<CncPlan["files"]>, sheet: CncPlan["sheets"][number], bit: string, unit: string): Step[] {

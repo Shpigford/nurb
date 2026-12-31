@@ -16,6 +16,8 @@ export interface CommonTool {
   /** What the size of its biggest piece is called. */
   takes?: string
   bit?: boolean
+  /** The bit nurb goes by until somebody says theirs, for a tool that is asked for nothing else. */
+  usual_bit?: { in: string; mm: string }
   models?: ToolModel[]
 }
 

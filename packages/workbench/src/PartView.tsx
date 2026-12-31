@@ -2887,7 +2887,7 @@ const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"
     Array.from({ length: count }, (_, n) => ({ way, n, tool, label: count < 2 ? name : ways > 1 ? `${name}, sheet ${n + 1}` : `Sheet ${n + 1}` }))
   return [
     ...(sheetRows(making).length ? sawn.map((thing, n) => ({ way: "sheet" as const, n, tool: saw, label: `${thing === "board" ? "Board" : "Sheet"} ${n + 1}` })) : []),
-    ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "router", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
+    ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "shaper-origin", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
     ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
     ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
     ...(leatherRows(making).length ? [{ way: "leather" as const, n: 0, tool: "other", label: "Leather" }] : []),
