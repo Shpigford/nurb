@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import clsx from "clsx"
 import Button from "../Button"
 import { formatBbox } from "../format"
-import type { BuildStats } from "../types"
+import type { BuildStats, MadeFrom } from "../types"
 
 // How a split part's pieces line up, after "prints in N pieces".
 const JOINED = {
@@ -16,9 +16,14 @@ function dimensions(size: number[], unit?: "in"): string {
   return `${formatBbox(size, unit)} ${unit ?? "mm"}`
 }
 
+function fileName(file: MadeFrom): string {
+  const path = typeof file === "string" ? file : file.path
+  return path.split("/").pop() ?? path
+}
+
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
-export function meshNames(paths: string[]): string {
-  const names = paths.map((path) => path.split("/").pop() ?? path)
+export function meshNames(files: MadeFrom[]): string {
+  const names = files.map(fileName)
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
 }
 
@@ -62,6 +67,11 @@ export function PartSize({ stats, unit, building, now, room, line, onChooseJoint
           Made from {meshNames(stats.meshes)}
         </span>
       ) : null}
+      {stats.meshes?.map((file) => typeof file === "string" ? null : (
+        <span key={file.path} className="text-xs leading-4">
+          {stats.meshes!.length > 1 ? `${fileName(file)}: ` : null}{file.mended}
+        </span>
+      ))}
     </div>
   )
 }

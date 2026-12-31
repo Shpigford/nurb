@@ -18,6 +18,11 @@ describe("PartSize", () => {
       <PartSize stats={{ size_mm: [221.7, 124, 128.7], meshes: ["meshes/truck_insert.stl", "meshes/holster.stl"] }} />
     )
     expect(screen.getByTestId("mesh-sources").textContent).toBe("Made from truck_insert.stl and holster.stl")
+    rerender(<PartSize stats={{ size_mm: [50, 50, 50], meshes: [{ path: "meshes/boat.stl", mended: "Two pinholes closed and 14 stray triangles removed." }] }} />)
+    expect(screen.getByTestId("mesh-sources").textContent).toBe("Made from boat.stl")
+    expect(screen.getByText("Two pinholes closed and 14 stray triangles removed.")).toBeTruthy()
+    rerender(<PartSize stats={{ size_mm: [50, 50, 50], meshes: ["meshes/a.stl", { path: "meshes/boat.stl", mended: "One pinhole closed." }] }} />)
+    expect(screen.getByText("boat.stl: One pinhole closed.")).toBeTruthy()
     rerender(<PartSize stats={{ size_mm: [10, 10, 10] }} />)
     expect(screen.queryByTestId("mesh-sources")).toBeNull()
   })
