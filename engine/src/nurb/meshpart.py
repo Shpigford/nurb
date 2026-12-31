@@ -54,6 +54,7 @@ class Mesh:
     def __init__(self, source, sources=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
+        self.fits = ()  # the same for `fit_at`
         # Made from a distance field, or joined with one: a sculpted surface, whose creases
         # are texture, so the viewer draws it smooth and without edge lines.
         self.sculpted = False
@@ -65,7 +66,7 @@ class Mesh:
         # hardware placed in the part's frame follows them. A boolean starts afresh, as a solid's does.
         self.moved = None
         if isinstance(source, Mesh):
-            self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
+            self.trimesh, self.sources, self.pegboards, self.fits = source.trimesh, source.sources, source.pegboards, source.fits
             self.sculpted, self.fielded = source.sculpted, source.fielded
             return
         if isinstance(source, trimesh.Trimesh):
@@ -106,6 +107,7 @@ class Mesh:
             else:
                 out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation, check_volume=False), sources)
         out.pegboards = self.pegboards + other.pegboards
+        out.fits = self.fits + other.fits
         return out
 
     def __add__(self, other):
@@ -132,6 +134,7 @@ class Mesh:
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.fits = tuple({**spec, "at": location * spec["at"]} for spec in self.fits)
         if hasattr(self, "_nurb_print"):
             out._nurb_print = self._nurb_print
         out.moved = location if self.moved is None else location * self.moved

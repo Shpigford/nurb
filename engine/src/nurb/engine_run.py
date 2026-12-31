@@ -31,7 +31,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood, with_engine
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -246,6 +246,7 @@ def _build_in_process(
         from . import pegboards as boards
 
         pegboards = boards.placed(shape)
+        fits = systems.placed(shape)
         from . import channels as cable_channels
 
         channels = cable_channels.rows(shape)
@@ -262,6 +263,8 @@ def _build_in_process(
             shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
         if pegboards:
             shape._nurb_pegboards = [{**spec, "at": shape.location.inverse() * at} for spec, at in pegboards]
+        if fits:
+            shape._nurb_fits = [{**spec, "at": shape.location.inverse() * spec["at"]} if hasattr(shape, "location") else spec for spec in fits]
         glb, triangles = builder.glb_with_mesh(shape, tolerance, up=ctx.up)
         if tolerance != checks.MESH_TOLERANCE:
             triangles = None
@@ -440,6 +443,8 @@ def _build_in_process(
             still = scene.still if scene else getattr(shape, "_nurb_still", None)
             if still:
                 stats["_still"] = still
+            if rows := getattr(shape, "_nurb_fit_rows", None):
+                stats["fits"] = rows
             if joined := wood.for_serve(shape):
                 stats["_joined"] = joined
             del triangles
@@ -1900,7 +1905,7 @@ def _make_room(scratch):
 KEPT_PARTS = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
 
 # What a worker's environment may say. The rest can hold keys that are not a part's to read.
-ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|NURB_SYSTEMS|__CF_USER_TEXT_ENCODING")
 
 # On Linux walls hold no thread that was there before them. numpy starts some as it loads, which is all that a warm worker has.
 ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"} if sys.platform == "linux" else {}
@@ -3441,6 +3446,7 @@ def _engine():
     out = hashlib.blake2b(importlib.metadata.version("build123d").encode(), digest_size=16)
     for file in sorted([*here.glob("*.py"), *here.glob("*.toml")]):
         out.update(file.read_bytes())
+    out.update(b"systems" if systems.OPEN else b"")
     return out.hexdigest()
 
 
