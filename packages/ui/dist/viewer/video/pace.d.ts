@@ -4,7 +4,7 @@ export declare const LONGEST: number, OPENS: number, CLOSES: number;
 /** When all steps together take longer than this by hand, the film saves time on what repeats: `Thing.shorten`. */
 export declare const LONG = 40;
 /** How long each step is on, out of how long it takes by hand and whether it shows nothing new. The length follows from that. Only where it would be longer
- * than somebody watches do all steps go brisker, and only a huge design, for which that isn't enough, goes faster than that. */
+ * than somebody watches do steps go brisker: first those that show nothing new, then all. Only a huge design, for which that isn't enough, goes faster still. */
 export declare function pace(steps: {
     seconds: number;
     again?: boolean;

@@ -100,7 +100,7 @@ export function filmOf(thing: Thing) {
   const natural = () => thing.film.map((step) => thing.timeline(step, true).seconds)
   if (natural().reduce((all, one) => all + one, 0) > LONG) thing.shorten()
   const lines = natural()
-  const lasts = pace(thing.film.map((step, n) => ({ seconds: lines[n], again: thing.short && thing.again(step) })))
+  const lasts = pace(thing.film.map((step, n) => ({ seconds: lines[n], again: thing.again(step) })))
   let at = OPENS
   const marks = lasts.map((seconds) => {
     const from = at

@@ -10,13 +10,16 @@ it("takes as long as the steps need, and hurries what repeats before anything el
   // A step without a hurry, however many there are of them.
   expect(pace(steps(2, 2.3))).toEqual([2, 2])
   expect(pace(steps(20, 4.6))[0]).toBeCloseTo(4)
-  const [first, second] = pace([...steps(1, 4.6), ...steps(1, 4.6, true)])
-  expect(second).toBeLessThan(first)
+  expect(pace(steps(20, 4.6, true))[0]).toBeCloseTo(4)
   // Its name can be read, unless it was that short in a small design already.
-  expect(pace(steps(1, 1.9, true))[0]).toBeCloseTo(1.6)
+  expect(pace([...steps(22, 4.6), ...steps(4, 1.9, true)])[25]).toBeCloseTo(1.6)
   expect(pace(steps(1, 1.15))[0]).toBeCloseTo(1)
-  // Near the longest there may be all go a bit brisker. Only what can't fit goes faster than anybody should have to look.
+  // Where all would be longer than somebody watches, what shows nothing new goes brisker first, and then the rest. Only what can't fit goes faster than anybody should have to look.
   const room = LONGEST - OPENS - CLOSES
+  const mixed = pace([...steps(12, 4.6), ...steps(12, 4.6, true)])
+  expect(sum(mixed)).toBeCloseTo(room)
+  expect(mixed[0]).toBeCloseTo(4)
+  expect(mixed[12]).toBeLessThan(4)
   const many = pace(steps(25, 4.6))
   expect(sum(many)).toBeCloseTo(room)
   expect(4.6 / many[0]).toBeLessThan(1.5)

@@ -3,7 +3,7 @@ import type { Step } from "../steps/thing"
 
 /** The longest a film or a video may be, and how long it shows the whole thing at its start and its end, in seconds. PROTOCOL.md has the first one too. */
 export const [LONGEST, OPENS, CLOSES] = [90, 1.1, 4.2]
-/** Times as fast as by hand. Somebody follows every step at the first. The second is for what they saw before, and the most that any other step is hurried for the sake of the length. */
+/** Times as fast as by hand. Somebody follows every step at the first, and the second is the most that one is hurried for the sake of the length. */
 const [EASY, BRISK] = [1.15, 1.5]
 /** So long somebody needs to see what comes and to read its name, in seconds. */
 const READ = 1.6
@@ -14,13 +14,14 @@ const LETTERS = 28
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
 
 /** How long each step is on, out of how long it takes by hand and whether it shows nothing new. The length follows from that. Only where it would be longer
- * than somebody watches do all steps go brisker, and only a huge design, for which that isn't enough, goes faster than that. */
+ * than somebody watches do steps go brisker: first those that show nothing new, then all. Only a huge design, for which that isn't enough, goes faster still. */
 export function pace(steps: { seconds: number; again?: boolean }[], room = LONGEST - OPENS - CLOSES): number[] {
-  const at = (speed: number) => steps.map(({ seconds, again }) => Math.max(seconds / (again ? BRISK : speed), Math.min(seconds / EASY, READ)))
-  if (sum(at(EASY)) <= room) return at(EASY)
-  const most = at(BRISK)
+  // From 0 to 1 only what repeats goes brisker, and from 1 to 2 the rest.
+  const at = (hurry: number) => steps.map(({ seconds, again }) => Math.max(seconds / (EASY + (BRISK - EASY) * Math.min(Math.max(again ? hurry : hurry - 1, 0), 1)), Math.min(seconds / EASY, READ)))
+  if (sum(at(0)) <= room) return at(0)
+  const most = at(2)
   if (sum(most) > room) return most.map((one) => (one * room) / sum(most))
-  let [low, high] = [EASY, BRISK]
+  let [low, high] = [0, 2]
   for (let i = 0; i < 40; i++) {
     const middle = (low + high) / 2
     if (sum(at(middle)) > room) low = middle
