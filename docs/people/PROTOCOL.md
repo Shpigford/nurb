@@ -46,6 +46,8 @@ A project is one design, a part or an assembly, with everything it needs. It has
 | `pieces` | up to 1,000. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter`, `leather` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
 | `buy` | up to 1,000: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
 | `files` | up to 1,000, and besides those the plan with its pictures and the meshes of a large design, see Files |
+| `for` | what it is a part of, see Systems |
+| `system` | it is a system, see Systems |
 | `app` | the nurb that made it, as three numbers |
 
 A field that may be left out may also be `null`.
@@ -79,7 +81,7 @@ A field that may be left out may also be `null`.
 | `code` | `code/<program>.py` | |
 | `licenses` | `code/LICENSES.txt` | at most one, and only together with `code`. The whole license texts of code somebody else wrote |
 | `plan` | `plan.json` | at most one. How to make it, for the project's page, see The plan |
-| `step` | `steps/<name>.png` | the plan's pictures, up to 500, dark ones too. Only together with a `plan` |
+| `step` | `steps/<name>.png` | the plan's pictures, up to 500, dark ones too. Only together with a `plan`, or in a `system` for what somebody needs first |
 
 `<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
 
@@ -87,7 +89,7 @@ Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: 
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**The way it is used:** from nurb 1.57 on, `view.glb` and `picture.png` show the thing the way it is used, and so does `size_mm`: a wall mount hangs, and the print files still lie. What the design only shows is in `view.glb` as meshes called `context@@<n>`. Each says in its `extras` what it is: `beside` is `thing` or `place`, which is a flat bit of wall or desk with one side, and `look` has its `color`, and with `clear` a `share`, how much of it is seen. One with a color of its own has no `beside` and belongs to the thing. `asset.extras.in_use` says how it is looked at, so the page doesn't work it out again: `from`, the side, `window`, the picture's left, low, right and high edge in mm across and up as seen from there, measured from the origin, and `cut`, those of the four edges, as 0 to 3, at which something is cut off and fades out. The made thing is always whole in it. A scan or a mesh from a file is never drawn in it. Without `in_use` it is a project from before, or one that has nothing beside it, and the page shows it as always.
+**The way it is used:** from nurb 1.57 on, `view.glb` and `picture.png` show the thing the way it is used, and so does `size_mm`: a wall mount hangs, and the print files still lie. What the design only shows is in `view.glb` as meshes called `context@@<n>`. Each says in its `extras` what it is: `beside` is `thing` or `place`, which is a flat bit of wall or desk with one side, and `look` has its `color`, and with `clear` a `share`, how much of it is seen. One with a color of its own has no `beside` and belongs to the thing. `asset.extras.in_use` says how it is looked at, so the page doesn't work it out again: `from`, the side, `window`, the picture's left, low, right and high edge in mm across and up as seen from there, measured from the origin, and `cut`, those of the four edges, as 0 to 3, at which something is cut off and fades out. The made thing is always whole in it. A scan or a mesh from a file is never drawn in it. A thing with nothing beside it has `in_use` too when its usual side would only show its back. Without `in_use` it is a project from before, or one whose usual side is the right one, and the page shows it as always.
 
 **Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 15 MB for each video, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
@@ -251,7 +253,7 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 - **What to buy stands in the list alone,** in `buy`, so it can't say two things. The page puts it into the plan.
 - **A picture's name** is 1 to 60 small letters, digits and `-`, starts with a letter or digit, and doesn't end in `-dark`. Its file is `steps/<name>.png`. With `dark` there is `steps/<name>-dark.png` too, for a dark page, because black wires vanish there. Without it, the one picture is for both. The pictures are clear where nothing is drawn.
 - `size` is in points, 1 to 1,000 a side, for the page to keep the room. The file has three pixels a point, give or take one pixel, and so has the dark one.
-- The files under `steps/` are exactly the ones the plan names.
+- The files under `steps/` are exactly the ones the plan names, and in a system also those that `system.first` names. These need no plan.
 - A `fixed` project has no `wiring` in its plan.
 - **Nobody can hold the words against the design** without building it. So the page never says that they were checked. Only the files say that of themselves.
 
@@ -260,6 +262,50 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 **A hidden picture** is missing in the list the site hands out, and `plan.json` still names it. So the page goes by the list: a step whose picture isn't there is shown with its words.
 
 **More than fits:** the app leaves out what is worth least and says so before the yes. Of the pictures the dark ones go first, then those of the single prints, those of ordered pieces, and those of the steps last. No step ever goes. Of the files the single pieces go first, because the print files have all of them.
+
+## Systems
+
+A system is a set of parts that fit one another, like tiles for a desk and what stands on them. **Everything is an ordinary project.** The system is one, with `system` in its list. Its picture and its 3D view show the whole, and its files are what somebody needs first: the base and the test print. Each part is a project of its own whose list says what it is `for`. So versions, credits, licenses, limits, the look, reports and taking down are the same as everywhere, and a nurb that knows nothing of systems sees projects.
+
+The app offers it only when `GET /hello` has `"systems": true` and its own switch is open.
+
+**`for`, in the list of a part:** `{"system": "k3F9xQ2mPa", "fits": {"foot": 1}, "say": "2 × 2 holes"}`
+
+| Field | Rule |
+| :-- | :-- |
+| `system` | needed: the system's id. The site takes a part whose system isn't there or is gone, and then it is a project like any other |
+| `fits` | which fits it uses, up to 40, each with the version nurb checked it with, a whole number from 1. A name is `foot`, or `cobble.foot` for one of the system that this one stands on: small letters, digits and `_`, a letter first, up to 40 on each side of the dot |
+| `say` | what it takes there, up to 60 characters |
+
+**`system`, in the list of the system:**
+
+| Field | Rule |
+| :-- | :-- |
+| `whole` | needed: `wall`, `drawer`, `desk` or `stack` |
+| `first` | up to 20, in the order somebody needs them: `name` (100 characters, needed), `say` (200), `count`, `file`, `picture`, `link` and `test` |
+| `first[].file` | the path of a `3mf` or an `stl` in this list. Without one it is something to buy |
+| `first[].picture` | `steps/<picture>.png` is in this list. Clear where nothing is drawn, because pages are light and dark |
+| `first[].link` | where to get it: `https`, up to 300 characters, a host with a name, no port and no password |
+| `first[].test` | `true` for the test print, which is no part |
+| `facts` | up to 8 lines about it, `name` (20) and `say` (200) |
+| `fits` | the version of each fit right now, as in `for` |
+
+- **The order:** the system first, because its id goes into every part. Then each part with a `POST /projects` in the order the parts should stand on the page. A part may go up while the system still waits for its look.
+- **The system's `design`** in `POST /projects` is the SHA-256 of `nurb-system-1:` and the project's id in the library, as hex. A system is not one of its parts.
+- **Its design** has the parts that are needed first, and every shared file and measurement that any of its parts uses. Whoever opens all of it gets those from here, and from each part only the part.
+- **A part that is public already** gets `for` with its next version, and keeps its id and its address.
+- **Nobody's own fit goes along.** Every shape and every file is made at the room where `SYSTEM` starts.
+
+| Request | Who | Does |
+| :-- | :-- | :-- |
+| `GET /systems/{id}` | all | `id`, `address`, `title`, `version` and `parts`, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `DELETE /systems/{id}` | owner | takes the system down with every part its owner put on it, also one that waits. Can be asked again |
+
+`DELETE /projects/{id}` takes down only that one. `nurb://open/<system>` opens a system with all its parts, and `nurb://make/<system>` starts a part of one's own for it.
+
+**One yes for many.** The person says yes to the marks of all the lists on their screen. The app keeps those lists and their files until each has been published, so what goes up later is what they said yes to, also after nurb was closed. Each step can be asked again and does nothing twice.
+
+**In a list from the site** a hidden picture is missing in `files`. `first` still names it, and whoever reads it shows that line without one. A `whole` that a nurb doesn't know makes it a project like any other for that nurb.
 
 ## Reasons to refuse
 

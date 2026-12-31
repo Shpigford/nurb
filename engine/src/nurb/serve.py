@@ -7,6 +7,7 @@ Every route rejects non-loopback Host headers so DNS rebinding cannot expose loc
 
 import asyncio
 import base64
+import concurrent.futures
 import hashlib
 import contextlib
 import datetime
@@ -30,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, found, found_photo, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -394,7 +395,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=7"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=8"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -544,6 +545,8 @@ def _message_payload(conn, row, payload):
         # Only the newest change can be taken back, because a later one builds on it.
         now = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (payload["program_id"],)).fetchone()
         return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
+    if payload.get("type") == follow.KIND or payload.get("shared_revisions") and payload.get("checked_parts") and not row["content"]:
+        return follow.told(conn, row, payload)
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -1327,6 +1330,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "created_at": part["created_at"],
@@ -1372,7 +1376,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "build": build,
         **said,
         **_to_make(conn, part, build, shown),
-        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
+        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part) or bool((build or {}).get("stats", {}).get("room_steps")),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
@@ -1394,6 +1398,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
+        # The ways the pieces of a new system could hold each other, until one is picked.
+        **({"joints": ways} if (ways := pick_joint.of(conn, part)) else {}),
         **({} if shown is not None else {"base": base} if (base := around.of(conn, part)) else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
@@ -1443,6 +1449,7 @@ def _card_entry(conn, project_id, part, grouping):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
@@ -1523,6 +1530,8 @@ def _project(conn, project_id, part=None):
             "fit_export_id": fit_tests.export_id(
                 conn, entry, run, measurements, reads[entry["id"]], row["printer_toml"]
             ) if coupon else None,
+            # The same for a whole system: what its test print tries, and what was chosen on this printer.
+            **({"which_fits": asked} if (asked := fit_rooms.question(conn, entry, (part_data["build"] or {}).get("stats"))) else {}),
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
             "views": db.views_of(conn, entry["id"]),
@@ -1546,6 +1555,7 @@ def _project(conn, project_id, part=None):
         "id": row["id"],
         "name": row["name"],
         "folder": bool(row["folder"]),
+        **({"systems": True} if systems.OPEN else {}),
         "created_at": row["created_at"],
         # What everything about this project reads in, by the person's own words. Nothing means mm.
         **({"unit": unit} if (unit := units.project(conn, project_id)) else {}),
@@ -1560,6 +1570,9 @@ def _project(conn, project_id, part=None):
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
+        # Only while there are systems: the first parts of a new one, and a test print that nurb just asked about.
+        **({"first_set": begun} if (begun := first_set.of(conn, project_id, row["folder"])) else {}),
+        **({"asks_fit": asked} if (asked := system_start.asks(conn, project_id)) else {}),
         "measurements": [
             {
                 "name": m["name"],
@@ -2662,6 +2675,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def test_print(request):
+        """The test print of a system from above, its numbers to read."""
+        params = request.path_params
+        glb = await query(lambda conn: _run_glb(conn, params["project_id"], params["part"], request.query_params.get("run", "")))
+        if glb is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(await anyio.to_thread.run_sync(lambda: fit_rooms.numbered(glb)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def fit_room(request):
+        """Which place of a system's test print is right, or that none is. Every part of the system follows."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = db.latest_ok_run(conn, part["id"])
+            try:
+                if undo := word(sent, "undo", "undo is the answer to take back"):
+                    return fit_rooms.undo(conn, undo)
+                said = fit_rooms.answer(conn, part, json.loads(run["stats"]) if run else {}, word(sent, "fit", "fit is which of them") or None, sent.get("said"), word(sent, "export_id", "export_id is the file that was printed") or None)
+                db.add_message(conn, part["project_id"], "event", said["event"], {"scoped": True})  # of the whole system, so in its own chat
+                return said
+            except fit_rooms.Refused as why:
+                raise _Refused(409, str(why)) from None
+
+        return await acted(work)
+
     async def part_label(request):
         """Name a spot the person clicked, or move the label of that name there."""
         sent = await body_of(request)
@@ -3294,10 +3333,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
             finer = plate.finer_of(conn, part["project_id"])
-            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)])
+            # The steps of a design with wires put on nothing at the end, and with made() what is only shown is on no list anyway.
+            stats = json.loads(run["stats"] or "{}")
+            drawn = None if stats.get("_circuit") or stats.get("making") else (run["glb"], _run_source(conn, part["project_id"], part["name"], run["id"]))
+            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)]), drawn
 
         try:
-            identity, now, finer, key = await query(prepare)
+            identity, now, finer, key, drawn = await query(prepare)
             # Asked twice at once, for the plates and for their price, it is still one layout.
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
@@ -3305,7 +3347,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     def work():
                         made = saved_beds.find(key)
                         if made is None:
-                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                            from . import instructions
+
+                            # The order of assembly takes a big one many seconds, so it is worked out from the build on the page while the worker lays the plates.
+                            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                                last = drawn and pool.submit(instructions.goes_on_last, *drawn)
+                                made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                                made["beside"] = engine_run.without_last(made["beside"], made.pop("shown"), last.result() if last else [])
                             saved_beds.keep(key, made)
                         return made
 
@@ -3326,7 +3374,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
             offered = bool(bed.made.get("finer")) and plate.offers_finer(conn, project_id)
-            return offered, {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
+            return offered, {row["name"]: (row["id"], part_names.called(row)) for row in db.parts_of(conn, project_id)}
 
         offered, named = await query(ids)
         # Called what the assembly steps call it.
@@ -3696,6 +3744,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 )
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
+            await query(lambda conn: fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id]))
             # Gaps between pieces laid out on a bed are not part dimensions.
             if record is not None and count == 1 and len(body) <= MESH_KEEP_LIMIT:
                 await query(lambda conn: print_compare.remember(conn, part_id, record, body))
@@ -4780,7 +4829,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = db.latest_ok_run(conn, part["id"])
             if not run or run["revision_id"] != part["current_revision_id"]:
                 raise _Refused(409, "Build this version before sharing it.")
-            return reviewed_bundle(conn, part, _values(conn, part, sent.get("values")), run, sent.get("digest"),
+            values = _values(conn, part, sent.get("values"))
+            return reviewed_bundle(conn, part, values, fit_rooms.run_for_others(conn, part, values, run), sent.get("digest"),
                                    offer_fixed=sent.get("offer_fixed") is True and "preview" not in sent)
 
         bundle, review = await query(inspect)
@@ -4813,17 +4863,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # the link's files have to come from one source.
             if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"] or before != requirements.input_digest(conn, part):
                 raise _Refused(409, f"{part['name']} changed while it built. Share it again.")
+            shown, run = run["id"], fit_rooms.run_for_others(conn, part, values, run)
+            if run["glb"] is None:
+                raise _Refused(409, failures.said(run["error"]))
             shared, review = reviewed_bundle(conn, part, values, run, sent.get("digest"))
             try:
                 identity = engine_run.part_identity(conn, part["id"])
-                materialize.materialize(conn, part["project_id"], into=snapshot.name)
+                fit_rooms.as_designed(materialize.materialize)(conn, part["project_id"], into=snapshot.name)
             except (ValueError, edit.EditError) as exc:
                 raise _Refused(409, str(exc)) from None
             existing = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part["id"],)).fetchone()
-            return part, run, shared, identity, values or None, existing, "fixed" in review
+            return part, run, shown, shared, identity, values or None, existing, "fixed" in review
 
         try:
-            part, run, shared, identity, overrides, existing, fixed = await query(prepare)
+            part, run, shown, shared, identity, overrides, existing, fixed = await query(prepare)
         except BaseException:
             snapshot.cleanup()
             raise
@@ -4862,7 +4915,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         part["id"],
                         answer["id"],
                         answer.get("token") or existing["token"],
-                        run["id"],
+                        shown,
                         db.now(),
                         json.dumps({
                             "fixed": fixed,
@@ -4873,6 +4926,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         }),
                     ),
                 )
+            fit_versions.handed_out(conn, part["project_id"], [part["id"]])
             db.changed("part", part["id"], part["project_id"])
             return {"share": _share_of(conn, part["id"], db.latest_run(conn, part["id"]))}
 
@@ -5481,6 +5535,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 reset_fit = db.set_printer(conn, pid, mcp_server._rewrite(text, expired) if expired else text)
                 if different or reset_fit:
                     mcp_server.rebuild_print_checks(conn, pid)
+                fit_rooms.refresh(conn, pid)
             db.changed("workshop", "workshop", None)
             return {**_workshop(), **(extra or {})}
 
@@ -5868,6 +5923,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             )
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
+        await query(lambda conn: fit_versions.handed_out(conn, project_id, [row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"]))
         return body, filename, note
 
     async def part_source(request):
@@ -6047,6 +6103,38 @@ def _routes(conn, lock, server, token, pid, lent=None):
         one, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def first_set_picture(request):
+        """The first parts of a new system, together."""
+        only = request.query_params.get("part") or None
+        found = await query(lambda conn: first_set.shot(conn, request.path_params["project_id"], only))
+        if found is None:
+            raise _Refused(404, "that picture is gone")
+        mark, dark = request.query_params.get("mark", ""), request.query_params.get("theme") == "dark"
+        return Response(await anyio.to_thread.run_sync(lambda: first_set.picture(found, mark, dark, bool(only))), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def joint_picture(request):
+        """One of the ways the pieces of a new system could hold each other."""
+        params, dark = request.path_params, request.query_params.get("theme") == "dark"
+        png = await query(lambda conn: pick_joint.shown(conn, params["message_id"], params["n"], dark))
+        if png is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def joint_pick(request):
+        """Somebody pressed "Use this one"."""
+        name = word(await body_of(request), "name", "name is which one", 24)
+
+        def work(conn):
+            project_id = request.path_params["project_id"]
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            try:
+                return {"picked": system_start.pick(conn, project_id, name, "")["name"]}
+            except (pick_joint.Refused, mcp_server.Refused) as why:
+                raise _Refused(409, str(why)) from None
+
+        return await acted(work)
+
     async def base_picture(request):
         """The thing a system is built around, as its sizes are now."""
         drawn, dark = await query(lambda conn: around.picture(conn, request.path_params["project_id"])), request.query_params.get("theme") == "dark"
@@ -6055,7 +6143,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(await anyio.to_thread.run_sync(lambda: around._png(*drawn, dark)), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     async def projects(request):
-        return JSONResponse({"projects": await query(_projects)})
+        return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
@@ -6272,6 +6360,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await query(work))
 
+    async def project_follow_undo(request):
+        """Take back a changed measurement or shared file, for all parts that followed it."""
+
+        def work(conn):
+            try:
+                follow.undo(conn, request.path_params["project_id"], request.path_params["message_id"])
+            except LookupError as exc:
+                raise _Refused(404, str(exc)) from None
+            except (ValueError, trials.Refused) as exc:
+                raise _Refused(409, str(exc)) from None
+            return {"ok": True}
+
+        return await acted(work)
+
     async def project_board_test(request):
         sent = await body_of(request)
         wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
@@ -6355,6 +6457,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
         Route("/api/projects/{project_id}/base.png", endpoint=answering(base_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
+        Route("/api/first-set/{project_id}.png", endpoint=answering(first_set_picture)),
+        Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
+        Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
@@ -6403,6 +6508,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/followed/{message_id}/undo", endpoint=answering(project_follow_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
         Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),
@@ -6502,6 +6608,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
+        Route("/api/test-print/{project_id}/{part}.png", endpoint=answering(test_print)),
+        Route("/api/parts/{part_id}/fit-room", endpoint=answering(fit_room), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),
         Route("/api/parts/{part_id}/hand", endpoint=answering(part_hand), methods=["POST"]),
@@ -6743,6 +6851,7 @@ def run(port=None):
     conn = db.connect(check_same_thread=False)
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
+    fit_rooms.refresh_all(conn)
     engine_run.rebuild_refused(conn)
     engine_run.rebuild_still(conn)
     try:

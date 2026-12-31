@@ -1372,7 +1372,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if use is not None and use.patch is not None:  # the design says itself what it is on, so a large thing in it is no wall
         for block in blocks.values():
             block["said"] = True
-    eyes = _eyes(glb_bytes)
+    eyes = _eyes(glb_bytes, use)
     if wired:
         wired.corners = eyes
         blocks = _on_the_table(blocks, wired.boards)
@@ -1383,8 +1383,11 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     into = [item for item in items if item["kind"] == "wall_screw" and item["seat"] == "countersink"]
     wall = _place(blocks, [*(item for item in bought.values() if item["fastens"]), *into])
     onto = {i: blocks[i] for i in wall}
+    if in_use.said(source):  # what stands beside such a design is what it's for. Without a name it is no step above, and goes on at the end too
+        rests += [{**thing, "rests": True} for thing in things if thing["name"] in ("", "an obstacle")]
     if mixed:
         # What somebody has to get for it went through made(), so the rest is only there to look at.
+        rests += [{"name": b["label"], "meshes": b["meshes"]} for i, b in blocks.items() if b["thing"] and i not in wall and in_use.said(source)]
         blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
     cut = any("cell" in leaf for leaf in leaves.values())
     if len(leaves) < 2 and not items and not bought:
@@ -1995,7 +1998,8 @@ def _goes_on(rests, standing, behind, use, eyes, leaves, puts):
     apart = _apart({"ids": [1], "ways": {1: way}, "near": 0.12 * _size(standing)}, {1: meshes}, standing, _size(standing))
     shot = lambda some: raster.Shot(standing + behind + some, in_use.around(use, standing, behind + some, eye))  # noqa: E731
     one = len(rests) == 1
-    page = (None, f"Put {_listed(names) if names else 'what it holds'} in {'its' if one else 'their'} place{'' if one else 's'}.", [(shot(apart), tuple(eye), "")], (), ())
+    where = "its place" if not names or one and not re.search(r"[^s]s$", names[0]) else "their place" if one else "their places"
+    page = (None, f"Put {_listed(names) if names else 'what it holds'} in {where}.", [(shot(apart), tuple(eye), "")], (), ())
     puts.append((page[2][0][0], step_moves.Puts([m for m in standing + behind if m not in _table(behind)], {"rests": meshes}, {"rests": way}, hold={place: leaf["meshes"] for place, leaf in leaves.items()})))  # without a name: a video only has those of pieces
     done = shot(meshes)
     done.used["clear"] = bool(use and use.clear)
@@ -2057,8 +2061,10 @@ def _readied(leaves, inside, puts):
     return plan
 
 
-def _eyes(glb_bytes):
+def _eyes(glb_bytes, use=None):
     """The corners, first the one that the page and the pictures of the whole design are seen from (`facing`)."""
+    if use is not None and use.back is not None:
+        return sorted(CORNERS, key=lambda c: not np.allclose(c, use.eye))
     view, _ = once("facing", lambda: facing.of(glb_bytes, CORNERS[0]), (hashlib.sha256(glb_bytes).hexdigest(), kept_answers.code()))
     return sorted(CORNERS, key=lambda c: not np.allclose(c, view)) if not np.allclose(view, CORNERS[0]) else CORNERS
 

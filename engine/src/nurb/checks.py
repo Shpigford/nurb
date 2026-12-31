@@ -748,15 +748,15 @@ def _with_fits(shape, found, only):
     """And whether it goes on where it says, for a part of a system."""
     from . import systems
 
-    records = systems.OPEN and systems.placed(shape)
-    if not records or any(f.rule in ("solids", "mesh") and f.severity == FAIL for f in found):
+    records, test = systems.OPEN and systems.placed(shape), (getattr(shape, "_nurb_rooms", None) or ({}, ()))[1]
+    if not systems.OPEN or not (records or test) or any(f.rule in ("solids", "mesh") and f.severity == FAIL for f in found):
         return found
-    from . import goes_on
+    from . import fit_rooms, goes_on
 
     if only and not set(only) & set(goes_on.RULES):
         return found
     try:
-        more, shape._nurb_fit_rows = goes_on.check(shape, records)
+        more, shape._nurb_fit_rows = (fit_rooms.check if test else goes_on.check)(shape, records)
     except systems.Unreadable as exc:
         more = [Finding("fit_unclear", FAIL, str(exc), plain="nurb can't tell yet whether this goes on.")]
     except Exception as exc:  # never keeps anybody from the rest, and never says it fits
@@ -926,7 +926,8 @@ def solids(shape, ctx):
             "solids",
             FAIL,
             f"{len(bodies)} separate pieces, not one part: {main.volume:.0f}mm3 "
-            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3",
+            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3. Join them, or when they are meant to be loose, "
+            "like a test print and the piece to try in it, return print_in_place(one, other)",
             plain=f"this came out as {len(bodies)} separate pieces instead of one. "
             "Whatever should join them is touching at a point, or missing",
             value=len(bodies),

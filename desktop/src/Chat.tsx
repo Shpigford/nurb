@@ -53,12 +53,14 @@ import {
   settledDesigns,
   inches,
   useUnit,
+  partWords,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import CodeChange from "@nurb/workbench/CodeChange";
+import Followed from "@nurb/workbench/Followed";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
 import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
 import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
@@ -80,7 +82,6 @@ import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type Tur
 import { about as aboutOnHand, Offer } from "@nurb/workbench/onHand";
 import { connect as connectOnHand } from "./onHand";
 import { SPEAKER, entryOf, isListed, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
-import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
 import { useDictation } from "./dictation";
@@ -452,7 +453,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
@@ -477,6 +478,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       {payload?.type === "spec" && (
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
+      {payload?.type === "followed" && <Followed message={message} />}
       {payload?.type === "code_change" && <CodeChange message={message} />}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
@@ -526,6 +528,7 @@ function Chat({
   onFiles,
   onStart,
   fromLibrary = false,
+  choosing = false,
   onClose,
 }: {
   projectId: string;
@@ -588,6 +591,8 @@ function Chat({
   onStart?: (message: TurnMessage) => Promise<void>;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
+  /** There is something to pick on the stage, and saying something else is fine too. */
+  choosing?: boolean;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
@@ -1478,7 +1483,7 @@ function Chat({
       return (
         <PartLink
           key={`part-${name}`}
-          name={shown?.title ?? titleCase(name)}
+          name={shown?.title ?? partWords(name)}
           thumbnail={shown?.thumbnail ?? null}
           onOpen={() => onOpenPart?.(name)}
         />
@@ -1705,10 +1710,12 @@ function Chat({
                   ? ""
                   : busy
                     ? `${SPEAKER} is working. Anything you send now goes next.`
+                    : choosing
+                      ? "Or say what you have in mind"
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
-                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}…`
+                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}…`
                         : wholeProject
                           ? "Ask about a decision or change the project…"
                           : `Describe or change ${subject}…`
@@ -1776,9 +1783,9 @@ function Chat({
             {newPart
               ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
-              ? `This chat covers ${assembly.title ?? titleCase(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
+              ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
-              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
+              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
               : wholeProject
               ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
               : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}

@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, found, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, systems, trials, typed, units, variants, weeks, workshop
+from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -101,8 +101,8 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    tools = [*tools, around.TOOL] if systems.OPEN else tools
-    return [*tools, on_hand.TOOL] if on_hand.connected() else tools
+    more = [*([system_tools.TOOL, around.TOOL, *system_start.TOOLS] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    return [*tools, *more] if more else tools
 
 
 
@@ -142,7 +142,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
     The text gives way first, then the links, and the picture last, because a picture
     the model cannot get back any other way is worth more than the words about it.
     """
-    text_cap = min(text_cap, MCP_MAX_CHARS)
+    whole = text_cap = min(text_cap, MCP_MAX_CHARS)
     while True:
         bounded = (
             _bounded_json(payload, recovery, text_cap)
@@ -162,6 +162,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
                 links = ()
             elif image is not None:
                 image = None
+                text_cap = whole  # the picture alone was too much, so the words have their room back
 
 
 def _ok(payload, links=(), recovery=None, cap=None, image=None):
@@ -1443,6 +1444,7 @@ def choose_printer(conn, project_id, changes):
     reset_fit = db.set_printer(conn, project_id, printer_toml)
     if reset_fit or machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
         rebuild_print_checks(conn, project_id)
+    fit_rooms.refresh(conn, project_id)
     return printer_toml
 
 
@@ -2068,6 +2070,8 @@ def get_project(conn, args, base_url):
         **_reads(conn, project["id"]),
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
+        **system_start.told(conn, project),
+        **({"fits": told} if (told := system_tools.fits(conn, project["id"])) else {}),
         "printer": _printer_summary(project["printer_toml"]),
         # Kept for the whole computer, not this project: what fasten() and the lists use.
         **_hardware(conn),
@@ -2543,6 +2547,7 @@ def record_measurement(conn, args, base_url):
         if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
             raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
     pid = project["id"]
+    before = follow.row_of(conn, pid, name)
     with db.transaction(conn):
         offer = args.get("printed_before")
         if offer is not None:
@@ -2583,9 +2588,11 @@ def record_measurement(conn, args, base_url):
         {
             "measurement": name,
             "previous_value_mm": payload.get("previous_value_mm"),
-            "stale_parts": payload["stale_parts"],
         },
     )
+    if payload["stale_parts"]:
+        follow.changed(conn, pid, name, before)
+        payload["note"] = "nurb rebuilds and checks stale_parts by itself now, and the chat says so. Build one only to see it."
     return _ok(payload)
 
 
@@ -3071,8 +3078,8 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
         if ask.get("label") and ask.get("section"):
             label = f'{ask["label"]} at {ask["section"]["at_mm"]:g} mm'
         label = label[:1].upper() + label[1:]
-        line = None
-        stale = []
+        line, kept_as = None, {}
+        card = conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone()
         if skip:
             value, state = None, "dropped"
         elif size is None and (value := _on_file(conn, project_id, ask["name"])) is not None:
@@ -3081,7 +3088,7 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             value, state = ask["guess_mm"], "guessed"
             kept = ask.get("found") or "a guess, nobody has measured it"
             line = f"{label}: I don't know. Use {value:g} mm {'for now' if ask.get('found') else 'as a guess'}."
-            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, True)["stale_parts"]
+            kept_as = _keep_answer(conn, project_id, card, ask["name"], value, kept, True)
         else:
             typed, unit, value = _size_typed(size, unit)
             state = "measured"
@@ -3091,13 +3098,13 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             if ask.get("diagram") or ask.get("pocket"):
                 kept += ". " + ask["measure"]
             line = f"{label}: {shown}, {said}."
-            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
-        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id, stale=stale)
+            kept_as = _keep_answer(conn, project_id, card, ask["name"], value, kept, how == "camera")
+        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id, **kept_as)
         # A standalone part has one conversation. Generated cards name the
         # part, while questions from the agent can have no part on the row.
         part = ALL_CHATS
         if db.get_project(conn, project_id)["folder"]:
-            part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
+            part = _question_owner(card)
         asks = _asks(conn, project_id, part)
         if any(other["state"] == "open" for _, other, _ in asks) or found.waiting(conn, project_id, part):
             return {"say": None}
@@ -3110,15 +3117,25 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
     return {"say": say}
 
 
+def _keep_answer(conn, project_id, card, name, value, how, provisional):
+    """Write down the size that somebody gave on this card, and keep what `_rebuild_answers` needs once the batch ends."""
+    before = follow.row_of(conn, project_id, name)
+    stale = _keep_measurement(conn, project_id, name, value, how, provisional)["stale_parts"]
+    chat = {"part": card["part"]} if _question_owner(card) != EARLIER_CHAT else None
+    return {"name": name, "stale": stale, "was": dict(before) if before and stale else None, "chat": chat}
+
+
 def _rebuild_answers(conn, project_id, answers):
     """Save answers immediately, but rebuild once when the batch ends."""
+    for ask in answers:
+        if ask.get("stale"):
+            follow.changed(conn, project_id, ask["name"], ask.get("was"), ask.get("chat"))
     # A pocket may need checking before the source reads its new measurement.
-    affected = {name for ask in answers for name in ask.get("stale", [])}
     pockets = {ask["pocket"] for ask in answers if ask.get("pocket") and ask["state"] == "measured"}
-    if affected or pockets:
+    if pockets:
         engine_run.want_rebuild([
             row["id"] for row in db.parts_of(conn, project_id)
-            if row["kind"] == "part" and not row["archived"] and (row["name"] in affected or row["id"] in pockets)
+            if row["kind"] == "part" and not row["archived"] and row["id"] in pockets
         ], project_id)
 
 
@@ -3425,16 +3442,21 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"{name} is a part in this project; pick another name for the shared file")
     if row and row["source"] == source:
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
+    try:
+        told = system_tools.before_saving(conn, project["id"], name, row["source"] if row else None, source)
+    except systems.Unreadable as exc:
+        raise Refused(f"Not saved. {exc}.") from None
     if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
         raise Refused(said)
     using = family.save(conn, project["id"], {name: source}, note, deadline)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
-        return _ok({"changed": True, "importers": [], "note": f"no part imports {name} yet; import it from a part, then build that part"})
+        return _ok({"changed": True, "importers": [], **told, "note": f"no part imports {name} yet; import it from a part, then build that part"})
     extra = {
         "changed": True,
         "importers": [other["name"] for other in using],
         "note": "All dependent parts and saved variants checked. Showing the first part.",
+        **told,
     }
     late = [other for other in using if trials.owes(conn, other["id"])]
     if late:
@@ -3455,6 +3477,10 @@ def apply_shared_settings(conn, args, base_url, deadline=None):
         raise Refused(str(exc)) from None
     return _ok(dict(importers=[r["name"] for r in using], version=family.version(conn, project),
                     undo=family.last_change(conn, project)))
+
+
+def check_fit(conn, args, base_url):
+    return _ok(system_tools.check(conn, _project(conn, args["project_id"])["id"]))
 
 
 def write_shared_source(conn, args, base_url, deadline=None):
@@ -4285,6 +4311,7 @@ HANDLERS = {
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
+    "check_fit": check_fit,
     "edit_shared_source": edit_shared_source,
     "apply_shared_settings": apply_shared_settings,
     "save_code": save_code,
@@ -4331,6 +4358,7 @@ HANDLERS = {
     **around.HANDLERS,
     "ask_tools": ask_tools,
     "save_tools": save_tools,
+    **system_start.HANDLERS,
 }
 
 
@@ -4546,7 +4574,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}",
+        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}{system_start.FIRST if systems.OPEN else ''}",
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

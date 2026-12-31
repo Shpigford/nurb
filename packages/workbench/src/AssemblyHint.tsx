@@ -1,4 +1,4 @@
-import { Button, words } from "@nurb/ui"
+import { Button, partInside } from "@nurb/ui"
 import type { Finding } from "@nurb/ui"
 import type { Part } from "./api"
 import { Card } from "./FitTest"
@@ -24,7 +24,7 @@ const list = (names: string[]) =>
 
 export default function AssemblyHint({ siblings, onAsk }: { siblings: string[]; onAsk?: (text: string) => void }) {
   if (siblings.length === 0) return null
-  const named = list(siblings.map((name) => words(name).toLowerCase()))
+  const named = list(siblings.map((name) => partInside(name)))
   return (
     <Card icon="box" heading="Make it an assembly?">
       <p className="text-xs leading-4 text-muted">

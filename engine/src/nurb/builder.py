@@ -61,6 +61,13 @@ def of_a_project(module):
     return bool(file) and not _roots.isdisjoint(_parents(file))
 
 
+def forget():
+    """Forget every project's own modules, so that a changed shared file, or one that it imports, is read again."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
+            del sys.modules[name]
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
@@ -70,9 +77,7 @@ def load(path):
     # rebuild, and one a part imported while its function ran, after the last load,
     # cannot answer another project's `from system import`. Never nurb itself, and
     # never a part module still loading (an assembly placing a sibling pops its own).
-    for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
-            del sys.modules[name]
+    forget()
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
@@ -179,6 +184,7 @@ def recording(path):
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
     from .systems import FITS
+    from . import fit_rooms
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -209,7 +215,8 @@ def recording(path):
     built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
-        yield
+        with fit_rooms.recording(path):
+            yield
     finally:
         SNAPS.reset(snaps)
         HOOKS.reset(hooks)
@@ -250,6 +257,7 @@ def build(path, overrides=None, draft=False):
     from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from . import fit_rooms
     from .systems import FITS, settled
     from .polish import LOG
     from .printsettings import PRINT
@@ -288,6 +296,7 @@ def build(path, overrides=None, draft=False):
             shape._nurb_pegboards = list(PEGBOARDS.get())
         if FITS.get() and shape is not None:
             shape._nurb_fits = settled(shape, FITS.get())
+        fit_rooms.keep(shape)
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         if BUILT.get() and shape is not None:
@@ -511,7 +520,7 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
-    from . import reading, sdf
+    from . import fit_rooms, reading, sdf
 
     writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
@@ -522,6 +531,7 @@ def _build(path, overrides, draft):
             shape = shape.mesh()
         making.settled(shape)
         follow(shape)
+        shape = fit_rooms.loose(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):

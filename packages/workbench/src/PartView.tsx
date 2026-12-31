@@ -48,6 +48,7 @@ import {
   inches,
   UnitContext,
   sizeIn,
+  partInside,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
@@ -63,6 +64,9 @@ import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import HoldsWhere, { type AnswerSize } from "./HoldsWhere"
 import LookedUp from "./LookedUp"
+import PickJoint from "./PickJoint"
+import FirstSet from "./FirstSet"
+import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -143,6 +147,7 @@ import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
+import FitsRow, { fitsRow } from "./FitsRow"
 import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -640,6 +645,20 @@ export default function PartView({
     if (part) onSelectPart?.(part.name)
     setOpen("print")
   }
+  // nurb asked which one fits, so its test print comes up, once.
+  const askedFit = useRef(project?.asks_fit?.id)
+  const askedIn = useRef(projectId)
+  const [fitClosed, setFitClosed] = useState<string | null>(null)
+  useEffect(() => {
+    const asks = project?.asks_fit
+    const news = askedIn.current === projectId && asks && asks.id !== askedFit.current
+    askedIn.current = projectId
+    askedFit.current = asks?.id
+    if (!news) return
+    setFitClosed(null)
+    setOpen("design")
+    onSelectPart?.(asks.part)
+  }, [projectId, project?.asks_fit?.id])
   const openAssemble = () => {
     stopShowing.current()
     setFault(null)
@@ -712,6 +731,11 @@ export default function PartView({
   const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
   const needed = bare ? part?.needed : undefined
   const lookedUp = bare ? part?.looked_up : undefined
+  // A test print somebody saved a file of. A new test is another question.
+  const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
+  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
+  // Only what is drawn, once nobody works on it any more.
+  const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
   const base = bare ? part?.base : undefined
   const doing = glbUrl
     ? undefined
@@ -785,6 +809,12 @@ export default function PartView({
     setBuilding(false)
     setValues(part?.overrides ?? {})
   }, [part?.revision_id])
+
+  // A measurement or shared file changed: of all the parts that follow, the engine builds the one on the stage first.
+  const outdated = part?.build?.stale ? part.id : null
+  useEffect(() => {
+    if (outdated) void openPart(outdated).catch(() => {})
+  }, [outdated])
 
   useEffect(() => {
     if (!part) return
@@ -1813,7 +1843,7 @@ export default function PartView({
                 ? () => {
                     setChosen(null)
                     pickFeature(chosenAt.current)
-                    ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
+                    ask(`Change the ${partInside(clicked.part)}: `)
                   }
                 : undefined
             }
@@ -2170,6 +2200,12 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
+            {project.first_set ? (
+              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
+                openPrint()
+                onSelectPart?.(test.name)
+              }} />
+            ) : (
             <FolderOverview
               key={project.id}
               folder={project.name}
@@ -2207,6 +2243,7 @@ export default function PartView({
               plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
               onSettings={onOpenProject}
             />
+            )}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2323,7 +2360,12 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{part.which_fits?.fits.some((one) => one.export_id && !one.chosen) ? (
+                // The file is theirs now, and the answer is what it was printed for.
+                <StageNotice plain>
+                  Printed it? <button type="button" className="text-accent-ink underline underline-offset-2" onClick={() => { setFitClosed(null); setOpen("design") }}>Say which one fits</button>
+                </StageNotice>
+              ) : null}{looseAway}
             </>
           }
           save={async (filename, blob) => {
@@ -2353,7 +2395,11 @@ export default function PartView({
           style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {needed ? (
+        {askFit ? (
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+        ) : joints ? (
+          <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
+        ) : needed ? (
           <ThingsNeeded needed={needed} />
         ) : base ? (
           <HoldsWhere thing={base} onAnswer={onAnswerSize} wait={!!designer} />
@@ -2524,7 +2570,7 @@ export default function PartView({
             ) : null}
           </div>
         )}
-        {glbUrl ? (
+        {glbUrl && !askFit ? (
           <StageTools
             ref={tools}
             viewItems={[
@@ -2643,7 +2689,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp ? (
+        {drawing && !needed && !lookedUp && !joints ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."
@@ -2663,7 +2709,7 @@ export default function PartView({
           setFault(wires)
           setOpen("assemble")
         }} onLook={showCode} onAsk={ask} />
-      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      ) : part && !askFit && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}
@@ -2703,6 +2749,7 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
@@ -2879,7 +2926,7 @@ const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys
 /** What is not on the stage, for the line that brings it back. */
 function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
-  if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
+  if (left.length === 1 && hidden.length > 1) return `Showing only ${partInside(left[0].part)}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 

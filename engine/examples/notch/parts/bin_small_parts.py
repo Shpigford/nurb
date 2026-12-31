@@ -14,6 +14,8 @@ from system import (
     span,
 )
 
+TITLE = "Small parts bin"
+
 
 @part
 def bin_small_parts(

@@ -945,9 +945,11 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         conn.execute("DROP TABLE own_boards")
         conn.execute("DROP TABLE places")
         conn.execute("DROP TABLE on_hand")
+        conn.execute("DROP TABLE fit_versions")
         conn.execute("DROP TABLE found")
-        # Nine migrations that add tables and one that only changes data came since, so roll back past all ten.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 10}")
+        conn.execute("DROP TABLE rooms")
+        # Eleven migrations that add tables and one that only changes data came since, so roll back past all twelve.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 12}")
         conn.commit()
     finally:
         conn.close()

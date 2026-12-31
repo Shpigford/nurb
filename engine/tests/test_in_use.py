@@ -9,7 +9,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from nurb import db, engine_run, in_use, raster, share
+from nurb import db, engine_run, in_use, project_files, raster, share
 
 WALL = 'IN_USE = {"up": "+Y", "on": "wall"}\n'
 HOOK = """from nurb import *
@@ -51,6 +51,7 @@ def test_the_line_says_what_it_can_and_nothing_else():
         with pytest.raises(ValueError, match="plain line"):
             in_use.said(wrong, strict=True)
         assert in_use.said(wrong) is None
+    assert in_use.said('IN_USE = {"on": "wall", "back": "+X"}')["back"] == "+X" and in_use.said('IN_USE = {"up": "+X", "back": "-X"}') is None
     for up in in_use.WAYS:  # a rotation, never a mirror, with that side up
         assert np.linalg.det(in_use.turn(up)) == pytest.approx(1) and np.allclose(in_use.turn(up) @ in_use.WAYS[up], (0, 0, 1))
     assert in_use.size([60, 80, 45], WALL) == [60, 45, 80] and in_use.size([60, 80, 45], "") == [60, 80, 45]
@@ -102,6 +103,42 @@ def test_a_design_that_says_nothing_stays_as_it_is(conn):
     assert in_use.scene(glb, source) is glb and in_use.for_app(glb, source) is glb
 
 
+def solids(*boxes):
+    """Triangles of boxes, each as (from, to)."""
+    return np.concatenate([trimesh.creation.box(bounds=ends).triangles for ends in boxes])
+
+
+# A plate on a rail behind it, x to the wall: its slot is wider inside than at its mouth. And the hook in front of it.
+SLOTTED = [((-10, 0, 0), (-4, 40, 50)), ((-4, 0, 0), (0, 8, 50)), ((-4, 32, 0), (0, 40, 50)), ((-2, 8, 0), (0, 12, 50)), ((-2, 28, 0), (0, 32, 50))]
+HOOK_OUT = ((-40, 15, 0), (-10, 25, 10))
+
+
+def test_the_shape_says_which_side_is_against_the_wall():
+    assert in_use.back_of(solids(*SLOTTED, HOOK_OUT)) == (0, 1)
+    turned = solids(*SLOTTED, HOOK_OUT) @ np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])
+    assert in_use.back_of(turned) == (1, 1)
+    plate = ((-6, 0, 0), (0, 40, 50))
+    assert in_use.back_of(solids(plate, HOOK_OUT)) == (0, 1)
+    assert in_use.back_of(solids(plate), [np.array((-1, 0, 0))]) == (0, -1), "screws say it best"
+    shell = [plate, ((-40, 0, 0), (-6, 2, 50)), ((-40, 38, 0), (-6, 40, 50))]
+    for unsure in ([((0, 0, 0), (60, 40, 20))], [plate], shell):
+        assert in_use.back_of(solids(*unsure)) is None
+
+
+def test_a_holder_is_seen_from_the_front(conn):
+    source = "from nurb import *\n{}@part\ndef holder():\n    return Pos(-3, 0, 0) * Box(6, 40, 50) + Pos(-20, 0, 0) * Box(30, 10, 10)\n"
+    project = db.create_project(conn, "Holder")
+    run, _ = engine_run.run_build(conn, db.create_part(conn, project, "holder", source.format("")))
+    glb = conn.execute("SELECT glb FROM build_runs WHERE id = ?", (run,)).fetchone()["glb"]
+    shown = in_use.scene(glb, source.format(""))
+    assert in_use.told(shown)["from"] == [-0.7, -0.75, 0.6] and [m.bounds.tolist() for m in meshes(shown).values()] == [m.bounds.tolist() for m in meshes(glb).values()]
+    picture = np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))
+    assert not np.array_equal(picture, np.asarray(Image.open(io.BytesIO(raster.render(glb, 320, 240, "iso")))))
+    # On a wall its bit of wall is behind it, and the design can say another side.
+    wall = lambda line: meshes(in_use.scene(glb, source.format(line)))["context@@999"].bounds[:, 0]  # noqa: E731
+    assert wall('IN_USE = {"on": "wall"}\n') == pytest.approx([0.02, 0.02], abs=0.01) and wall('IN_USE = {"on": "wall", "back": "-X"}\n') == pytest.approx([-35.02, -35.02], abs=0.01)
+
+
 def test_the_print_files_do_not_turn(conn):
     line, _ = built(conn)
     without, _ = built(conn, line="")
@@ -128,5 +165,52 @@ def test_the_steps_end_with_what_it_is_for(conn):
     assert beside.count("thing") == 1 and beside.count("place") == 1 and "parts" in film["steps"][str(len(steps) - 2)]
     low, high = film["box"]
     assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"
+    # While the long tool goes on, all of the hook is in the picture too, and only part of the tool.
+    [look] = film["steps"][str(len(steps) - 2)]["looks"]
+    plate = [[round(end, 1) for end in ends] for ends in zip(*(mesh.bounds[:, 2] for _, mesh in steps[-2]["puts"].before if "beside" not in mesh.metadata))]
+    first, last = look["box"]
+    assert first[2] <= min(plate[0]) + 0.1 and last[2] >= max(plate[1]) - 0.1 and last[0] - first[0] < 300
+    assert step_moves.ROOM == in_use.ROOM
     # The end is the page's own picture: the long tool is cut off.
     assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60
+
+
+STAND = '''from nurb import *
+
+{line}
+@assembly
+def stand():
+    foot = made(Pos(0, 0, 9) * Box(200, 160, 18), "sheet", "Foot", material="plywood")
+    post = made(Pos(0, 0, 118) * Box(18, 60, 200), "sheet", "Post", material="plywood")
+    glued(foot, post, glue="wood glue")
+    return [foot, post, obstacle(Pos(0, 0, 239) * Box(150, 60, 42){name})]
+'''
+
+
+@pytest.mark.parametrize("name, says", [(', "Your headphones"', "Put your headphones in their place."), ("", "Put what it holds in its place.")])
+def test_a_design_of_wood_ends_with_it_too(conn, name, says):
+    def steps(line):
+        project = db.create_project(conn, "Stand")
+        part = db.create_part(conn, project, "stand", STAND.format(line=line, name=name))
+        engine_run.run_build(conn, part)
+        found = db.latest_ok_run(conn, part)
+        return project_files.together(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part,)).fetchone(), found).steps()
+
+    said = [step["text"] for step in steps('IN_USE = {"on": "desk"}\n')]
+    assert said[-2:] == [says, "Compare yours with this picture."] and not any("eadphones" in text for text in said[:-2]), said
+    # Without the line it is only there to look at, as it always was.
+    assert not any("Put " in step["text"] for step in steps("")), "nobody said how it is used"
+
+
+def test_a_scan_that_hides_the_thing_is_drawn_see_through():
+    """A mug in its holder covers most of it, and its picture has both."""
+    holder, mug = trimesh.creation.box((60, 60, 20)), trimesh.creation.icosphere(subdivisions=3, radius=45)
+    glb = trimesh.Scene()
+    glb.add_geometry(holder, node_name="part", geom_name="part")
+    mug.metadata["placed"] = [{"kind": "shown", "name": "mug", "scan": True, "faces": len(mug.faces)}]
+    glb.add_geometry(mug, node_name="context", geom_name="context")
+    glb = glb.export(file_type="glb")
+    shown = in_use.scene(glb, "")
+    look = next(mesh for mesh in meshes(shown).values() if mesh.metadata.get("sculpted"))
+    assert look.metadata["look"]["clear"]
+    assert np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))[..., 3].any()

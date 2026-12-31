@@ -108,7 +108,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; fits?: FitRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -179,6 +179,8 @@ export interface Part {
   needed?: WhatItTakes
   /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
   looked_up?: WhatIsKnown
+  /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
+  joints?: JointChoice
   /** A thing they have and want their own system around, until there is a shape. */
   base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
@@ -201,6 +203,8 @@ export interface Part {
   can_compare_print?: boolean
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** What the test print of a system asks. */
+  which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
 }
@@ -362,12 +366,27 @@ export function slicerName(name: string, label?: string): string {
   return label || SLICER_LABELS[name] || name
 }
 
+/** Where a part uses a fit of its system, one side of it turned one way: `goes_on.py`. */
+export interface FitRow {
+  fit: string
+  /** What the system says of this fit, in one sentence for the person. */
+  says: string
+  side: "gives" | "takes"
+  /** Whether this side goes onto something, and isn't what others go onto. */
+  added: boolean
+  count: number
+  /** The two nearest places, in mm. */
+  apart?: number
+}
+
 export interface Project {
   id: string
   name: string
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
   unit?: "in"
+  /** While nurb knows systems: see `systems.py`. Left out otherwise. */
+  systems?: boolean
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
@@ -384,6 +403,10 @@ export interface Project {
   on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** The first parts of a new system, in place of the overview until its test print is answered. */
+  first_set?: FirstSet
+  /** The test print that nurb asked about last. The page goes there once. */
+  asks_fit?: { id: string; part: string }
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
@@ -555,6 +578,57 @@ export interface WhatItTakes {
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+/** One way for the pieces of a new system to hold each other. It has a picture once its pieces are built and go together. */
+export interface JointWay { name: string; says: string; picture?: string }
+
+export interface JointChoice {
+  id: string
+  question: string
+  /** Until the last picture is there, about. */
+  left_s: number
+  ways: JointWay[]
+  /** The picture of the one that was picked, while nothing is designed yet. */
+  picked?: string
+}
+
+/** One fit that a system's test print tries. Its numbers go on from the fit before. */
+export interface FitAsked {
+  fit: string
+  says: string
+  /** "gap": a higher number is looser. "catch": it holds harder. */
+  of: "gap" | "catch"
+  first: number
+  count: number
+  chosen: number | null
+  /** The file that was printed, or null while there is none for this printer and filament. */
+  export_id: string | null
+}
+
+/** An answer to a test print, as nurb kept it. */
+export interface FitKept { id: string; fit: string; outcome: "fits" | "tight" | "loose"; parts: number }
+
+export function answerFit(partId: string, said: { fit: string; said: number | "tight" | "loose"; export_id?: string }): Promise<FitKept> {
+  return post(partUrl(partId, "fit-room"), said)
+}
+
+export function undoFit(partId: string, id: string): Promise<{ undone: boolean }> {
+  return post(partUrl(partId, "fit-room"), { undo: id })
+}
+
+/** The first parts of a new system, until its test print is answered. */
+export interface FirstSet {
+  /** All of them together, once they are built, and until then the way somebody picked. */
+  picture?: string
+  picked?: string
+  test: string | null
+  parts: { name: string; many: number; picture?: string; tries?: { of: "gap" | "catch"; values: number[] }[] }[]
+}
+
+/** Keeps the way somebody picked. Their agent hears of it with the next message. */
+export function pickJoint(projectId: string, name: string): Promise<{ picked: string }> {
+  return post(projectUrl(projectId, "joint"), { name })
+}
+
 export interface WhatIsKnown {
   title: string
   under?: string
@@ -2643,6 +2717,8 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** Takes back a changed measurement or shared file, for every part that followed it. */
+export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */

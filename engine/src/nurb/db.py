@@ -22,7 +22,7 @@ import threading
 import time
 import uuid
 
-from . import programs
+from . import part_names, programs
 from .platform_support import portable_component
 
 # What a part may be called. It becomes a filename and a Python module name, so the
@@ -338,6 +338,8 @@ MIGRATIONS = [
         PRIMARY KEY (project_id, what, name)
     );
     """,
+    # What each version of a fit was that went out: see fit_versions.py.
+    lambda conn: _add_fit_versions(conn),
     # The sizes of a real product that somebody said is theirs, with the page each is from: see found.py. Never synced.
     """
     CREATE TABLE found (
@@ -352,6 +354,8 @@ MIGRATIONS = [
         UNIQUE (project_id, measurement)
     );
     """,
+    # How much room each fit of a system gets on somebody's own printer.
+    lambda conn: _add_rooms(conn),
 ]
 
 
@@ -382,6 +386,8 @@ SYNCED = {
     "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
+    "fit_versions": ("id", ("projects", "project_id")),
+    "rooms": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -577,6 +583,27 @@ def _add_own_boards(conn):
         )
     """)
     _stamp_table(conn, "own_boards")
+
+
+def _add_fit_versions(conn):
+    # The id is the project, the fit and the number, so two computers that write the same one have one row.
+    conn.execute("""
+        CREATE TABLE fit_versions (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            fit TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            mark TEXT NOT NULL,
+            gone_at TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "fit_versions")
+
+
+def _add_rooms(conn):
+    from . import fit_rooms
+
+    fit_rooms.add_table(conn)
 
 
 def _add_archived(conn):
@@ -885,6 +912,20 @@ def promote_to_folder(conn, project_id, name):
     return name
 
 
+def make_system(conn, project_id, name):
+    """A new system gets its name before it has a part. What was said so far is about all of it, so it becomes the project's
+    own chat, and the empty part that the first message had started goes."""
+    with transaction(conn):
+        empty = [row["name"] for row in parts_of(conn, project_id) if row["kind"] == "part" and row["current_revision_id"] is None]
+        conn.execute("UPDATE projects SET folder = 1, name = ? WHERE id = ?", (name, project_id))
+        for row in conn.execute("SELECT id, part, payload FROM messages WHERE project_id = ?", (project_id,)).fetchall():
+            if row["part"] is None or row["part"] in empty:
+                conn.execute("UPDATE messages SET part = NULL, payload = ? WHERE id = ?", (json.dumps({**(json.loads(row["payload"] or "{}") or {}), "scoped": True}), row["id"]))
+        conn.execute("DELETE FROM parts WHERE project_id = ? AND kind = 'part' AND current_revision_id IS NULL", (project_id,))
+    changed("project", project_id, project_id)
+    return name
+
+
 def move_part(conn, part_id, project_id):
     """Carry a part into another project. Returns the project it came from.
 
@@ -1113,8 +1154,8 @@ def create_part(conn, project_id, name, source, card_md=None, kind="part", note=
     part_id, revision_id, stamp = new_id(), new_id(), now()
     with transaction(conn):
         conn.execute(
-            "INSERT INTO parts (id, project_id, name, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-            (part_id, project_id, name, kind, stamp),
+            "INSERT INTO parts (id, project_id, name, kind, title, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (part_id, project_id, name, kind, part_names.given(source) if kind == "part" else None, stamp),
         )
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1321,13 +1362,16 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     revision_id = new_id()
     with transaction(conn):
         row = conn.execute(
-            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, r.source FROM parts p"
+            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, p.title, r.source FROM parts p"
             " LEFT JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (part_id,)
         ).fetchone()
         if row is None:
             raise ValueError(f"no part {part_id!r}")
         if row["kind"] == "part":
             _name_after_design(conn, row["project_id"], row["name"], source, row["source"])
+            was, title = part_names.given(row["source"]), part_names.given(source)
+            if title != was and row["title"] in (None, was):  # one that a person typed stays
+                conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, part_id))
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, parent_id, note, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
