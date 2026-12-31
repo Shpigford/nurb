@@ -375,7 +375,8 @@ def foot():
     return tapered(STEP - 2) - magnet_pair()
 
 def foot_hole(gap=None):
-    return tapered(STEP - 2 + 2 * (room("foot") if gap is None else gap)) + magnet_pair()
+    wide = STEP - 2 + 2 * (room("foot") if gap is None else gap)
+    return tapered(wide) + Pos(0, 0, 0.5) * Box(wide, wide, 1) + magnet_pair()  # and open above the plate
 
 def square():
     return Pos(0, 0, -3.5) * Box(STEP, STEP, 7)
