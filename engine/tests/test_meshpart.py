@@ -7,7 +7,7 @@ import pytest
 import trimesh
 from build123d import Box, Cylinder, Pos, Rot
 
-from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, scan
+from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, scan, skadis_pegs
 from nurb.meshpart import ROOT
 
 
@@ -66,6 +66,14 @@ def test_an_open_surface_is_refused_and_an_inverted_one_is_turned_right(tmp_path
     inverted = box.copy()
     inverted.invert()
     assert load_mesh(written(tmp_path, inverted, "inside_out.stl")).volume == pytest.approx(1000)
+
+
+def test_a_mesh_is_scaled_before_its_pegboard_hooks_and_not_after():
+    hooked = Mesh(Pos(0, 0, 60) * Box(100, 20, 120))
+    hooked = skadis_pegs(hooked.scaled(1.1), at=(0, 11, 60))
+    assert hooked.pegboards and hooked.scaled(1).pegboards == hooked.pegboards
+    with pytest.raises(ValueError, match="scale the mesh before its pegboard hooks"):
+        hooked.scaled(0.9)
 
 
 def test_meshes_apart_are_two_pieces_and_a_sealed_cavity_is_not_one():

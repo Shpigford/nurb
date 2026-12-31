@@ -169,6 +169,20 @@ def test_the_report_runs_the_kernel_before_promising_a_solid(tmp_path):
     assert "no solid from this one" in line and "kernel" in line
 
 
+@pytest.mark.parametrize("name, spoil", [
+    ("half.glb", lambda data: data[: len(data) // 2]),
+    ("start.glb", lambda data: data[:15]),
+    ("page.glb", lambda data: b"<!DOCTYPE html><p>Sign in to download</p>"),
+    ("empty.stl", lambda data: b""),
+])
+def test_a_damaged_file_is_said_in_words_a_person_understands(tmp_path, name, spoil):
+    data = trimesh.creation.icosphere().export(file_type="glb")
+    (tmp_path / name).write_bytes(spoil(data))
+    with pytest.raises(ValueError) as said:
+        scan.load(tmp_path / name)
+    assert str(said.value) == f"{name} can't be read. It may be damaged or only partly downloaded. Download or export it again and attach the new file"
+
+
 def test_a_section_recovers_the_profile(tmp_path):
     mesh, _, _ = scan.load(sheet(tmp_path))
     cut = scan.section(mesh, "x")
