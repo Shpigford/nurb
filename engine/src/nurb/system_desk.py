@@ -278,7 +278,9 @@ def core(conn, project_id, system, first, along):
     whoever opens all of it has it once."""
     held = _ready[project_id]
     all_ = [held[one.row["id"]] for one in first]
-    glb, size = picture(conn, project_id, [*(one.row["id"] for one in first), *along])
+    glb, _ = picture(conn, project_id, [*(one.row["id"] for one in first), *along])
+    if glb is None:
+        raise Refused("nurb can’t put this system together for its picture. Look whether its parts are built.")
     designs = [_design(one) for one in all_]
     whole = copy.deepcopy(designs[0])
     if whole.get("fixed"):
@@ -320,7 +322,7 @@ def core(conn, project_id, system, first, along):
         drawn = share.cutout(glb)
     main = all_[0]
     made = replace(
-        main, kind="whole", size=[round(n, 2) for n in size], glb=glb, pieces=pieces, buy=buy, tools=main.tools, plan={}, page=None, fixed=None, scan=None,
+        main, kind="whole", size=None, glb=glb, pieces=pieces, buy=buy, tools=main.tools, plan={}, page=None, fixed=None, scan=None,
         sources=list({(one["host"], one["id"], one["version"]): one for had in all_ for one in had.sources}.values()),
         entries=[({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, packing.light_view.lighter(packing.light_view.drawn(glb), packing.VIEW)), ({"path": "picture.png", "kind": "picture"}, drawn), *meshes, *entries],
     )

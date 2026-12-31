@@ -1,0 +1,250 @@
+"""A whole system on its way to the pretend nurb.app: one yes for all of it, and nothing twice however often it is interrupted."""
+
+import contextlib
+import json
+import pathlib
+
+import people_site
+import pytest
+from test_publish_desk import HOST, App
+
+from nurb import db, engine_run, fit_versions, private_line, publish_desk, published, system_desk, system_sending, systems
+
+COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
+WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
+
+
+@pytest.fixture(scope="module")
+def library(tmp_path_factory):
+    """Cobble, built once for all of these tests. Each test has a copy of it."""
+    home = tmp_path_factory.mktemp("cobble")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("NURB_HOME", str(home))
+        patch.setenv("NURB_SYSTEMS", "1")
+        patch.setattr(systems, "OPEN", True)
+        with contextlib.closing(db.connect()) as conn:
+            project = db.create_project(conn, "Cobble", folder=True)
+            db.create_part(conn, project, "system", (COBBLE / "system.py").read_text(encoding="utf-8"), kind="module")
+            for name in ("fit_test", "tile", "pen_cup", "tray"):
+                _, told = engine_run.run_build(conn, db.create_part(conn, project, name, (COBBLE / f"parts/{name}.py").read_text(encoding="utf-8")))
+                assert told["error"] is None, told["error"]
+    return home, project
+
+
+@pytest.fixture
+def cobble(library, tmp_path, monkeypatch):
+    import sqlite3
+
+    home, project = library
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    monkeypatch.setattr(systems, "OPEN", True)
+    with contextlib.closing(db.connect()) as conn:
+        file = next(home.glob("*.db"), None) or next(home.rglob("*.db"))
+        with contextlib.closing(sqlite3.connect(file)) as was:
+            was.backup(conn)
+        yield conn, project
+
+
+class Desk(App):
+    """The app with the pieces for a system."""
+
+    def __init__(self, conn, project):
+        site = people_site.Site()
+        site.person("ann", "laptop")
+        super().__init__(conn, site)
+        library = lambda: contextlib.nullcontext(conn)  # noqa: E731
+        self.line = private_line.Line(publish_desk.questions(library) | system_sending.questions(library), self.hears, publish_desk.answers(library) | system_sending.answers(library))
+        self.conn, self.project = conn, project
+
+    def ids(self):
+        return {row["name"]: row["id"] for row in db.parts_of(self.conn, self.project) if row["kind"] == "part"}
+
+    def ask_for(self, *names, whole=True, words=WORDS):
+        ids = self.ids()
+        system_desk.keep(self.project, words)
+        parts = [ids[name] for name in names]
+        first = [one.row["id"] for one in system_desk.parts_of(self.conn, self.project, system_desk._of(self.conn, self.project))[1]] if whole else []
+        for id in (*parts, *first):
+            system_desk.ready(self.conn, self.project, id)
+        stamp = system_desk.stamp(self.conn, self.project, [*parts, *first], system_desk.draft(self.project))
+        return self.look("publish-system", project=self.project, parts=parts, whole=whole, stamp=stamp)
+
+    def go(self):
+        return self.now("system-go", project=self.project)
+
+    def through(self):
+        """Until all of it is sent, and then everything passes its look."""
+        while (told := self.go()["said"])["left"]:
+            pass
+        for id, one in self.site.projects.items():
+            for n, version in one["versions"].items():
+                if version["state"] == "checking":
+                    self.site.look(id, n, "fine")
+        return self.go()["said"], told
+
+    def state(self):
+        return self.now("system", project=self.project)["said"]
+
+
+@pytest.fixture
+def desk(cobble):
+    return Desk(*cobble)
+
+
+def said_of(desk, title):
+    return next(one["versions"][max(one["versions"])]["read"].said for one in desk.site.projects.values() if one["versions"][max(one["versions"])]["read"].said["title"] == title)
+
+
+def test_one_yes_for_all_of_it_and_nothing_before(desk):
+    seen = desk.ask_for("pen_cup", "tray")
+    assert seen["shows"]["title"] == "Publish “Cobble” and 2 parts?" and desk.files() == []
+    assert [one["state"] for one in desk.site.projects.values()] == ["new"] and not next(iter(desk.site.projects.values()))["versions"]
+    assert desk.press(seen) == {"done": True} and desk.files() == []
+    assert [row["state"] for row in desk.state()["going"]["rows"]] == ["next"] * 3
+    done, _ = desk.through()
+    assert [(row["title"], row["state"]) for row in done["rows"]] == [("Cobble", "public"), ("Pen cup", "public"), ("Tray", "public")]
+    system, cup = said_of(desk, "Cobble"), said_of(desk, "Pen cup")
+    id = next(iter(desk.site.projects))
+    assert system["system"]["whole"] == "desk" and system["system"]["fits"] == {"edge": 1, "foot": 1} and "size_mm" not in system
+    assert [(one["name"], one.get("test")) for one in system["system"]["first"]] == [("The test print", True), ("Tile", None)]
+    assert cup["for"] == {"system": id, "fits": {"foot": 1}, "say": "2 × 2 holes"} and cup["license"] == "CC-BY-4.0" and cup["built"] is False
+    now = desk.state()
+    assert now["project"]["shown"] and set(now["parts"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]} and not (now["new"] or now["changed"] or now["whole"])
+
+
+def test_the_design_of_the_system_opens_with_what_every_part_shares(desk):
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    (project, *_) = desk.site.projects.values()
+    listed = project["versions"][1]["read"].said["files"]
+    files = {one["path"]: project["have"][one["sha256"]] for one in listed}
+    design = json.loads(files["design.json"])
+    assert (design["format"], design["name"], [one["name"] for one in design["parts"]], [one["name"] for one in design["modules"]]) == (6, "tile", ["fit_test"], ["system"])
+    everything = b"".join(files.values())
+    assert b"rooms.toml" not in everything and str(pathlib.Path.home()).encode() not in everything
+    assert {"steps/tile.png", "steps/fit-test.png", "files/tile.3mf", "files/fit-test.3mf"} <= set(files) and "plan.json" not in files
+
+
+def test_it_goes_on_after_the_network_was_gone_and_after_a_restart(desk):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    ask, gone = desk.site.ask, [3, 7, 9, 16]
+
+    def shaky(session, request, body=b""):
+        """The answer to some requests gets lost, after the site did what was asked."""
+        gone[:] = [n - 1 for n in gone]
+        answer = ask(session, request, body)
+        return (None, None) if 0 in gone else answer
+
+    desk.site.ask = shaky
+    offline = 0
+    for _ in range(12):
+        told = desk.go()
+        offline += "no" in told
+        system_desk._asked.clear(), system_desk._ready.clear()  # nurb was closed
+        if "said" in told and not told["said"]["left"]:
+            break
+    assert offline >= 1
+    desk.site.ask = ask
+    done, _ = desk.through()
+    assert [row["state"] for row in done["rows"]] == ["public"] * 3
+    assert len(desk.site.projects) == 3 and all(len(one["versions"]) == 1 for one in desk.site.projects.values())
+    assert not system_sending._folder(desk.project).exists()
+
+
+def test_what_the_site_refuses_is_named_and_the_rest_goes(desk):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    ask = desk.site.ask
+    desk.site.ask = lambda session, request, body=b"": (422, {"code": "big", "error": "This is too big."}) if b'"title":"Pen cup"' in bytes(body if isinstance(body, bytes) else b"") else ask(session, request, body)
+    done, _ = desk.through()
+    assert [(row["state"], row["why"]) for row in done["rows"]] == [("public", None), ("failed", "This is too big."), ("public", None)]
+
+
+def test_the_rest_can_be_stopped(desk):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.go()
+    told = desk.now("system-stop", project=desk.project)["said"]
+    assert [row["title"] for row in told["rows"]] == ["Cobble"] and len(desk.site.projects) == 1
+
+
+def test_two_new_parts_later_and_a_part_that_was_public_before(desk):
+    # The tray had a page of its own before there was a system.
+    tray = desk.conn.execute("SELECT * FROM parts WHERE id = ?", (desk.ids()["tray"],)).fetchone()
+    run = db.latest_ok_run(desk.conn, tray["id"])
+    publish_desk.ready(desk.conn, tray, run)
+    publish_desk.keep(tray["id"], {**WORDS, "title": "Tray"})
+    desk.press(desk.look("publish", part=tray["id"], mark=publish_desk.pack(desk.conn, tray["id"], run["id"])))
+    (address,) = desk.site.projects
+    desk.site.look(address, 1, "fine")
+    desk.press(desk.ask_for())
+    desk.through()
+    assert set(desk.state()["new"]) == {desk.ids()["pen_cup"]} and list(desk.state()["parts"]) == [tray["id"]]
+    seen = desk.ask_for("pen_cup", "tray", whole=False)
+    assert seen["shows"]["title"] == "Add 2 parts to the page of “Cobble”?" and "stays as it is" in json.dumps(seen["shows"])
+    desk.press(seen)
+    before = len(desk.site.projects)
+    desk.through()
+    # The same address, with a second version that says what it is for.
+    assert len(desk.site.projects) == before + 1 and desk.site.projects[address]["public"] == 2
+    assert desk.site.projects[address]["versions"][2]["read"].said["for"]["fits"] == {"foot": 1}
+    assert not desk.state()["new"]
+    system_desk.keep(desk.project, {**WORDS, "out": [desk.ids()["pen_cup"]]})
+
+
+def test_a_new_version_of_a_fit_takes_everything_with_it(desk, monkeypatch):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.through()
+    of = fit_versions.of
+    monkeypatch.setattr(fit_versions, "of", lambda conn, project, fit, said, mark: 2 if fit == "foot" else of(conn, project, fit, said, mark))
+    now = desk.state()
+    assert now["fits"] == ["foot"] and now["whole"] and set(now["changed"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]}
+
+
+def test_taking_all_of_it_down(desk):
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    seen = desk.look("take-down-system", project=desk.project)
+    assert seen["shows"]["title"] == "Take “Cobble” and its parts down?"
+    assert desk.press(seen) == {"done": True}
+    assert {one["state"] for one in desk.site.projects.values()} == {"down"}
+    now = desk.state()
+    assert now["project"] is None and now["down"] and not now["parts"]
+    # And up again, as something new.
+    desk.press(desk.ask_for("pen_cup"))
+    desk.through()
+    assert [one["state"] for one in desk.site.projects.values()] == ["down", "down", "public", "public"]
+
+
+def test_a_part_that_does_not_go_on_stays_with_its_reason(desk):
+    ids = desk.ids()
+    run = db.latest_ok_run(desk.conn, ids["pen_cup"])
+    desk.conn.execute("UPDATE build_runs SET findings = ? WHERE id = ?", (json.dumps([{"rule": "fit_blocked", "severity": "fail", "message": "foot: in the way.", "plain": "One foot misses its hole by 2 mm."}]), run["id"]))
+    parts, first = system_desk.parts_of(desk.conn, desk.project, system_desk._of(desk.conn, desk.project))
+    told = {one.row["name"]: one.told() for one in parts}
+    assert told["pen_cup"]["why"] == "One foot misses its hole by 2 mm." and "foot: in the way." in told["pen_cup"]["ask"] and not told["pen_cup"]["on"]
+    assert told["tray"]["why"] is None and [one.row["name"] for one in first] == ["tile", "fit_test"]
+
+
+def test_a_part_for_somebody_elses_system_goes_the_same_way(desk):
+    """The project came from their page: only the part made here goes, for their system, with their name in its credit."""
+    site, conn = desk.site, desk.conn
+    site.person("maya", "phone")
+    desk.press(desk.ask_for())
+    desk.through()
+    (theirs,) = site.projects
+    site.projects[theirs]["by"] = "maya"
+    host = system_desk.netloc(HOST)
+    for name in ("tile", "fit_test", "tray"):
+        db.add_origin(conn, desk.ids()[name], {"host": host, "id": theirs, "version": 1, "title": "Cobble", "name": "Maya", "license": "CC-BY-4.0"})
+    system_desk.link(conn, desk.project, HOST, theirs, "other", title="Cobble", name="Maya", version=1, license="CC-BY-4.0", files=system_desk._shared(conn, desk.project))
+    assert desk.state()["new"] == [desk.ids()["pen_cup"]] and desk.state()["theirs"]["title"] == "Cobble"
+    seen = desk.ask_for("pen_cup", whole=False)
+    assert seen["shows"]["title"] == "Add “Pen cup” to the page of “Cobble”?"
+    assert desk.press(seen) == {"done": True}
+    desk.through()
+    cup = said_of(desk, "Pen cup")
+    assert cup["for"]["system"] == theirs and cup["from"] == [{"id": theirs, "version": 1}] and len(site.projects) == 2
+    # Once how it holds is another one, it is no part of theirs any more.
+    module = next(row for row in db.parts_of(conn, desk.project) if row["name"] == "system")
+    assert not system_desk.still_theirs({"system": module["source"]}, {"system": module["source"].replace("STEP = 20.0", "STEP = 21.0")})
+    assert system_desk.still_theirs({"system": module["source"]}, {"system": module["source"] + "\n\ndef hook():\n    return 1\n"})
