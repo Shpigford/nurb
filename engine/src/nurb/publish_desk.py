@@ -239,7 +239,9 @@ def pack(conn, part_id, run_id, keeps=(), without=None, system=None):
     if system:
         from . import system_desk
 
-        belongs = system_desk.belonging(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone(), system)
+        belongs, theirs = system_desk.belonging(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone(), system)
+        if theirs:
+            sources = {key: one for key, one in sources.items() if key[0] != theirs["id"]} | {(theirs["id"], theirs["version"]): theirs}
     # A video says the name of the project, so one with another name in it stays here.
     films = {path: one.films[path][1] for path in FILMS} if words.get("video") is not False and _filmed(one) == (words.get("title") or "").strip() else {}
     one.without = None if films or words.get("video") is False else without
@@ -383,7 +385,7 @@ def questions(library):
         if stop.is_set():
             return
         with library() as conn, _said(UNKNOWN):
-            packing.publish(conn, private_line.ask, host, part_id, that["project"], that["version"], that["mark"])
+            packing.publish(conn, private_line.ask, host, part_id, that["project"], that["version"], that["mark"], "page" if "for" in json.loads(_held[part_id].packed.raw) else None)
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}

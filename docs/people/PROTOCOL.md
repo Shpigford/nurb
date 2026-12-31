@@ -288,6 +288,7 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 | `first[].link` | where to get it: `https`, up to 300 characters, a host with a name, no port and no password |
 | `first[].test` | `true` for the test print, which is no part |
 | `facts` | up to 8 lines about it, `name` (20) and `say` (200) |
+| `wishes` | not needed. Up to 3 things its owner would like somebody to make, `name` (60, needed) and `say` (100). They stand on the page while nobody else has made a part, each with "Make this one" |
 | `fits` | the version of each fit right now, as in `for` |
 
 - **The order:** the system first, because its id goes into every part. Then each part with a `POST /projects` in the order the parts should stand on the page. A part may go up while the system still waits for its look.
@@ -298,10 +299,36 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 
 | Request | Who | Does |
 | :-- | :-- | :-- |
-| `GET /systems/{id}` | all | `id`, `address`, `title`, `version` and `parts`, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `GET /systems?page=` | all | `all`, how many there are, and `systems`, where most is happening first and a hundred at a time: `id`, `address`, `title`, `about`, `by`, `license`, `whole`, `facts`, `fits`, `parts`, `people`, `new` (parts in seven days), `picture` and `on` |
+| `PUT`, `DELETE /systems/{id}/hidden/{project}` | owner of the system | takes a part by somebody else off the page, and shows it again. `{"hidden": true}`. The part's own page stays, and whoever made it reads on their account who hid it. 404 `unknown` when nobody else has such a part there. Can be asked again |
 | `DELETE /systems/{id}` | owner | takes the system down with every part its owner put on it, also one that waits. Can be asked again |
 
-`DELETE /projects/{id}` takes down only that one. `nurb://open/<system>` opens a system with all its parts, and `nurb://make/<system>` starts a part of one's own for it.
+`DELETE /projects/{id}` takes down only that one. `nurb://open/<system>` opens a system with all its parts, and `nurb://make/<system>` starts a part of one's own for it. `nurb://make/<system>?for=A%20headphone%20stand` does the same for a wish: the app puts the words into the chat's field, cut at 60 characters and as plain text, and never sends them itself, because a stranger wrote them.
+
+**Parts by others** stand on the system's page as soon as they are public, under their maker's name. They are in `others` and never in `parts`, so that opening a system takes along only what its owner made.
+
+**What a chat is about stays on the computer.** The app gets the public systems and their parts, and compares there what somebody asks for.
+
+**An earlier fit.** A part whose `for.fits` has a lower number than the one of the same name in the system's `system.fits` stands on the page as made for an earlier version. It is back with the version that was checked again. A fit the system doesn't name counts as fine. Nobody's part is changed or sent without its maker.
+
+**A system on another system** has both `system` and `for`, and is never shown as a part. The names of the fits from below have the other system's short name in front, `cobble.foot`. `from` names the other system, so its credit and its terms go along.
+
+### One press as the yes
+
+Whoever adds a part to somebody else's system can say yes with one press, without the whole page before it. It is the one exception to "a yes covers the list on the screen".
+
+**Beside the finished part the app shows, all at once,** where it goes, what others may do with it, the name that will stand under it, the button, and "Look at it first", which opens the whole page with its list.
+
+**It shows the whole page by itself in place of the button**
+
+- the first time: `one_press` in `GET /me` is false or missing
+- when nurb finds something private or something that stands out: a name, an address, a photo, a file from somebody's own computer, a scan
+- when the terms aren't the system's, or it was made from somebody else's design with other terms
+
+**The yes** is `{"mark": "…", "yes": "one-press"}` in `publish`. After the whole page it is `"yes": "page"`, or nothing, as from an app that doesn't know this.
+
+**The site takes one press** only when this person has said yes to a part for somebody else's system before, the system is public and somebody else's, the license is the system's, and there is no photo in the list. Otherwise it answers 409 `show_page`, and the version is still a draft: the app shows the whole page and sends the same mark again with `"page"`. What is private only nurb knows, so that rule is the app's alone. The look before anything is public is the same for both.
 
 **One yes for many.** The person says yes to the marks of all the lists on their screen. The app keeps those lists and their files until each has been published, so what goes up later is what they said yes to, also after nurb was closed. Each step can be asked again and does nothing twice.
 
@@ -384,7 +411,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
-| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look |
+| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look. `yes` says how somebody said it, `"page"` or `"one-press"`, see Systems. Anything else is refused with `field` |
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
@@ -392,7 +419,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
-| `PUT`, `DELETE /people/{name}/follow` | signed in | follows somebody, or no longer. `GET /me` and the answer of `PATCH /me` have **`follows`**, a list with the names of everybody one follows, `["maya", "theo"]`, empty for nobody. Only oneself gets it. Somebody whose account was stopped isn't in it |
+| `PUT`, `DELETE /people/{name}/follow` | signed in | follows somebody, or no longer. `GET /me` and the answer of `PATCH /me` have **`follows`**, a list with the names of everybody one follows, `["maya", "theo"]`, empty for nobody. Only oneself gets it. Somebody whose account was stopped isn't in it. **`one_press`** in `GET /me` says whether one press is enough for a part on somebody else's system, see Systems |
 | `POST /reports` | all | see Reports. Needs an `Idempotency-Key` |
 
 **`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
@@ -419,10 +446,11 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `made_with` | the tools in a few words, "Saw and drill" |
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
+| `system` | only for a system: `{"parts": 9}`, by everybody. Its parts aren't in this list by themselves |
 
 "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 
-`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
+`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it. A system has `"system": {"parts": 220, "new": 5}`. `new` counts the parts by others since its owner last looked at the page. No email says so.
 
 **`numbers`** in it says how one's own project does, `{"built": 2, "downloads": 9, "opens": 4, "views": 61, "since": "2026-12-30"}`, and is `null` while `shown` is false. `built` is how many other people said "I made this" and can be seen on its page. `downloads` and `views` leave out the owner's own while they're signed in on the website. `opens` is how often somebody opened it in nurb, the owner too, because the app doesn't say who. For the next app version, not built yet: the app asks for its owner's own projects with `?mine`, `GET /projects/{id}/versions/{n}?mine`, and the site doesn't count those. The app knows its own from `GET /me/projects`, so it still asks without a session and the site doesn't hear who it is. `since` is the day the last three start: the day it first became public, or the day the site began to count. Nobody but the owner gets `numbers`, here or anywhere else, and the app doesn't mention what's zero.
 
@@ -477,6 +505,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 409 `hidden` | the project is hidden, so it takes no update |
 | 409 `files_missing` | publish came before the files. `missing` says which |
 | 409 `other_list` | the mark isn't this version's |
+| 409 `show_page` | one press isn't enough for this version, see Systems. It is still a draft |
 | 409 `no_draft` | no version waits for this file |
 | 409 `already_public` | too late to call off |
 | 409 `link_taken` | the old link belongs to another project, or the project has another link |

@@ -77,10 +77,20 @@ def unlink(conn, project_id, host):
     db.changed("project", project_id, project_id)
 
 
+def other(conn, project_id):
+    """The link to somebody else's system that this project makes parts for, or None."""
+    return conn.execute("SELECT * FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone()
+
+
 def whose(conn, project_id):
-    """Somebody else's system that this project makes parts for, as the page names it, or nothing."""
-    link = conn.execute("SELECT title, name, address FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone()
-    return {"theirs": dict(link)} if link else {}
+    """The same as the page names it, or nothing."""
+    link = other(conn, project_id)
+    return {"theirs": {key: link[key] for key in ("title", "name", "address", "system", "license")}} if link else {}
+
+
+def source_of(link):
+    """The credit that every part for somebody else's system owes: their code is in it."""
+    return {key: link[key] for key in ("host", "version", "title", "name", "license")} | {"id": link["system"]}
 
 
 def fingerprint(project_id):
@@ -212,10 +222,11 @@ def stays(project_id, ids, home):
 
 
 def belonging(conn, part, id):
-    """What the list of this part says of the system with this id, or None when it goes on nothing there any more."""
-    system = _of(conn, part["project_id"])
-    one = next((one for one in parts_of(conn, part["project_id"], system)[0] if one.row["id"] == part["id"]), None) if system else None
-    return {"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None
+    """(what the list of this part says of the system with this id, the credit it owes for that). None for either when there is none."""
+    system, link = _of(conn, part["project_id"]), other(conn, part["project_id"])
+    theirs = link if link is not None and link["system"] == id else None
+    one = next((one for one in parts_of(conn, part["project_id"], system, "other" if theirs else "own")[0] if one.row["id"] == part["id"]), None) if system else None
+    return ({"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None), theirs and source_of(theirs)
 
 
 def chosen(part, words):
@@ -409,7 +420,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     said = {"license": words.get("license")}
     if said["license"] is None:
         raise published.Refused("license", "license")
-    theirs = [{key: link[key] for key in ("host", "version", "title", "name", "license")} | {"id": link["system"]}] if link is not None and link["made"] == "other" else []
+    theirs = [source_of(link)] if link is not None and link["made"] == "other" else []
     if whole:
         made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along])
         photos = [shot for name in words.get("photos", ()) if (shot := publish_desk.photo(project_id, name))]

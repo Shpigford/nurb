@@ -205,5 +205,11 @@
 {"about": "21 things to need first", "of": "tiles", "set": {"system.first": [{"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}, {"name": "Mat"}]}, "code": "many"},
 {"about": "9 lines about a system", "of": "tiles", "set": {"system.facts": [{"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}, {"name": "Grid", "say": "20 mm"}]}, "code": "many"},
 {"about": "A line about a system with a long name", "of": "tiles", "set": {"system.facts[0].name": "xxxxxxxxxxxxxxxxxxxxx"}, "code": "field"},
-{"about": "A picture of a step in a project that is no system", "of": "tiles", "drop": ["system"], "code": "missing"}
+{"about": "A picture of a step in a project that is no system", "of": "tiles", "drop": ["system"], "code": "missing"},
+{"about": "4 wishes", "of": "tiles", "set": {"system.wishes": [{"name": "A stand"}, {"name": "A stand"}, {"name": "A stand"}, {"name": "A stand"}]}, "code": "many"},
+{"about": "A wish without a name", "of": "tiles", "set": {"system.wishes": [{"say": "Tall"}]}, "code": "field"},
+{"about": "A wish with a long name", "of": "tiles", "set": {"system.wishes[0].name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "code": "field"},
+{"about": "A wish that says too much", "of": "tiles", "set": {"system.wishes[0].say": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "code": "field"},
+{"about": "A wish with something nobody knows yet", "of": "tiles", "set": {"system.wishes[0].how_many": 3}, "code": null, "ignored": ["/system/wishes/0/how_many"]},
+{"about": "No wishes at all", "of": "tiles", "set": {"system.wishes": []}, "code": null, "ignored": []}
 ]

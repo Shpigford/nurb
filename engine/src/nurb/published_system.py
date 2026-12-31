@@ -9,7 +9,7 @@ from .systems import WHOLES
 FIT = re.compile(r"[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?")  # "cobble.foot" is one of the system that this one stands on
 # An ordinary address with a name in it, so that people read where it leads: no port, no password.
 LINK = re.compile(r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]*(?:[/?#][^\s\\]*)?")
-FITS, FIRST, FACTS = 40, 20, 8
+FITS, FIRST, FACTS, WISHES = 40, 20, 8, 3
 
 
 def _fits(value, where):
@@ -34,7 +34,7 @@ def belongs(take, value):
 
 def system(take, value, sent):
     """`system`, or None for a kind of whole that came later, in a list from the site: then it is a project like any other."""
-    one = take.object(value, "system", ("whole", "first", "facts", "fits"))
+    one = take.object(value, "system", ("whole", "first", "facts", "wishes", "fits"))
     if one.get("whole") not in WHOLES:
         if sent or not isinstance(one.get("whole"), str):
             raise published.Refused("field", "system.whole")
@@ -42,6 +42,8 @@ def system(take, value, sent):
         return None
     one["first"] = [_first(take, row, f"system.first[{n}]") for n, row in enumerate(take.list(one.get("first"), "system.first", FIRST))]
     one["facts"] = [_fact(take, row, f"system.facts[{n}]") for n, row in enumerate(take.list(one.get("facts"), "system.facts", FACTS))]
+    if "wishes" in one:
+        one["wishes"] = [_wish(take, row, f"system.wishes[{n}]") for n, row in enumerate(take.list(one["wishes"], "system.wishes", WISHES))]
     one["fits"] = _fits(one.get("fits"), "system.fits")
     return one
 
@@ -66,6 +68,11 @@ def _first(take, value, where):
 def _fact(take, value, where):
     one = take.object(value, where, ("name", "say"))
     return {"name": published._text(one.get("name"), f"{where}.name", 20), "say": published._text(one.get("say"), f"{where}.say", 200)}
+
+
+def _wish(take, value, where):
+    one = take.object(value, where, ("name", "say"))
+    return {"name": published._text(one.get("name"), f"{where}.name", 60), **({"say": published._text(one["say"], f"{where}.say", 100)} if "say" in one else {})}
 
 
 def pictures(said):

@@ -25,7 +25,10 @@ def out(conn, project_id, fit):
 
 
 def of(conn, project_id, fit, said, mark):
-    """The version of a fit that looks like this now. `said` is the number in the file, which counts for a design that came with one."""
+    """The version of a fit that looks like this now. `said` is the number in the file, which counts for a design that came with one.
+    A fit of somebody else's system has the number it came with, whatever went out of here: they count it."""
+    if "." in fit or conn.execute("SELECT 1 FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone():
+        return said
     gone = out(conn, project_id, fit)
     same = [version for version, was in gone.items() if was == mark]
     if same:
