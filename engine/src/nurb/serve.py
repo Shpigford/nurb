@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1325,6 +1325,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "created_at": part["created_at"],
@@ -1443,6 +1444,7 @@ def _card_entry(conn, project_id, part, grouping):
         "id": part["id"],
         "name": part["name"],
         "title": part["title"],
+        "called": part_names.called(part),  # for a phone
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
@@ -3330,7 +3332,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
             offered = bool(bed.made.get("finer")) and plate.offers_finer(conn, project_id)
-            return offered, {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
+            return offered, {row["name"]: (row["id"], part_names.called(row)) for row in db.parts_of(conn, project_id)}
 
         offered, named = await query(ids)
         # Called what the assembly steps call it.

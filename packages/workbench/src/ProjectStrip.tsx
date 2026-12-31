@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from "react"
-import { ConfirmDialog, Icon, Menu, useIsDark, type MenuItem } from "@nurb/ui"
+import { ConfirmDialog, Icon, Menu, sizeName, useIsDark, type MenuItem } from "@nurb/ui"
 import { absolute, nothingPrints, type Part } from "./api"
 import { spokenName } from "./cards"
 import DeletePartDialog from "./DeletePartDialog"
@@ -161,7 +161,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         onSelect: () => openAt(part),
       },
       ...(part.variants ?? []).map((v) => ({
-        label: v.name,
+        label: sizeName(v.name),
         depth: depth + 1,
         checked: part.id === open?.id && size === v.name,
         onSelect: () => openSize(part, v.name),
@@ -219,8 +219,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         </span>
       )
     }
-    const button = <PartTile key={key} group={part.id} name={name} label={name} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
-    return on && !part.archived ? withMenu(key, part.id, button, name, [
+    const button = <PartTile key={key} group={part.id} name={name} label={sizeName(name)} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
+    return on && !part.archived ? withMenu(key, part.id, button, sizeName(name), [
       ...makeAnother(part),
       { label: "Rename…", onSelect: () => setTimeout(() => setRenaming({ size: name })) },
       { label: "Delete…", tone: "danger", separated: true, onSelect: () => setDeleting({ size: name }) },

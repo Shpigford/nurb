@@ -26,7 +26,7 @@ import uuid
 
 import mcp_types as types
 
-from . import db, inventory, private_line, step_tools, workshop
+from . import db, inventory, part_names, private_line, step_tools, workshop
 from .platform_support import patiently
 
 _SAYS = json.loads(pathlib.Path(__file__).with_name("on_hand.json").read_text(encoding="utf-8"))
@@ -653,7 +653,7 @@ def answers(library):
             if not takes:
                 raise private_line.No(f"Nothing on this list is counted from your parts in {NAME} yet.")
             row = conn.execute("SELECT title, name FROM parts WHERE id = ?", (design,)).fetchone()
-            name = (row["title"] or row["name"].replace("_", " ").capitalize()) if row else db.get_project(conn, project_id)["name"]
+            name = part_names.called(row) if row else db.get_project(conn, project_id)["name"]
             return {"id": id_there(design), "name": name[:120], "parts": takes}
 
     def change(about):
