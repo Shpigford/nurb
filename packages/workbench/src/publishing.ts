@@ -32,6 +32,10 @@ export interface Publication {
   changed?: boolean
   /** The person took it down, and hasn't published it again. */
   down?: boolean
+  /** The scans in the public version. Missing when there is none here, and null when nobody can tell now. */
+  scans?: string[] | null
+  /** They left their scan out of the version that is public. */
+  left_scan?: boolean
 }
 /** Why the last press came to nothing. */
 export interface Failure {
@@ -109,10 +113,32 @@ export const exposedSaid = (what: Exposed["what"]) => WHAT[what]
 const THE: Record<Exposed["what"], string> = { email: "the email address", phone: "the phone number", password: "the password", name: "the name" }
 /** What still stands against publishing, in the order it is on the screen. */
 export interface Open {
-  id: "title" | "words" | "built" | "license" | "design"
+  id: "title" | "words" | "built" | "license" | "design" | "scan"
   said: string
 }
-export function stillOpen(words: PublishWords, found: Exposed[], ready: Publishable | null, update: boolean): Open[] {
+/** "Your scan of the mug", by the person's own word for it. */
+export function scanSaid(names: (string | null)[]): string {
+  if (names.length > 1) return `Your ${names.length} scans`
+  return names[0] ? `Your scan of the ${names[0]}` : "Your scan"
+}
+/** What the agent is asked, so that a design can go along without somebody's scan. */
+export const askToDraw = (names: (string | null)[]) => {
+  const it = names.length === 1 && names[0] ? `the ${names[0]}` : "what I scanned"
+  return `Draw ${it} in this design as a few plain solids of the same size, show that in place of the scan, and work out what fits around it from that, so that the code doesn't read the scan any more. Everything that gets made has to keep its shape and has to fit as before. If that can't be done, tell me before you change anything. I want to publish this, and my scan should stay with me.`
+}
+
+type Scans = NonNullable<Publishable["scan"]>
+/** Everybody has these scans already, from the public version. */
+export const scansPublic = (publication: Publication | null, scan: Scans) => !!publication?.scans && scan.paths.every((path) => publication.scans!.includes(path))
+/** Whether their scan goes along: what they said, or else what the page has today. Without a page it stays here. Nothing where only they
+ *  can say. */
+export function scanChoice(words: PublishWords, publication: Publication | null, update: boolean, scan: Scans): "in" | "out" | undefined {
+  const starts = !update ? "out" : scansPublic(publication, scan) ? "in" : publication?.scans === null ? undefined : "out"
+  const now = words.scan ?? starts
+  return scan.needed && now !== "in" ? undefined : now
+}
+
+export function stillOpen(words: PublishWords, found: Exposed[], ready: Publishable | null, update: boolean, scan?: "in" | "out"): Open[] {
   const left = new Set(words.left)
   const open: Open[] = []
   if (!words.title?.trim()) open.push({ id: "title", said: "its name" })
@@ -120,6 +146,7 @@ export function stillOpen(words: PublishWords, found: Exposed[], ready: Publisha
   if (!update && words.built === undefined) open.push({ id: "built", said: "whether you built it" })
   const nc = ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")
   if (!words.license || (nc && words.license === "CC-BY-4.0")) open.push({ id: "license", said: "what others may do with it" })
+  if (ready?.scan && !scan) open.push({ id: "scan", said: "whether your scan may go along" })
   if (ready?.exposed.some((one) => !left.has(one.text))) open.push({ id: "design", said: `${THE[ready.exposed.find((one) => !left.has(one.text))!.what]} in the design` })
   return open
 }

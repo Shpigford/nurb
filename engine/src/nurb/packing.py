@@ -167,6 +167,7 @@ class Gathered:
     glb: bytes = field(repr=False)  # the way it is used, when what goes along is a lighter one
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
+    scan: dict | None = None  # a scan that the design is built from: see `scan_of`
 
     def asks(self):
         """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
@@ -178,7 +179,7 @@ class Gathered:
             "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources, "scan": self.scan,
         }
 
 
@@ -198,14 +199,37 @@ class Packed:
 # What it means for others, and never a piece of code. The agent hears which.
 SHAPE = "Others can print it, but not change it: nurb can’t tell which of your sizes, parts or files the design needs."
 CAME = "Others can print it, but not change it, because it came to you as a shape."
+# The person's own scan stays at home, which is their choice and nothing to fix.
+WITHOUT_SCAN = "They can print it, but not change it"
 HELP = (
     "I want to publish this design so that others can change it. That doesn't work yet, because nurb can't tell from the code what these need:\n{}\n"
     "Change the code so that every measured size, part and file it uses is named in the code as a plain text, and bring in what is missing. Keep the shape and every size exactly the same."
 )
 
 
-def gather(conn, part, run):
-    """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
+def _scans(kept):
+    return {path for path in kept if path.startswith("objects/") and path.endswith(".stl") and path.removesuffix(".stl") + ".step" not in kept}
+
+
+def scan_of(conn, project_id, whole):
+    """{"names": what their owner calls them, "paths"} of the scans that a design needs to be built, or None. A model from its maker
+    lies in the same folder with its exact shape beside it, and is no scan."""
+    from . import objects
+
+    kept = {row["path"] for row in db.project_files_of(conn, project_id)}
+    paths = [one["path"] for one in whole["files"] if one["path"] in _scans(kept)]
+    return {"names": [objects.called(path.split("/", 1)[1].removesuffix(".stl")) for path in paths], "paths": paths} if paths else None
+
+
+def has_scan(conn, project_id):
+    """Whether a scan is kept with this project at all, which is quick to know."""
+    kept = {row["path"] for row in db.project_files_of(conn, project_id)}
+    return bool(_scans(kept))
+
+
+def gather(conn, part, run, scan=None):
+    """What of this build would be published. `scan` is "in" once the person said that their scan may go along, and "out" when it may
+    not: then the shape goes along without it. A design that can't go without it says so in its `scan`, and `pack` refuses it until they said yes. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
     design = project_files.read(conn, part, run)
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
@@ -223,11 +247,17 @@ def gather(conn, part, run):
     # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
     if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
+    scans = None if fixed else scan_of(conn, part["project_id"], whole)
+    if scans:
+        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or whole["format"] == share.WIRED), "in": scan == "in"}
+        if not scans["in"] and not scans["needed"]:
+            whole, fixed = share.fixed_copy(row, run), WITHOUT_SCAN
     design = project_files.for_anybody(design)
     glb = in_use.scene(run["glb"], row["source"], public=True)
     sources = sources_of(conn, row, whole)
     with engine_run.store_released():
         gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"]))
+        gathered.scan = scans
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
@@ -253,10 +283,15 @@ def sources_of(conn, part, shared):
     return list(out.values())
 
 
+SCAN_FIRST = "This design needs your scan. Say first whether it may go along."
+
+
 def pack(gathered, said, *, photos=(), films=None, sources=None, app):
     """That, with what the person says: `title`, `license`, and maybe `about`, `news` and `built`. `photos` come from `photo`,
     `films` are the videos for a light and a dark page by their paths, and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
     its public version names. published.Refused says what is missing or not right."""
+    if gathered.scan and gathered.kind == "whole" and not gathered.scan["in"]:
+        raise Refused(SCAN_FIRST)
     add_plan(gathered)
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
     if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):

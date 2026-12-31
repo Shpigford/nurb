@@ -13,6 +13,7 @@ let packed: Record<string, unknown> = {}
 const asked: string[] = []
 let kept: Record<string, unknown> = {}
 let asks: { where: string; what: string }[] = []
+let scan: { names: (string | null)[]; paths: string[]; needed: boolean } | null = null
 let lost: { what: string; why: string; in_make: boolean }[] = []
 beforeEach(() => {
   asked.length = 0
@@ -21,6 +22,7 @@ beforeEach(() => {
   kept = {}
   asks = []
   lost = []
+  scan = null
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -32,6 +34,11 @@ beforeEach(() => {
       return say({ found: /555/.test(String(kept.about)) ? [{ what: "phone", text: "555-0134", where: "about" }] : [] })
     }
     if (path === "/words") return say({ title: "Hall bench", words: {}, found: [] })
+    if (path === "" && scan) {
+      const goes = JSON.parse(String(init?.body)).scan === "in"
+      asked.push(goes ? "with the scan" : "without it")
+      return say({ run_id: "r1", kind: goes || scan.needed ? "whole" : "fixed", size_mm: null, pieces: [], files: [], lost, design: [], notes: [], exposed: [], fixed: goes || scan.needed ? null : "They can print it, but not change it", buy: [], sources: [], asks, scan: { ...scan, in: goes } })
+    }
     if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost, design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks })
     if (path === "/r1/plan") return say(plan)
     if (path === "/r1/pack") packed = JSON.parse(String(init?.body))
@@ -88,7 +95,7 @@ test("a design that asks others first says what to do, and only the agent hears 
   expect(onAgent.mock.calls[0][0]).toContain("- hook: It uses os, which can do more than draw.")
 })
 
-const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), shared: false, saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
+const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), addScan: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), shared: false, saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
 const project = { id: "a", address: "https://nurb.app/@maya/hall-bench", state: "public" as const, shown: true, latest: 1, versions: [{ version: 1, on: "2026-12-12" }] }
 const button = (publication: Publication | null, failure: { code: string; says: string } | null = null, assembles = false) => {
   const does = actions()
@@ -234,4 +241,60 @@ test("the video on the page plays when somebody asks for it, once, and the pictu
   fireEvent.click(screen.getByRole("button", { name: "Watch it go together" }))
   fireEvent.error(page.querySelector("video")!)
   screen.getByRole("button", { name: "It didn’t load. Try again" })
+})
+
+const mug = { names: ["mug"], paths: ["objects/mug.stl"], needed: false }
+const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
+const along = () => asked.filter((one) => /the scan|without it/.test(one))
+const page = (scans: string[] | null): Publication => ({ project: { ...project, list: { title: "Mug holder", license: "CC-BY-4.0", kind: "whole", files: [] } } as unknown as Publication["project"], scans })
+const update = (publication: Publication) => render(<PublishScreen partId="p" picture={null} unit="in" by={null} publication={publication} doing={null} onAsk={async () => {}} onLeave={() => {}} />)
+
+test("a scan stays here until somebody leaves it in", async () => {
+  scan = mug
+  open(async () => {})
+  await screen.findByText("They can print it, but not change it")
+  expect([pressed("Leave it out"), pressed("Leave it in")]).toEqual(["true", "false"])
+  expect(screen.getAllByText("Your scan of the mug")).toHaveLength(2) // the question, and what doesn't go along
+  fireEvent.click(screen.getByRole("button", { name: "Leave it in" }))
+  await screen.findByText("Everybody can open it")
+  await screen.findByText("So they can change a copy of their own")
+  expect(screen.getAllByText("Your scan of the mug")).toHaveLength(1)
+  expect(along()).toEqual(["without it", "with the scan"])
+})
+
+test("a design that needs the scan waits for an answer, and can be drawn without it", async () => {
+  scan = { names: [null], paths: ["objects/scan.stl"], needed: true }
+  const onAgent = vi.fn()
+  render(<PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={null} onAsk={async () => {}} onAgent={onAgent} onLeave={() => {}} />)
+  await screen.findByText("The design can’t go along without it")
+  expect(screen.queryByRole("button", { name: "Leave it out" })).toBeNull()
+  expect(pressed("Leave it in")).toBe("false")
+  await waitFor(() => expect(publish().disabled).toBe(false))
+  fireEvent.click(publish())
+  screen.getByText(/whether your scan may go along/)
+  fireEvent.click(screen.getByRole("button", { name: "Ask nurb to draw it" }))
+  expect(onAgent.mock.calls[0][0]).toContain("in place of the scan")
+})
+
+test("an update starts on what the page has, and only for the scans it has", async () => {
+  scan = mug
+  update(page(["objects/mug.stl"]))
+  await screen.findByText("Everybody can open it")
+  fireEvent.click(screen.getByRole("button", { name: "Leave it out" }))
+  await screen.findByText("Versions you published before keep it.")
+  cleanup()
+  update(page(["objects/another.stl"]))
+  await screen.findByText("The design is built from it")
+  expect(pressed("Leave it out")).toBe("true")
+  cleanup()
+  update(page(null)) // nobody can tell, so it is asked
+  await screen.findByText("The design is built from it")
+  expect([pressed("Leave it out"), pressed("Leave it in")]).toEqual(["false", "false"])
+})
+
+test("a scan that was left out can be added from the button", async () => {
+  const does = button({ project, scans: [], left_scan: true })
+  fireEvent.click(screen.getByRole("button", { name: "Public" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add the scan…" }))
+  expect(does.addScan).toHaveBeenCalled()
 })

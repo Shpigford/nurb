@@ -9,6 +9,8 @@ export interface PublishActions {
   open: () => void
   /** The same without one photo or the video, after the version that waits was called off. */
   openWithout: (what: number | "video") => Promise<void>
+  /** Opens the screen with their scan in it, which they left out before. */
+  addScan: () => Promise<void>
   callOff: () => Promise<void>
   takeDown: () => Promise<void>
   copy: (address: string) => Promise<void>
@@ -110,6 +112,7 @@ export default function PublishButton({ publication, failure, here, says, assemb
       <p className="flex flex-wrap gap-x-3 gap-y-1">
         {link}
         {lacks ? <button type="button" className={quiet} onClick={leave(actions.open)}>{lacks}</button> : null}
+        {publication?.left_scan && at === "public" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.addScan, () => setOpen(false))}>Add the scan…</button> : null}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
         <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
       </p>

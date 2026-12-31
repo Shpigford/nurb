@@ -2701,6 +2701,8 @@ export interface PublishWords {
   video?: boolean
   /** What nurb pointed out and the person wants to show all the same. */
   left?: string[]
+  /** Whether their scan goes along, once they said so. */
+  scan?: "in" | "out"
 }
 
 /** Something somebody may not want to show. */
@@ -2736,6 +2738,9 @@ export interface Publishable {
   exposed: Exposed[]
   /** What it means for others that only the shape goes along. */
   fixed: string | null
+  /** The scans that the design is built from. `names` are the person's own words for them, or null where there are none, and with
+   *  `needed` the design can't go along without them. */
+  scan?: { names: (string | null)[]; paths: string[]; needed: boolean; in: boolean } | null
   /** What nurb's agent can be asked to do about that. */
   help?: string | null
   /** Buy, as the list has it. */
@@ -2781,7 +2786,8 @@ export async function keepPublishWords(partId: string, words: PublishWords): Pro
 }
 
 /** Makes every file that would go along. It can take half a minute. */
-export const fetchPublishable = (partId: string) => post<Publishable>(publishUrl(partId), {})
+export const fetchPublishable = (partId: string, scan?: "in" | "out") => post<Publishable>(publishUrl(partId), scan ? { scan } : {})
+export const scanPicture = (partId: string, run: string) => absolute(publishUrl(partId, `/${run}/scan.png`))
 export const fetchPagePlan = (partId: string, run: string) => get<PagePlan>(publishUrl(partId, `/${run}/plan`))
 /** `path` is picture.png or steps/<name>.png: the files that would go along. */
 export const publishPicture = (partId: string, run: string, path: string) => absolute(publishUrl(partId, `/${run}/pictures/${path}`))

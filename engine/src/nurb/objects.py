@@ -150,6 +150,12 @@ def read(source, filename=None, units=None, name=None):
 GENERIC = {"scan", "object", "model", "mesh", "untitled", "export", "object_3d_scan"}
 
 
+def called(name):
+    """What to call a scan to its owner: the word they gave it, or None when nobody did, like "scan_2"."""
+    plain = re.sub(r"_\d+$", "", name)
+    return None if plain in GENERIC else name.replace("_", " ")
+
+
 def free_name(conn, project_id, name, mesh=None):
     """`name`, or for a generic one already taken, the next `name_2`, `name_3`. The same
     scan sent again (a turn retried) keeps the name it already has, not a second copy."""
