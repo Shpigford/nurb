@@ -185,6 +185,10 @@ engine/src/nurb/finished.py      what somebody made for real, all steps done or 
 engine/src/nurb/others.py        other people's published projects: finding one by the tools and words that never leave this computer, its plan and pictures, and the copy that Open makes
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
+engine/src/nurb/system_desk.py   a whole system on its way out: which parts go and why one can't, what somebody needs first, the words, each part made ready, and `system_links`, which remembers whose system a project is or makes parts for
+engine/src/nurb/system_sending.py  the one yes for all of it, and sending it project by project from what the yes wrote to disk, so it goes on after nurb was closed and nothing is there twice
+engine/src/nurb/system_open.py   somebody's published system in the library: all of it, or only what a part of one's own for it needs
+engine/src/nurb/system_routes.py  what the screen that publishes a system asks for, under `/api/projects/{id}/publishing`
 engine/src/nurb/published_system.py  what that list says of systems: `system`, with what somebody needs first, and `for` in the list of a part
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/back.py          which side of a design is against the wall, off its screws, its slots or hooks, or a flat back, for `in_use`; None when nothing is sure
