@@ -142,7 +142,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
     The text gives way first, then the links, and the picture last, because a picture
     the model cannot get back any other way is worth more than the words about it.
     """
-    text_cap = min(text_cap, MCP_MAX_CHARS)
+    whole = text_cap = min(text_cap, MCP_MAX_CHARS)
     while True:
         bounded = (
             _bounded_json(payload, recovery, text_cap)
@@ -162,6 +162,7 @@ def _result(text, links, is_error, recovery, text_cap, image=None, payload=None)
                 links = ()
             elif image is not None:
                 image = None
+                text_cap = whole  # the picture alone was too much, so the words have their room back
 
 
 def _ok(payload, links=(), recovery=None, cap=None, image=None):
