@@ -386,8 +386,6 @@ export interface Project {
   /** True while someone else's code waits for the person to say it may run: a shared
    * link that nobody trusted yet, or an imported folder. */
   needs_approval?: boolean
-  /** Parts can share a fit, while the engine has that open. */
-  systems?: boolean
   /** nurb keeps the code it builds away from the person's files and the internet: on a Mac. */
   walled?: boolean
   printer: Printer | null
