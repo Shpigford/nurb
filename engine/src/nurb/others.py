@@ -250,8 +250,14 @@ def look(about):
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
         "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
         "have": [name for name, what in needs.items() if what in have],
-        **({"system": listed["system"]} if systems.OPEN and "system" in listed else {}),
+        **({"system": listed["system"], "parts": _parts(host, id)} if systems.OPEN and "system" in listed else {}),
     }
+
+
+def _parts(host, id):
+    from . import system_open  # which needs this file
+
+    return system_open.shown(host, id)
 
 
 @functools.lru_cache(maxsize=200)

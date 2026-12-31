@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import type { PublishSystemView } from "@nurb/workbench/PartView";
+import PublishSystem from "@nurb/workbench/PublishSystem";
+import SystemButton from "@nurb/workbench/SystemButton";
+import SystemPart, { partSaid } from "@nurb/workbench/SystemPart";
+import { fetchSystemDraft, keepSystemWords, makeReady, onlyItsPage, packSystem, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
+import type { Failure } from "@nurb/workbench/publishing";
+import { MyFace } from "./Face";
+import type { Person } from "./people";
+import { untilAnswered } from "./untilAnswered";
+
+const now = <T,>(kind: "system" | "system-go" | "system-stop" | "systems-going", about: object) => invoke<T>("people_now", { kind, about });
+const question = (kind: "publish-system" | "take-down-system", about: object) => invoke<void>("people_ask", { kind, about });
+const says = (e: unknown) => (e as Partial<Failure>)?.says ?? (e instanceof Error ? e.message : String(e));
+/** What ended the sending for now. It is tried again by itself, and that has to be said. */
+const paused = (e: unknown) => {
+  const { code } = e as Partial<Failure>;
+  return code === "signed_out" ? "You’re signed out. It goes on when you sign in again." : code === "offline" ? "No connection right now. It goes on by itself once you’re back." : `${says(e)} The rest goes on by itself.`;
+};
+const NEXT_LOOK = 5_000;
+const AGAIN = 30_000;
+
+/** A whole system on nurb.app, for the header and the stage: its button, its screen, and the sending, which goes on wherever somebody is in
+ *  nurb and after it was closed. Undefined while the site takes no systems from this nurb. */
+export function useSystemPublishing(person: Person | null): PublishSystemView | undefined {
+  const [project, setProject] = useState<string | null>(null);
+  const [at, setAt] = useState<{ project: string; publication: SystemPublication } | null>(null);
+  const [here, setHere] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [trouble, setTrouble] = useState<{ project: string; says: string } | null>(null);
+  const offers = person?.offers === true && person.systems === true;
+  const signedIn = !!person?.email;
+  const publication = at?.project === project ? at.publication : null;
+  const shown = useMemo(() => (offers ? publication : onlyItsPage(publication)), [offers, publication]);
+
+  const asking = useRef(() => {});
+  const look = useCallback(() => {
+    asking.current();
+    asking.current = () => {};
+    if (!project || !signedIn) return setAt(null);
+    let live = true;
+    const stop = untilAnswered(() => now<SystemPublication>("system", { project }).then((publication) => {
+      if (live) setAt({ project, publication });
+      return true;
+    }));
+    asking.current = () => { live = false; stop(); };
+  }, [project, signedIn]);
+  useEffect(() => () => asking.current(), []);
+  // The modal says when it closes with a person that is new here, and a yes there changes where all of it stands.
+  useEffect(look, [look, person]);
+  useEffect(() => {
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [look]);
+  const latest = useRef(look);
+  latest.current = look;
+
+  // What is on its way, one step after the other for as long as there is something. The engine keeps where each is.
+  const waits = useRef(new Set<string>());
+  const drives = useRef(false);
+  const drive = useCallback(async () => {
+    if (drives.current) return;
+    drives.current = true;
+    try {
+      while (waits.current.size) {
+        let sent = false;
+        for (const id of [...waits.current]) {
+          const going = await now<Going | null>("system-go", { project: id });
+          setTrouble((was) => (was?.project === id ? null : was));
+          setAt((was) => (was?.project === id ? { project: id, publication: { ...was.publication, going } } : was));
+          if (going?.left) sent = true;
+          else latest.current();
+          if (!going || (!going.left && !going.checking)) waits.current.delete(id);
+        }
+        if (!sent && waits.current.size) await new Promise((done) => setTimeout(done, NEXT_LOOK));
+      }
+    } catch (e) {
+      const says = paused(e);
+      for (const id of waits.current) setTrouble({ project: id, says });
+    } finally {
+      drives.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    if (!signedIn) return;
+    const go = () => void now<string[]>("systems-going", {}).then((ids) => {
+      for (const id of ids) waits.current.add(id);
+      return drive();
+    }).catch(() => {});
+    go();
+    const timer = setInterval(() => { if (waits.current.size) void drive(); }, AGAIN);
+    window.addEventListener("online", go);
+    window.addEventListener("focus", go);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", go);
+      window.removeEventListener("focus", go);
+    };
+  }, [signedIn, person, drive]);
+
+  // "Look first" in the question that came without the screen.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    const off = listen("look-first", () => { if (asked.current) setHere(asked.current); });
+    return () => void off.then((stop) => stop());
+  }, []);
+  // What was said yes to is not on the screen any more.
+  const sending = !!publication?.going?.left;
+  useEffect(() => { if (sending) setHere(null); }, [sending]);
+
+  const fail = useCallback((project: string, e: unknown) => setTrouble({ project, says: says(e) }), []);
+  /** Straight to the question about these parts. The screen opens in place of it when there is something to say first. */
+  const add = useCallback(async (project: string, parts: string[], publication: SystemPublication) => {
+    setTrouble(null);
+    try {
+      if (publication.fits.length) return setHere(project);
+      const draft = await fetchSystemDraft(project);
+      const license = draft.words.license ?? publication.project?.list?.license;
+      if (!license) return setHere(project);
+      if (!draft.words.license) await keepSystemWords(project, { ...draft.words, license });
+      for (const [n, part] of parts.entries()) {
+        setBusy(`${n} of ${parts.length}`);
+        const ready = await makeReady(project, part).catch(() => null);
+        if (!ready || ready.exposed.some((one) => !draft.words.left?.includes(one.text))) return setHere(project);
+      }
+      asked.current = project;
+      await question("publish-system", { project, parts, whole: false, short: true, stamp: await packSystem(project, parts, false) });
+    } catch (e) {
+      fail(project, e);
+    } finally {
+      setBusy(null);
+    }
+  }, [fail]);
+
+  return useMemo<PublishSystemView | undefined>(() => {
+    if (!person || !(offers || shown?.project)) return undefined;
+    const says = trouble && trouble.project === project ? trouble.says : null;
+    return {
+      stands: JSON.stringify([project, publication?.project?.state, publication?.going?.rows.map((row) => row.state)]),
+      onProject: (id) => {
+        setProject(id);
+        setHere((was) => (was === id ? was : null));
+      },
+      look,
+      open: here !== null && here === project,
+      leave: () => setHere(null),
+      button: (design) => (
+        <SystemButton
+          publication={shown}
+          title={design.title}
+          here={here === design.projectId}
+          busy={busy}
+          trouble={says}
+          thumb={design.thumb}
+          whole={design.whole}
+          actions={{
+            open: () => { setTrouble(null); setHere(design.projectId); },
+            addNew: () => add(design.projectId, publication?.new ?? [], publication!),
+            stop: async () => {
+              const going = await now<Going | null>("system-stop", { project: design.projectId });
+              setAt((was) => (was?.project === design.projectId ? { ...was, publication: { ...was.publication, going } } : was));
+              setTrouble(null);
+              look();
+            },
+            takeDown: () => question("take-down-system", { project: design.projectId }),
+            copy: writeText,
+            visit: (address) => void openUrl(address).catch(() => {}),
+            write: (about) => void openUrl(`mailto:hello@nurb.app?subject=${encodeURIComponent(about)}`).catch(() => {}),
+          }}
+        />
+      ),
+      part: (design, part) => (offers && publication && partSaid(publication, part) ? (
+        <SystemPart
+          key={part}
+          at={publication}
+          part={part}
+          title={publication.theirs?.title ?? publication.project?.list?.title ?? design.title}
+          busy={busy !== null}
+          trouble={says}
+          onPress={() => add(design.projectId, [part], publication)}
+        />
+      ) : null),
+      screen: (design) => (
+        <PublishSystem
+          key={design.projectId}
+          projectId={design.projectId}
+          state={design.state}
+          by={person.email !== null && person.name ? person.shown || person.name : null}
+          face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
+          publication={publication}
+          thumb={design.thumb}
+          onAsk={(about: SystemAsk) => question("publish-system", { project: design.projectId, ...about })}
+          onAgent={design.onAgent}
+          onLeave={() => setHere(null)}
+        />
+      ),
+    };
+  }, [person, offers, shown, publication, project, here, busy, trouble, look, add]);
+}

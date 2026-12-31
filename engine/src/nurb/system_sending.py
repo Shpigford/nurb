@@ -13,7 +13,7 @@ import shutil
 import threading
 import uuid
 
-from . import db, fit_versions, packing, private_line, publish_desk, published, requirements, system_desk, systems
+from . import db, fit_versions, packing, private_line, publish_desk, published, requirements, share, system_desk, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -218,12 +218,17 @@ def questions(library):
             rows = held[2]
             told = packing._asked(private_line.ask, "GET", f"/projects/{id}") if not theirs else {}
             address = publish_desk._plain(told.get("address"))
-        parts, title = [row for row in rows if row.part], link["title"] if theirs else words.get("title") or json.loads(rows[0].packed.raw)["title"]
+        parts, title = [row for row in rows if row.part], link["title"] if theirs else (words.get("title") if whole else None) or (told.get("list") or {}).get("title") or json.loads(rows[0].packed.raw)["title"]
         many = f"{len(parts)} part{'' if len(parts) == 1 else 's'}"
         first = not told.get("latest") and not theirs
+        with library() as conn:
+            there = _ours(conn, project_id, host)
+            was = ((told.get("list") or {}).get("system") or {}).get("fits") or {}
+            refit = whole and any(was.get(name, version) != version for name, version in system_desk._versions(conn, project_id, system).items())
+        new = [row for row in parts if row.part not in there]
         shows = {
             "account": True,
-            "title": f"Publish “{title}” and {many}?" if first and parts else f"Publish “{title}”?" if first else "Update the page?" if whole else f"Add {many} to the page of “{title}”?" if len(parts) != 1 else f"Add “{parts[0].title}” to the page of “{title}”?",
+            "title": f"Publish {title} and {many}?" if first and parts else f"Publish {title}?" if first else f"Update {publish_desk.named(title)} page?" if whole or not new else f"Add {many} to {publish_desk.named(title)} page?" if len(parts) != 1 else f"Add “{parts[0].title}” to {publish_desk.named(title)} page?",
             "about": publish_desk._card(title if whole else ", ".join(row.title for row in parts[:3]) + (f" and {len(parts) - 3} more" if len(parts) > 3 else ""), address or about["page"], rows[0].packed.files["picture.png"]),
             "after": None,
             "before": [
@@ -231,10 +236,10 @@ def questions(library):
                 [["Then everybody can see them,", True], [f" with your name, {about['shown']}.", False]],
                 [["You can take down one part or all of it any time.", True], [" Copies people already have stay with them.", False]],
             ] if first else [
-                [["Everything else stays as it is.", True], [" A program checks these first, and then everybody can see them.", False]],
-                *([[[f"They stand on {link['name']}’s page with your name, {about['shown']}.", True]]] if theirs and link["name"] else []),
+                [["New parts don’t go on what people printed before,", True], [" so everything goes up together. A program checks it first.", False]] if refit else [["Everything else stays as it is.", True], [" A program checks these first, and then everybody can see them.", False]],
+                *([[[f"{'It stands' if len(parts) == 1 else 'They stand'} on {publish_desk.named(link['name'])} page with your name, {about['shown']}.", True]]] if theirs and link["name"] else []),
             ],
-            "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],
+            "buttons": [{"act": "look", "label": "Look first", "look": "plain", "empty": True} if about.get("short") is True else {"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole or not new else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],
         }
         return shows, {"project": project_id, "host": host, "system": id, "marks": [[row.part, row.packed.mark] for row in rows]}
 
@@ -249,6 +254,7 @@ def questions(library):
         with _going:
             _begin(project_id, {"host": that["host"], "system": that["system"], "designs": designs}, held[2])
         publish_desk._write(project_id, "words.json", {key: value for key, value in system_desk.draft(project_id).items() if key != "news"})
+        system_desk.stays(project_id, list(designs), False)
         db.changed("project", project_id, project_id)
 
     def down(about):
@@ -267,7 +273,7 @@ def questions(library):
             png = None
         title = (told.get("list") or {}).get("title") or "this system"
         shows = {
-            "account": True, "title": f"Take “{title}” and its parts down?",
+            "account": True, "title": f"Take {title} and its parts down?",
             "about": publish_desk._card(title, publish_desk._plain(told.get("address")) or about["page"], png) if png else None,
             "before": [
                 [["Its page and the page of each part are gone at once.", True], [" Copies people already have stay with them.", False]],
@@ -311,7 +317,7 @@ def answers(library):
             parts, first = system_desk.parts_of(conn, project_id, system, "own" if own else "other")
             words = system_desk.draft(project_id)
             if link is None and not ours:
-                return {"project": None, "parts": {}, "new": [], "changed": [], "whole": False, "fits": [], "theirs": None, "going": going, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
+                return {"project": None, "parts": {}, "new": [], "rest": [], "changed": [], "whole": False, "fits": [], "theirs": None, "going": going, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
             known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
             told = None
             if own and link is not None:
@@ -327,10 +333,11 @@ def answers(library):
             fits = sorted(name for name, version in now.items() if listed.get("fits", {}).get(name, version) != version)
             stale = lambda one: bool(set(one.fits or ()) & set(fits))  # noqa: E731
             new = [one.row["id"] for one in parts if one.row["id"] not in its and system_desk.chosen(one, words)] if up else []
+            rest = [one.row["id"] for one in parts if one.row["id"] not in its and one.row["id"] not in new and not one.why and one.fits] if up else []
             changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]))] if up else []
             sent = publish_desk._read(project_id, "sent.json")
             whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
-        return {"project": told, "parts": its, "new": new, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True}
+        return {"project": told, "parts": its, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True}
 
     def on(about):
         with library() as conn:
@@ -344,4 +351,13 @@ def answers(library):
         with library() as conn:
             return [row["id"] for row in conn.execute("SELECT id FROM projects") if row["id"].isalnum() and any(one["state"] in ("next", "checking") for one in of(row["id"]).get("rows", ()))] if systems.OPEN else []
 
-    return {"system": state, "system-go": on, "system-stop": stop, "systems-going": waits}
+    def card(about):
+        """What waits to be published, for somebody who creates their profile first."""
+        with library() as conn:
+            _, system = _project(conn, about)
+            first = [one.row["id"] for one in system_desk.parts_of(conn, about["project"], system)[1]]
+            glb, _ = system_desk.picture(conn, about["project"], [*first, *about["parts"]])
+            title = system_desk.draft(about["project"]).get("title") or db.get_project(conn, about["project"])["name"]
+        return publish_desk._card(title, None, share.cutout(glb)) if glb else None
+
+    return {"system-card": card, "system": state, "system-go": on, "system-stop": stop, "systems-going": waits}

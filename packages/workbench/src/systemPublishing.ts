@@ -57,6 +57,8 @@ export interface SystemPublication {
   parts: Record<string, SiteProject>
   /** Parts that could go up and haven't. */
   new: string[]
+  /** Parts they keep home, which can still go up by themselves. */
+  rest: string[]
   /** Parts that are another now than what everybody sees. */
   changed: string[]
   /** The system itself has to go again. */
@@ -98,6 +100,9 @@ export function ticked(words: SystemWords, parts: SystemPart[], on: boolean): Sy
   return { ...words, out, back }
 }
 
+/** What is left of it once the site takes nothing new: a page that is up can still be looked at and taken down. */
+export const onlyItsPage = (at: SystemPublication | null): SystemPublication | null => (at?.project?.shown || at?.project?.state === "hidden" ? { ...at, new: [], changed: [], whole: false, fits: [] } : null)
+
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 /** "Cobble and 8 parts" */
 export const withParts = (title: string, n: number) => (n ? `${title} and ${many(n, "part")}` : title)
@@ -126,7 +131,7 @@ export function systemStanding(at: SystemPublication | null): SystemStanding {
 /** The button in the header. */
 export function buttonSaid(at: SystemPublication | null): string {
   switch (systemStanding(at)) {
-    case "going": return `Publishing, ${at!.going!.rows.length - at!.going!.left} of ${at!.going!.rows.length}`
+    case "going": return !at!.going!.left ? "Being checked…" : `Publishing, ${at!.going!.rows.length - at!.going!.left} of ${at!.going!.rows.length}`
     case "stopped": return "Not everything went"
     case "new": return `Publish ${many(at!.new.length, "new part")}…`
     case "changed": return "Update the page…"

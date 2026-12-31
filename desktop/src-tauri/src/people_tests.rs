@@ -147,7 +147,7 @@ async fn only_a_clear_yes_counts_as_open() {
         assert!(people.told().await.unwrap().is_none(), "{closed}");
     }
     let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
-    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null, "offers": true })));
+    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null, "offers": true, "systems": false })));
     let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
     let (screen, _) = press(&people, Step::Email(Why::Create), "send", json!({ "email": "maya@example.com" })).await.unwrap();
     assert_eq!(screen["title"], "You’re offline", "no code is on its way");
@@ -208,7 +208,7 @@ async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
 
 #[tokio::test]
 async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
-    assert!(may_ask("GET", "/me/builds?next=a%2Fb") && may_ask("GET", "/me/projects") && may_ask("GET", "/me/made") && may_ask("DELETE", "/projects/abcdefghij"));
+    assert!(may_ask("GET", "/me/builds?next=a%2Fb") && may_ask("GET", "/me/projects") && may_ask("GET", "/me/made") && may_ask("DELETE", "/projects/abcdefghij") && may_ask("GET", "/systems/abcdefghij") && may_ask("DELETE", "/systems/abcdefghij"));
     for (method, path) in [("DELETE", "/me"), ("PATCH", "/me"), ("GET", "/me/everything"), ("DELETE", "/me/picture"), ("GET", "/me/builds/x"), ("GET", "/projects/../me")] {
         assert!(!may_ask(method, path), "{method} {path}");
     }

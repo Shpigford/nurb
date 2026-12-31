@@ -98,7 +98,7 @@ def said_of(desk, title):
 
 def test_one_yes_for_all_of_it_and_nothing_before(desk):
     seen = desk.ask_for("pen_cup", "tray")
-    assert seen["shows"]["title"] == "Publish “Cobble” and 2 parts?" and desk.files() == []
+    assert seen["shows"]["title"] == "Publish Cobble and 2 parts?" and desk.files() == []
     assert [one["state"] for one in desk.site.projects.values()] == ["new"] and not next(iter(desk.site.projects.values()))["versions"]
     assert desk.press(seen) == {"done": True} and desk.files() == []
     assert [row["state"] for row in desk.state()["going"]["rows"]] == ["next"] * 3
@@ -180,7 +180,7 @@ def test_two_new_parts_later_and_a_part_that_was_public_before(desk):
     desk.through()
     assert set(desk.state()["new"]) == {desk.ids()["pen_cup"]} and list(desk.state()["parts"]) == [tray["id"]]
     seen = desk.ask_for("pen_cup", "tray", whole=False)
-    assert seen["shows"]["title"] == "Add 2 parts to the page of “Cobble”?" and "stays as it is" in json.dumps(seen["shows"])
+    assert seen["shows"]["title"] == "Add 2 parts to Cobble’s page?" and "stays as it is" in json.dumps(seen["shows"])
     desk.press(seen)
     before = len(desk.site.projects)
     desk.through()
@@ -204,7 +204,7 @@ def test_taking_all_of_it_down(desk):
     desk.press(desk.ask_for("pen_cup"))
     desk.through()
     seen = desk.look("take-down-system", project=desk.project)
-    assert seen["shows"]["title"] == "Take “Cobble” and its parts down?"
+    assert seen["shows"]["title"] == "Take Cobble and its parts down?"
     assert desk.press(seen) == {"done": True}
     assert {one["state"] for one in desk.site.projects.values()} == {"down"}
     now = desk.state()
@@ -239,7 +239,7 @@ def test_a_part_for_somebody_elses_system_goes_the_same_way(desk):
     system_desk.link(conn, desk.project, HOST, theirs, "other", title="Cobble", name="Maya", version=1, license="CC-BY-4.0", files=system_desk._shared(conn, desk.project))
     assert desk.state()["new"] == [desk.ids()["pen_cup"]] and desk.state()["theirs"]["title"] == "Cobble"
     seen = desk.ask_for("pen_cup", whole=False)
-    assert seen["shows"]["title"] == "Add “Pen cup” to the page of “Cobble”?"
+    assert seen["shows"]["title"] == "Add “Pen cup” to Cobble’s page?"
     assert desk.press(seen) == {"done": True}
     desk.through()
     cup = said_of(desk, "Pen cup")
@@ -248,3 +248,30 @@ def test_a_part_for_somebody_elses_system_goes_the_same_way(desk):
     module = next(row for row in db.parts_of(conn, desk.project) if row["name"] == "system")
     assert not system_desk.still_theirs({"system": module["source"]}, {"system": module["source"].replace("STEP = 20.0", "STEP = 21.0")})
     assert system_desk.still_theirs({"system": module["source"]}, {"system": module["source"] + "\n\ndef hook():\n    return 1\n"})
+
+
+def test_a_part_taken_down_is_no_new_one_and_still_goes_up_by_itself(desk):
+    cup = desk.ids()["pen_cup"]
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.through()
+    seen = desk.look("take-down", part=cup)
+    assert seen["shows"]["before"][0][0][0] == "It leaves Cobble’s page at once."
+    desk.press(seen)
+    now = desk.state()
+    assert not now["new"] and now["rest"] == [cup] and now["project"]["state"] == "public" and list(now["parts"]) == [desk.ids()["tray"]]
+    words = system_desk.draft(desk.project)
+    desk.press(desk.ask_for("pen_cup", whole=False, words=words))
+    desk.through()
+    assert cup in desk.state()["parts"] and not desk.state()["rest"] and not system_desk.draft(desk.project)["out"]
+
+
+def test_only_the_question_without_the_screen_offers_to_look_first(desk):
+    acts = lambda seen: [one["act"] for one in seen["shows"]["buttons"]]  # noqa: E731
+    seen = desk.ask_for("pen_cup")
+    assert acts(seen) == ["leave", "yes"]
+    desk.press(seen)
+    desk.through()
+    ids = desk.ids()
+    system_desk.ready(desk.conn, desk.project, ids["tray"])
+    stamp = system_desk.stamp(desk.conn, desk.project, [ids["tray"]], system_desk.draft(desk.project))
+    assert acts(desk.look("publish-system", project=desk.project, parts=[ids["tray"]], whole=False, short=True, stamp=stamp)) == ["look", "yes"]

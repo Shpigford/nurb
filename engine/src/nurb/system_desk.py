@@ -49,6 +49,7 @@ def add_table(conn):
             name TEXT,
             version INTEGER,
             license TEXT,
+            address TEXT,
             files TEXT
         )
     """)
@@ -59,13 +60,13 @@ def link_of(conn, project_id, host):
     return conn.execute("SELECT * FROM system_links WHERE id = ?", (f"{project_id} {host}",)).fetchone()
 
 
-def link(conn, project_id, host, system, made, *, title=None, name=None, version=None, license=None, files=None):
+def link(conn, project_id, host, system, made, *, title=None, name=None, version=None, license=None, address=None, files=None):
     with db.transaction(conn):
         conn.execute(
-            "INSERT INTO system_links (id, project_id, host, system, made, title, name, version, license, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO system_links (id, project_id, host, system, made, title, name, version, license, address, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (id) DO UPDATE SET system = excluded.system, made = excluded.made, title = excluded.title, name = excluded.name,"
-            " version = excluded.version, license = excluded.license, files = excluded.files",
-            (f"{project_id} {host}", project_id, host, system, made, title, name, version, license, files and json.dumps(files)),
+            " version = excluded.version, license = excluded.license, address = excluded.address, files = excluded.files",
+            (f"{project_id} {host}", project_id, host, system, made, title, name, version, license, address, files and json.dumps(files)),
         )
     db.changed("project", project_id, project_id)
 
@@ -74,6 +75,12 @@ def unlink(conn, project_id, host):
     with db.transaction(conn):
         conn.execute("DELETE FROM system_links WHERE id = ?", (f"{project_id} {host}",))
     db.changed("project", project_id, project_id)
+
+
+def whose(conn, project_id):
+    """Somebody else's system that this project makes parts for, as the page names it, or nothing."""
+    link = conn.execute("SELECT title, name, address FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone()
+    return {"theirs": dict(link)} if link else {}
 
 
 def fingerprint(project_id):
@@ -195,6 +202,13 @@ def keep(project_id, said):
         clean[key] = [one for one in clean.get(key, ()) if isinstance(one, str)][:500]
     publish_desk._write(project_id, "words.json", clean)
     return [one for where in ("title", "about", "news") for one in packing.exposed(clean.get(where) or "", where)]
+
+
+def stays(project_id, ids, home):
+    """Keeps that these parts stay home, or that they no longer do."""
+    words = draft(project_id)
+    out = [id for id in words.get("out", ()) if id not in ids]
+    publish_desk._write(project_id, "words.json", {**words, "out": [*out, *ids] if home else out})
 
 
 def chosen(part, words):

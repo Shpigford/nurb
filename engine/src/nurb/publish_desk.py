@@ -396,26 +396,38 @@ def questions(library):
                 raise private_line.No("It isn’t public any more.", "gone")
             run = db.latest_ok_run(conn, part_id)
             glb = run and run["glb"]
+            of = ((told.get("list") or {}).get("for") or {}).get("system")
+            system = of and conn.execute("SELECT l.title, l.project_id, p.name FROM system_links l JOIN projects p ON p.id = l.project_id WHERE l.system = ? AND l.host = ?", (of, host)).fetchone()
         title = (told.get("list") or {}).get("title") or "this"
         from . import share
 
         shows = {
             "account": True, "title": f"Take “{title}” down?" if title != "this" else "Take it down?", "about": _card(title, _plain(told.get("address")) or about["page"], share.cutout(glb)) if glb else None,
             "before": [
-                [["The page is gone at once.", True], [" If it’s open somewhere, it can stay on that screen for five minutes.", False]],
+                *([[[f"It leaves {named(system['title'] or draft(system['project_id']).get('title') or system['name'])} page at once.", True], [" Everything else there stays up.", False]]] if system else []),
+                [["The page is gone at once." if not system else "Its own page is gone too.", True], [" If it’s open somewhere, it can stay on that screen for five minutes.", False]],
                 [["Copies people already have stay with them.", True]],
                 [["Nothing changes on this computer.", True], [" You can publish it again later.", False]],
             ],
             "buttons": [{"act": "leave", "label": "Leave it up", "look": "plain"}, {"act": "yes", "label": "Take it down", "look": "ink", "empty": True}],
         }
-        return shows, {"project": project, "part": part_id, "host": host}
+        return shows, {"project": project, "part": part_id, "host": host, **({"system": system["project_id"]} if system else {})}
 
     def taken_down(that, act, words, stop, thing):
         with library() as conn, _said(UNKNOWN):
             packing.take_down(conn, private_line.ask, that["host"], that["part"], that["project"])
+            if "system" in that:  # it isn't offered as a new one from then on
+                from . import system_desk
+
+                system_desk.stays(that["system"], [that["part"]], True)
         _write(that["part"], "sent.json", {"host": that["host"], "down": True})
 
     return {"publish": (publish, published_, behind), "take-down": (down, taken_down)}
+
+
+def named(name):
+    """Cobble’s, Pegs’"""
+    return f"{name}’" if name.endswith("s") else f"{name}’s"
 
 
 def _plain(address):

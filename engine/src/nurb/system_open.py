@@ -52,12 +52,31 @@ def parts_at(host, id):
     return [one for one in rows or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int][:MOST]
 
 
+def shown(host, id):
+    """Its parts for the page somebody looks at before they open it."""
+    try:
+        rows = parts_at(host, id)
+    except private_line.No:
+        return []
+    return [{"id": row["id"], "title": others._text(row.get("title")), "say": others._text(row.get("say")) or None, "picture": others.named(host, id, row["picture"]) if isinstance(row.get("picture"), str) else None} for row in rows]
+
+
+def _have(conn, host, id):
+    """The project here that makes parts for this system already, and what it opens on. Pressing twice makes no second one."""
+    row = conn.execute("SELECT l.project_id, l.title, p.name FROM system_links l JOIN parts p ON p.project_id = l.project_id AND p.kind = 'part' WHERE l.host = ? AND l.system = ? AND l.made = 'other' ORDER BY p.created_at LIMIT 1", (host, id)).fetchone()
+    return {"project_id": row["project_id"], "part": row["name"], "left": [], "title": row["title"]} if row else None
+
+
 def take(library, about, coming):
     """A copy of a system in the library. `how` is "all", or "make" for only what a part of one's own needs. A part that can't be had
     just now is left out and named, because the others are good without it."""
     host, id, how = about["host"], others._id(about.get("id")), about.get("how")
     if not systems.OPEN or how not in (MAKE, ALL):
         raise private_line.No("This nurb can’t open systems yet.", "newer")
+    if how == MAKE:
+        with library() as conn:
+            if there := _have(conn, host, id):
+                return there
     coming[id] = here = {"got": 0, "all": 0, "parts": 0, "of": 0}
     try:
         core, listed = others._project(host, id, about.get("version") if type(about.get("version")) is int else None)
@@ -85,7 +104,7 @@ def take(library, about, coming):
         with library() as conn, db.transaction(conn):
             project_id, name = share.land(conn, whole, theirs, origins)
             db.promote_to_folder(conn, project_id, called[: db.NAME_LIMIT])
-            system_desk.link(conn, project_id, host, id, "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], files={one["name"]: one["source"] for one in whole["modules"]})
+            system_desk.link(conn, project_id, host, id, "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]})
             if at_once:
                 db.open_behind_walls(conn, project_id)
                 pages.allow_project(conn, project_id)

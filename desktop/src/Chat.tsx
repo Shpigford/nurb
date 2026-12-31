@@ -494,6 +494,7 @@ function Chat({
   path,
   subject,
   wholeProject,
+  makesFor,
   messages,
   chatId,
   runner,
@@ -530,6 +531,8 @@ function Chat({
   subject: string;
   // In a project the agent also gets the part currently on screen.
   wholeProject: boolean;
+  /** Somebody else's system that the parts here are made for. */
+  makesFor?: string;
   // Only the messages belonging to this chat.
   messages: Message[];
   chatId: string | null;
@@ -1763,6 +1766,8 @@ function Chat({
               ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
               ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
+              : makesFor
+              ? <><span className="block font-semibold text-ink">What should it hold?</span>Say it, or add a photo of it. {SPEAKER} makes a part that goes on {makesFor}.</>
               : wholeProject
               ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
               : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}

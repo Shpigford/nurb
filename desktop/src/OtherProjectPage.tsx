@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Face, { MyFace } from "./Face";
-import { follow, howFar, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
+import { follow, HOLDER, howFar, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
 /** Somebody else's project before it is opened: what it is, and everything it takes. */
 export default function OtherProjectPage({ project, me, follows, onBack, onTaken }: {
@@ -14,17 +14,18 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   /** Whom they follow, and null until nurb.app has said it. */
   follows: string[] | null;
   onBack: () => void;
-  onTaken: (projectId: string, part: string) => Promise<void>;
+  onTaken: (projectId: string, part: string | null, seed?: string) => Promise<void>;
 }) {
   const [seen, setSeen] = useState<OtherDetails | null>(null);
   const [error, setError] = useState("");
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<"all" | "make" | null>(null);
+  const [left, setLeft] = useState<{ names: string[]; go: () => void } | null>(null);
   const [far, setFar] = useState("");
   // One with large meshes takes a while to get here.
   useEffect(() => {
     if (!opening) return setFar("");
     const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
-    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
+    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now?.of ? ` ${now.parts} of ${now.of} parts` : now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
     return () => clearInterval(timer);
   }, [opening, project.id]);
   const load = useCallback(() => {
@@ -41,20 +42,32 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
     work.catch((e) => setError(whyNot(e))).finally(() => setAsking(false));
   };
 
-  const open = async () => {
+  const system = Boolean(seen?.system);
+  const open = async (how: "all" | "make" = "all") => {
     if (!seen) return;
-    setOpening(true);
+    setOpening(how);
     setError("");
     try {
-      const made = await takeOther(seen.id, seen.version);
-      await onTaken(made.project_id, made.part);
-      onBack();
+      const made = await takeOther(seen.id, seen.version, system ? how : undefined);
+      const go = async () => {
+        await onTaken(made.project_id, system ? null : made.part, how === "make" ? HOLDER : undefined);
+        onBack();
+      };
+      if (made.left?.length) setLeft({ names: made.left, go: () => void go() });
+      else await go();
     } catch (e) {
       setError(whyNot(e));
     } finally {
-      setOpening(false);
+      setOpening(null);
     }
   };
+  // "Make a part" was pressed on its page already.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!project.make || !seen || pressed.current) return;
+    pressed.current = true;
+    void open("make");
+  }, [project.make, seen]);
 
   const picture = seen?.picture ? otherPicture(seen.id, seen.picture) : project.picture ? otherPicture(project.id, project.picture) : null;
   const photo = seen ? seen.photo : project.photo;
@@ -90,7 +103,17 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           {error && !seen ? (
             <Button size="lg" className="h-[52px]! w-full shrink-0" onClick={load}>Try again</Button>
           ) : (
-            <Button variant="accent" size="lg" className="h-[52px]! w-full shrink-0" disabled={!seen || opening} onClick={() => void open()}>{opening ? `Opening…${far}` : "Open"}</Button>
+            left ? (
+              <div role="status" className="flex shrink-0 flex-col gap-3">
+                <p className="text-[14px] leading-5 text-pretty text-ink">{left.names.length > 3 ? `${left.names.length} parts` : left.names.join(", ")} couldn’t be opened. Everything else is in your library.</p>
+                <Button variant="accent" size="lg" className="h-[52px]! w-full" onClick={left.go}>Go to it</Button>
+              </div>
+            ) : (
+              <div className="flex shrink-0 flex-col gap-2">
+                <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : "Open"}</Button>
+                {system ? <Button size="lg" className="h-[52px]! w-full" disabled={opening !== null} onClick={() => void open("make")}>{opening === "make" ? "One moment…" : "Make a part for it"}</Button> : null}
+              </div>
+            )
           )}
           {seen ? <p className="mt-4 shrink-0 text-center text-[14px] leading-5 text-ink-soft">Built it already? <button type="button" disabled={asking} className={`${link} text-[14px]! leading-5! font-semibold! text-ink! decoration-ink!`} onClick={() => ask(sayHowItWent(project.id))}>Say how it went</button></p> : null}
         </div>
@@ -124,6 +147,19 @@ function Takes({ seen }: { seen: OtherDetails }) {
   return (
     // Its first section starts level with the name beside it.
     <div className="*:first:pt-0">
+      {seen.parts?.length ? (
+        <Section title={`${seen.parts.length} ${seen.parts.length === 1 ? "part" : "parts"}`}>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5 pt-1">
+            {seen.parts.map((part) => (
+              <li key={part.id}>
+                <span className="grid h-[112px] place-items-center rounded-[6px] bg-stage">{part.picture ? <img src={otherPicture(seen.id, part.picture)} alt="" loading="lazy" draggable={false} className="max-h-[88px] max-w-[80%] object-contain" /> : <Icon name="box" className="text-muted" />}</span>
+                <span className="mt-2 block text-[15px] leading-[21px] font-semibold wrap-anywhere text-ink">{part.title}</span>
+                {part.say ? <span className="block text-[14px] leading-5 text-ink-soft">{part.say}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
       <PlanSections plan={plan} buy={seen.buy} shot={shot} wide beside={beside} />
       {!seen.plan && seen.pieces.length ? (
         <Section title="The pieces">

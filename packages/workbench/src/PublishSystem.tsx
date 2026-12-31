@@ -19,13 +19,15 @@ function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; ha
 }
 
 /** The parts with a tick each, and one for all of them. The list scrolls by itself, so what stands under it stays in sight. */
-function PartList({ parts, words, ready, thumb, note, onTick, onLeaveIn, onAgent }: {
+function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, onAgent }: {
   parts: SystemPart[]
   words: SystemWords
   ready: Record<string, ReadyPart>
   thumb: (id: string) => string | null
   /** What to say of a part in place of what it takes. */
   note: (part: SystemPart) => string | null
+  /** It goes along whatever they tick. */
+  fixed: (part: SystemPart) => boolean
   onTick: (parts: SystemPart[], on: boolean) => void
   onLeaveIn: (text: string) => void
   onAgent?: (text: string) => void
@@ -35,7 +37,7 @@ function PartList({ parts, words, ready, thumb, note, onTick, onLeaveIn, onAgent
   return (
     <div className="flex min-h-[150px] flex-1 flex-col">
       <label className="flex shrink-0 items-center gap-2.5 border-b border-line pb-2">
-        <Tick label="All parts" on={on.length > 0 && on.length === can.length} half={on.length > 0 && on.length < can.length} disabled={!can.length} onChange={(all) => onTick(can, all)} />
+        <Tick label="All parts" on={on.length > 0 && on.length === can.length} half={on.length > 0 && on.length < can.length} disabled={!can.some((part) => !fixed(part))} onChange={(all) => onTick(can.filter((part) => !fixed(part)), all)} />
         <span className="text-[13px] leading-[19px] font-semibold text-ink tabular-nums">{on.length} of {parts.length} {parts.length === 1 ? "part" : "parts"}</span>
       </label>
       <ul tabIndex={0} aria-label="Parts" className="-mr-4 min-h-0 flex-1 overflow-y-auto pt-1.5 pr-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
@@ -45,7 +47,7 @@ function PartList({ parts, words, ready, thumb, note, onTick, onLeaveIn, onAgent
           return (
             <li key={part.id} data-open={found ? "part" : undefined} className="py-1">
               <label className="flex items-center gap-2.5">
-                <Tick label={part.title} on={goes(part, words)} disabled={!!part.why} onChange={(on) => onTick([part], on)} />
+                <Tick label={part.title} on={goes(part, words)} disabled={!!part.why || fixed(part)} onChange={(on) => onTick([part], on)} />
                 <span className={clsx("grid h-9 w-11 shrink-0 place-items-center rounded-[4px] bg-stage", part.why && "opacity-60")}>{picture ? <img src={picture} alt="" loading="lazy" className="max-h-[30px] max-w-[38px]" /> : <Icon name="box" className="text-muted" />}</span>
                 <span className="min-w-0 flex-1 text-[13px] leading-[18px]">
                   <span className="block truncate font-semibold text-ink" title={part.title}>{part.title}</span>
@@ -135,7 +137,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   }, [draft, publication, update, theirs])
   // Once a fit no longer goes together with what is public, all of it goes up or nothing.
   const together = !!publication?.fits.length
-  const along = offered.filter((part) => goes(part, words) || (together && !part.why && publication?.changed.includes(part.id)))
+  const along = offered.filter((part) => goes(part, words) || (together && !part.why && !!publication?.changed.includes(part.id)))
   const reworded = !!before && ((words.title ?? "").trim() !== before.title || (words.about ?? "") !== (before.about ?? "") || !!words.news?.trim() || !!words.photos?.length)
   const whole = !theirs && (!update || publication?.whole === true || reworded)
 
@@ -244,7 +246,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false) || "new parts"}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`
   const since = project && publicSince(project)
   const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
-  const list = draft ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
+  const fixed = (part: SystemPart) => together && !part.why && !!publication?.changed.includes(part.id)
+  const list = draft ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
   function setAndKeep(parts: SystemPart[], on: boolean) {
     change(ticked(words, parts, on))
   }
