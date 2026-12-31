@@ -88,7 +88,7 @@ def test_the_real_measurements_carry_provenance():
 
 
 def test_the_bracket_pitch_is_what_the_library_was_built_on():
-    assert measured("bracket_pitch", start=REAL) == 25.16
+    assert measured("bracket_pitch", start=REAL) == 25.4
 
 
 def _stepped(tmp_path, body, value=0.2):

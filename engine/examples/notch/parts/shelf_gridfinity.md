@@ -1,12 +1,12 @@
 # shelf_gridfinity
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 94.00 x 100.64 x 42.00 mm, 45110.3 mm3, 1 solid, 212 faces
+Size: 94.00 x 101.60 x 42.00 mm, 45351.7 mm3, 1 solid, 212 faces
 Slivers: 18 under 1.0mm2, smallest 0.632mm2, 18 accepted
 Projection: 94.0mm over a 42.0mm back, ratio 2.24 against a 2.5 limit
 Checks: clean
-Variant shelf_gridfinity_2x1: 52.00 x 100.64 x 35.00 mm, 28366.4 mm3, 1 solid, 145 faces, 10 under 1.0mm2, clean
-Variant shelf_gridfinity_3x2: 94.00 x 150.96 x 42.00 mm, 63511.6 mm3, 1 solid, 298 faces, 26 under 1.0mm2, clean
+Variant shelf_gridfinity_2x1: 52.00 x 101.60 x 35.00 mm, 28567.5 mm3, 1 solid, 145 faces, 10 under 1.0mm2, clean
+Variant shelf_gridfinity_3x2: 94.00 x 152.40 x 42.00 mm, 63873.7 mm3, 1 solid, 298 faces, 26 under 1.0mm2, clean
 <!-- /AUTO -->
 
 Ported from Fusion `Shelf - Gridfinity 2x2 - 4x` v4.
@@ -51,7 +51,7 @@ grid_y + 2` and a family-wide number would be wrong for two thirds of the family
 - Sliver baseline is 18 faces: 16 recess-corner segments at 0.632mm² (spec geometry,
   four per cell) plus 2 three-chamfer corner triangles at 0.866mm². It generalizes as
   `4 * grid_x * grid_y + 2`, confirmed at 1x2, 2x2, 2x3 and 3x2.
-- Verified: channel floors at x=-4.2 with y-centers exactly 0, 25.16, 50.32, 75.48,
+- Verified: channel floors at x=-4.2 with y-centers exactly 0, 25.4, 50.8, 76.2,
   every floor the full 21.56mm span. Flexes 4 -> 6 -> 4 with the baseline unchanged.
 
 ## Accepted
@@ -127,6 +127,8 @@ sliver = 26
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: the 2x1 and 3x2 shelves arrive as variants rather than as two more
   copies of this file. Both reproduce their Fusion bounding boxes and their recorded
   sliver baselines, 10 and 26, on the first build. Geometry is untouched; continuous

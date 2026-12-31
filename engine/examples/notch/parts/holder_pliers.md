@@ -1,7 +1,7 @@
 # holder_pliers
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 30.00 x 150.96 x 30.00 mm, 39979.8 mm3, 1 solid, 129 faces
+Size: 30.00 x 152.40 x 30.00 mm, 40762.5 mm3, 1 solid, 129 faces
 Slivers: 4 under 1.0mm2, smallest 0.866mm2, 4 accepted
 Projection: 30.0mm over a 30.0mm back, ratio 1.00 against a 2.5 limit
 Checks: clean
@@ -34,10 +34,10 @@ that reason.
   gives 10mm dividers, which was chosen over 35mm because 15mm dividers looked wasteful.
   Flush-cutter heads at about 24mm keep a 6mm gap; two 30mm plier heads will just touch,
   so stagger the wide ones.
-- **5 pockets at 30mm pitch is 140mm on a 150.96mm plate, so the end walls are 5.48mm.**
+- **5 pockets at 30mm pitch is 140mm on a 152.4mm plate, so the end walls are 6.2mm.**
   That is the constraint that decides `bracket_count` on this part, and it is guarded:
   anything that leaves less than 3mm of end wall raises a `ValueError` naming both fixes.
-  The widest pitch 6 brackets will take is 31.24mm, which is why the Fusion card says
+  The widest pitch 6 brackets will take is 31.6mm, which is why the Fusion card says
   anything wider needs 7.
 - **Pockets are dimensioned from the front face back.** `front_wall` 3mm is the number
   that has to hold, so the pocket runs x=-27 to x=-7 and the web behind it is what is
@@ -63,8 +63,8 @@ that reason.
   it; the block grows upward and stays grounded on the bed.
 - Detent dimples on all six channels, because pulling a wedged cutter out is an upward
   yank.
-- Verified: six channel floors at x=-4.2 with y-centers exactly 0, 25.16, 50.32, 75.48,
-  100.64 and 125.8, every floor the full 21.06mm span. Flexes 6 -> 7 -> 8 -> 6 on
+- Verified: six channel floors at x=-4.2 with y-centers exactly 0, 25.4, 50.8, 76.2,
+  101.6 and 127, every floor the full 21.06mm span. Flexes 6 -> 7 -> 8 -> 6 on
   `bracket_count` and 5 -> 4 -> 6 -> 5 on `pocket_count` with the sliver baseline
   unchanged at every step.
 - Volume is 39980mm3, which is the 40cm3 the Fusion v3 changelog recorded.
@@ -124,7 +124,7 @@ sliver = 4
   the structural threshold above are the one-edge form of the doctrine's clearance rule,
   where the neighbouring edge is concave and therefore never polished, so the room needed
   is `chamfer_size` rather than twice it.
-- **Don't widen `pocket_pitch` past 31.24mm on 6 brackets.** The pockets run off the
+- **Don't widen `pocket_pitch` past 31.6mm on 6 brackets.** The pockets run off the
   plate. The part raises a `ValueError` naming both the bracket count that would fit and
   the pitch that would, rather than failing in the chamfer.
 - **Don't shrink the 2.8mm web behind the pockets.** It is what the dovetail hangs on.
@@ -143,6 +143,8 @@ sliver = 4
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. The bounding box matches the Fusion v4 exactly
   (151 x 30 x 30mm, 40cm3) and the projection ratio is the same 1.00. Four changes:
   `item_depth` and `slab_depth` swapped names so `item_depth` means the slab as it does

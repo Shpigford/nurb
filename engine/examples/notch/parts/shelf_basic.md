@@ -1,7 +1,7 @@
 # shelf_basic
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 106.00 x 100.64 x 45.00 mm, 81037.6 mm3, 1 solid, 74 faces
+Size: 106.00 x 101.60 x 45.00 mm, 81890.1 mm3, 1 solid, 74 faces
 Slivers: 6 under 1.0mm2, smallest 0.866mm2, 6 accepted
 Projection: 106.0mm over a 45.0mm back, ratio 2.36 against a 2.5 limit
 Checks: clean
@@ -53,7 +53,7 @@ actually bites.
   chamfer's own edges and minus anything bounding a gusset's slope or its tip face.
   Those last are thin-web edges, where a chamfer leaves a runout rather than taking a
   corner off, and the doctrine's answer to a shape problem on a thin web is the profile.
-- Verified: channel floors at x=-4.2 with y centers exactly 0, 25.16, 50.32 and 75.48,
+- Verified: channel floors at x=-4.2 with y centers exactly 0, 25.4, 50.8 and 76.2,
   every floor the full 21.06mm span. Flexes 4 to 5 to 3 to 2 to 6 to 1 and back with the
   floors on exact pitch and the sliver baseline unchanged at every count.
 
@@ -131,6 +131,8 @@ sliver = 6
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. The bounding box matches Fusion v18 exactly, 106 x 100.64
   x 45mm at a 2.36 ratio. Three changes came out of the port. `fillet_size` is gone; it
   was a remnant of the fillet era and nothing read it. `gusset_count` is gone for the

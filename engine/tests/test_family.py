@@ -136,7 +136,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
             if part["kind"] != "part" or part["id"] == other:
                 continue
             shape, _, _ = builder.build(path / "parts" / f"{part['name']}.py")
-            assert floors(shape) == [(0, width), (25.16, width), (50.32, width)]
+            assert floors(shape) == [(0, width), (25.4, width), (50.8, width)]
             run = db.latest_run(conn, part["id"])
             assert json.loads(run["stats"])["volume"] == pytest.approx(shape.volume, abs=1)
     assert len(db.list_revisions(conn, other)) == 1

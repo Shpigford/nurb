@@ -63,7 +63,7 @@ def holder_pliers(
 
     # The pocket run has to land on the plate with a wall at each end. This is the
     # constraint that decides bracket_count on this part: pitch buys head clearance and
-    # the plate only comes in 25.16mm steps.
+    # the plate only comes in 25.4mm steps.
     run = (pocket_count - 1) * pocket_pitch + pocket_size
     end_wall = (bracket_count * BLOCK_WIDTH - run) / 2
     if end_wall < MIN_END_WALL:

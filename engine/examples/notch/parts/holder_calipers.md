@@ -1,7 +1,7 @@
 # holder_calipers
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 20.00 x 50.32 x 30.00 mm, 8059.2 mm3, 1 solid, 78 faces
+Size: 20.00 x 50.80 x 30.00 mm, 8239.1 mm3, 1 solid, 78 faces
 Slivers: 10 under 1.0mm2, smallest 0.866mm2, 10 accepted
 Projection: 20.0mm over a 30.0mm back, ratio 0.67 against a 2.5 limit
 Checks: clean
@@ -38,7 +38,7 @@ high saddle and the caliper sits crooked, by design rather than by accident.
   Sits tilted left, raise it. Tilted right, lower it. Josh sized 15mm empirically against
   his own caliper, up from a 4mm photo estimate. A vernier caliper with no roller tilts
   by about the whole differential; this part is tuned for the digital clone family.
-- **Standard-width slab**, `bracket_count * BLOCK_WIDTH` = 50.32mm, with no decoupled
+- **Standard-width slab**, `bracket_count * BLOCK_WIDTH` = 50.8mm, with no decoupled
   slab width. The posts are flush with the slab edges and every y position derives from
   `span(bracket_count)`, which is what lets the count flex. Each post is
   `(width - beam_slot) / 2`, 7.66mm at the default.
@@ -85,7 +85,7 @@ high saddle and the caliper sits crooked, by design rather than by accident.
   it cannot tip out on its own. The lip only guards against knocks.
 - Detent dimples in both channels. Removal is a straight upward lift with no grip on the
   part, so the detent is belt and braces here rather than load bearing.
-- Verified: channel floors at x=-4.2, y centers exactly 0 and 25.16, each floor the full
+- Verified: channel floors at x=-4.2, y centers exactly 0 and 25.4, each floor the full
   21.06mm span. Flexes 2 to 4 to 3 to 5 to 2 with one solid, four slivers and the floors
   on exact pitch every time. `bracket_count` 1 is refused; see Accepted.
 
@@ -161,7 +161,7 @@ sliver = 10
 - **Don't widen `beam_slot` past about 38mm on two brackets.** Each post already lands
   only about 2.5mm of housing edge. Add a bracket instead. The part refuses outright
   once a post would come out narrower than twice the polish, which is what makes
-  `bracket_count` 1 an error: a 35mm slot does not fit in a 25.16mm slab.
+  `bracket_count` 1 an error: a 35mm slot does not fit in a 25.4mm slab.
 - **Don't raise `cradle_depth` to clear the display bump.** The pocket is sized to the
   housing thickness at the resting zone, which is where the head actually touches. Josh
   trimmed it twice to get there.
@@ -174,6 +174,8 @@ sliver = 10
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-27: twelve more edges polished. The exclusion that kept every edge sharing a
   vertex with a structural chamfer sharp was a Fusion habit: OCCT blends those corners
   fine, and testing all four combinations of it built every time. What replaced it is
