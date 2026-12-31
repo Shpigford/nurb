@@ -311,6 +311,23 @@ def arrange(system, parts, shapes=None):
     return whole
 
 
+def bought(system, shapes):
+    """A small piece of what somebody buys, with nothing on it: a few holes of a panel, a short rail. None when nothing tells its shape."""
+    whole = Whole(system["whole"])
+    for name, fit in system["fits"].items():
+        shape, steps = (shapes or {}).get(name), _Steps(fit["steps"])
+        if not shape:
+            continue
+        if steps.anywhere:
+            _rails(whole, [(_Item(np.zeros(3), np.zeros(3), []), 0.0, 0.0)], 100.0, shape)
+        elif (mark := _mark(whole.kind, fit, steps, shape)) is not None:
+            steps.y = steps.y or 2 * float(np.ptp(mark.vertices[:, 1]))
+            _panel(whole, steps, mark, "hole" if whole.kind == "wall" or fit["comes"] == "gives" else "base", (0.0, -2 * steps.y), (3 * steps.x, 0.0), 0.0)
+        if whole.pieces:
+            return whole
+    return None
+
+
 def _on_the_base(whole, system, fit, some, between, base, shape, down):
     kind, steps = whole.kind, _Steps(fit["steps"])
     items = [(_item(part, row), row) for part, row in some]

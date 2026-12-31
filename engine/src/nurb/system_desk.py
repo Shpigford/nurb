@@ -318,6 +318,14 @@ def _little(glb):
     return out.getvalue()
 
 
+def bought(conn, project_id):
+    """A small picture of what somebody buys for this system, or None."""
+    from . import wholes
+
+    glb = wholes.bought(conn, project_id)
+    return glb and _little(glb)
+
+
 def picture(conn, project_id, ids=None):
     """(GLB, size) of the whole with these parts in it, each in its own color."""
     from . import wholes
@@ -406,7 +414,11 @@ def core(conn, project_id, system, first, along, stays=()):
     rows.sort(key=lambda row: not row.get("test"))
     base = system["base"]
     if base and base["how"] == "bought":
-        rows.insert(0, {"name": base["name"][:100], "say": "You buy this one."})
+        row = {"name": base["name"][:100], "say": "You buy this one."}
+        if drawn := bought(conn, project_id):
+            row["picture"] = "to-buy"
+            entries.append(({"path": "steps/to-buy.png", "kind": "step"}, drawn))
+        rows.insert(0, row)
     with engine_run.store_released():
         data, meshes = packing._beside(whole)
         drawn = share.cutout(glb)
