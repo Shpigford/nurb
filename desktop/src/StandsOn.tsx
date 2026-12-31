@@ -4,7 +4,7 @@ import type { ChatPart } from "./Chat";
 /** Beside the chat of a new system of one's own that stands on somebody else's, until something is said: what it goes on. */
 export default function StandsOn({ title, parts }: { title: string; parts?: ChatPart[] }) {
   const dark = useIsDark();
-  const shown = parts?.filter((part) => part.thumbnail).sort((a, b) => Number(a.name === "fit_test") - Number(b.name === "fit_test"))[0];
+  const shown = parts?.find((part) => part.thumbnail && !part.name.endsWith("fit_test"));
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 px-6">
       {shown ? <img src={dark ? `${shown.thumbnail}&theme=dark` : shown.thumbnail!} alt="" draggable={false} className="max-h-[260px] max-w-[60%] object-contain" /> : null}
