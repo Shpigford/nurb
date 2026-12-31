@@ -16,9 +16,8 @@ PLA, PETG = ("bambu-a1", "pla", "0.4"), ("bambu-a1", "petg", "0.4")
 
 
 @pytest.fixture(autouse=True)
-def opened(monkeypatch):
-    monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")
+def opened(systems_open):
+    pass
 
 
 @pytest.fixture
@@ -223,6 +222,28 @@ def test_an_answer_goes_by_the_print_in_their_hand(conn, tested):
     # All of them wrong: that print has said what it can, and the next one isn't printed yet.
     fit_rooms.answer(conn, test, {"room_steps": STEPS}, "edge", "tight", "x")
     assert fit_rooms.question(conn, test, {"room_steps": STEPS})["fits"][0]["export_id"] is None
+
+
+def test_the_overview_says_where_the_fit_is_settled(conn, tested):
+    test, project, here = tested
+    stats, state = {"room_steps": STEPS}, lambda: fit_rooms.settled(conn, project)["state"]  # noqa: E731
+    assert fit_rooms.settled(conn, project) == {"test": "fit_test", "state": "new", "here": fit_rooms._called(PLA), "others": []}
+    with db.transaction(conn):
+        conn.execute("INSERT INTO print_exports VALUES ('sent', ?, ?, '{}', ?, '')", (test["id"], test["current_revision_id"], json.dumps({"machine": PLA, "room_steps": STEPS})))
+    assert state() == "answer"
+    fit_rooms.answer(conn, test, stats, "edge", "tight")
+    assert state() == "again"
+    fit_rooms.answer(conn, test, stats, "edge", 4)
+    assert state() == "fits"
+    here["machine"] = PETG  # settled over there, and new here
+    assert fit_rooms.settled(conn, project) == {"test": "fit_test", "state": "new", "here": fit_rooms._called(PETG), "others": [fit_rooms._called(PLA)]}
+
+
+def test_without_a_test_print_the_overview_says_so_and_waits_for_a_build(conn, cobble):
+    project, _ = cobble
+    assert fit_rooms.settled(conn, project) is None  # not built yet, so nobody knows
+    stored(conn, project, "fit_test", ms=1)
+    assert fit_rooms.settled(conn, project)["test"] is None
 
 
 def test_undo_brings_back_the_answer_before(conn, tested):

@@ -7,7 +7,11 @@ export interface SystemWords extends PublishWords {
   out?: string[]
   /** Parts they put in although nurb had left them out. */
   back?: string[]
+  /** Up to three things they'd like other people to make. */
+  wishes?: Wish[]
 }
+export interface Wish { name?: string; say?: string }
+export const WISHES = 3
 /** A part as the list has it. */
 export interface SystemPart {
   id: string
@@ -31,6 +35,8 @@ export interface SystemDraft {
   parts: SystemPart[]
   /** What somebody needs first: what everything stands on, and the test print. */
   first: (SystemPart & { test: boolean; said: { name: string; say: string | null } })[]
+  /** It stands on a system that nobody may sell, so nobody may sell this either. */
+  nc?: boolean
   /** What they buy first. */
   buy: string | null
 }
@@ -43,12 +49,29 @@ export interface ReadyPart {
   exposed: Exposed[]
   notes: number
 }
+/** Cobble’s, Pegs’ */
+export const possessive = (name: string) => `${name}${name.endsWith("s") ? "’" : "’s"}`
 export type SendState = "next" | "checking" | "held" | "public" | "refused" | "failed"
 export interface Going {
   rows: { part: string | null; title: string; state: SendState; why: string | null }[]
   /** How many still have to be sent. */
   left: number
   checking: number
+  /** Parts whose page has to be seen before the yes counts. */
+  page?: string[]
+}
+/** Somebody else's system, as it is on the site now. */
+export interface Theirs {
+  title: string
+  name: string | null
+  system: string
+  license?: string | null
+  /** Nobody can see it any more. */
+  gone?: boolean
+  /** The fits that are newer there than here. */
+  behind?: string[]
+  /** They have put a part on somebody's system before, so the button beside the next one is enough. */
+  one_press?: boolean
 }
 /** Where a system stands on nurb.app. */
 export interface SystemPublication {
@@ -68,7 +91,11 @@ export interface SystemPublication {
   /** Fits that no longer go together with what is public. */
   fits: string[]
   /** Somebody else's system that parts are made for here. */
-  theirs: { title: string; name: string | null; system: string } | null
+  theirs: Theirs | null
+  /** Parts that don't go on, with why, in words for the person, and what nurb's agent can be asked. */
+  wrong?: Record<string, { why: string; ask: string | null }>
+  /** How many parts by other people came since they last looked at the page. */
+  others?: number
   going: Going | null
   down: boolean
 }

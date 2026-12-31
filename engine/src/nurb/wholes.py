@@ -9,7 +9,7 @@ import json
 import mcp_types as types
 import numpy as np
 
-from . import arrange, db, engine_run, fit_tests, plate, refit, saved_sizes, shared, systems
+from . import arrange, db, engine_run, fit_rooms, fit_tests, plate, refit, saved_sizes, shared, systems
 
 VERSION = 4  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
@@ -25,7 +25,8 @@ def of(conn, project_id):
     if not systems.OPEN:
         return None
     _, sources, numbers = _said(conn, project_id)
-    return systems.find(sources, numbers)
+    found = systems.find(sources, numbers)
+    return None if found and found.get("below") else found  # one that only stands on somebody else's so far has nothing of its own
 
 
 def _parts(conn, project_id):
@@ -80,6 +81,7 @@ def told(conn, project_id):
         } for name, fit in system["fits"].items()],
         "parts": {part["id"]: {"printed": part["name"] in printed, **({"needs": needs[part["name"]]} if part["name"] in needs else {})} for part in parts},
         "picture": _key(built, files, printed) if any(part["fits"] for part in built) else None,
+        "your_fit": fit_rooms.settled(conn, project_id),
     }
 
 

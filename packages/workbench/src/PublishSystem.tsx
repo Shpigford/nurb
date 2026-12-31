@@ -6,10 +6,37 @@ import { ApiError } from "./api"
 import PublishedSystem from "./PublishedSystem"
 import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords } from "./systemPublishing"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
+
+const wished = (wishes?: Wish[]) => JSON.stringify((wishes ?? []).filter((one) => one.name?.trim()).map((one) => [one.name!.trim(), one.say?.trim() ?? ""]))
+
+/** What they'd like other people to make, for a page that has only their own parts yet. */
+function Wishes({ wishes, onChange }: { wishes: Wish[]; onChange: (wishes: Wish[]) => void }) {
+  const rows = [...wishes, ...(wishes.length < WISHES && (!wishes.length || wishes.at(-1)!.name?.trim()) ? [{}] : [])] as Wish[]
+  const set = (at: number, next: Wish) => {
+    const now = [...wishes]
+    now[at] = { ...wishes[at], ...next }
+    // An empty one at the end is only the place for the next.
+    while (now.length && !now.at(-1)?.name?.trim() && !now.at(-1)?.say?.trim()) now.pop()
+    onChange(now)
+  }
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="mb-1.5"><Label>What would you like others to make?</Label></legend>
+      <ul className="flex flex-col gap-2">
+        {rows.map((one, at) => (
+          <li key={at} className="flex flex-col">
+            <input aria-label={`Wish ${at + 1}`} value={one.name ?? ""} maxLength={60} placeholder={["A headphone stand", "A place for a watch", "A small plant pot"][at]} onChange={(e) => set(at, { name: e.target.value })} className={clsx(input, "h-9", (one.name || one.say) && "rounded-b-none")} />
+            {one.name || one.say ? <input aria-label={`More about wish ${at + 1}`} value={one.say ?? ""} maxLength={100} placeholder="What it needs, if you like" onChange={(e) => set(at, { say: e.target.value })} className={clsx(input, "-mt-px h-9 rounded-t-none")} /> : null}
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  )
+}
 
 /** A tick, also one that is half set. */
 function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; half?: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
@@ -131,7 +158,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
       setDraft(got)
       setFound(got.found)
       // A build changes the parts and never what somebody is typing.
-      if (first.current) setWords({ ...(now ? { title: now.title, about: now.about ?? "", built: now.built ?? undefined } : { title: got.title }), ...got.words, ...(now ? { license: now.license } : {}) })
+      if (first.current) setWords({ ...(now ? { title: now.title, about: now.about ?? "", built: now.built ?? undefined, wishes: now.system?.wishes } : { title: got.title, ...(got.nc ? { license: "CC-BY-NC-4.0" as const } : {}) }), ...got.words, ...(now ? { license: now.license } : {}) })
       first.current = false
     }, (e) => live && setStuck({ says: said(e) }))
     return () => { live = false }
@@ -148,7 +175,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   // Once a fit no longer goes together with what is public, all of it goes up or nothing.
   const together = !!publication?.fits.length
   const along = offered.filter((part) => goes(part, words) || (together && !part.why && !!publication?.changed.includes(part.id)))
-  const reworded = !!before && ((words.title ?? "").trim() !== before.title || (words.about ?? "") !== (before.about ?? "") || !!words.news?.trim() || !!words.photos?.length)
+  const reworded = !!before && ((words.title ?? "").trim() !== before.title || (words.about ?? "") !== (before.about ?? "") || !!words.news?.trim() || !!words.photos?.length || wished(words.wishes) !== wished(before.system?.wishes))
   const whole = !theirs && (!update || publication?.whole === true || reworded)
 
   // One part after the other, so the first ones are there while the rest are made. A tick more, and only that one is.
@@ -266,7 +293,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   function setAndKeep(parts: SystemPart[], on: boolean) {
     change(ticked(words, parts, on))
   }
-  const warning = (where: "title" | "about" | "news") => warned.filter((one) => one.where === where).slice(0, 1).map((one) => (
+  const warning = (where: "title" | "about" | "news" | "wishes") => warned.filter((one) => one.where === where).slice(0, 1).map((one) => (
     <div key={one.text} className="mt-2 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-ink">
       <p>There’s {exposedSaid(one.what)} in here. Everybody could read it.</p>
       <Button onClick={() => change({ left: [...(words.left ?? []), one.text] })}>Leave it in</Button>
@@ -290,8 +317,9 @@ export default function PublishSystem({ projectId, state, by, face, publication,
               <Photos add={(photo) => addSystemPhoto(projectId, photo)} shown={(name) => systemPhoto(projectId, name)} names={words.photos ?? []} onChange={(photos) => change({ photos })} onTrouble={setTrouble} />
             </>
           )}
+          {theirs ? null : <div data-open="wishes"><Wishes wishes={words.wishes ?? []} onChange={(wishes) => change({ wishes })} />{warning("wishes")}</div>}
           {update || theirs ? null : <Built built={words.built} onChange={change} />}
-          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={false} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
+          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={draft?.nc === true} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
         </div>
       </section>
 

@@ -203,6 +203,9 @@ engine/src/nurb/system_desk.py   a whole system on its way out: which parts go a
 engine/src/nurb/system_sending.py  the one yes for all of it, and sending it project by project from what the yes wrote to disk, so it goes on after nurb was closed and nothing is there twice
 engine/src/nurb/system_open.py   somebody's published system in the library: all of it, or only what a part of one's own for it needs
 engine/src/nurb/system_routes.py  what the screen that publishes a system asks for, under `/api/projects/{id}/publishing`
+engine/src/nurb/joining.py       public systems where somebody makes something: the list of them, which one they seem to have by what they say ("42 mm squares"), and what others made already. All of it is compared here, so the site never hears a word of a chat, and `joining.json` remembers what was answered
+engine/src/nurb/system_joined.py a part for somebody else's system: `stands_out`, the one place that says when its page has to be seen before the yes, and `renew`, which takes over a fit they changed
+engine/src/nurb/system_on.py     a system of one's own that stands on somebody else's: their shared file as base_cobble.py, what nurb writes into `base`, and the credit
 engine/src/nurb/published_system.py  what that list says of systems: `system`, with what somebody needs first, and `for` in the list of a part
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/back.py          which side of a design is against the wall, off its screws, its slots or hooks, or a flat back, for `in_use`; None when nothing is sure

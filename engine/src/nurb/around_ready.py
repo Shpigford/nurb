@@ -4,6 +4,14 @@ is none of these needs a base.py of its own. What comes out is an ordinary base.
 
 The hooks of the guide (topics/around-something.md) take their sizes and shapes from it by these names, so they don't change."""
 
+import math
+
+# What a question is called where the name of the size isn't what somebody would say.
+LABELS = {
+    "slot_width": "How wide one hole is", "slot_length": "How tall one hole is", "slot_spacing": "From hole to hole", "slot_spacing_up": "From hole to hole, upward",
+    "sheet_thickness": "How thick the panel is", "room_behind": "Room behind it", "room_below": "Room underneath",
+}
+
 # The hook of the guide that is tried on each, for `offer_joints`.
 WAYS = {"panel": "slot_hook", "bar": "bar_hook", "rod": "rod_hook", "edge": "edge_clamp", "crate": "rim_saddle", "drawer": "peg_grid"}
 
@@ -26,14 +34,15 @@ KINDS = {
     "places": [@places],
     "facts": [{"what": "Thickness", "size": "sheet_thickness", "says": "A hook reaches round it"}, {"what": "Behind it", "size": "room_behind", "says": "Room for a hook, up to the wall"}],
 }
-THICK, WIDE, TALL, BEHIND = measured("sheet_thickness"), measured("slot_width"), measured("slot_length"), measured("room_behind")
-STEP, STEP_UP = measured("slot_spacing"), measured("slot_spacing_up")
+THICK, WIDE, TALL, BEHIND = measured("sheet_thickness"), measured("slot_width"), measured(@tall), measured("room_behind")
+STEP, STEP_UP = measured("slot_spacing"), measured(@step_up)
 ACROSS, UP = @across, @up  # how many holes there are
+ROUND = @round  # a round hole, or a slot
 
 
 def slot():
     """One hole, right through. Its middle is the origin, and the front of the panel is at z=0."""
-    return Cylinder(WIDE / 2, 4 * THICK) if abs(WIDE - TALL) < 0.01 else Box(WIDE, TALL, 4 * THICK)
+    return Cylinder(WIDE / 2, 4 * THICK) if ROUND else Box(WIDE, TALL, 4 * THICK)
 
 
 def sheet():
@@ -170,14 +179,31 @@ def drawer():
 }
 
 
-def source(kind, name, link=None, count=None, between=False):
-    """The base.py of one of these."""
+def same(kind, given, now):
+    """{size: the one it is by itself}: a round hole has one size, and holes as far apart up as across have one distance. Somebody who
+    measures one of the two has measured both. `given` is what the agent says, `now` what is written down."""
+    pairs = {"slot_length": "slot_width", "slot_spacing_up": "slot_spacing"} if kind == "panel" else {}
+    size = lambda name: given.get(name, now.get(name))  # noqa: E731
+    return {name: of for name, of in pairs.items() if size(of) is not None and size(name) in (None, size(of))}
+
+
+def fitting(way, source, numbers):
+    """The numbers at the top of a tried way as this thing needs them. `source` is its base.py, `numbers` its sizes."""
+    if way != "slot_hook" or not {"slot_width", "sheet_thickness"} <= set(numbers) or "ROUND = True" not in source and "slot_length" not in numbers:
+        return {}
+    hole = numbers["slot_width"] * 0.78 if "ROUND = True" in source else numbers["slot_length"] - 0.4
+    return {"DROP": round(min(5.0, 0.4 * hole), 1), "IN": float(max(10, math.ceil(numbers["sheet_thickness"] + 5)))}
+
+
+def source(kind, name, link=None, count=None, between=False, one=()):
+    """The base.py of one of these. `one` is what `same` said."""
     across, up = count or (10, 8)
-    grid = '"steps": {"x": "slot_spacing", "y": "slot_spacing_up"}'
+    tall, step_up = ("slot_width" if "slot_length" in one else "slot_length"), ("slot_spacing" if "slot_spacing_up" in one else "slot_spacing_up")
+    grid = f'"steps": {{"x": "slot_spacing", "y": "{step_up}"}}'
     places = f'{{"what": "Holes", "says": "Any of them can carry a hook", "takes": "slot", {grid}, "count": [{across}, {up}]}}'
     if between and across > 1 and up > 1:
-        places += f', {{"what": "Holes between", "says": "The same, half a step aside", "takes": "slot", "first": ["slot_spacing/2", "slot_spacing_up/2", 0], {grid}, "count": [{across - 1}, {up - 1}]}}'
+        places += f', {{"what": "Holes between", "says": "The same, half a step aside", "takes": "slot", "first": ["slot_spacing/2", "{step_up}/2", 0], {grid}, "count": [{across - 1}, {up - 1}]}}'
     text = KINDS[kind][2]
-    for word, value in (("@name", repr(name)), ("@link", repr(link)), ("@places", places), ("@across", str(across)), ("@up", str(up))):
+    for word, value in (("@name", repr(name)), ("@link", repr(link)), ("@places", places), ("@tall", f'"{tall}"'), ("@step_up", f'"{step_up}"'), ("@round", str("slot_length" in one)), ("@across", str(across)), ("@up", str(up))):
         text = text.replace(word, value)
     return HEAD + text

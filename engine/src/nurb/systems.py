@@ -18,6 +18,7 @@ import math
 import os
 import pathlib
 import re
+import sys
 
 # The shapes among them are in `system_shapes.py`, which the serve never needs and never loads.
 SHAPES = ("bow", "click_foot", "click_rim", "disc", "foot", "prong_slot", "prongs", "rail_clip", "rail_head", "slide", "wedge")
@@ -106,7 +107,8 @@ def _read(sources, numbers):
     held = files_with(sources)
     own = [name for name in held if not name.startswith("base_")]
     if not own:
-        return None
+        # Somebody has just begun one on another system, and nothing of their own is decided yet.
+        return _under(_one(held[0], sources[held[0]], numbers)) if len(held) == 1 else None
     if len(own) > 1:
         raise Unreadable(f"{' and '.join(f'{name}.py' for name in own)} each have a SYSTEM. A project is one system, so keep one of them")
     system = _one(own[0], sources[own[0]], numbers)
@@ -114,12 +116,16 @@ def _read(sources, numbers):
         below = [name for name in held if name.startswith("base_")]
         if len(below) != 1:
             raise Unreadable("its base is another system, so its shared file has to be here as one file whose name starts with base_")
-        under = _one(below[0], sources[below[0]], numbers)
-        short = below[0].removeprefix("base_")
-        for name, fit in under["fits"].items():
-            system["fits"][f"{short}.{name}"] = {**fit, "name": f"{short}.{name}"}
+        under = _under(_one(below[0], sources[below[0]], numbers))
+        system["fits"] |= under["fits"]
         system["measured"] |= under["measured"]
     return system
+
+
+def _under(system):
+    """A system that another one stands on: its fits have its short name in front, `cobble.foot`."""
+    short = system["file"].removeprefix("base_")
+    return {**system, "below": True, "fits": {f"{short}.{name}": {**fit, "name": f"{short}.{name}"} for name, fit in system["fits"].items()}}
 
 
 def _one(file, source, numbers):
@@ -339,14 +345,34 @@ def _here(folder):
     return root, sources, {name: one["value"] for name, one in book.items() if isinstance(one, dict) and "value" in one}
 
 
-def known(name, folder):
-    """(the fit by that name in the project that is being built, folder, shared files, measurements)."""
+def _named(system, name, asks):
+    """The fit that `name` means in the file `asks`. The files of a system that another one stands on, and the parts that came with it, say
+    `foot` for what is `cobble.foot` here."""
+    fits = system["fits"]
+    below = next((one for one in fits if one.endswith(f".{name}")), None)
+    return below if below and (name not in fits or pathlib.Path(asks).stem.startswith("base_") or _came(asks, system)) else name
+
+
+def _came(asks, system):
+    """A part that came with the system underneath: it takes that system's file and not the one of the system here."""
+    from .shared import imported
+
+    try:
+        uses = imported(pathlib.Path(asks).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(one.startswith("base_") for one in uses) and system.get("file") not in uses
+
+
+def known(name, folder, asks=""):
+    """(the fit by that name in the project that is being built, folder, shared files, measurements). `asks` is the file that asks."""
     from . import measurements
 
     root, sources, numbers = _here(folder)
     system = read(sources, numbers)
     if system is None:
         raise Unreadable(f"this project has no SYSTEM in a shared file, so it has no fit called {name!r}")
+    name = _named(system, name, asks)
     if name not in system["fits"]:
         raise Unreadable(f"there is no fit called {name!r} in SYSTEM. It has {', '.join(system['fits'])}")
     if (used := measurements.READ.get()) is not None:
@@ -362,7 +388,7 @@ def room(fit):
     from . import fit_rooms
     from .measurements import _caller_dir
 
-    found, root, *_ = known(fit, _caller_dir(2))
+    found, root, *_ = known(fit, _caller_dir(2), _caller_file(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to ask for")
     return fit_rooms.room(root, found)
@@ -374,7 +400,7 @@ def room_steps(fit, count=5):
     from . import fit_rooms
     from .measurements import _caller_dir
 
-    found, root, *_ = known(fit, _caller_dir(2))
+    found, root, *_ = known(fit, _caller_dir(2), _caller_file(2))
     if found["room"] is None:
         raise Unreadable(f"{fit} has no \"room\" in SYSTEM, so there is nothing to try")
     if type(count) is not int or not 2 <= count <= 9:
@@ -413,16 +439,21 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
             raise ValueError(f"fit_at: at is a Location or a point like (0, 0, 0), not {at!r}") from None
     if isinstance(fit, (tuple, list)):
         for name in fit:
-            shape = _noted(shape, name, side, at, count, every, overhangs, _caller_dir(2))
+            shape = _noted(shape, name, side, at, count, every, overhangs, _caller_dir(2), _caller_file(2))
         return shape
-    return _noted(shape, fit, side, at, count, every, overhangs, _caller_dir(2))
+    return _noted(shape, fit, side, at, count, every, overhangs, _caller_dir(2), _caller_file(2))
 
 
-def _noted(shape, fit, side, at, count, every, overhangs, folder):
+def _caller_file(depth):
+    """The file that called us."""
+    return sys._getframe(depth).f_globals.get("__file__") or ""
+
+
+def _noted(shape, fit, side, at, count, every, overhangs, folder, asks):
     from . import fit_rooms
     from .meshpart import Mesh
 
-    found, *project = known(fit, folder)
+    found, *project = known(fit, folder, asks)
     found = fit_rooms.bent(project[0], found)
     count, every = _pair(count, "count"), _pair(every, "every")
     steps = found["steps"]

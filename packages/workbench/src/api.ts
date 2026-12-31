@@ -33,8 +33,26 @@ export interface SystemOf {
   /** Its parts by id. The test print isn't one. `needs` is what a part hangs on, by name. */
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
   picture: string | null
+  /** What the person found out about the fit on their own printer. Null for a system that has nothing to try. */
+  your_fit?: YourFit | null
   /** Somebody else's system that the parts here are made for. */
-  theirs?: { title: string; name: string | null; address: string | null }
+  theirs?: { title: string; name: string | null; address: string | null; system: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
+}
+
+/** A printer as its owner calls it, null when it is gone, with a filament and a nozzle. */
+export interface TestedOn {
+  printer: string | null
+  material: string
+  nozzle: string
+}
+
+/** `state` is about `here`, the project's printer and filament now: "answer" when a file of the test went out and nobody said a number,
+ * "again" when none of its numbers was right. `test` is the test print's name, `others` where it is settled besides. */
+export interface YourFit {
+  test: string | null
+  state: "new" | "answer" | "again" | "fits"
+  here: TestedOn
+  others: TestedOn[]
 }
 
 /** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */

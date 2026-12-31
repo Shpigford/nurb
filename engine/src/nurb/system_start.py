@@ -5,7 +5,7 @@ import json
 
 import mcp_types as types
 
-from . import db, fit_rooms, pick_joint, systems
+from . import db, fit_rooms, pick_joint, system_on, systems
 
 _PROJECT = {"type": "string", "description": "From list_projects or create_project."}
 
@@ -119,6 +119,10 @@ def pick(conn, project_id, name, base_url):
 def told(conn, project):
     """What get_project says while a new system has no name: a person can answer in another chat than the one that asked."""
     ways, picked = pick_joint.told(conn, project["id"])
+    if (base := system_on.below(conn, project["id"])) is not None and not (ways or picked):
+        return {"new_system": {"on": base["title"], "file": f"base_{system_on.short(base['title'])}.py", "next": (
+            f"They want a system of their own that stands on {base['title']}, by {base['name'] or 'somebody else'}. That is here already, and never changed. "
+            "Its parts are not the new system: ask in one short question what should go on or into the new thing when they haven't said it, then call offer_joints. read_guide(topic=\"systems\") says how a part stands on it.")}}
     if project["folder"] or not (ways or picked):
         return {}
     if picked:

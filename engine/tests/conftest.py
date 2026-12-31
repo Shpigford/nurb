@@ -180,6 +180,21 @@ def no_installed_slicers(monkeypatch, tmp_path, request):
 
 
 @pytest.fixture
+def systems_open(monkeypatch):
+    """Systems are on for this test, and so they are in its build workers: a spare one from another test was started while they were
+    off, and then no part says where it uses a fit."""
+    from nurb import engine_run, systems
+
+    monkeypatch.setattr(systems, "OPEN", True)
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    yield
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one.end()
+
+
+@pytest.fixture
 def installed_slicer(request, monkeypatch):
     if not request.config.getoption("--installed-slicers"):
         pytest.skip("use --installed-slicers to launch a local slicer")

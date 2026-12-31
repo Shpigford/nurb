@@ -79,6 +79,7 @@ import {
 } from "./chatItems";
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
+import type { HeldView } from "./useJoining";
 import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
 import { about as aboutOnHand, Offer } from "@nurb/workbench/onHand";
 import { connect as connectOnHand } from "./onHand";
@@ -532,6 +533,11 @@ function Chat({
   onStart,
   fromLibrary = false,
   choosing = false,
+  begins = false,
+  held = null,
+  onHold,
+  back = null,
+  onBack,
   onClose,
 }: {
   projectId: string;
@@ -598,6 +604,15 @@ function Chat({
   fromLibrary?: boolean;
   /** There is something to pick on the stage, and saying something else is fine too. */
   choosing?: boolean;
+  /** This chat starts a system of their own, until something is said in it. */
+  begins?: boolean;
+  /** A message that waits for an answer first. */
+  held?: HeldView | null;
+  /** Asks before a message goes to the agent. True when it waits for that. */
+  onHold?: (message: TurnMessage, saw: boolean) => Promise<TurnMessage | null>;
+  /** A message that comes back into the box, with its files. */
+  back?: TurnMessage | null;
+  onBack?: () => void;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
@@ -703,7 +718,9 @@ function Chat({
   );
   // The message being answered, until its row is in the transcript.
   const asked = own?.status.current;
-  const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : null;
+  // On its way to the agent, which may take a moment before it says so.
+  const [leaving, setLeaving] = useState<TurnMessage | null>(null);
+  const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : held?.message ?? (leaving && asked?.id !== leaving.id && !messages.some((m) => m.id === leaving.id) ? leaving : null);
   const said = messages.length > 0 || items.length > 0 || current !== null;
   // Which of the agent's messages are notes on the way to its reply. The same order the page has.
   const [told, turnNow] = useMemo(() => {
@@ -905,6 +922,14 @@ function Chat({
     else stashDraft(draftKey, foldDrafts([draft, unstashDraft(draftKey)]));
   };
 
+  const holds = useRef(onHold);
+  holds.current = onHold;
+  useEffect(() => {
+    if (!back || hidden) return;
+    takeBack([back]);
+    onBack?.();
+  }, [back, hidden]);
+
   // A stopped or failed turn is the person's move: what it left unsent comes back
   // to the composer, in order, ahead of anything typed since.
   const unsent = Boolean(own?.status.paused) && own?.status.phase === "idle" && !hidden;
@@ -1041,19 +1066,29 @@ function Chat({
       }
       setPrimed(true);
     }
+    const saw = !!held?.card;
     sending.current = sending.current.then(async () => {
       const taken = await files;
       // A photo that failed to save leaves nothing to send.
       if (!text && taken.length === 0) return;
       const starts = Boolean(newPart) && !opening.current;
       if (starts) opening.current = message.id;
-      const outgoing = { ...message, files: taken, chatId, newPart: starts };
+      let outgoing: TurnMessage = { ...message, files: taken, chatId, newPart: starts };
       try {
+        // One that was typed while another still waited goes by how it stands now.
+        if (holds.current && !busy && !(onStart && taken.length > 0)) {
+          setLeaving(outgoing);
+          const next = await holds.current(outgoing, saw);
+          if (!next) return;
+          setLeaving((outgoing = next));
+        }
         if (onStart && taken.length > 0) await onStart(outgoing);
         else await invoke("turn_send", { projectId, message: outgoing });
       } catch (e) {
         takeBack([outgoing]);
         setNote(String(e));
+      } finally {
+        setLeaving(null);
       }
     });
   };
@@ -1334,7 +1369,7 @@ function Chat({
 
   // First run, an idle composer, nothing said or typed: the examples have the floor. A part
   // made from the library chat already has its story, and examples of other parts read as noise.
-  const priming = !library && !wholeProject && !primed && !said && !busy && !restoring && empty;
+  const priming = !library && !wholeProject && !begins && !primed && !said && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
     invoke("turn_answer", { projectId: running, request: permission.id, option }).catch(() => {});
@@ -1463,7 +1498,7 @@ function Chat({
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
-  const chatLabel = wholeProject && chatId === projectId ? "Project chat" : "Chat";
+  const chatLabel = begins && !said ? "New system" : wholeProject && chatId === projectId ? "Project chat" : "Chat";
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {
     const last = new Map<string, number>();
@@ -1716,8 +1751,10 @@ function Chat({
                   ? ""
                   : busy
                     ? `${SPEAKER} is working. Anything you send now goes next.`
-                    : choosing
+                    : choosing || held?.card
                       ? "Or say what you have in mind"
+                    : begins && !said
+                      ? "Boxes that stack, for my workshop"
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
@@ -1790,6 +1827,8 @@ function Chat({
               ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
               ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
+              : begins
+              ? <><span className="block font-semibold text-ink">Start your own</span>Say what it’s for. {SPEAKER} works out with you how the pieces hold together.</>
               : wholeProject && onStage
               ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
               : makesFor
@@ -1808,7 +1847,7 @@ function Chat({
             onClose={() => setPiecesClosed(true)}
           />
         )}
-        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && tries.length > 0 && (
+        {!said && !busy && !restoring && !wholeProject && !begins && !signedOut && pieces.length === 0 && (library || steps.length === 0) && tries.length > 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className={library ? "text-[13px] leading-[18px] text-ink-soft" : "text-caption text-faint"}>Try one</p>
             {tries.map((line) => (
@@ -1890,6 +1929,7 @@ function Chat({
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
         )}
+        {held?.card ? <div className="flex flex-col"><Name />{held.card}</div> : null}
         {(restoring || (phase === "starting" && !status?.scanning)) && (
           <p className="text-caption text-muted">
             {restoring ? "Restoring conversation…" : `Starting ${named}…`}

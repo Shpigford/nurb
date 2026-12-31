@@ -25,7 +25,10 @@ def out(conn, project_id, fit):
 
 
 def of(conn, project_id, fit, said, mark):
-    """The version of a fit that looks like this now. `said` is the number in the file, which counts for a design that came with one."""
+    """The version of a fit that looks like this now. `said` is the number in the file, which counts for a design that came with one.
+    A fit of somebody else's system has the number it came with, whatever went out of here: they count it."""
+    if "." in fit or conn.execute("SELECT 1 FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone():
+        return said
     gone = out(conn, project_id, fit)
     same = [version for version, was in gone.items() if was == mark]
     if same:
@@ -85,6 +88,21 @@ def numbered(source, versions):
     for start, end, text in sorted(changes, reverse=True):
         raw = raw[:start] + text.encode() + raw[end:]
     return raw.decode()
+
+
+def replaced(source, said, name, text):
+    """The source with another value for `name` in this dictionary of it, or with one when it has none. Nothing else changes."""
+    raw, starts = source.encode(), [0]
+    for line in raw.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    held = next((value for key, value in zip(said.keys, said.values) if getattr(key, "value", None) == name), None)
+    if held is not None:
+        start, end = starts[held.lineno - 1] + held.col_offset, starts[held.end_lineno - 1] + held.end_col_offset
+    else:
+        last = said.values[-1]
+        start = end = starts[last.end_lineno - 1] + last.end_col_offset
+        text = f', "{name}": {text}'
+    return (raw[:start] + text.encode() + raw[end:]).decode()
 
 
 def kept(before, after):

@@ -284,7 +284,18 @@ def sources_of(conn, part, shared):
         if origin["version"] is None or origin["license"] not in published.LICENSES:
             raise Refused(f"“{origin['title'] or part['name']}” came from a link, and a link doesn't say that you may publish it. Ask whoever sent it to publish it first, and open that.")
         out[origin["host"], origin["id"], origin["version"]] = dict(origin)
-    return list(out.values())
+    theirs = _systems_in(conn, part, shared)
+    return [*(one for one in out.values() if one["id"] not in theirs), *theirs.values()]
+
+
+def _systems_in(conn, part, shared):
+    """{id: the credit} of somebody else's systems whose shared files are in this design: the one it is for, or the one its own stands on."""
+    from . import system_desk
+    from .shared import imported
+
+    uses = {one["name"] for one in shared.get("modules") or ()} | set(imported(part["source"] or ""))
+    links = conn.execute("SELECT * FROM system_links WHERE project_id = ? AND made IN ('other', 'base')", (part["project_id"],)).fetchall()
+    return {link["system"]: system_desk.source_of(link) for link in links if uses & set(json.loads(link["files"] or "{}"))}
 
 
 SCAN_FIRST = "This design needs your scan. Say first whether it may go along."
@@ -297,8 +308,9 @@ def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None)
     if gathered.scan and gathered.kind == "whole" and not gathered.scan["in"]:
         raise Refused(SCAN_FIRST)
     add_plan(gathered)
+    owed = [*gathered.sources, *(sources or ())]
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
-    if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
+    if said.get("license") == published.LICENSES[0] and any(one.get("license") == published.LICENSES[1] for one in owed):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
     entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
@@ -661,9 +673,9 @@ def send(ask, packed, project, version, stop):
     private_line.together(one, waits["missing"], {"round": uuid.uuid4().hex, "before": everything - missing, "all": everything})
 
 
-def publish(conn, ask, host, part_id, project, version, mark):
-    """The person's yes to the list with this mark."""
-    told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark})
+def publish(conn, ask, host, part_id, project, version, mark, yes=None):
+    """The person's yes to the list with this mark. `yes` says that they saw the page of a part for a system."""
+    told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark, **({"yes": yes} if yes else {})})
     db.end_press(conn, part_id, host)
     fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id])
     return told

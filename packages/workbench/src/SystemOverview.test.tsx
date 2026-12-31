@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import SystemOverview, { restSaid, stepSaid } from "./SystemOverview"
+import SystemOverview, { fitSaid, restSaid, stepSaid } from "./SystemOverview"
 import type { Part, SystemOf } from "./api"
 import { part } from "./fixtures"
 import { toShow } from "./whole"
@@ -99,4 +99,33 @@ test("what only one part needs is no part of what everything needs", () => {
   expect(screen.getByRole("region", { name: "Buy" }).textContent).toMatch(/M4 screw×2/)
   expect(screen.getByRole("region", { name: "Buy" }).textContent).not.toMatch(/magnet/)
   expect(screen.getByRole("region", { name: "Buy only for some parts" }).textContent).toMatch(/magnetFor Pen cup×100.*M4 screwFor Wide shelf×4/)
+})
+
+const h2c = { printer: "H2C", material: "pla", nozzle: "0.4" }
+const mini = { printer: "A1 mini", material: "petg", nozzle: "0.6" }
+
+test("the fit on their own printer, said for each state", () => {
+  const says = (more: object) => fitSaid({ test: "fit_test", state: "new", here: h2c, others: [], ...more })
+  expect(says({}).says).toBe("Not tested on your H2C with PLA yet. Print the test once, and every part follows.")
+  expect(says({ state: "fits" })).toEqual({ says: "Tested on your H2C with PLA.", does: "Test another printer or material" })
+  expect(says({ here: mini, others: [h2c] }).says).toBe("Tested on your H2C with PLA. Not tested on your A1 mini with PETG (0.6 mm nozzle) yet.")
+  expect(says({ state: "answer" }).does).toBe("Say which one fits")
+  expect(says({ state: "again" }).does).toBe("Print the next test")
+  expect(says({ here: { ...h2c, printer: null } }).says).toMatch(/^Not tested with PLA yet/)
+})
+
+test("the step leads to the test print, to its question, or to the chat while there is none", () => {
+  const [onTest, onAsk] = [vi.fn(), vi.fn()]
+  const with_ = (your_fit: object) => { cleanup(); open({ system: { ...system, your_fit } as SystemOf, onTest, onAsk }) }
+  with_({ test: "fit_test", state: "new", here: h2c, others: [] })
+  fireEvent.click(screen.getByRole("button", { name: "Print the test" }))
+  with_({ test: "fit_test", state: "answer", here: h2c, others: [] })
+  fireEvent.click(screen.getByRole("button", { name: "Say which one fits" }))
+  expect(onTest.mock.calls).toEqual([["fit_test", false], ["fit_test", true]])
+  with_({ test: null, state: "new", here: h2c, others: [] })
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a test print" }))
+  expect(onAsk).toHaveBeenCalledOnce()
+  cleanup()
+  open()
+  expect(screen.queryByText("Your fit")).toBeNull()
 })

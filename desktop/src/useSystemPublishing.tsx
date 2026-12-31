@@ -7,6 +7,8 @@ import type { PublishSystemView, SystemDesign } from "@nurb/workbench/PartView";
 import PublishSystem from "@nurb/workbench/PublishSystem";
 import SystemButton from "@nurb/workbench/SystemButton";
 import SystemPart, { partSaid } from "@nurb/workbench/SystemPart";
+import JoinedPart, { joinedPart } from "@nurb/workbench/JoinedPart";
+import SystemNews from "@nurb/workbench/SystemNews";
 import { videosOf } from "@nurb/workbench/pageVideo";
 import { allNew, fetchSystemDraft, keepSystemVideo, keepSystemWords, makeReady, onlyItsPage, packSystem, systemStanding, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
 import type { Failure } from "@nurb/workbench/publishing";
@@ -14,7 +16,7 @@ import { MyFace } from "./Face";
 import type { Person } from "./people";
 import { untilAnswered } from "./untilAnswered";
 
-const now = <T,>(kind: "system" | "system-videos" | "system-go" | "system-stop" | "systems-going", about: object) => invoke<T>("people_now", { kind, about });
+const now = <T,>(kind: "system" | "system-videos" | "system-go" | "system-stop" | "system-renew" | "systems-going", about: object) => invoke<T>("people_now", { kind, about });
 const question = (kind: "publish-system" | "take-down-system", about: object) => invoke<void>("people_ask", { kind, about });
 const says = (e: unknown) => (e as Partial<Failure>)?.says ?? (e instanceof Error ? e.message : String(e));
 /** A part with a video on its page doesn't lose it because it goes up together with others. One that still shows the part comes from the
@@ -43,11 +45,14 @@ const paused = (e: unknown) => {
 /** For one video. After that the question says that it doesn't go along. */
 const LONGEST = 180_000;
 const NEXT_LOOK = 5_000;
+const FIRST = "Look at its page once before it goes up.";
 const AGAIN = 30_000;
 
 /** A whole system on nurb.app, for the header and the stage: its button, its screen, and the sending, which goes on wherever somebody is in
  *  nurb and after it was closed. Undefined while the site takes no systems from this nurb. */
-export function useSystemPublishing(person: Person | null): PublishSystemView | undefined {
+export function useSystemPublishing(person: Person | null, /** Opens the page of one part, before anything is sent. */ onPage: (part: string, why?: string) => void): PublishSystemView | undefined {
+  const page = useRef(onPage);
+  page.current = onPage;
   const [project, setProject] = useState<string | null>(null);
   const [at, setAt] = useState<{ project: string; publication: SystemPublication } | null>(null);
   const [here, setHere] = useState<string | null>(null);
@@ -79,6 +84,15 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
   }, [look]);
   const latest = useRef(look);
   latest.current = look;
+  const shownProject = useRef(project);
+  shownProject.current = project;
+  // One that went up from its own page is looked at there, and nothing here drives that.
+  const waiting = Object.values(publication?.parts ?? {}).some((one) => one.waiting?.state === "checking") && !publication?.going?.checking;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => latest.current(), NEXT_LOOK);
+    return () => clearInterval(timer);
+  }, [waiting]);
 
   // What is on its way, one step after the other for as long as there is something. The engine keeps where each is.
   const waits = useRef(new Set<string>());
@@ -100,6 +114,8 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
             setAt((was) => (was?.project === id ? { project: id, publication: { ...was.publication, going } } : was));
             if (going?.left && going.left !== left.current.get(id)) moved = true;
             left.current.set(id, going?.left ?? 0);
+            // The site wants them to see it first. It is still on this computer as it was.
+            for (const part of going?.page ?? []) if (shownProject.current === id) page.current(part, FIRST);
             if (!going?.left) latest.current();
             if (!going || (!going.left && !going.checking)) waits.current.delete(id);
           } catch (e) {
@@ -146,7 +162,7 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
   const add = useCallback(async (project: string, parts: string[], publication: SystemPublication) => {
     setTrouble(null);
     try {
-      if (publication.fits.length) return setHere(project);
+      if (publication.fits.length || (publication.theirs && !publication.theirs.one_press)) return setHere(project);
       const draft = await fetchSystemDraft(project);
       const license = draft.words.license ?? publication.project?.list?.license;
       if (!license) return setHere(project);
@@ -159,6 +175,40 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
       await remake(project, parts, setBusy);
       asked.current = project;
       await question("publish-system", { project, parts, whole: false, short: true, stamp: await packSystem(project, parts, false) });
+    } catch (e) {
+      if ((e as Partial<Failure>)?.code === "show_page") return setHere(project);
+      fail(project, e);
+    } finally {
+      setBusy(null);
+    }
+  }, [fail]);
+
+  /** The button beside a finished part for somebody else's system. That press is the yes, unless the engine says that its page comes first. */
+  const put = useCallback(async (project: string, part: string, build: string) => {
+    setTrouble(null);
+    setBusy("Getting it ready…");
+    try {
+      await makeReady(project, part);
+      await remake(project, [part], (doing) => setBusy(`${doing}…`));
+      const going = await invoke<Going>("people_add", { project, part, build });
+      setAt((was) => (was?.project === project ? { project, publication: { ...was.publication, going } } : was));
+      waits.current.add(project);
+      void drive();
+    } catch (e) {
+      const { code } = e as Partial<Failure>;
+      if (code === "show_page") return page.current(part, says(e));
+      fail(project, e);
+    } finally {
+      setBusy(null);
+    }
+  }, [drive, fail]);
+  /** Takes over what somebody's system is now. The parts here are built with it, and nothing is sent. */
+  const renew = useCallback(async (project: string, part?: string) => {
+    setTrouble(null);
+    setBusy("Checking it…");
+    try {
+      await now("system-renew", { project, part });
+      latest.current();
     } catch (e) {
       fail(project, e);
     } finally {
@@ -206,7 +256,48 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
           }}
         />
       )),
-      part: (design, part) => { const at = known(design); return offers && at && partSaid(at, part) ? (
+      beside: (design, part, build) => {
+        const at = known(design);
+        const joined = offers && design.theirs?.own.includes(part) ? joinedPart(at, part) : null;
+        if (!joined || !design.theirs) return null;
+        return {
+          alone: joined.is === "offer" || joined.is === "sending" || (joined.is === "behind" && !joined.there) || (joined.is === "wrong" && !at?.parts[part]),
+          shows: (
+            <JoinedPart
+              key={part}
+              joined={joined}
+              title={design.theirs.title}
+              license={design.theirs.license}
+              by={person.email !== null && person.name ? person.shown || person.name : null}
+              page={design.theirs.address}
+              busy={busy}
+              trouble={says}
+              onAdd={() => void put(design.projectId, part, build)}
+              onLook={() => page.current(part)}
+              onVisit={(address) => void openUrl(address).catch(() => {})}
+              onCopy={writeText}
+              onFix={design.onAgent}
+              onRenew={() => void renew(design.projectId, part)}
+            />
+          ),
+        };
+      },
+      news: (design) => {
+        const at = known(design);
+        const behind = !!design.theirs && !!at?.theirs?.behind?.length && !at.theirs.gone;
+        const title = design.theirs?.title ?? at?.project?.list?.title ?? design.title;
+        if (!offers || !(behind || at?.others)) return null;
+        return (
+          <SystemNews
+            title={title}
+            others={behind ? null : at!.others!}
+            busy={busy !== null}
+            trouble={behind ? says : null}
+            onPress={() => (behind ? void renew(design.projectId) : void openUrl(at!.project!.address!).catch(() => {}))}
+          />
+        );
+      },
+      part: (design, part) => { const at = known(design); return offers && at && !design.theirs && partSaid(at, part) ? (
         <SystemPart
           key={part}
           at={at}
@@ -233,5 +324,5 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
         />
       ),
     };
-  }, [person, signedIn, offers, shown, publication, project, here, busy, trouble, look, add]);
+  }, [person, signedIn, offers, shown, publication, project, here, busy, trouble, look, add, put, renew]);
 }

@@ -25,7 +25,8 @@ export function usePublishing(): {
   /** Changes whenever the open design may stand somewhere else. */
   stands: unknown;
   /** Opens the publish screen of a design that is being opened. */
-  preview: (part: string) => void;
+  /** `why` says on the screen what brought them there. */
+  preview: (part: string, why?: string) => void;
   /** Whether nurb.app has people's projects, asked now. */
   isOpen: () => Promise<boolean>;
 } {
@@ -36,7 +37,9 @@ export function usePublishing(): {
   const [here, setHere] = useState<string | null>(null);
   // The design whose publish screen opens once it is on the stage.
   const wanted = useRef<string | null>(null);
-  const preview = (id: string) => {
+  const [why, setWhy] = useState<{ part: string; says: string } | null>(null);
+  const preview = (id: string, says?: string) => {
+    setWhy(says ? { part: id, says } : null);
     if (id !== part) wanted.current = id;
     setHere(id);
   };
@@ -180,6 +183,8 @@ export function usePublishing(): {
           buildId={design.buildId}
           picture={design.picture}
           unit={design.unit}
+          system={design.system}
+          notice={why?.part === design.partId ? why.says : undefined}
           by={person.email !== null && person.name ? person.shown || person.name : null}
           face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
           publication={publication}
@@ -202,7 +207,7 @@ export function usePublishing(): {
         />
       ),
     };
-  }, [person, offers, part, here, at, publication, failure, look]);
+  }, [person, offers, part, here, at, publication, failure, look, why]);
   const isOpen = useCallback(async () => {
     const next = await readPerson().catch(() => null);
     if (next) setPerson(next);
