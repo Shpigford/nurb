@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field, replace
 
-from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, part_names, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -29,7 +29,7 @@ class Miswired(Refused):
 
 
 def titled(part):
-    return part["title"] or part["name"].replace("_", " ").capitalize()
+    return part_names.called(part)
 
 
 # ---- what one build gives each tool ----
@@ -164,7 +164,7 @@ class Together:
         glb = engine_run.picture_geometry(*self.again) if instructions.outdated(self.glb) else self.glb
         with progress.heard(engine_run._telling(self.waiting)):
             return instructions.assembly_plan(
-                glb, self.title, lambda name: self.names.get(name, name.replace("_", " ").capitalize()), hardware=self.hardware,
+                glb, self.title, lambda name: self.names.get(name, part_names.spoken(name)), hardware=self.hardware,
                 source=self.source, sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
             )
 
