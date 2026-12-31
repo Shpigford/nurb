@@ -20,7 +20,7 @@ import threading
 
 import mcp_types as types
 
-from . import db, engine_run, found, materialize, systems
+from . import around_ready, db, engine_run, found, materialize, systems
 
 FILE = "base"
 FIELDS = {"name", "link", "whole", "draws", "places", "facts"}
@@ -31,6 +31,8 @@ TOUCH = 0.5  # mm³ in the way that count as touching and no more
 BESIDE = 1.0  # mm a hole is moved to see whether there is something round it
 OUTSIDE = 0.02  # share of an edge that may lie outside the thing
 DEEP = 40.0  # mm
+MOST_ASKED = 3  # sizes somebody measures before there is anything to choose from
+GUESS = "a guess, nobody has measured it"
 SECONDS = 150  # the worker may have to start first, on a computer that is busy
 WIDE, TALL = 720, 640
 THING, MARK = "#8494a7", "#d9532c"
@@ -43,15 +45,29 @@ TOOL = types.Tool.model_validate({
     "description": (
         "Draw a thing the person has, like a panel, a rail, a drawer, the edge of a table or a crate, and show on the stage where "
         "things can hold on it. Whenever somebody wants a system of their own, or several things of their own, for something they already have, this comes before "
-        "offer_joints and in place of sketch_part: in the same turn as ask_found or ask_measurement. Read read_guide(topic=\"around-something\") first. Again with the whole file when something about "
-        "the thing changes, and not for a new size: nurb draws it anew by itself."
+        "offer_joints and in place of sketch_part, and it's your first call, before any guide, search or other question: send `ready` with the kind and the sizes as you guess them from their words or photo, so they see it within seconds. "
+        "A thing without a maker: name in `ask` the two sizes that decide, at most three, and end your turn. A product: leave `ask` out, look it up, and call ask_found with the same names for its sizes. "
+        "Only a thing that is none of these kinds gets `source`, after read_guide(topic=\"around-something\"). Never again for a new size: nurb draws it anew by itself."
     ),
     "inputSchema": {
-        "type": "object", "additionalProperties": False, "required": ["project_id", "source"],
+        "type": "object", "additionalProperties": False, "required": ["project_id"],
         "properties": {
             "project_id": {"type": "string", "description": "From list_projects or create_project."},
             "part_name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Only when the project has other parts already and this is for one of them that has no design yet."},
-            "source": {"type": "string", "maxLength": 40000, "description": "base.py: BASE and the functions it names. Sizes are measured(\"<name>\") with the names you gave ask_found or ask_measurement."},
+            "ready": {
+                "type": "object", "additionalProperties": False, "required": ["kind", "name"],
+                "description": "A thing nurb can draw by itself. Kinds and their sizes in mm: " + "; ".join(f"{kind} is {what}: {', '.join(sizes)}" for kind, (what, sizes, _) in around_ready.KINDS.items()) + ".",
+                "properties": {
+                    "kind": {"type": "string", "enum": list(around_ready.KINDS)},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "What it is, in their words: Wooden crate."},
+                    "link": {"type": "string", "maxLength": 800, "description": "Its https page, when they gave one."},
+                    "sizes": {"type": "object", "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 5000}, "description": "Your honest guess for each of its sizes. One that was measured or found already stays what it is."},
+                    "count": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1, "maximum": 50}, "description": "For a panel: how many holes across and up, counted on the photo or worked out from its size."},
+                    "between": {"type": "boolean", "description": "For a panel: true when there are the same holes once more, half a step aside and half a step up."},
+                },
+            },
+            "ask": {"type": "array", "maxItems": MOST_ASKED, "items": {"type": "string"}, "description": "With ready: the sizes that nurb asks them for now, the one that decides the hook first. nurb writes the questions."},
+            "source": {"type": "string", "maxLength": 40000, "description": "In place of ready: base.py with BASE and the functions it names. Sizes are measured(\"<name>\") with the names you gave ask_found or ask_measurement."},
         },
     },
     "annotations": {"readOnlyHint": False, "destructiveHint": False},
@@ -120,7 +136,7 @@ def read(source, numbers):
         first = one.get("first", (0, 0, 0))
         if not isinstance(first, (list, tuple)) or len(first) != 3:
             wrong("\"first\" is where the first place is in the drawing, like [-200, -200, 0]")
-        first = [number(n, "first") for n in first]
+        first = [number(n[:-2], "first") / 2 if isinstance(n, str) and n.endswith("/2") else number(n, "first") for n in first]
         steps = one.get("steps", {})
         steps = systems._steps(steps, lambda n, field: number(n, field), wrong) if steps else [None, None]
         count = one.get("count", [1, 1])
@@ -167,7 +183,9 @@ def sizes(conn, project_id):
     """{name: (mm, how it is known)}, which is "known", "found" or "guess"."""
     from . import mcp_server as server
 
-    out = {}
+    rows = [row for row in db.measurements_of(conn, project_id) if row["unit"] == "mm"]
+    # What a page says or a card asks about is better than a guess that is only written down so that there is something to draw.
+    out = {row["name"]: (float(row["value"]), "guess") for row in rows if row["how"] == GUESS}
     for _, ask, _ in server._asks(conn, project_id):
         if ask["state"] == "open":
             out[ask["name"]] = float(ask["guess_mm"]), "found" if ask.get("found") else "guess"
@@ -175,8 +193,8 @@ def sizes(conn, project_id):
         for size in card["products"][card["picked"]]["sizes"]:
             both = found.values(size)
             out[size["name"]] = float(both[0] if both else size["guess_mm"]), "found" if len(both) == 1 else "guess"
-    for row in db.measurements_of(conn, project_id):
-        if row["unit"] == "mm":
+    for row in rows:
+        if row["how"] != GUESS:
             how = "known" if not row["provisional"] else "found" if row["how"].startswith(found.FOUND) else "guess"
             out[row["name"]] = float(row["value"]), how
     return out
@@ -318,6 +336,9 @@ def _build(conn, project_id, source, now):
         root = materialize.materialize(conn, project_id, into=folder)
         (root / f"{FILE}.py").write_text(source, encoding="utf-8", newline="\n")
         kept = [dict(row) for row in db.measurements_of(conn, project_id)]
+        for row in kept:
+            if row["how"] == GUESS and row["name"] in now:
+                row["value"] = now[row["name"]][0]
         have = {row["name"] for row in kept}
         kept += [{"name": name, "value": mm, "unit": "mm", "how": "not measured yet", "provisional": True} for name, (mm, _) in now.items() if name not in have]
         (root / "measurements.toml").write_text(materialize.measurements_toml(kept), encoding="utf-8")
@@ -363,9 +384,17 @@ def show(conn, args, base_url):
     from . import mcp_server as server, sketch
 
     project = server._project(conn, args["project_id"])
-    pid, source = project["id"], args["source"]
+    pid, ready = project["id"], args.get("ready")
+    if (ready is None) == (args.get("source") is None) or args.get("ask") and ready is None:
+        raise server.Refused("Send either ready, with ask when they have to measure something, or source.")
     part = server._to_sketch(conn, project, args.get("part_name"))
     now = sizes(conn, pid)
+    if ready:
+        guesses = _guesses(ready, args.get("ask") or [], now)
+        now |= {name: (mm, "guess") for name, mm in guesses.items()}
+        source = around_ready.source(ready["kind"], " ".join(ready["name"].split()), ready.get("link"), ready.get("count"), ready.get("between", False))
+    else:
+        source, guesses = args["source"], {}
     try:
         base = read(source, {name: mm for name, (mm, _) in now.items()})
         answer = _build(conn, pid, source, now)[1]
@@ -373,21 +402,51 @@ def show(conn, args, base_url):
         raise server.Refused(str(why)) from None
     if answer["wrong"]:
         raise server.Refused("Nothing is shown yet. " + "; ".join(answer["wrong"][:4]))
+    for name, mm in guesses.items():
+        db.set_measurement(conn, pid, name, mm, GUESS, provisional=True)
     row = server._shared(conn, pid, FILE)
     if row is None or row["source"] != source:
         server.write_shared_source(conn, {"project_id": pid, "name": FILE, "source": source, "note": None}, base_url)
     server._record(conn, pid, TOOL.name, None, f"drew the {base['name']}", {"base_for": part["id"]})
+    for name in args.get("ask") or []:
+        _, measure, why = around_ready.KINDS[ready["kind"]][1][name]
+        server.ask_measurement(conn, {"project_id": pid, "name": name, "measure": measure, "why": why, "unit": "mm", "guess_mm": now[name][0]}, base_url)
     sketch.drop(part["id"])
     db.changed("sketch", part["id"], pid)
     unsure = [name for name in base["used"] if now.get(name, (0, "known"))[1] != "known"]
     said = server._ok({
         "shown": base["name"], "rows": [[row["what"], row["value"], row["note"]] for row in _rows(base, now)], **({"not_measured": unsure} if unsure else {}),
-        "next": "Look at the picture beside their photo: do the holes, the edges and their number agree? If not, fix base.py and call this again. "
-                "When a card waits for them, end your turn with one short sentence. nurb draws the thing anew when they type a size. "
-                "Once no card waits, go on with the ways to hold on to it: read_guide(topic=\"own-system\") and offer_joints.",
+        **({"file": source} if ready else {}),
+        "next": ("Their screen shows it, and the cards ask for the rest. End your turn now with one short sentence. When the sizes come back, call offer_joints with the names of the ways, and read no guide before it: its answer brings it."
+                 if args.get("ask") else
+                 "Look at the picture beside their photo or words: do the holes, the edges and their number agree? If not, call this again. When it is a product, look it up now and call ask_found with these names for its sizes, then end your turn with one short sentence. "
+                 "When no card waits, go on at once with the ways to hold on to it: offer_joints with their names, and its answer brings the guide."),
     })
     said.content.append(types.ImageContent(type="image", data=base64.b64encode(_png(answer, base["whole"], False)).decode("ascii"), mime_type="image/png"))
     return said
+
+
+def _guesses(ready, ask, now):
+    """{size: mm} for what nobody has said yet."""
+    from . import mcp_server as server
+
+    _, all_, _ = around_ready.KINDS[ready["kind"]]
+    given = ready.get("sizes") or {}
+    if strange := sorted({*given, *ask} - set(all_)):
+        raise server.Refused(f"A {ready['kind']} has no size called {', '.join(strange)}. It has {', '.join(all_)}.")
+    if known := [name for name in ask if now.get(name, (0, "guess"))[1] == "known"]:
+        raise server.Refused(f"They measured {', '.join(known)} already. Leave it out of ask.")
+    return {name: float(given.get(name, guess)) for name, (guess, _, _) in all_.items() if now.get(name, (0, "guess"))[1] == "guess"}
+
+
+def names(conn, project_id):
+    """Whether this project is built around something, and the names of what its base.py makes."""
+    from . import shared
+
+    source = _source(conn, project_id) if systems.OPEN else None
+    if not source:
+        return None
+    return {name for one in ast.parse(source).body for name in shared._makes(one)}
 
 
 def _mm(value):

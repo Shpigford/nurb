@@ -38,11 +38,12 @@ class Refused(ValueError):
 @functools.cache
 def tried():
     """{name: (source, pieces)} of the ways that the guide has whole, which nurb's tests build."""
-    text = (guide.TOPICS / "ways-to-hold.md").read_text(encoding="utf-8")
     out = {}
-    for part in text.split("\n### ")[1:]:
-        code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
-        out[re.search(r"\(`(\w+)`\)", part.split("\n")[0])[1]] = code[0], code[1]
+    for page in ("ways-to-hold", "around-something"):
+        for part in re.split(r"\n###+ ", (guide.TOPICS / f"{page}.md").read_text(encoding="utf-8"))[1:]:
+            code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
+            if name := re.search(r"\(`(\w+)`\)", part.split("\n")[0]):
+                out[name[1]] = code[0], code[1]
     return out
 
 
