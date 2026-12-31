@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 
-from . import crew
+from . import crew, with_engine
 
 _there, _lock = [], threading.Lock()  # those who are hired now, the last one first in line
 
@@ -25,9 +25,9 @@ class Drawers:
         self.free, self.all, self.users = queue.SimpleQueue(), [], 0
         for _ in range(many):
             # Isolated, so nothing in the person's environment is imported.
-            one = subprocess.Popen(
-                [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from nurb import drawers; drawers.work()", str(pathlib.Path(__file__).parents[1])],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            one = with_engine.start(
+                "import sys; sys.path.insert(0, sys.argv[1]); from nurb import drawers; drawers.work()", str(pathlib.Path(__file__).parents[1]),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             )
             crew.lower(one)
             self.all.append(one)

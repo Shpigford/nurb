@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 
-from . import appcontainer, db, quotes, sandbox
+from . import appcontainer, db, quotes, sandbox, with_engine
 from .platform_support import kept_json, patiently
 
 MOST_BYTES = 40_000_000
@@ -144,13 +144,11 @@ def read(url):
         if _online():
             raise Closed("there is no such site") from None
         raise
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         if sys.platform == "win32" and sandbox.walled(wait=True):
             code, said = appcontainer.run([appcontainer.python()[0], "-P", str(READER)], data, SECONDS)
         else:
-            done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
-            code, said = done.returncode, done.stdout
+            code, said = with_engine.run(READER, data, SECONDS, alone="-P")
     except (subprocess.TimeoutExpired, OSError):
         raise Closed("it can't be read") from None
     text = said.decode("utf-8", "replace")
