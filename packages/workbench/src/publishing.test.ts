@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { Publishable, PublishFile } from "./api"
-import { filesSaid, lacksVideo, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
+import { filesSaid, pageLacks, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
 const ready = { exposed: [], sources: [], asks: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
@@ -68,9 +68,9 @@ test("an app the site takes nothing new from can only look and take down", () =>
   for (const none of [null, { project: null }, { project: null, down: true }, { project: { ...up, state: "down" as const, shown: false } }, { project: { ...up, state: "new" as const, shown: false, latest: 0 } }]) expect(onlyDown(none)).toBeNull()
 })
 
-test("a page can get its video later, when the thing goes together out of pieces", () => {
+test("a page can get what an older nurb didn't make, with or without the steps of back then", () => {
   const page = (...kinds: string[]) => ({ list: { files: kinds.map((kind) => ({ kind })) } }) as unknown as SiteProject
-  expect([page("design", "stl"), page("design", "steps"), page("design", "steps", "film")].map(lacksVideo)).toEqual([false, true, false])
+  expect([page("design", "stl", "stl", "plan"), page("design", "steps"), page("design", "steps", "film")].map(pageLacks)).toEqual(["Add steps and a video", "Add a video", null])
 })
 
 test("the line under the download counts the print files, and nothing that only the page itself needs", () => {

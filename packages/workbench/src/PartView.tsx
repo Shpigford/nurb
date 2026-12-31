@@ -212,6 +212,8 @@ export interface PublishDesign {
   buildId?: string
   picture: string | null
   unit: "in" | "mm"
+  /** It is put together out of pieces, so its page can have steps and a video. */
+  assembles: boolean
   /** What the engine is busy with. */
   doing: Doing | null
   sendLink?: () => void
@@ -1924,6 +1926,7 @@ export default function PartView({
         picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
         // The site says a print in mm, whoever made it.
         unit: part.unit === "in" && part.build?.stats?.making?.rows.some((row) => row.how !== "bought") ? "in" : "mm",
+        assembles: canAssemble,
         doing: progress ? doingOf(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,

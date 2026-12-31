@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import PublishButton, { type PublishActions } from "./PublishButton"
 import PublishScreen from "./PublishScreen"
 import type { PageVideo } from "./pageVideo"
+import type { PublishFile } from "./api"
 import type { Publication } from "./publishing"
 
 let video: PageVideo = { state: "none" }
@@ -89,9 +90,9 @@ test("a design that asks others first says what to do, and only the agent hears 
 
 const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), shared: false, saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
 const project = { id: "a", address: "https://nurb.app/@maya/hall-bench", state: "public" as const, shown: true, latest: 1, versions: [{ version: 1, on: "2026-12-12" }] }
-const button = (publication: Publication | null, failure: { code: string; says: string } | null = null) => {
+const button = (publication: Publication | null, failure: { code: string; says: string } | null = null, assembles = false) => {
   const does = actions()
-  render(<PublishButton publication={publication} failure={failure} here={false} says="Hall bench" actions={does} />)
+  render(<PublishButton publication={publication} failure={failure} here={false} says="Hall bench" assembles={assembles} actions={does} />)
   return does
 }
 
@@ -113,7 +114,7 @@ test("the button opens the screen while nothing is public, and a card once somet
 test("a link that is out can be reached wherever the design stands", () => {
   const link = (publication: Publication | null, shared: boolean) => {
     cleanup()
-    render(<PublishButton publication={publication} failure={null} here={false} says="Hall bench" actions={{ ...actions(), shared }} />)
+    render(<PublishButton publication={publication} failure={null} here={false} says="Hall bench" assembles={false} actions={{ ...actions(), shared }} />)
     fireEvent.click(screen.queryByRole("button", { name: "More" }) ?? screen.getByRole("button"))
     return screen.queryByRole("button", { name: /^(Your shared link|Send a link)/ })?.textContent ?? null
   }
@@ -201,4 +202,17 @@ test("a computer that is slow at it is asked first", async () => {
   await screen.findByText(/^Making it takes about 9 minutes on this computer/)
   fireEvent.click(screen.getByRole("button", { name: "Make it anyway" }))
   expect(anyway).toHaveBeenCalled()
+})
+
+test("a project of several pieces that an old nurb published without steps can get them and a video, and one piece can't", () => {
+  // As the site tells it of one from 1.51: two pieces, a plan, and no file with steps.
+  const old = { ...project, list: { title: "Drive stand", license: "CC-BY-4.0" as const, pieces: [{ name: "Base", count: 1 }, { name: "Disk", count: 1 }], files: ["design", "view", "picture", "3mf", "stl", "stl", "plan"].map((kind, n) => ({ path: `${n}`, kind, bytes: 1 })) as PublishFile[] } }
+  const does = button({ project: old }, null, true)
+  fireEvent.click(screen.getByRole("button", { name: "Public" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add steps and a video" }))
+  expect(does.open).toHaveBeenCalled()
+  cleanup()
+  button({ project: old })
+  fireEvent.click(screen.getByRole("button", { name: "Public" }))
+  expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull()
 })
