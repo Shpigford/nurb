@@ -2340,8 +2340,12 @@ export default function PartView({
                 })}
               />
             ) : project.first_set ? (
-              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
+              <FirstSet set={project.first_set} parts={parts} onNewPart={home?.onNewPart} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
                 openPrint()
+                onSelectPart?.(test.name)
+              }} onAnswer={(test) => {
+                setFitClosed(null)
+                setOpen("design")
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
@@ -2505,7 +2509,7 @@ export default function PartView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
         {askFit ? (
-          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} onHome={onSelectPart && (() => showFolderView({ kind: "overview" }))} />
         ) : systemOffer ? (
           <SystemOffer offer={systemOffer} />
         ) : joints ? (
@@ -2800,10 +2804,10 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp && !joints ? (
+        {drawing && !needed && !lookedUp && !joints && !base ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
-              ? "A rough sketch shows up here first. The real part can take several minutes."
+              ? "The first picture shows up here soon. The finished part can take several minutes."
               : who === null
                 ? "Rough sketch. Send a message in the chat to carry on."
                 : "Rough sketch. Sizes and details come with the real part."}

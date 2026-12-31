@@ -14,7 +14,7 @@ const sizeOf = (part: Part) => {
  * A new system's home until its test print is answered: its first parts together, and each by itself. The test comes first,
  * because every other part follows it.
  */
-export default function FirstSet({ set, parts, onOpen, onPrint }: { set: Begun; parts: Part[]; onOpen: (name: string) => void; onPrint: (part: Part) => void }) {
+export default function FirstSet({ set, parts, onOpen, onPrint, onAnswer, onNewPart }: { set: Begun; parts: Part[]; onOpen: (name: string) => void; onPrint: (part: Part) => void; /** Goes to the question which of the test print's numbers fits. */ onAnswer: (part: Part) => void; onNewPart?: () => void }) {
   const dark = useIsDark()
   const [drawn, setDrawn] = useState<string>()
   const said = useSizeSaid()
@@ -23,6 +23,8 @@ export default function FirstSet({ set, parts, onOpen, onPrint }: { set: Begun; 
     return part ? [{ part, many, tries, picture }] : []
   })
   const test = parts.find((one) => one.name === set.test && one.build?.glb_url)
+  // A file of it went out, so what comes next is the answer.
+  const out = test?.which_fits?.fits.some((one) => one.export_id && !one.chosen)
   const picture = set.picture ?? set.picked
   const line = ({ part, tries }: (typeof shown)[number]) => {
     if (tries) {
@@ -38,7 +40,11 @@ export default function FirstSet({ set, parts, onOpen, onPrint }: { set: Begun; 
       <section aria-label="Your first set" className="mx-auto flex min-h-full max-w-[1180px] flex-col px-6 pt-5 pb-6 [@container(max-width:640px)]:px-4">
         <div className="flex min-h-10 items-center justify-between gap-4">
           <h2 className="text-[28px] leading-9 font-semibold tracking-[-0.02em] text-ink [@container(max-width:640px)]:text-[20px] [@container(max-width:640px)]:leading-7">Your first set</h2>
-          {test ? <Button variant="accent" size="lg" onClick={() => onPrint(test)}>Print the test first</Button> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            {onNewPart && test ? <Button size="lg" onClick={onNewPart}>Add part</Button> : null}
+            {test && out ? <Button size="lg" onClick={() => onPrint(test)}>Print the test again</Button> : null}
+            {test ? <Button variant="accent" size="lg" onClick={() => (out ? onAnswer(test) : onPrint(test))}>{out ? "Say which one fits" : "Print the test first"}</Button> : null}
+          </div>
         </div>
         <div className="relative flex min-h-[200px] flex-1 items-center justify-center py-2">
           {picture && drawn !== picture ? <p role="status" className="absolute text-[14px] leading-5 text-on-stage-muted">Drawing it…</p> : null}
