@@ -851,6 +851,8 @@ def _split(glb_bytes, scene=False):
             if look.get("clear"):
                 own = _paint_of(geom_name)
                 geom.metadata.update(share=look.get("share"), edged=geom.metadata.get("beside") != "place")
+                if geom.metadata.get("sculpted") is True:  # a scan, and the lines ask for each face
+                    geom.metadata["sculpted"] = np.ones(len(geom.faces), dtype=bool)
                 glass.append((geom.copy().apply_transform(transform), _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
                 continue
             if look:

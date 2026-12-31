@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, useModal, type Message } from "@nurb/ui"
 import SavedSizeCard from "./SavedSizeCard"
 import CodeChange from "./CodeChange"
+import FoundCard, { askedFound, SettledFound, settledFound } from "./FoundCard"
+import Followed from "./Followed"
 import SizesCard, { sizesLast } from "./SizesCard"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { ChangeLine, changeLines, newestOf } from "./SavedChange"
@@ -13,6 +15,7 @@ import { SPEAKER, entryOf, isListed, steps, tell } from "./notes"
 function shown(message: Message): boolean {
   const payload = message.payload
   if (payload?.type === "tools") return settledTools(payload)
+  if (payload?.type === "found") return settledFound(payload)
   if (message.content || !payload) return true
   if (payload.type === "ask" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
   return payload.type !== "measurement" || changedSize(payload.measurement)
@@ -26,6 +29,8 @@ function Payload({ message }: { message: Message }) {
       return <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
     case "measurement":
       return <MeasurementCard measurement={payload.measurement} />
+    case "followed":
+      return <Followed message={message} />
     case "code_change":
       return <CodeChange message={message} />
     case "designs":
@@ -36,6 +41,8 @@ function Payload({ message }: { message: Message }) {
       return <SavedSizeCard partId={payload.part_id} name={payload.name} values={payload.values} size={payload.size_mm} />
     case "tools":
       return <SettledTools ask={payload} />
+    case "found":
+      return settledFound(payload) ? <SettledFound ask={payload} /> : null
   }
 }
 
@@ -56,7 +63,7 @@ function Note({ content, open, onFound }: { content: string; open: boolean; onFo
   )
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || settledTools(payload)
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || settledTools(payload) || settledFound(payload)
 
 export default function Transcript({ messages }: { messages: Message[] }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -137,6 +144,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
         </div>
         )
       })}
+      <FoundCard ask={askedFound(messages)} />
       <SizeCard asks={askedSizes(messages)} />
       <ToolsCard ask={askedTools(messages)} />
     </div>
@@ -145,7 +153,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
 
 export function EarlierChats({ messages }: { messages: Message[] }) {
   const [open, setOpen] = useState(false)
-  if (!messages.some(shown) && !askedSizes(messages).length && !askedTools(messages)) return null
+  if (!messages.some(shown) && !askedSizes(messages).length && !askedTools(messages) && !askedFound(messages)) return null
   return (
     <>
       <button

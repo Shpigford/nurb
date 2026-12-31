@@ -182,7 +182,7 @@ def _put(moving, found, hanging, final, end, pool, eyes, solids):
             named = [side for side in puts.ways.values() if side is not None] if group[0]["_first"] else []
             last = eyes.best(group, before, over[n, g], last, named[0] if len(named) == 1 else None)
             hides = pool.objects(eyes.hiding(group, before, last))
-            looks.append({**({"pale": hides} if hides else {}), "toward": _short(last * (OVER if over[n, g] else 1), 3), "over": over[n, g], "box": _short(_box(group), 1)})
+            looks.append({**({"pale": hides} if hides else {}), "toward": _short(last * (OVER if over[n, g] else 1), 3), "over": over[n, g], "box": _short(_round(before, group), 1)})
             for part in group:
                 gives = [{"objects": pool.objects(meshes), "springs": its} for meshes, its in part.get("_gives", ()) if its]
                 aside = pool.objects(part.get("_aside", ()))
@@ -1133,6 +1133,21 @@ def _floor(end):
             if mesh.bounds[1][2] <= low[2] + 1 and np.prod(np.ptp(mesh.bounds, axis=0)[:2]) > 1.3 * np.prod((high - low)[:2]):
                 out.add(id(mesh))
     return out
+
+
+ROOM = 0.8  # as in `in_use`, which isn't part of what names a kept answer
+
+
+def _round(before, group):
+    """The box that a look has to have in the picture: round all that moves. When that is only what the finished thing is for, like the hammer
+    on its hook, it is round the made thing, with as much of the other as `in_use` shows of it."""
+    low, high = _box(group)
+    made = [m for m in before if "beside" not in m[1].metadata]
+    if not made or not all("beside" in mesh.metadata for part in group for _, mesh in part["_meshes"]):
+        return [low, high]
+    first, last = _span(made)
+    more = ROOM / 2 * float((last - first).max())
+    return [np.minimum(first, np.maximum(low, first - more)), np.maximum(last, np.minimum(high, last + more))]
 
 
 def _box(group):

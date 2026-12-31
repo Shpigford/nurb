@@ -155,6 +155,16 @@ def test_a_list_from_a_newer_site_is_still_read():
     assert read.ignored == ("/files/7",)
 
 
+def test_a_system_from_the_site_without_a_hidden_picture_or_of_a_kind_that_came_later():
+    said = json.loads(project("tiles")[0])
+    said["files"] = [one for one in said["files"] if one["path"] != "steps/tile.png"]
+    first = published.read(json.dumps(said).encode()).said["system"]["first"]
+    assert "picture" not in first[1] and first[1]["file"] == "files/tile.3mf" and first[0]["picture"] == "fit-test"
+    said["system"]["whole"] = "ceiling"
+    read = published.read(json.dumps(said).encode())
+    assert "system" not in read.said and read.ignored == ("/system/whole",)
+
+
 def replaced(value, names):
     if isinstance(value, str):
         return re.sub(r"\{(\w+)\}", lambda found: names[found[1]], value)
