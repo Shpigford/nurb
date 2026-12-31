@@ -21,22 +21,24 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, requirements, share, systems, typed
+from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, requirements, share, system_on, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
+NUMBERS = "measurements.toml"  # in what a link remembers of somebody's shared files, their numbers
 SMALL = 480, 360  # pixels, for a picture of what somebody needs first
 _ready, _lock, _gathering = {}, threading.Lock(), threading.Lock()  # {project: {part: Gathered}}, for the project looked at last
 _asked = {}  # {project: (stamp, system, [Row])}: what the open question is about
 
-FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list}
+FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list, "wishes": list}
 
 
 # --- which system a project is for --------------------------------------------
 
 
 def add_table(conn):
-    """`made` is "own" for a system somebody published, and "other" for one of somebody else's that this project makes parts for. `files`
+    """`made` is "own" for a system somebody published, "other" for one of somebody else's that this project makes parts for, and "base" for one
+    that the system here stands on. `files`
     has the shared files as they came from there: while they stand, a part that goes on here goes on theirs."""
     conn.execute("""
         CREATE TABLE system_links (
@@ -60,13 +62,18 @@ def link_of(conn, project_id, host):
     return conn.execute("SELECT * FROM system_links WHERE id = ?", (f"{project_id} {host}",)).fetchone()
 
 
+def _link_id(project_id, host, made):
+    """What a system stands on is remembered beside the one that it is itself."""
+    return f"{project_id} {host}{' base' if made == 'base' else ''}"
+
+
 def link(conn, project_id, host, system, made, *, title=None, name=None, version=None, license=None, address=None, files=None):
     with db.transaction(conn):
         conn.execute(
             "INSERT INTO system_links (id, project_id, host, system, made, title, name, version, license, address, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (id) DO UPDATE SET system = excluded.system, made = excluded.made, title = excluded.title, name = excluded.name,"
             " version = excluded.version, license = excluded.license, address = excluded.address, files = excluded.files",
-            (f"{project_id} {host}", project_id, host, system, made, title, name, version, license, address, files and json.dumps(files)),
+            (_link_id(project_id, host, made), project_id, host, system, made, title, name, version, license, address, files and json.dumps(files)),
         )
     db.changed("project", project_id, project_id)
 
@@ -77,10 +84,20 @@ def unlink(conn, project_id, host):
     db.changed("project", project_id, project_id)
 
 
+def other(conn, project_id):
+    """The link to somebody else's system that this project makes parts for, or None."""
+    return conn.execute("SELECT * FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone()
+
+
 def whose(conn, project_id):
-    """Somebody else's system that this project makes parts for, as the page names it, or nothing."""
-    link = conn.execute("SELECT title, name, address FROM system_links WHERE project_id = ? AND made = 'other'", (project_id,)).fetchone()
-    return {"theirs": dict(link)} if link else {}
+    """The same as the page names it, or nothing."""
+    link = other(conn, project_id)
+    return {"theirs": {key: link[key] for key in ("title", "name", "address", "system", "license")}} if link else {}
+
+
+def source_of(link):
+    """The credit that every part for somebody else's system owes: their code is in it."""
+    return {key: link[key] for key in ("version", "title", "name", "license")} | {"id": link["system"], "host": netloc(link["host"])}
 
 
 def fingerprint(project_id):
@@ -94,7 +111,16 @@ def _shared(conn, project_id):
 
 def _of(conn, project_id):
     sources = {row["name"]: row["source"] or "" for row in db.parts_of(conn, project_id) if row["kind"] == "module"}
-    return systems.find(sources, {row["name"]: float(row["value"]) for row in db.measurements_of(conn, project_id)}) if systems.OPEN else None
+    found = systems.find(sources, {row["name"]: float(row["value"]) for row in db.measurements_of(conn, project_id)}) if systems.OPEN else None
+    return None if found and found.get("below") else found  # only begun, on somebody else's, and nothing in it is their own yet
+
+
+def as_it_came(conn, link):
+    """Does everything in the project that says how somebody else's system holds stand as it came: its files, and the measurements they go by?"""
+    files = json.loads(link["files"] or "{}")
+    numbers = json.loads(files.pop(NUMBERS, "{}"))
+    here = {row["name"]: float(row["value"]) for row in db.measurements_of(conn, link["project_id"])}
+    return still_theirs(files, _shared(conn, link["project_id"])) and all(here.get(name) == value for name, value in numbers.items())
 
 
 def still_theirs(files, now):
@@ -148,6 +174,7 @@ class Part:
     fits: dict | None = None
     why: str | None = None
     ask: str | None = None
+    broken: bool = False  # it is built and doesn't go on
     on: bool = True  # ticked when nobody said anything about it yet
 
     def told(self):
@@ -157,6 +184,8 @@ class Part:
 def parts_of(conn, project_id, system, made="own"):
     """([Part] with a page of their own, [Part] of the test print and what comes first)."""
     rows = [dict(row) for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not fit_tests.is_coupon(row)]
+    if (base := system_on.below(conn, project_id)) is not None:  # what came with the system under this one is on its page
+        rows = [row for row in rows if (came := db.origin_of(conn, row["id"])) is None or came["id"] != base["system"]]
     main, test = _core(rows, system)
     parts, core = [], []
     for row in rows:
@@ -176,6 +205,7 @@ def parts_of(conn, project_id, system, made="own"):
             said.why = failures.said(last["error"]) if last is not None and last["error"] else "It isn’t built yet."
             said.ask = f"“{title}” doesn’t build right now. Please fix it." if last is not None and last["error"] else None
         elif broken:
+            said.broken = True
             said.why = broken.get("plain") or broken["message"]
             said.ask = f"“{title}” doesn’t go on: {broken['message']} Please fix it."
         elif not fits:
@@ -201,8 +231,16 @@ def keep(project_id, said):
     clean["photos"] = [name for name in clean.get("photos", ()) if name in photos][: packing.PHOTOS]
     for key in ("left", "out", "back"):
         clean[key] = [one for one in clean.get(key, ()) if isinstance(one, str)][:500]
+    clean["wishes"] = [{key: one[key][:most] for key, most in (("name", 60), ("say", 100)) if isinstance(one.get(key), str)} for one in clean.get("wishes", ()) if isinstance(one, dict)][: published_system.WISHES]
     publish_desk._write(project_id, "words.json", clean)
-    return [one for where in ("title", "about", "news") for one in packing.exposed(clean.get(where) or "", where)]
+    said = [(where, clean.get(where) or "") for where in ("title", "about", "news")] + [("wishes", " ".join(one.values())) for one in clean["wishes"]]
+    return [one for where, text in said for one in packing.exposed(text, where)]
+
+
+def wishes(words):
+    """What of them goes out: each one that has a name."""
+    said = [{key: " ".join(one[key].split()) for key in ("name", "say") if one.get(key, "").strip()} for one in words.get("wishes", ())]
+    return [one for one in said if "name" in one]
 
 
 def stays(project_id, ids, home):
@@ -213,10 +251,12 @@ def stays(project_id, ids, home):
 
 
 def belonging(conn, part, id):
-    """What the list of this part says of the system with this id, or None when it goes on nothing there any more."""
-    system = _of(conn, part["project_id"])
-    one = next((one for one in parts_of(conn, part["project_id"], system)[0] if one.row["id"] == part["id"]), None) if system else None
-    return {"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None
+    """(what the list of this part says of the system with this id, the credit it owes for that). None for either when there is none."""
+    system, link = _of(conn, part["project_id"]), other(conn, part["project_id"])
+    theirs = link if link is not None and link["system"] == id else None
+    owed = theirs or system_on.below(conn, part["project_id"])
+    one = next((one for one in parts_of(conn, part["project_id"], system, "other" if theirs else "own")[0] if one.row["id"] == part["id"]), None) if system else None
+    return ({"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None), owed and source_of(owed)
 
 
 def chosen(part, words):
@@ -370,6 +410,12 @@ def core(conn, project_id, system, first, along):
     }
 
 
+def _fits_below(conn, system, first, along):
+    """{fit: version} of the system underneath, by its own names, for those that something here goes on with."""
+    used = {name for one in (*first, *along) for name in one.fits or () if "." in name}
+    return {name.partition(".")[2]: system["fits"][name]["version"] for name in sorted(used)}
+
+
 def facts(system):
     """A few lines about it for the page: how far apart things go on, and how they hold."""
     fit = next((one for one in reversed(system["fits"].values()) if not one["follows"]), None)
@@ -437,13 +483,17 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     said = {"license": words.get("license")}
     if said["license"] is None:
         raise published.Refused("license", "license")
-    theirs = [{key: link[key] for key in ("host", "version", "title", "name", "license")} | {"id": link["system"]}] if link is not None and link["made"] == "other" else []
+    under = system_on.below(conn, project_id)
+    theirs = [source_of(one) for one in (link, under) if one is not None and one["made"] in ("other", "base")]
     if whole:
         made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along])
+        if asks := wishes(words):
+            its["wishes"] = asks
+        stands = {"for": {"system": under["system"], "fits": _fits_below(conn, system, first, along)}} if under is not None else {}
         photos = [shot for name in words.get("photos", ()) if (shot := publish_desk.photo(project_id, name))]
         about = {key: words[key] for key in ("title", "about", "news", "built") if words.get(key) not in (None, "")}
         with engine_run.store_released():
-            out.append(Row(None, words["title"], packing.pack(made, {**about, **said}, photos=photos, app=__version__, also={"system": its})))
+            out.append(Row(None, words["title"], packing.pack(made, {**about, **said}, photos=photos, app=__version__, sources=[*made.sources, *(one for one in theirs if one["id"] not in {was["id"] for was in made.sources})], also={"system": its, **stands})))
     for one in along:
         was, own = ((public or {}).get(one.row["id"]) or {}).get("list") or {}, publish_desk.draft(one.row["id"])
         had, title = held[one.row["id"]], called(one.row, was)

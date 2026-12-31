@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -6315,6 +6315,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE_NOW.update(publish_desk.answers(library))
     PRIVATE_NOW.update(others.questions(library))
     PRIVATE_NOW.update(system_sending.answers(library))
+    PRIVATE_NOW.update(joining.answers(library))
 
     def list_told(about):
         on_hand.told(about["state"])

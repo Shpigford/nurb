@@ -25,7 +25,8 @@ def of(conn, project_id):
     if not systems.OPEN:
         return None
     _, sources, numbers = _said(conn, project_id)
-    return systems.find(sources, numbers)
+    found = systems.find(sources, numbers)
+    return None if found and found.get("below") else found  # one that only stands on somebody else's so far has nothing of its own
 
 
 def _parts(conn, project_id):

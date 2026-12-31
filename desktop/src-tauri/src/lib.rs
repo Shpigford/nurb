@@ -762,6 +762,7 @@ pub fn run() {
             people::people_picture,
             people::people_sign_out,
             people::people_now,
+            people::people_add,
             people::people_ask,
             on_hand::on_hand_connect,
             on_hand::on_hand_disconnect,

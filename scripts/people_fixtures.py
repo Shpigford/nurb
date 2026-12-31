@@ -380,6 +380,7 @@ def tiles():
                 {"name": "A mat for under the tiles", "say": "You buy this one.", "link": "https://shop.example.com/mat"},
             ],
             "facts": [{"name": "Grid", "say": "80 mm tiles, a hole every 20 mm"}],
+            "wishes": [{"name": "A headphone stand", "say": "Tall enough that the cable hangs free."}, {"name": "A place for a watch"}],
             "fits": {"edge": 1, "foot": 1},
         },
     }

@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { absolute, type PagePlan } from "@nurb/workbench/api";
+import { wishOf } from "./joinWords.ts";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
 export type Maker = { name: string; shown: string; /** The name of their photo, for `otherPicture` with the project's id. */ picture: string | null };
-export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true };
+export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean; /** They want to make a part for this system, and have pressed that on its page. */ make?: true; /** What its owner would like somebody to make, as they wrote it. */ wish?: string; /** Parts that fit one another, by everybody. */ system?: true };
 export type OtherDetails = {
   id: string;
   version: number;
@@ -25,7 +26,7 @@ export type OtherDetails = {
   /** Which of the tools it takes are here. */
   have: string[];
   /** Only when it is a system: its parts, each on a page of its own. */
-  system?: object;
+  system?: { fits: Record<string, number> };
   parts?: { id: string; title: string; say: string | null; /** For `otherPicture` with the system's id. */ picture: string | null }[];
 };
 /** What nurb says when it can't. */
@@ -39,11 +40,11 @@ export const lookAtOther = (id: string) => ask<OtherDetails>("found", { id });
 /** The project behind a link from a page, for Find to show with who made it. Null for a link from before there were projects: only the
  *  site's own "unknown" says that it is one. */
 export async function projectBehind(link: string): Promise<OtherProject | null> {
-  const [, how, id] = /^nurb:\/\/(open|make)\/([A-Za-z0-9]{10})\/?$/.exec(link) ?? [];
+  const [, how, id, wish] = /^nurb:\/\/(open|make)\/([A-Za-z0-9]{10})\/?(?:\?for=([^&#]*))?$/.exec(link) ?? [];
   if (!id) return null;
   try {
     const { title, by, tools, picture, photo, ...one } = await lookAtOther(id);
-    return { id: one.id, title, by, tools, made_with: "", picture, photo, ...(how === "make" && one.system ? { make: true } : {}) };
+    return { id: one.id, title, by, tools, made_with: "", picture, photo, ...(how === "make" && one.system ? { make: true, wish: wishOf(wish) } : {}) };
   } catch (e) {
     if ((e as Why)?.code === "unknown") return null;
     throw e;
@@ -56,8 +57,8 @@ export const sayHowItWent = (id: string) => invoke<void>("people_ask", { kind: "
 export const follow = (id: string, on: boolean) => invoke<void>("people_follow", { id, on });
 export const onFollowed = (heard: (now: { name: string; on: boolean }) => void) => listen<{ name: string; on: boolean }>("followed", (event) => heard(event.payload));
 
-/** A copy in the library, which is the person's own. Of a system "all" has every part, and "make" only what a part of one's own for it needs. */
-export const takeOther = (id: string, version: number, how?: "all" | "make") => ask<{ project_id: string; part: string; /** What couldn't be had, by its title. */ left?: string[] }>("take", { id, version, how });
+/** A copy in the library, which is the person's own. Of a system "all" has every part, "make" only what a part of one's own for it needs, and "base" the same for a system of one's own that stands on it. */
+export const takeOther = (id: string, version: number, how?: "all" | "make" | "base") => ask<{ project_id: string; part: string; /** What couldn't be had, by its title. */ left?: string[] }>("take", { id, version, how });
 /** What stands in the chat's box then, for the person to finish. */
 export const HOLDER = "A holder for my ";
 export const otherPicture = (id: string, name: string) => absolute(`/api/others/${id}/${name}`);

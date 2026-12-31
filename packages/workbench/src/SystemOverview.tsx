@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button, Icon, PartCard, SegmentedControl, useIsDark, words, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import DeletePartDialog from "./DeletePartDialog"
@@ -155,7 +155,7 @@ export function fitSaid({ test, state, here, others }: YourFit): { says: string;
 }
 
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ again, onTest, onAsk, project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
+export default function SystemOverview({ again, onTest, onAsk, project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
   /** Prints that no longer go on since the fit changed, once their list was put away. */
   again?: { count: number; onShow: () => void }
   /** Goes to the test print: to print it, or to say which of its numbers fits. */
@@ -166,6 +166,8 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
   system: SystemOf
   parts: Part[]
   marks?: Record<string, Mark>
+  /** What is new on its page, or in the system that its parts are for. */
+  news?: ReactNode
   needsApproval?: boolean
   walled?: boolean
   unit?: "in"
@@ -226,6 +228,7 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
           {theirs.address && onLink ? <Button onClick={() => onLink(theirs.address!)}>Open its page</Button> : null}
         </section>
       ) : null}
+      {news}
       {again ? (
         <section className="border-b border-line-soft px-4 py-[13px]">
           <h3 className={heading}>{again.count === 1 ? "1 print no longer fits" : `${again.count} prints no longer fit`}</h3>

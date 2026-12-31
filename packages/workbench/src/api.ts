@@ -36,7 +36,7 @@ export interface SystemOf {
   /** What the person found out about the fit on their own printer. Null for a system that has nothing to try. */
   your_fit?: YourFit | null
   /** Somebody else's system that the parts here are made for. */
-  theirs?: { title: string; name: string | null; address: string | null }
+  theirs?: { title: string; name: string | null; address: string | null; system: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
 }
 
 /** A printer as its owner calls it, null when it is gone, with a filament and a nozzle. */

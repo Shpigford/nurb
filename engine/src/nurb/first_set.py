@@ -20,7 +20,7 @@ def of(conn, project_id, folder):
     if not systems.OPEN or not folder:
         return None
     system = fit_rooms._system(conn, project_id)
-    if system is None or not system["first"]:
+    if system is None or not system["first"] or system.get("below"):
         return None
     built = {part["name"]: (part, stats) for part, stats in fit_rooms._built(conn, project_id)}
     test = next((name for name, (_, stats) in built.items() if stats.get("room_steps")), None)

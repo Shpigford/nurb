@@ -126,10 +126,11 @@ def bundle(conn, part, run, values):
         why.what = list(dict.fromkeys(issues))
         raise why
     if systems.OPEN and systems.files_with({m["name"]: m["source"] for m in modules}):
-        from . import fit_versions
+        from . import fit_versions, system_desk
 
-        now = fit_versions.now(conn, part["project_id"])
-        modules = [m | {"source": fit_versions.numbered(m["source"], now)} for m in modules]
+        # Somebody else's file has their numbers, whatever the parts here were built with last.
+        now = {} if system_desk.other(conn, part["project_id"]) else fit_versions.now(conn, part["project_id"])
+        modules = [m | {"source": fit_versions.numbered(m["source"], now)} if not m["name"].startswith("base_") else m for m in modules]
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
