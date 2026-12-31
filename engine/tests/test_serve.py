@@ -26,7 +26,6 @@ import nurb
 
 SERVE = [sys.executable, "-m", "nurb.serve"]
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
-TOOLS_JSON = pathlib.Path(__file__).parents[1] / "src" / "nurb" / "tools.json"
 
 
 @pytest.fixture
@@ -44,7 +43,10 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")))
+    """What an agent is offered: the file, and the tools that only an open switch adds."""
+    from nurb import mcp_server
+
+    return sorted(tool.name for tool in mcp_server.offered())
 
 
 def free_port():

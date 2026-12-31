@@ -82,9 +82,9 @@ def test_the_addresses_other_places_link_to_stay():
     home = (SITE / "index.html").read_text(encoding="utf-8")
     for name in ("how", "details", "phone", "start"):
         assert f'id="{name}"' in home
-    # The page makes these eight from the list.
+    # The page makes these nine from the list.
     sections = {one["id"] for one in json.loads((SITE / "can-do.json").read_text(encoding="utf-8"))["sections"]}
-    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "share"}
+    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "set", "share"}
     assert 'id="antivirus"' in (SITE / "windows.html").read_text(encoding="utf-8")
 
 
