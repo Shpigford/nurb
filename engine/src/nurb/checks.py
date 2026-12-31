@@ -114,6 +114,12 @@ LABELS = {
     "sealed_cavity": "sealed pocket",
     "orientation": "turn it over",
     "near_color": "same color",
+    "fit_blocked": "doesn't go on",
+    "fit_off_step": "off its step",
+    "fit_loose": "sits loose",
+    "fit_height": "uneven height",
+    "fit_crowds": "too wide",
+    "fit_unclear": "fit not clear",
 }
 
 
@@ -233,6 +239,12 @@ ACROSS = (
     "standing",  # Whether the finished thing stays up where it stands: `standing`.
     "held",  # Whether a board, a battery or a phone stays in its place: `held`.
     "dead_space",  # A case much larger than what is in it: `held.roomy`.
+    "fit_blocked",  # Whether a part of a system goes on where it says, all of them in `goes_on`.
+    "fit_off_step",
+    "fit_loose",
+    "fit_height",
+    "fit_crowds",
+    "fit_unclear",
     "near_color",  # A color against the ones the project's other parts use.
 )
 
@@ -281,7 +293,8 @@ def judged(shape, *, cosmetic=False):
 
 def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     with shared_spans():
-        return _run(shape, ctx, only, stop, triangles=triangles)
+        found = _run(shape, ctx, only, stop, triangles=triangles)
+        return _with_fits(shape, found, only)
 
 
 def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
@@ -729,6 +742,29 @@ def pegboard_findings(shape, only=None):
         return []
 
     return [f for f in findings(shape) if not only or f.rule in only]
+
+
+def _with_fits(shape, found, only):
+    """And whether it goes on where it says, for a part of a system."""
+    from . import systems
+
+    records = systems.OPEN and systems.placed(shape)
+    if not records or any(f.rule in ("solids", "mesh") and f.severity == FAIL for f in found):
+        return found
+    from . import goes_on
+
+    if only and not set(only) & set(goes_on.RULES):
+        return found
+    try:
+        more, shape._nurb_fit_rows = goes_on.check(shape, records)
+    except systems.Unreadable as exc:
+        more = [Finding("fit_unclear", FAIL, str(exc), plain="nurb can't tell yet whether this goes on.")]
+    except Exception as exc:  # never keeps anybody from the rest, and never says it fits
+        from . import reports
+
+        reports.report("helper_failed", helper="nurb.goes_on", error=type(exc).__name__)
+        more = [Finding("fit_unclear", WARN, f"the check whether it goes on failed: {type(exc).__name__}: {exc}", plain="nurb couldn't check whether this goes on.")]
+    return sorted([*found, *(f for f in more if not only or f.rule in only)], key=lambda f: (f.severity != FAIL, f.rule))
 
 
 def _springs(shape, ctx, only):

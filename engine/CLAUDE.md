@@ -15,6 +15,8 @@ engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbe
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where
 engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks. The shapes are somebody else's, to a hundredth of a mm: docs/makers/PEGBOARDS.md
+engine/src/nurb/systems.py       systems, parts that share one way to fit together: `SYSTEM` in a shared file read without running it, the words `fit_at`, `room` and `room_steps`, which are an import of their own, and the switch OPEN, in systems.json. `NURB_SYSTEMS=1` opens it for a try
+engine/src/nurb/goes_on.py       whether a part of a system really goes on where it says, in every build: the other side at each place, on the way there and held, on triangles in some milliseconds. Its mark says which version of a fit something was made with
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/changed.py       a part that an assembly cut, joined or took apart after use(): which part it was, by the surfaces its faces still lie on, so it prints in its changed shape on its own side
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
@@ -211,6 +213,7 @@ engine/src/nurb/next_steps.py    what to do next with a part, picked from its bu
 engine/src/nurb/guide.py         doctrine, vocabulary and kernel notes as the one document a model reads
 engine/src/nurb/workbench/       the built workbench page, from packages/workbench
 engine/examples/notch/           the real parts, which are also the calibration set
+engine/examples/cobble/          an invented system: tiles that lock, and things that stand in them. Every fit in it is checked, and it prints without support
 engine/tests/test_notch_fit.py   the hanging interface, asserted for every configuration
 engine/tests/                    rules and examples, both cases per rule
 ```
@@ -237,9 +240,9 @@ Each chamfer changes topology, so selectors resolved against pristine geometry d
 
 More than `2 * chamfer_size` of face, or OCCT fails with `BRep_API: command not done`. This is the analogue of Fusion's `ASM_BL_NO_MATE` and it is the single most common way a part stops building. The trap: every edge chamfers fine on its own and only the batch fails, so testing them one at a time reports that nothing is wrong. Bisect the set.
 
-### Systems are extracted, never scaffolded
+### Nobody has to start with a system, and somebody may
 
-Notch did not begin as a system; `block_width = 25.4` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. The tool is `extract`, not `new system`.
+Notch did not begin as a system; `block_width = 25.4` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. So for parts that came first the tool is `extract`. Somebody who wants a system of their own from the start writes down only how it goes together (`SYSTEM`), and the parts say where they use it.
 
 It reports and does not rewrite, because choosing which free names become parameters and what the function is called are judgements about what the thing *is*, and noticing is the only mechanical part. Run over the finished port it found `system.slab()` in six files at once. **The test of a real extraction is what does not use it**: three parts still build their own plate, because they genuinely differ, and a helper with a flag for each of them would have been the wrong abstraction wearing the right name.
 

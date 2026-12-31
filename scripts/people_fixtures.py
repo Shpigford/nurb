@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath gadget large]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -185,7 +185,7 @@ def build(name, source, *, helpers=(), programs=(), kind="part"):
     conn = db.connect()
     project = db.create_project(conn, name, folder=bool(helpers))
     for file, text in helpers:
-        db.create_part(conn, project, file, text, kind=db.PARTS_MODULE_KIND if file[0] == "_" else "part")
+        db.create_part(conn, project, file, text, kind=db.PARTS_MODULE_KIND if file[0] == "_" else "module" if file == "system" else "part")
     for file, text in programs:
         db.create_part(conn, project, file, text, kind=db.CODE_KIND)
     part = db.create_part(conn, project, name, source)
@@ -338,6 +338,13 @@ def sheath():
     save("sheath", "Knife sheath", built, {"pieces": pieces}, [({"path": one.path, "kind": one.kind, "label": one.label, "note": one.note, **one.about}, one.data) for one in files], plan=True)
 
 
+def cup():
+    """A part of a system, which says where it goes on. An older nurb has no words for that."""
+    cobble = ROOT / "engine/examples/cobble"
+    built = build("pen_cup", (cobble / "parts/pen_cup.py").read_text(encoding="utf-8"), helpers=[("system", (cobble / "system.py").read_text(encoding="utf-8"))])
+    save("cup", "Pen cup", built, {"tools": ["3D printer"], "pieces": [{"name": "Pen cup", "how": "print", "count": 1, "size": [38, 38, 95]}]}, [])
+
+
 def gadget():
     from nurb import board_files, circuit, programs, project_files, published
 
@@ -385,7 +392,7 @@ def large():
         out.write_bytes(data)
 
 
-PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "gadget": gadget}
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "gadget": gadget}
 
 
 if __name__ == "__main__":
