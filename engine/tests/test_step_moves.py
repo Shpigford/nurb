@@ -300,6 +300,10 @@ def test_the_step_somebody_is_at_is_looked_at_first(monkeypatch):
     step_moves.told(steps, ids, so_far=lambda some: heard.append([i for i, step in some[0]["steps"].items() if "still" not in step]), open_at=lambda: ids.index("1" if 3 in looked else "3"))
     assert looked == [3, 1, 2, 4, 0]
     assert heard[:3] == [[], ["3"], ["1", "3"]]  # and hear of each at once
+    looked.clear(), heard.clear()
+    # Or they stay at the first step, and then go on to one whose way was found meanwhile and not told yet.
+    step_moves.told(steps, ids, so_far=lambda some: heard.append([i for i, step in some[0]["steps"].items() if "still" not in step]), open_at=lambda: ids.index("1" if len(looked) > 2 else "0"))
+    assert looked == [0, 1, 2, 3, 4] and heard == [[], ["0"], ["0", "1", "2"]]
 
 
 def test_a_straight_move_misses_nothing_thin():

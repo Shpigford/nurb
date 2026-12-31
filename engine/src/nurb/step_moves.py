@@ -126,7 +126,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
             return at_once
         so_far(at_once)
     hanging = _hanging([puts for _, puts in moving], end)
-    told, new, took = time.monotonic(), False, 0.0
+    told, new, took = time.monotonic(), set(), 0.0
     todo, at = list(range(len(moving))), [ids.index(i) for i, _ in moving]
     while todo:
         here = open_at()
@@ -136,11 +136,12 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
         now[:] = len(moving) - len(todo) - 1, len(moving)
         say(*now)
         # Putting an answer together takes seconds itself in a design of forty pieces, and shouldn't be most of the work.
-        if so_far and new and (new == "here" or time.monotonic() - told > max(OFTEN, 6 * took)):
+        # The step somebody is at, or just came to, is told at once.
+        if so_far and new and (here in new or time.monotonic() - told > max(OFTEN, 6 * took)):
             began, eyes.few = time.monotonic(), True
             so_far(put())
             eyes.few = False
-            told, new = time.monotonic(), False
+            told, new = time.monotonic(), set()
             took = told - began
         try:
             found[n] = _parts(puts, _Pool(without, limp), eyes, solids)
@@ -149,7 +150,8 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
         except Exception:
             traceback.print_exc()
             found[n] = "failed"
-        new = "here" if at[n] == here else new or not isinstance(found[n], str)
+        if at[n] == here or not isinstance(found[n], str):
+            new.add(at[n])
     now[:] = len(moving), len(moving)
     return put()
 
