@@ -555,3 +555,14 @@ def test_a_grid_in_a_drawer_has_squares_and_a_test_without_numbers_asks_for_none
     assert "for numbers 3 and 7." in said({"room_steps": [foot, {**foot, "fit": "edge", "first": 6, "start": 0.1}]})
     assert said({"room_steps": [{key: foot[key] for key in foot if key != "start"}]}) == "Print it first, and keep the number that holds without force."
     assert said({}) == "Print it first, and try whether it goes together and apart without force."
+
+
+def test_every_pin_and_key_that_holders_need_comes_first():
+    steps = [{"way": (1.0, 0.0), "long": 25.4}, None]
+    fits = {"hook": {"steps": steps, "follows": None}, "pin": {"steps": [None, None], "follows": None}, "key": {"steps": [None, None], "follows": None}}
+    row = lambda fit, added=True: {"fit": fit, "added": added}  # noqa: E731
+    parts = {"fit_test": [row("hook"), row("pin", False)], "pin": [row("pin")], "key": [row("key")], "hammer": [row("hook"), row("pin", False), row("key", False)], "bin": [row("hook")]}
+    core = lambda how, first: system_desk._core([{"name": name} for name in parts], {"base": {"how": how, "part": "bin"}, "first": first, "fits": fits}, parts)  # noqa: E731
+    assert core("bought", ["fit_test", "pin", "key", "hammer"]) == (["pin", "key"], ["fit_test"])
+    assert core("bought", ["fit_test", "hammer", "pin"]) == (["hammer"], ["fit_test"])
+    assert core("printed", ["pin", "key"])[0] == ["bin"]
