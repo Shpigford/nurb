@@ -37,6 +37,8 @@ _KNOWN = (
     (r"^\[Errno 1\] Operation not permitted|^\[Errno 13\] Permission denied: '(?:/|[A-Za-z]:)|^\[WinError 5\]|A part can only read files in its own project", "This part tried to open a file outside its project. Attach the file to the chat, so the part can use it."),
     (r"build exceeded the", "This took too long to build, so it was stopped."),
     (r"CAD engine stopped.*exit code -(?:9|15)\)", "Your computer stopped this build, maybe because it ran out of memory. Your design is saved. Ask nurb to build it again."),
+    (r"CAD engine stopped.* in \w+\.fillet", "A rounded edge doesn't fit. It needs a smaller radius, or more room around it."),
+    (r"CAD engine stopped.* in \w+\.chamfer", "A beveled edge doesn't fit. It needs a smaller bevel, or more room around it."),
     (r"CAD engine stopped", "The shape crashed the build."),
 )
 

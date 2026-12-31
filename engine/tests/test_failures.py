@@ -68,6 +68,7 @@ def test_a_failure_is_said_about_the_part(tmp_path, body, expected):
 def test_a_build_with_no_traceback_is_still_a_sentence():
     assert "too long" in failures.said("build exceeded the 240 second deadline; simplify the part and try again")
     assert "crashed" in failures.said("the CAD engine stopped during the build (exit code -11)")
+    assert "rounded edge" in failures.said("the CAD engine stopped during the build (exit code -11) in three_d.fillet, on line 5 of box.py. The kernel can't")
     assert "Your computer stopped" in failures.said("the CAD engine stopped during the build (exit code -9)")
     assert failures.said(None) == failures.SILENT
 

@@ -12,6 +12,7 @@ import datetime
 import faulthandler
 import functools
 import hashlib
+import importlib
 import json
 import math
 import multiprocessing
@@ -1690,6 +1691,7 @@ def _worker_main(connection):
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
+        importlib.import_module("nurb.polish").SHARP = built_parts.passing = request.pop("sharp", False)
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         building = op == "build"
@@ -2216,6 +2218,8 @@ class _EngineWorker:
             if result.get("unwanted") and asked:
                 return late
             answers.say_reports(result.pop("reports", []))
+            if request.get("sharp"):
+                self._stop()  # what it remembers has no edges done
             return answers.checked(result, kits)
         except answers.Garbled as exc:
             self._stop()
@@ -2235,9 +2239,14 @@ class _EngineWorker:
             told = exitcode == -signal.SIGTERM
             if CLOSING.wait(1 if told else 0):
                 return {**_empty_result(UNWANTED), "unwanted": True}
+            found = reports.crash_site(dump, _room(root).parent)
+            if found["nurb"] == "nurb.polish.lands" and not request.get("sharp") and not self.ending:
+                # polish() tries edges that may not work, and leaves out those that don't. This one took the process along.
+                return self.run({**request, "sharp": True, "on_shape": on_shape, "on_progress": on_progress, "attempt": attempt, "quiet": hushed}, deadline - time.monotonic())
             if not self.ending and not told:
-                reports.worker_crashed(dump, exitcode, _room(root).parent)
-            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
+                reports.worker_crashed(found, exitcode)
+            where = f" in {found['build123d']}, on {found['part']}. The kernel can't do what that line asks, so change its size or its edges" if found["build123d"] and found["part"] else ""
+            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode}){where}")
         finally:
             self.crew.rest()
             with self.talking:
