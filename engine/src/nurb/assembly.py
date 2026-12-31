@@ -577,6 +577,8 @@ def obstacle(solid, name="an obstacle"):
     keeps the intent readable in the file.
     """
     rec = _recorder("obstacle()")
+    if not hasattr(solid, "bounding_box") or isinstance(solid, (list, tuple)):
+        raise ValueError(f"obstacle({name!r}) needs one solid, not a {type(solid).__name__}. Join several with Compound(children=[...]), or call it for each")
     if making.of(solid) is not None:
         raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
@@ -597,6 +599,10 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
     Insertion and pocket axes use the final part coordinates. Call it last, on
     the part you return: anything done to its result rebuilds the shape and drops it.
     """
+    solids = _flatten(solids)
+    for solid in solids:
+        if not hasattr(solid, "bounding_box"):
+            raise ValueError(f"show_with(part, object) shows solids or a scanned object, not a {type(solid).__name__}")
     if insert is not None or access is not None or spans is not None or hasattr(part, "_nurb_fit"):
         if getattr(part, "_nurb_scene", None) is not None:
             raise ValueError("Check insertion and access on the individual part that holds the object.")

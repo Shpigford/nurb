@@ -4,7 +4,7 @@ import { Button, Icon, Menu, useIsDark, type HardwareItem, type MenuItem } from 
 import { assembles, boardPicture, fetchPlate, makingOf, nothingPrints, unprinted, type Part } from "./api"
 import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
-import { focus, heading, link, soft, upper } from "./MakeParts"
+import { AllThere, focus, heading, link, soft, upper } from "./MakeParts"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
 import { asText, firstOf, shopping, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
@@ -244,6 +244,7 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
       </div>
+      {rows.every((row) => row.have) ? <AllThere /> : null}
       <ul>
         {(open ? rows : first).map(({ name, count: many, note, have }) => (
           <li key={name} className={clsx("flex min-h-[26px] items-start justify-between gap-3 py-1 text-[13px] leading-[18px]", have ? "text-muted" : "text-ink-soft")}>

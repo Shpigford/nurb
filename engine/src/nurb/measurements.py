@@ -10,6 +10,7 @@ to ask rather than to pick something plausible.
 """
 
 import contextvars
+import os
 import pathlib
 import sys
 import tomllib
@@ -94,6 +95,8 @@ def measured(name, start=None):
     that builds a real part; what it is not is measured, and the checks say so until
     somebody picks up a caliper.
     """
+    if start is not None and not isinstance(start, (str, os.PathLike)):
+        raise MeasurementError(f"measured({name!r}) takes the name and nothing else, not {start!r}. Its value comes from {FILENAME}, so record it there")
     start = pathlib.Path(start).resolve() if start else _caller_dir(2)
     path = _find(start)
     if path is None:
