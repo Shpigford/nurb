@@ -15,6 +15,8 @@ from system import (
     span,
 )
 
+TITLE = "Tape measure mount"
+
 
 @part
 def mount_tape_measure(

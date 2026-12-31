@@ -12,7 +12,7 @@ import pathlib
 import re
 import shutil
 
-from . import db
+from . import db, fit_rooms
 from .platform_support import PRIVATE, check_case_collisions, patiently, portable_component, relative_file, temporary_folder
 
 
@@ -88,6 +88,8 @@ def digest(conn, project_id, cards=True):
         say(row["path"], row["executable"], hashlib.sha256(row["content"]).digest())
     project = db.get_project(conn, project_id)
     say(measurements_toml(db.measurements_of(conn, project_id)), project and project["printer_toml"])
+    if rooms := fit_rooms.toml(conn, project_id):
+        say(rooms)
     return out.hexdigest()
 
 
@@ -184,6 +186,8 @@ def _write_out(conn, project_id, into, revision_id):
     project = db.get_project(conn, project_id)
     if project and project["printer_toml"]:
         (root / "printer.toml").write_text(project["printer_toml"], encoding="utf-8", newline="\n")
+    if rooms := fit_rooms.toml(conn, project_id):
+        (root / fit_rooms.FILENAME).write_text(rooms, encoding="utf-8", newline="\n")
     if private:
         for candidate in root.rglob("*"):
             if candidate.is_symlink():

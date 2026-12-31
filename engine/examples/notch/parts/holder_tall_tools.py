@@ -18,6 +18,8 @@ from system import (
     span,
 )
 
+TITLE = "Tall tools holder"
+
 
 @part
 def holder_tall_tools(

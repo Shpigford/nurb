@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1376,7 +1376,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "build": build,
         **said,
         **_to_make(conn, part, build, shown),
-        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
+        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part) or bool((build or {}).get("stats", {}).get("room_steps")),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
@@ -1528,6 +1528,8 @@ def _project(conn, project_id, part=None):
             "fit_export_id": fit_tests.export_id(
                 conn, entry, run, measurements, reads[entry["id"]], row["printer_toml"]
             ) if coupon else None,
+            # The same for a whole system: what its test print tries, and what was chosen on this printer.
+            **({"which_fits": asked} if (asked := fit_rooms.question(conn, entry, (part_data["build"] or {}).get("stats"))) else {}),
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
             "views": db.views_of(conn, entry["id"]),
@@ -1566,6 +1568,8 @@ def _project(conn, project_id, part=None):
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
+        # Only while there are systems: a test print that nurb just asked about.
+        **({"asks_fit": asked} if (asked := system_start.asks(conn, project_id)) else {}),
         "measurements": [
             {
                 "name": m["name"],
@@ -2665,6 +2669,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     [r["id"] for r in rows if r["kind"] == "part" and not r["archived"] and chosen[0] in reads.get(r["id"], [])], part["project_id"]
                 )
             return {"confirmed": True}
+
+        return await acted(work)
+
+    async def test_print(request):
+        """The test print of a system from above, its numbers to read."""
+        params = request.path_params
+        glb = await query(lambda conn: _run_glb(conn, params["project_id"], params["part"], request.query_params.get("run", "")))
+        if glb is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(await anyio.to_thread.run_sync(lambda: fit_rooms.numbered(glb)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def fit_room(request):
+        """Which place of a system's test print is right, or that none is. Every part of the system follows."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = db.latest_ok_run(conn, part["id"])
+            try:
+                if undo := word(sent, "undo", "undo is the answer to take back"):
+                    return fit_rooms.undo(conn, undo)
+                said = fit_rooms.answer(conn, part, json.loads(run["stats"]) if run else {}, word(sent, "fit", "fit is which of them") or None, sent.get("said"), word(sent, "export_id", "export_id is the file that was printed") or None)
+                db.add_message(conn, part["project_id"], "event", said["event"], {"scoped": True})  # of the whole system, so in its own chat
+                return said
+            except fit_rooms.Refused as why:
+                raise _Refused(409, str(why)) from None
 
         return await acted(work)
 
@@ -4796,7 +4826,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = db.latest_ok_run(conn, part["id"])
             if not run or run["revision_id"] != part["current_revision_id"]:
                 raise _Refused(409, "Build this version before sharing it.")
-            return reviewed_bundle(conn, part, _values(conn, part, sent.get("values")), run, sent.get("digest"),
+            values = _values(conn, part, sent.get("values"))
+            return reviewed_bundle(conn, part, values, fit_rooms.run_for_others(conn, part, values, run), sent.get("digest"),
                                    offer_fixed=sent.get("offer_fixed") is True and "preview" not in sent)
 
         bundle, review = await query(inspect)
@@ -4829,17 +4860,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # the link's files have to come from one source.
             if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"] or before != requirements.input_digest(conn, part):
                 raise _Refused(409, f"{part['name']} changed while it built. Share it again.")
+            shown, run = run["id"], fit_rooms.run_for_others(conn, part, values, run)
+            if run["glb"] is None:
+                raise _Refused(409, failures.said(run["error"]))
             shared, review = reviewed_bundle(conn, part, values, run, sent.get("digest"))
             try:
                 identity = engine_run.part_identity(conn, part["id"])
-                materialize.materialize(conn, part["project_id"], into=snapshot.name)
+                fit_rooms.as_designed(materialize.materialize)(conn, part["project_id"], into=snapshot.name)
             except (ValueError, edit.EditError) as exc:
                 raise _Refused(409, str(exc)) from None
             existing = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part["id"],)).fetchone()
-            return part, run, shared, identity, values or None, existing, "fixed" in review
+            return part, run, shown, shared, identity, values or None, existing, "fixed" in review
 
         try:
-            part, run, shared, identity, overrides, existing, fixed = await query(prepare)
+            part, run, shown, shared, identity, overrides, existing, fixed = await query(prepare)
         except BaseException:
             snapshot.cleanup()
             raise
@@ -4878,7 +4912,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         part["id"],
                         answer["id"],
                         answer.get("token") or existing["token"],
-                        run["id"],
+                        shown,
                         db.now(),
                         json.dumps({
                             "fixed": fixed,
@@ -5498,6 +5532,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 reset_fit = db.set_printer(conn, pid, mcp_server._rewrite(text, expired) if expired else text)
                 if different or reset_fit:
                     mcp_server.rebuild_print_checks(conn, pid)
+                fit_rooms.refresh(conn, pid)
             db.changed("workshop", "workshop", None)
             return {**_workshop(), **(extra or {})}
 
@@ -6527,6 +6562,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
+        Route("/api/test-print/{project_id}/{part}.png", endpoint=answering(test_print)),
+        Route("/api/parts/{part_id}/fit-room", endpoint=answering(fit_room), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),
         Route("/api/parts/{part_id}/hand", endpoint=answering(part_hand), methods=["POST"]),
@@ -6768,6 +6805,7 @@ def run(port=None):
     conn = db.connect(check_same_thread=False)
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
+    fit_rooms.refresh_all(conn)
     engine_run.rebuild_refused(conn)
     engine_run.rebuild_still(conn)
     try:
