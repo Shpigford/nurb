@@ -8,6 +8,7 @@ recorded: screws and pins, snaps, threads, and the joint a part was cut for the 
 """
 
 import concurrent.futures
+import hashlib
 import io
 import itertools
 import os
@@ -638,6 +639,16 @@ def _in_the_way(blocks, axes):
     fit and the facets of a curve only graze, a line of pixels with no middle to it, and
     that is nothing; a rod's wall is a small share of a long rod, and it does stop it."""
     ids = list(blocks)
+    met = once("way", lambda: _met(blocks, axes), *(b["meshes"] for b in blocks.values()), tuple(float(n) for axis in axes for n in axis))
+    out = [{(p, q): 0.0 for p in ids for q in ids if p != q} for _ in range(2 * len(axes))]
+    for d, p, q, share in met:
+        out[int(d)][ids[int(p)], ids[int(q)]] = share
+    return out
+
+
+def _met(blocks, axes):
+    """`_in_the_way` as rows of numbers: which way, p, q and how much. What isn't there is zero."""
+    ids = list(blocks)
     low, high = _span([m for b in blocks.values() for m in b["meshes"]])
     scale = GRID / max(float(np.linalg.norm(high - low)), 1e-6)
     middle = (low + high) / 2
@@ -650,9 +661,9 @@ def _in_the_way(blocks, axes):
         for k, i in enumerate(ids, 1):
             progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
             seen[i] = _seen_along(blocks[i]["meshes"], axis, side, over, middle, scale)
-        up = {(p, q): _catch(seen[p], seen[q]) for p in ids for q in ids if p != q}
-        out += [up, {(q, p): share for (p, q), share in up.items()}]
-    return out
+        up = [(p, q, share) for p, one in enumerate(ids) for q, other in enumerate(ids) if p != q and (share := _catch(seen[one], seen[other]))]
+        out += [(2 * n, p, q, share) for p, q, share in up] + [(2 * n + 1, q, p, share) for p, q, share in up]
+    return np.array(out, dtype=float).reshape(-1, 4)
 
 
 def _snaps_into(a, b):
@@ -933,6 +944,8 @@ def _begins(steps, blocks, touch, way_to, screws):
 
 
 _measured, MEASURED = {}, 20_000  # what two pieces are to each other, for as long as neither changes
+_recalled, _asked = {}, None  # what is on disk of that for the design whose steps are made now, and what was asked for since, by `_name`
+_closed = {}  # pieces as solids, for `_gap`
 
 
 def once(name, what, *sides):
@@ -943,8 +956,39 @@ def once(name, what, *sides):
     if found is None:
         if len(_measured) >= MEASURED:
             _measured.clear()
-        found = _measured[key] = what()
+        found = _recalled.get(_name(key)) if _recalled else None
+        found = _measured[key] = what() if found is None else found
+    if _asked is not None:
+        _asked[key] = found
     return found
+
+
+def _name(key):
+    return hashlib.blake2b(repr(key).encode(), digest_size=12).hexdigest()
+
+
+def recall(known):
+    """From here on the answers that `remembered` gave for this design count as well. After a restart the steps of a design of forty pieces took half a minute without them."""
+    global _recalled, _asked
+    _recalled, _asked = {name: _plain(value, back=True) for name, value in known.items()}, {}
+
+
+def remembered():
+    """Every answer that the steps made since `recall` asked for, as plain values."""
+    global _recalled, _asked
+    asked, _recalled, _asked = _asked or {}, {}, None
+    return {_name(key): _plain(value) for key, value in list(asked.items())}
+
+
+def _plain(value, back=False):
+    if back:
+        kind, inside = value if isinstance(value, list) else (None, value)
+        return np.array(inside, dtype=float) if kind == "numbers" else tuple(_plain(one, back=True) for one in inside) if kind == "both" else inside
+    if isinstance(value, np.ndarray):
+        return ["numbers", value.tolist()]
+    if isinstance(value, tuple):
+        return ["both", [_plain(one) for one in value]]
+    return value if isinstance(value, bool) else float(value)
 
 
 def _gap_between(one, other):
@@ -961,9 +1005,14 @@ def _gap(one, other):
         return TOUCH * 2
     made = []
     for meshes in (one, other):
-        whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
-        whole.merge_vertices(digits_vertex=3)
-        made.append(manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32))))
+        key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
+        if key not in _closed:  # each piece is held against many others
+            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+            whole.merge_vertices(digits_vertex=3)
+            if len(_closed) > 1000:
+                _closed.clear()
+            _closed[key] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
+        made.append(_closed[key])
     return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
 
 
@@ -1068,6 +1117,12 @@ DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it
 def _shut_off(item, meshes, whole=False):
     """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside.
     With `whole`, does any lie over a bit of the head, so that the screw itself can't get in any more?"""
+    hard = [(name, mesh) for name, mesh in meshes if not mesh.metadata.get("wire")]
+    where = tuple(float(n) for n in (*item["way"], *item["mouth"]))
+    return once("shut", lambda: _stands_before(item, hard, whole), hard, _of([item]) if whole else (), where)
+
+
+def _stands_before(item, meshes, whole):
     out, (thin, long) = -item["way"], DRIVER
     if whole:
         off = np.concatenate([mesh.vertices for _, mesh in _of([item])]) - item["mouth"]
@@ -1078,8 +1133,6 @@ def _shut_off(item, meshes, whole=False):
     # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
     lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
     for _, mesh in meshes:
-        if mesh.metadata.get("wire"):
-            continue
         tri = np.asarray(mesh.triangles) - item["mouth"]
         flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
         near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)
@@ -2044,7 +2097,7 @@ def _readied(leaves, inside, puts):
 
 def _eyes(glb_bytes):
     """The corners, first the one that the page and the pictures of the whole design are seen from (`facing`)."""
-    view, _ = facing.of(glb_bytes, CORNERS[0])
+    view, _ = once("facing", lambda: facing.of(glb_bytes, CORNERS[0]), (hashlib.sha256(glb_bytes).hexdigest(),))
     return sorted(CORNERS, key=lambda c: not np.allclose(c, view)) if not np.allclose(view, CORNERS[0]) else CORNERS
 
 

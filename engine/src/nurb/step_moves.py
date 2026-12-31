@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import threading
@@ -68,7 +69,7 @@ class Puts:
     lies: tuple | None = None  # (nurb's own wires as they lie before, and after): each (color, radius, points)
 
 
-def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
+def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, open_at=lambda: None, had=False):
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
@@ -92,7 +93,8 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
     there once every piece of the step sits. They never move along: a wire of a piece that comes, one that would be in its way, and one
     that lies otherwise afterwards are only in `after`. `laid` are those of the finished thing. One that can't lie anywhere is in none.
 
-    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then. With `first` that first answer is all there is.
+    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then. With `first` that first answer is all there is, and with `had` whoever asks has it already.
+    `open_at` says at which step somebody is, by its place in `ids`: that one is looked at next, then those after it, then the rest, and its way is told at once.
 
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
     of them there are, and the size of 1.0: corners are three uint16 of that size, triangles uint16 or uint32.
@@ -115,7 +117,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
     def put():
         return _put(moving, [groups if groups == "nothing" else "loose" if hang else groups for hang, groups in zip(hanging, found)], hanging, final, end, _Pool(without, limp, lighter), eyes, solids)
 
-    if so_far or first:
+    if first or so_far and not had:
         # Somebody may wait for this one, so it leaves out what takes long in a design of forty pieces.
         eyes.few = True
         at_once = put()
@@ -124,13 +126,23 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
             return at_once
         so_far(at_once)
     hanging = _hanging([puts for _, puts in moving], end)
-    told, new = time.monotonic(), False
-    for n, (_, puts) in enumerate(moving):
-        now[:] = n, len(moving)
+    told, new, waited, took = time.monotonic(), set(), False, 0.0
+    todo, at = list(range(len(moving))), [ids.index(i) for i, _ in moving]
+    while todo:
+        here = open_at()
+        n = next((n for n in todo if here is not None and at[n] >= here), todo[0])
+        todo.remove(n)
+        puts = moving[n][1]
+        now[:] = len(moving) - len(todo) - 1, len(moving)
         say(*now)
-        if so_far and new and time.monotonic() - told > OFTEN:
+        # Putting an answer together takes seconds itself in a design of forty pieces, and shouldn't be most of the work.
+        # The step somebody is at, or just came to, is told at once.
+        if so_far and new and (waited or here in new or time.monotonic() - told > max(OFTEN, 6 * took)):
+            began, eyes.few = time.monotonic(), True
             so_far(put())
-            told, new = time.monotonic(), False
+            eyes.few = False
+            told, new, waited = time.monotonic(), set(), False
+            took = told - began
         try:
             found[n] = _parts(puts, _Pool(without, limp), eyes, solids)
         except (OSError, Outdated):
@@ -138,7 +150,9 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
         except Exception:
             traceback.print_exc()
             found[n] = "failed"
-        new = new or not isinstance(found[n], str)
+        waited = waited or at[n] == here
+        if waited or not isinstance(found[n], str):
+            new.add(at[n])
     now[:] = len(moving), len(moving)
     return put()
 
@@ -278,11 +292,54 @@ def eyes(steps, ids):
 # ---- in a process of its own ----
 
 
-def beside(steps, ids, say, waits=lambda: False, so_far=None):
+def _child(work):
+    """One that runs this function of this module, isolated, so nothing in the person's environment is imported."""
+    return subprocess.Popen(
+        [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.{work}()", str(pathlib.Path(__file__).parents[1])],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+
+
+def measured(its, tell, quietly):
+    """The facts for the steps of a large design (`project_files.Together`), by such a process: working them out here would hold up the chat and
+    every page for as long. `tell` hears how far it is, and `quietly` is for steps that nobody waits for yet. Empty when that process fails."""
+    one = _child("measure")
+    try:
+        if quietly:
+            crew.lower(one)
+        drawers.send(one.stdin, its)
+        while True:
+            what, said = drawers.read(one.stdout)
+            if what == "found":
+                return said
+            tell(said)
+    except (OSError, EOFError):
+        return {}
+    finally:
+        one.kill()
+        one.wait()
+        one.stdin.close()
+        one.stdout.close()
+
+
+def measure():
+    """What that process does."""
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)  # whatever a library prints
+    from . import engine_run, instructions
+
+    its = drawers.read(sys.stdin.buffer)
+    engine_run._telling = lambda _: lambda what: drawers.send(out, ("far", what))
+    instructions.recall({})
+    its.steps()
+    drawers.send(out, ("found", instructions.remembered()))
+
+
+def beside(steps, ids, say, waits=lambda: False, so_far=None, open_at=lambda: None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
-    return _process([_wireless(step) for step in steps], ids, say, waits, so_far)
+    return _process([_wireless(step) for step in steps], ids, say, waits, so_far, open_at=open_at)
 
 
 def first(steps, ids):
@@ -295,19 +352,18 @@ def at_once(steps, ids):
     return told([_wireless(step, laid=False) for step in steps], ids, first=True)
 
 
-def _process(slim, ids, say, waits, so_far, first=False):
+def _process(slim, ids, say, waits, so_far, first=False, open_at=lambda: None):
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
     marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
     meshes = {id(mesh): mesh for puts in everyone for some in (puts.before, *puts.pieces.values(), *puts.hold.values()) for _, mesh in some if id(mesh) in marked}
-    # Isolated, so nothing in the person's environment is imported.
-    one = subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.work()", str(pathlib.Path(__file__).parents[1])],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-    )
+    one = _child("work")
     try:
         drawers.send(one.stdin, (slim, ids, meshes, first))
-        many, low = 2, False
+        many, low = (2, -1), False
+        if not first and open_at() is None:  # nobody is in these steps yet
+            crew.lower(one)
+            low = True
         while True:
             what, said = drawers.read(one.stdout)
             if what == "found":
@@ -322,8 +378,8 @@ def _process(slim, ids, say, waits, so_far, first=False):
                     so_far(said)
                 continue
             say(*said)
-            if many != (many := 4 if waits() else 2):
-                one.stdin.write(bytes([many]))
+            if many != (many := (4 if waits() else 2, -1 if (at := open_at()) is None else at)):
+                one.stdin.write(struct.pack("<bh", *many))
                 one.stdin.flush()
     finally:
         one.kill()
@@ -344,7 +400,15 @@ def work():
     ball = manifold3d.Manifold.sphere(1, 400)
     (ball - ball.translate((0.5, 0, 0))).volume()
     crew.cores(2)
-    threading.Thread(target=lambda: [crew.cores(many[0]) for many in iter(lambda: sys.stdin.buffer.read(1), b"")], daemon=True).start()
+    here = [None]
+
+    def listen():
+        while len(row := sys.stdin.buffer.read(3)) == 3:
+            many, at = struct.unpack("<bh", row)
+            crew.cores(many)
+            here[0] = None if at < 0 else at
+
+    threading.Thread(target=listen, daemon=True).start()
     for puts in (puts for step in steps for puts in step.values()):
         puts.wires = {id(meshes[i]) for i in puts.wires if i in meshes}
         puts.shown = {id(meshes[i]): name for i, name in puts.shown.items() if i in meshes}
@@ -356,7 +420,7 @@ def work():
             drawers.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first)
+        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first, lambda: here[0], had=True)
     except OSError:
         return  # nobody listens any more
     except Exception:
@@ -385,14 +449,33 @@ def find(key):
     return found
 
 
+def facts(key):
+    """What the steps of this design had to measure when they were made before, or nothing."""
+    try:
+        file = _file(f"facts {key}")
+        with zipfile.ZipFile(file) as kept:
+            found = json.loads(kept.read("facts.json"))
+        os.utime(file)
+        return found if isinstance(found, dict) else {}
+    except Exception:  # not there or damaged: then all of it is measured anew
+        return {}
+
+
+def keep_facts(key, found):
+    _write(_file(f"facts {key}"), {"facts.json": json.dumps(found)})
+
+
 def keep(key, found):
-    file = _file(key)
+    _write(_file(key), {"moves.json": json.dumps(found[0]), "shapes": found[1]})
+
+
+def _write(file, parts):
     with contextlib.suppress(OSError):  # a full disk costs the next visit a few seconds and nothing else
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         part = file.with_suffix(f".{os.getpid()}.part")
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as kept:
-            kept.writestr("moves.json", json.dumps(found[0]))
-            kept.writestr("shapes", found[1])
+            for name, data in parts.items():
+                kept.writestr(name, data)
         part.replace(file)
         left = ROOM
         for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime):
@@ -715,7 +798,7 @@ class _Solids:
     """The solid of each set of meshes, made once."""
 
     def __init__(self):
-        self.kept = {}
+        self.kept, self.sets = {}, {}
 
     def of(self, meshes):
         key = tuple(id(mesh) for _, mesh in meshes)
@@ -729,7 +812,11 @@ class _Solids:
 
         key = tuple(id(solid) for solid in solids)
         if key not in self.kept:
-            self.kept[key] = manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add) if len(solids) > 1 else solids[0] if solids else manifold3d.Manifold()
+            # Most of it stood there in the step before, and only what is new is added to that.
+            had = max((known for known in self.sets if known <= set(key)), key=len, default=frozenset())
+            rest = [solid for solid in solids if id(solid) not in had] + ([self.sets[had]] if had else [])
+            self.kept[key] = manifold3d.Manifold.batch_boolean(rest, manifold3d.OpType.Add) if len(rest) > 1 else rest[0] if rest else manifold3d.Manifold()
+            self.sets = {**dict(list(self.sets.items())[-3:]), frozenset(key): self.kept[key]}
             self.keep = [*getattr(self, "keep", ()), solids]  # an id is only a name for as long as the solid is there
         return self.kept[key]
 
@@ -967,6 +1054,8 @@ class _Pool:
         size = max(float(corners.max()), 1e-6)
         wide = len(corners) > 65535
         row = {"corners": [self._put(np.round(corners / size * 65535).astype("<u2").tobytes()), len(corners)], "size": round(size, 4)}
+        # The same shape has the same name in every answer, so a page makes it only once.
+        row["name"] = hashlib.blake2b(corners.tobytes() + faces.tobytes(), digest_size=8).hexdigest()
         row["triangles"] = [self._put(faces.astype("<u4" if wide else "<u2").tobytes()), len(faces)]
         return {**row, **({"wide": True} if wide else {})}
 

@@ -24,7 +24,7 @@ beforeEach(() => {
   asked = []
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(url)
-    return url === "/moves" ? new Response(JSON.stringify(told)) : url.startsWith("/shapes") ? new Response(numbers) : new Response("{}", { status: 404 })
+    return url.startsWith("/moves?") ? new Response(JSON.stringify(told)) : url.startsWith("/shapes") ? new Response(numbers) : new Response("{}", { status: 404 })
   })
 })
 afterEach(() => {
@@ -42,11 +42,11 @@ async function open(calm = false) {
 it("asks for no moves while they are switched off, or for somebody who wants less motion", async () => {
   vi.stubEnv("VITE_NURB_MOVES", "0")
   await open()
-  expect(asked.filter((url) => url === "/moves")).toEqual([])
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual([])
   vi.resetModules()
   vi.stubEnv("VITE_NURB_MOVES", "")
   await open(true)
-  expect(asked.filter((url) => url === "/moves")).toEqual([])
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual([])
 })
 
 it("keeps the picture where the page can't draw in 3D", async () => {
@@ -67,10 +67,10 @@ it("keeps its moves when the same design is built again, and gets others for ano
   const wait = () => act(() => new Promise((done) => setTimeout(done, 60)))
   const { rerender } = render(page("/moves", "a"))
   await wait()
-  rerender(page("/moves?run=2", "a"))
+  rerender(page("/moves2", "a"))
   await wait()
-  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves"])
-  rerender(page("/moves?run=3", "b"))
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves?at=s1"])
+  rerender(page("/moves3", "b"))
   await wait()
-  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves", "/moves?run=3"])
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves?at=s1", "/moves3?at=s1"])
 })

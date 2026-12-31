@@ -60,7 +60,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
     const ask = async () => {
       const { moves, shapes } = urls.current
       if (!moves || !shapes) return
-      const told = await fetchMoves(moves, had)
+      const told = await fetchMoves(moves, here.current, had)
       if (!live) return
       if (told.state === "working") return again()
       if (told.state !== "ready" || !Object.values(told.steps).some((step) => "parts" in step)) return setNone(true)
@@ -68,7 +68,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
       if (!live) return
       had = told.n
       next.current?.dispose()
-      next.current = new Thing(told, numbers, order.split(" "))
+      next.current = new Thing(told, numbers, order.split(" "), now.current)
       // At once for the first one and for a step that waits for its way. A step that is being played isn't torn away.
       if (!now.current || (!knows(now.current, here.current) && knows(next.current, here.current))) take()
       if (told.more) again()
@@ -98,7 +98,7 @@ export function useMovesAhead(partId: string | null, buildId: string | null, val
     if (!on || !partId || !buildId) return
     const calledOff = new AbortController()
     let timer = setTimeout(async () => {
-      const plan = await fetchSteps(partId, values, calledOff.signal).catch(() => null)
+      const plan = await fetchSteps(partId, values, calledOff.signal, true).catch(() => null)
       if (!plan || calledOff.signal.aborted) return
       const { moves } = plan
       // The engine draws a picture when it is first asked for, so the page they will open on has its one by then.
