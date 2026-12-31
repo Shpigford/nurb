@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -394,12 +394,19 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=6"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=7"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
 # does its picture, and a library that redraws on every build asks for each again.
 THUMBNAILS = {}
+
+
+def _run_source(conn, project_id, name, run_id):
+    """The source that run was built from, or the part's own when its checks are still going."""
+    row = conn.execute("SELECT r.source FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
+    row = row or next((one for one in db.parts_of(conn, project_id) if one["name"] == name), None)
+    return row["source"] if row else None
 
 
 def _run_glb(conn, project_id, name, run_id):
@@ -5903,6 +5910,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 from . import tints
 
                 data = await anyio.to_thread.run_sync(tints.colored, data)
+            else:
+                source = await query(lambda conn: _run_source(conn, request.path_params["project_id"], name, run_id))
+                data = await anyio.to_thread.run_sync(in_use.for_app, data, source)
             return Response(
                 data,
                 media_type="model/gltf-binary",
@@ -5961,13 +5971,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         elif png is None and saved and (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(saved, dark))):
             THUMBNAILS[key] = png
         elif png is None:
-            glb = await query(lambda conn: saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id))
+            glb, source = await query(lambda conn: (saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id), _run_source(conn, project_id, name, run_id)))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
             try:
                 shadow = raster.SHADOW_DARK if dark else raster.SHADOW
                 png = await anyio.to_thread.run_sync(
-                    lambda: raster.render(glb, width=640, height=480, view="iso", shadow=shadow)
+                    lambda: raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=shadow)
                 )
             except Exception:
                 return PlainTextResponse("no thumbnail", status_code=404)

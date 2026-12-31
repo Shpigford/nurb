@@ -14224,12 +14224,18 @@ function A6(e, t, n) {
 async function T6(e, t, n, i) {
   const r = [t.left + t.width / 2, t.top + t.height / 2], s = Math.ceil(e / $i) + 1, o = [];
   for (let g = 0; g < s; g++) {
-    let y = o[g - 1] ?? [...r, 0];
-    for (let x = 0; x < (g ? 2 : 5); x++) {
-      const b = n(Math.min(g * $i, e), Hs(t, y)), v = Math.log(Math.min(t.width * Tf[0] / b.width, t.height * Tf[1] / b.height));
-      if (!Number.isFinite(v)) break;
-      const k = Math.exp(v);
-      y = [r[0] + (y[0] - b.left - b.width / 2) * k, r[1] + (y[1] - b.top - b.height / 2) * k, y[2] + v];
+    let y = o[g - 1] ?? [...r, 0], x = null;
+    for (let b = 0; b < (g ? 3 : 5); b++) {
+      const v = n(Math.min(g * $i, e), Hs(t, y));
+      if (x && x.grows > 0.02 && Math.log(v.width / x.width) < x.grows / 2) {
+        y = x.eye;
+        break;
+      }
+      const k = Math.log(Math.min(t.width * Tf[0] / v.width, t.height * Tf[1] / v.height));
+      if (!Number.isFinite(k)) break;
+      x = { eye: y, width: v.width, grows: k };
+      const A = Math.exp(k);
+      y = [r[0] + (y[0] - v.left - v.width / 2) * A, r[1] + (y[1] - v.top - v.height / 2) * A, y[2] + k];
     }
     o.push(y), g % 8 === 7 && await i();
   }

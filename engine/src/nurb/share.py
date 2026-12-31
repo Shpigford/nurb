@@ -200,11 +200,16 @@ def cutout(glb):
     """The thing by itself, for a page with a ground of its own, light or dark: nothing behind it and nothing under it,
     seen as every other, and cropped to it. A shown thing whose color the design gives belongs to it, like the pot of a plant
     that is watered. A plain one is only there to check against, and a desk or a wall is where it goes."""
-    from . import raster
+    from . import in_use, raster
     from .instructions import PLACES
 
+    used = in_use.told(glb)
+
     def drawn(side):
-        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=lambda name: not PLACES.search(name))
+        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=True if used else lambda name: not PLACES.search(name))
+        if used:  # its picture ends where `in_use` says, also where something is cut off and fades
+            wide, tall = raster.framed_in(used, side, side)
+            return shot[max(0, int(side / 2 - tall)) : int(math.ceil(side / 2 + tall)) + 1, max(0, int(side / 2 - wide)) : int(math.ceil(side / 2 + wide)) + 1]
         rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
         return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
 

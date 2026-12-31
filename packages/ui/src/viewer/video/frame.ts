@@ -37,10 +37,17 @@ export async function framed(seconds: number, room: Room, reach: (at: number, ro
   for (let n = 0; n < count; n++) {
     // It begins where the moment before ended, so a second look is enough.
     let eye: Eye = eyes[n - 1] ?? [...middle, 0]
-    for (let look = 0; look < (n ? 2 : 5); look++) {
+    let was: { eye: Eye; width: number; grows: number } | null = null
+    for (let look = 0; look < (n ? 3 : 5); look++) {
       const now = reach(Math.min(n * EVERY, seconds), roomOf(room, eye))
+      // The eye never goes all the way to a tiny piece. Asked to go nearer still, it would ask for more and more, and later going back a bit would change nothing.
+      if (was && was.grows > 0.02 && Math.log(now.width / was.width) < was.grows / 2) {
+        eye = was.eye
+        break
+      }
       const grows = Math.log(Math.min((room.width * FILLS[0]) / now.width, (room.height * FILLS[1]) / now.height))
       if (!Number.isFinite(grows)) break
+      was = { eye, width: now.width, grows }
       const k = Math.exp(grows)
       eye = [middle[0] + (eye[0] - now.left - now.width / 2) * k, middle[1] + (eye[1] - now.top - now.height / 2) * k, eye[2] + grows]
     }

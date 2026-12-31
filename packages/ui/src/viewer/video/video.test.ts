@@ -1,4 +1,5 @@
 import { expect, it } from "vitest"
+import type { Room } from "../steps/stage"
 import { framed, inside } from "./frame"
 import { colored, head, pictureOf, setsOf } from "./mp4"
 import { LONGEST, OPENS, CLOSES, pace, wordOf } from "./pace"
@@ -100,4 +101,23 @@ it("goes back for one picture where something sticks out, and only there", () =>
   expect(into.height).toBeCloseTo(204)
   expect(into.top + into.height / 2).toBeCloseTo(276)
   expect(inside(room, room, { left: Infinity, top: Infinity, width: -Infinity, height: -Infinity })).toBe(room)
+})
+
+it("keeps a long piece whole after a tiny one that the eye can't go all the way to", async () => {
+  const room = { left: 0, top: 72, width: 540, height: 408 }
+  // First something as wide as a screw, then a bar beside it. Nothing gets more than four times as large, however near the eye is asked to go.
+  const thing = (t: number, into: Room): Room => {
+    const asked = into.width / room.width
+    const k = 4 * Math.tanh(asked / 4)
+    const [x, y] = [into.left + into.width / 2, into.top + into.height / 2]
+    const [left, wide] = t < 3 ? [-10, 20] : [-10, 170]
+    return { left: x + left * k, top: y - 10 * k, width: wide * k, height: 20 * k }
+  }
+  const at = await framed(6, room, thing, async () => {})
+  for (let t = 0; t < 6; t += 1 / 30) {
+    const now = thing(t, inside(room, at(t), thing(t, at(t))))
+    expect(now.left).toBeGreaterThanOrEqual(0)
+    expect(now.left + now.width).toBeLessThanOrEqual(540)
+    expect(at(t).width).toBeLessThan(540 * 8)
+  }
 })

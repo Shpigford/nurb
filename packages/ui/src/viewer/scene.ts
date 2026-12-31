@@ -10,6 +10,7 @@ import {
   DoubleSide,
   GreaterDepth,
   EdgesGeometry,
+  Float32BufferAttribute,
   FrontSide,
   Group,
   IncrementWrapStencilOp,
@@ -45,7 +46,7 @@ export const palette = {
   stage: 0xe5f0fb,
   part: 0xff5230,
   // What the part is shown with: a sage no part wears, so it never reads as something to print.
-  context: 0xa9b4a2,
+  context: 0xa8b2c0,
   // Text is the second filament.
   text: 0xf4f5f7,
   gridMinor: 0xcfe0f1,
@@ -449,6 +450,48 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     }
   }
   return group
+}
+
+/** How a design stands when it is used, as the engine wrote it into its GLB (`in_use.for_app`): in the design's own coordinates. */
+export interface Stands {
+  /** The rotation that stands it up, row by row. */
+  turn: number[]
+  /** What it holds covers it, so that is see-through. */
+  clear: boolean
+  /** A bit of wall behind it, or of a desk under it. */
+  patch?: { on: "wall" | "desk"; points: number[][]; faces: number[][]; color: string; share: number }
+}
+/** How much further than the made thing a picture may reach. The same number is in `engine/src/nurb/in_use.py`. */
+const ROOM = 0.56
+
+export const turnOf = ({ turn: t }: Stands) => new Quaternion().setFromRotationMatrix(new Matrix4().set(t[0], t[1], t[2], 0, t[3], t[4], t[5], 0, t[6], t[7], t[8], 0, 0, 0, 0, 1))
+
+/** Draws the group the way it is used: its wall or desk, and what covers it see-through. */
+export function standUp(group: Group, { clear, patch }: Stands): void {
+  for (const mesh of clear ? (group.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) : [])
+    if (mesh.name === "context" && !lookOf(mesh)) {
+      mesh.material.opacity = CLEAR_OPACITY
+      clearly(mesh)
+    }
+  if (!patch) return
+  const geometry = new BufferGeometry()
+  geometry.setAttribute("position", new Float32BufferAttribute(patch.points.flat(), 3))
+  geometry.setIndex(patch.faces.flat())
+  // One side only, so it hides nothing from somebody who looks from behind.
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ color: patch.color, transparent: true, opacity: patch.share, depthWrite: false, toneMapped: false }))
+  mesh.name = "context"
+  mesh.userData.place = true
+  mesh.raycast = () => {}
+  group.add(mesh)
+}
+
+/** The part of the box a picture keeps to: the made thing, and only so much of what is larger around it. */
+export function aroundMade(group: Group, all: Box3): Box3 {
+  const made = new Box3()
+  for (const child of printed(group)) made.expandByObject(child)
+  if (made.isEmpty()) return all
+  const size = made.getSize(new Vector3())
+  return made.clone().expandByScalar(Math.max(size.x, size.y, size.z) * ROOM * 0.75).intersect(all)
 }
 
 /** What a design says a thing is made of, for looks alone: a color, and whether it is see-through like glass. */
