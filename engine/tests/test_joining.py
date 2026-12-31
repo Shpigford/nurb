@@ -24,9 +24,9 @@ EVERY = [GRID, TILES, WALL]
 
 @pytest.mark.parametrize("text, title, because", [
     ("A bin for AA batteries, for my drawer grid with the 42 mm squares", "Drawerly", "42 mm squares"),
-    ("it has to go on my desk tiles, a hole every 20 mm", "Cobble", "20 mm"),
+    ("it has to go on my desk tiles, a hole every 20 mm", "Cobble", "a hole every 20 mm"),
     ("A cup for my desk tiles, they are 80x80 mm squares", "Cobble", "80x80 mm squares"),
-    ("a holder for my panel with slots every 1 inch", "Pegs", "1 inch"),
+    ("a holder for my panel with slots every 1 inch", "Pegs", "slots every 1 inch"),
     ("a pen cup for my Cobble tiles", "Cobble", None),
     ("A bin 84 mm wide, for the 4.2 cm squares in my drawer", "Drawerly", "4.2 cm squares"),
     ("a box with a 20 mm hole for a cable, for my desk", None, None),

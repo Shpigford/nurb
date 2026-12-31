@@ -126,6 +126,9 @@ def steps(text):
         if near:
             what = next((one for one in after[:2] if one in STEPS), None)
             said = f"{m[0].strip()} {what}" if what else m[0].strip()
+            if not what and before[-1:] == ["every"]:  # "a hole every 20 mm"
+                of = before[-2] if len(before) > 1 and before[-2] in STEPS else None
+                said = f"{'' if of is None else f'{of} ' if of.endswith('s') else f'a {of} '}every {said}"
             for number in filter(None, (m[1], m[2])):
                 out[float(number.replace(",", ".")) * LONG[m[3][0].lower()]] = said
     return out
