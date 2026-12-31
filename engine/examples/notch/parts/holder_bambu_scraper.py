@@ -11,6 +11,7 @@ from system import (
     POCKET_WIDTH,
     channels,
     detent_dimples,
+    hang,
     polish_edges,
     span,
 )
@@ -95,6 +96,7 @@ def holder_bambu_scraper(
         item_depth, slab_width, item_height
     )
     back = slab - channels(bracket_count, item_height) - detent_dimples(bracket_count)
+    back = hang(back, bracket_count)
 
     # One cavity, blind. `floor_thick` of solid under it is what keeps a razor blade
     # inside the part, and it is the reason the pocket is not a through slot.

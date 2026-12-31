@@ -12,6 +12,7 @@ from system import (
     MIN_ITEM_DEPTH,
     channels,
     detent_dimples,
+    hang,
     plate_width,
     polish_edges,
     span,
@@ -106,6 +107,7 @@ def holder_tall_tools(
         - detent_dimples(bracket_count)
         - pockets
     )
+    body = hang(body, bracket_count)
     if draft:
         return body
 

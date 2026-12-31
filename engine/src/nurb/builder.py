@@ -178,6 +178,7 @@ def recording(path):
     from .making import MARKS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from .systems import FITS
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -203,6 +204,7 @@ def recording(path):
     channels = CHANNELS.set([])
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
+    fits = FITS.set([])
     grid = USED.set([])
     built = BUILT.set([])
     printing = PRINT.set(Print())
@@ -215,6 +217,7 @@ def recording(path):
         CHANNELS.reset(channels)
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
+        FITS.reset(fits)
         USED.reset(grid)
         BUILT.reset(built)
         HARDWARE.reset(hardware)
@@ -247,6 +250,7 @@ def build(path, overrides=None, draft=False):
     from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from .systems import FITS, settled
     from .polish import LOG
     from .printsettings import PRINT
 
@@ -282,6 +286,8 @@ def build(path, overrides=None, draft=False):
         if PEGBOARDS.get() and shape is not None:
             # In the frame the part was built in, like the hardware.
             shape._nurb_pegboards = list(PEGBOARDS.get())
+        if FITS.get() and shape is not None:
+            shape._nurb_fits = settled(shape, FITS.get())
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         if BUILT.get() and shape is not None:

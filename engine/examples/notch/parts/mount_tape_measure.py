@@ -10,6 +10,7 @@ from system import (
     OVERSHOOT,
     channels,
     detent_dimples,
+    hang,
     polish_edges,
     span,
 )
@@ -79,6 +80,7 @@ def mount_tape_measure(
         - channels(bracket_count, item_height)
         - detent_dimples(bracket_count)
     )
+    body = hang(body, bracket_count)
 
     # Structural, 2mm: the four inside corners of the slot, back pair against the slab
     # and front pair against the rail. Selected by coordinate rather than `new_edges`

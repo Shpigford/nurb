@@ -249,7 +249,7 @@ def gather(conn, part, run, scan=None):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     scans = None if fixed else scan_of(conn, part["project_id"], whole)
     if scans:
-        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or whole["format"] == share.WIRED), "in": scan == "in"}
+        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or share.wired(whole)), "in": scan == "in"}
         if not scans["in"] and not scans["needed"]:
             whole, fixed = share.fixed_copy(row, run), WITHOUT_SCAN
     design = project_files.for_anybody(design)
