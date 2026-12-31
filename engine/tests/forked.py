@@ -16,8 +16,8 @@ import subprocess
 import sys
 import threading
 
-# Tests about the worker's own start, its walls and what it may see.
-STARTED = {"test_sandbox", "test_engine_run", "test_answers", "test_bambu", "test_desktop_portability"}
+# Tests about the worker's own start, its walls and what it may see, and those with a switch that nurb reads as it loads.
+STARTED = {"test_sandbox", "test_engine_run", "test_answers", "test_bambu", "test_desktop_portability", "test_system_tools"}
 
 _LOCK, _TEMPLATE = threading.Lock(), []
 
