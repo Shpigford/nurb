@@ -279,4 +279,5 @@ def say_printed(conn, part_id, project_id, printed):
     run = db.latest_ok_run(conn, part_id)
     if run is None:
         raise ValueError("nurb has no build of this part, so there was nothing to print")
-    refit._printed(conn, part_id, {"revision": run["revision_id"], "fits": json.loads(run["stats"] or "{}").get("fits") or []})
+    found = refit._fits(conn, part_id)  # with the room each fit got
+    refit._printed(conn, part_id, refit._keeping(conn, found) if found else {"revision": run["revision_id"], "fits": []})
