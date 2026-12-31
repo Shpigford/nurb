@@ -468,10 +468,11 @@ def pick(conn, project_id, name, save):
     return way
 
 
-def picked(conn, project_id):
-    """What somebody picked, for an agent that wasn't there, or None."""
+def told(conn, project_id):
+    """(the ways on the screen, the one that was picked or None), for an agent that wasn't there when they were offered."""
     row = _row(conn, project_id) if systems.OPEN else None
-    return json.loads(row["payload"]).get("picked") if row else None
+    held = json.loads(row["payload"]) if row else {}
+    return [one["name"] for one in held.get("ways", ()) if one.get("pictures")], held.get("picked")
 
 
 def last_picked(conn, project_id):

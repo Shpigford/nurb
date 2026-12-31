@@ -199,7 +199,9 @@ def test_only_one_that_goes_together_can_be_picked_and_then_it_is_kept(conn, qui
     assert next(row for row in db.parts_of(conn, project) if row["name"] == "system")["source"] == TILES
     # Whoever still draws hears that it's over.
     assert "has picked Puzzle edge already" in call(conn, "offer_joints", project, ways=[{**NAMES[1], "source": KEYS, "pieces": KEYED}])[1]
+    assert call(conn, "get_project", project)[1]["new_system"]["picked"] == "Puzzle edge"  # the next answer can come to another agent
     assert not call(conn, "name_system", project, name="Cobble")[0]
+    assert "new_system" not in call(conn, "get_project", project)[1]
     row = db.get_project(conn, project)
     assert row["folder"] and row["name"] == "Cobble"
     assert [part["name"] for part in db.parts_of(conn, project)] == ["system"]

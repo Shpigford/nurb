@@ -108,6 +108,16 @@ def pick(conn, project_id, name, base_url):
         conn, {"project_id": project_id, "name": pick_joint.FILE, "source": source}, base_url))
 
 
+def told(conn, project):
+    """What get_project says while a new system has no name: a person can answer in another chat than the one that asked."""
+    ways, picked = pick_joint.told(conn, project["id"])
+    if project["folder"] or not (ways or picked):
+        return {}
+    if picked:
+        return {"new_system": {"picked": picked, "next": AFTER}}
+    return {"new_system": {"on_their_screen": ways, "next": "They choose with a button, or say it in the chat: then call offer_joints with picked. When they have something else in mind, offer that."}}
+
+
 def name_system(conn, args, base_url):
     from . import mcp_server
 
