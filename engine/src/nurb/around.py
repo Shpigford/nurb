@@ -219,7 +219,7 @@ def drawn(scratch_root):
     """The thing and its places as triangles, and what doesn't agree: {"thing", "marks", "wrong"} or only {"wrong"}."""
     import manifold3d
 
-    from . import builder, goes_on
+    from . import builder, goes_on, objects
 
     root = pathlib.Path(scratch_root).resolve()
     source = (root / f"{FILE}.py").read_text(encoding="utf-8")
@@ -230,6 +230,8 @@ def drawn(scratch_root):
 
             def solid(name):
                 shape = getattr(module, name)()
+                if isinstance(shape, objects.Scan):
+                    raise Refused(f"{name}() returns a scan, which has no inside. Read its sizes off with profile_object, keep them with record_measurement, and draw the thing from those")
                 if isinstance(shape, (list, tuple)):
                     from build123d import Compound
 
@@ -458,10 +460,11 @@ def show(conn, args, base_url):
     said = server._ok({
         "shown": base["name"], "rows": [[row["what"], row["value"], row["note"]] for row in _rows(base, now)], **({"not_measured": unsure} if unsure else {}),
         **({"file": source} if ready else {}),
-        "next": ("Their screen shows it, and the cards ask for the rest. End your turn now with one short sentence. When the sizes come back, call offer_joints with the names of the ways, and read no guide before it: its answer brings it."
+        **({"tried_way": around_ready.WAYS[ready["kind"]]} if ready else {}),
+        "next": ("Their screen shows it, and the cards ask for the rest. End your turn now with one short sentence. When the sizes come back, call offer_joints with the names of the ways, one of them with tried, which is tried_way, so its picture is there at once. Read no guide before it: its answer brings it."
                  if args.get("ask") else
                  "Look at the picture beside their photo or words: do the holes, the edges and their number agree? If not, call this again. When it is a product, look it up now and call ask_found with these names for its sizes, then end your turn with one short sentence. "
-                 "When no card waits, go on at once with the ways to hold on to it: offer_joints with their names, and its answer brings the guide."),
+                 "When no card waits, go on at once with the ways to hold on to it: offer_joints with their names" + (", one of them with tried, which is tried_way" if ready else "") + ". Its answer brings the guide."),
     })
     said.content.append(types.ImageContent(type="image", data=base64.b64encode(_png(answer, base["whole"], False)).decode("ascii"), mime_type="image/png"))
     return said

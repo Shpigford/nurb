@@ -4,6 +4,9 @@ is none of these needs a base.py of its own. What comes out is an ordinary base.
 
 The hooks of the guide (topics/around-something.md) take their sizes and shapes from it by these names, so they don't change."""
 
+# The hook of the guide that is tried on each, for `offer_joints`.
+WAYS = {"panel": "slot_hook", "bar": "bar_hook", "rod": "rod_hook", "edge": "edge_clamp", "crate": "rim_saddle", "drawer": "peg_grid"}
+
 HEAD = "from build123d import *\nfrom nurb import measured\n\n"
 
 # kind: (what it is, {size: (guess in mm, where to measure, why)}, the file). The sizes that decide the hook come first.

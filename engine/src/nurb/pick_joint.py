@@ -27,7 +27,7 @@ SECONDS = 60
 FILE = "system"
 WIDE, TALL = 420, 328
 TONES = ("#d5dde7", "#4c9b8f", "#e8b64a")  # what is there, what is added, and what holds the two
-FROM_THE_SIDE = (1.0, -0.5, 0.35)  # what goes into a thing on a wall is behind the rest from anywhere else
+FROM_THE_SIDE = (-1.0, -0.6, 0.35)  # what goes into a thing on a wall is behind the rest from anywhere else, and the hooks of the guide are flush with this side
 APART = 0.05  # mm between two places that are meant to be one
 TAKES = 70  # seconds until three are there: 21 to 96 with real agents, when one of them was tried already 21 to 57
 
@@ -422,7 +422,7 @@ def _put(conn, project_id, name, says, source, pieces):
         raise Refused(f"{name} isn't on the screen any more.")
     goes = answer["goes"]
     for way in held["ways"]:
-        if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) & set(goes["marks"]):
+        if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) == set(goes["marks"]):
             return {"shown": False, "wrong": [f"it holds with the very same shapes as {way['name']}"], "next": "Think of another way for the pieces to hold each other, and send the names again if it needs another one."}
     held["ways"][at] = {
         "name": held["ways"][at]["name"], "says": " ".join(says.split()), "source": source, "pieces": pieces, "goes": goes,

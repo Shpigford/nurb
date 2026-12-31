@@ -206,7 +206,7 @@ from system import *
 def fit_test():
     body, places = Part(), []
     for n, gap in enumerate(room_steps("rim")):
-        at = Pos(0, (THICK + 34) * n, 0) * Rot(0, -90, 0)  # on its side, so it bends along its layers
+        at = Pos(-56 * (n % 2), (THICK + 34) * (n // 2), 0) * Rot(0, -90, 0)  # on its side, so it bends along its layers, and in two rows for a small printer
         one = saddle() + Pos(0, -9, 2 - DOWN / 2) * Box(20, 12, DOWN + 4)
         body += at * (one - mouth(gap))
         body = add_text(body, str(n + 1), (at * Pos(10, -9.5, 2 - DOWN / 2) * Rot(0, 90, 0) * Rectangle(12, 9)).face(), size=7.5)
@@ -270,7 +270,7 @@ As on the page `own-system`, but there is no base to print: `fit_test`, then one
 - `places`: one to three kinds. `what` and `says` are for the person. `takes` names a function that draws the hole, `gives` one that draws a piece of the edge or rail that something holds on to. Both are drawn at the origin, and `first` says where the first one is. `steps` and `count` say how it goes on. `"steps": {"x": 0}` is anywhere along it, without a count. A place that is there once has neither.
 - `facts`: up to three more sizes that matter for a hook.
 
-nurb cuts every hole that `takes` itself, so draw the thing without them. For a STEP file or a closed scan `draws` can return the real one: `load_mesh("thing.stl")`. A tube with a groove on top:
+nurb cuts every hole that `takes` itself, so draw the thing without them. A scan is never drawn itself, because it isn't closed: take its sizes. A closed file can be: `load_mesh("meshes/thing.stl")`. A tube with a groove on top:
 
 ```python
 from build123d import Box, Pos

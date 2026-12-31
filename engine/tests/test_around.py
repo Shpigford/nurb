@@ -13,7 +13,7 @@ from nurb import around, around_ready, db, engine_run, first_set, found, found_p
 
 TOPIC = (pathlib.Path(around.__file__).parent / "topics/around-something.md").read_text(encoding="utf-8")
 OWN = re.findall(r"```python\n(.*?)```", TOPIC, re.S)[-1]
-WAYS = {"panel": "slot_hook", "bar": "bar_hook", "rod": "rod_hook", "edge": "edge_clamp", "crate": "rim_saddle"}
+WAYS = {kind: way for kind, way in around_ready.WAYS.items() if kind != "drawer"}
 PANEL = around_ready.source("panel", "Slotted panel", PAGE)
 CRATE = {"kind": "crate", "name": "Wooden crate", "sizes": {"rim_thickness": 12}}
 
