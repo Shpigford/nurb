@@ -208,6 +208,17 @@ def public(conn, project_id, part_ids=None, runs=None):
         return arrange.glb(whole) if whole.pieces else (None, None)
 
 
+def bought(conn, project_id):
+    """The GLB of a small piece of what somebody buys for this system, or None."""
+    system, _, files = _parts(conn, project_id)
+    if not system["base"] or system["base"]["how"] != "bought":
+        return None
+    shapes = _bought_shapes(conn, project_id, system, files)
+    with engine_run.store_released():
+        whole = arrange.bought(system, shapes)
+        return whole and arrange.glb(whole)[0]
+
+
 def rest(conn, project_id):
     """{part id: how many} of what isn't printed, with what those parts hang on in the right number, and as much of a printed base as they
     stand on while there is none yet."""

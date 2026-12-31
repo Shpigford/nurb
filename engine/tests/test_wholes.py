@@ -140,6 +140,14 @@ def slotless(tmp_path):
     return root
 
 
+@pytest.mark.parametrize("name", ["panel", "rail"])
+def test_what_somebody_buys_is_drawn_without_anything_on_it(name):
+    system, shapes = system_of(name)
+    whole = arrange.bought(system, shapes)
+    assert whole.pieces and {piece.role for piece in whole.pieces} <= {"base", "hole"} and arrange.glb(whole)[0]
+    assert arrange.bought(system, {}) is None
+
+
 def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
     """Two hooks go into the board, and a pin through the holder. The pin has a fit of its own that nothing follows."""
     import trimesh
