@@ -8,7 +8,7 @@ import pytest
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
-from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, share, systems, wholes
+from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, share, systems, wholes
 from nurb import folder as importing
 
 
@@ -139,6 +139,17 @@ def test_the_page_gets_the_whole_and_what_is_printed(conn, client, cobble):  # n
     assert set(on) == {ids["pen_cup"], ids["tile"]} and on[ids["pen_cup"]] == 1
     saved = db.plate_of(conn, project)["parts"]
     assert {id for id, one in saved.items() if one["on"]} == set(on) and not saved[ids["fit_test"]]["on"]
+
+
+def test_a_print_nurb_saw_finish_counts_and_a_file_alone_does_not(conn, cobble):  # noqa: F811
+    project, ids = cobble
+    printed = lambda: {id for id, one in wholes.told(conn, project)["parts"].items() if one["printed"]}  # noqa: E731
+    refit.handed(conn, project, "desk.3mf", [(ids["tray"], {}), (ids["pen_cup"], {})])
+    assert printed() == set()
+    refit.ended(conn, ["desk.gcode.3mf"])
+    assert printed() == {ids["tray"], ids["pen_cup"]}
+    wholes.say_printed(conn, ids["tray"], project, False)
+    assert printed() == {ids["pen_cup"]}
 
 
 def test_the_agent_marks_only_parts_of_the_system(conn, cobble, monkeypatch):  # noqa: F811
