@@ -101,7 +101,8 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    return [*tools, *([system_tools.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    more = [*([system_tools.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    return [*tools, *more] if more else tools
 
 
 
