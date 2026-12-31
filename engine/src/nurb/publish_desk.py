@@ -23,7 +23,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
 
-from . import __version__, db, engine_run, failures, others, packing, private_line, project_files, published, requirements, typed
+from . import __version__, db, engine_run, failures, fit_rooms, others, packing, private_line, project_files, published, requirements, typed
 from .platform_support import patiently
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "video": bool, "scan": str}
@@ -45,6 +45,7 @@ _sending = threading.Lock()  # the yes waits here for what is on its way, so no 
 # --- what would go along ------------------------------------------------------
 
 
+@fit_rooms.as_designed
 def ready(conn, part, run, scan=None):
     """What of this build would go along. Made once for a build, and only for the design looked at last. `scan` is "in" or "out",
     as the person has it on the screen."""
@@ -381,7 +382,7 @@ def questions(library):
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": requirements.input_digest(conn, part), **left})
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), **left})
         _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:
@@ -429,7 +430,7 @@ def _changed(conn, part_id, host, told):
     if sent.get("host") != host or sent.get("project") != told["id"] or sent.get("version") != told["latest"]:
         return False
     part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-    return bool(part) and sent["design"] != requirements.input_digest(conn, part)
+    return bool(part) and sent["design"] != fit_rooms.as_designed(requirements.input_digest)(conn, part)
 
 
 _scans = {}  # {(host, project, version): the meshes beside its design, which are scans and models from makers}
