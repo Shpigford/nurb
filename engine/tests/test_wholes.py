@@ -15,7 +15,13 @@ from nurb import folder as importing
 @pytest.fixture(autouse=True)
 def opened(monkeypatch):
     monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")  # for the build worker
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    # A build worker of its own: a spare one from another test was started while it was closed.
+    monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    yield
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one.end()
 
 
 def system_of(kind):
@@ -117,7 +123,7 @@ def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():
 
 def test_a_bought_plate_in_a_drawer_shows_its_studs():
     system, shapes = system_of("drawer")
-    system["base"] = {"name": "Bought plate", "how": "bought"}
+    system = {**system, "base": {"name": "Bought plate", "how": "bought"}}  # a copy, because what is read once is kept
     whole = arrange.arrange(system, [part("drawer", "bin", f"bin{k}") for k in range(4)], shapes)
     sheet, studs = [piece.meshes[0][1] for piece in whole.pieces if piece.role == "base"]
     assert len(studs.split()) > 20 and studs.bounds[1][2] > sheet.bounds[1][2]

@@ -143,7 +143,9 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
 }
 
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onSettings }: {
+export default function SystemOverview({ again, project, projectId, system, parts, marks, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onSettings }: {
+  /** Prints that no longer go on since the fit changed, once their list was put away. */
+  again?: { count: number; onShow: () => void }
   project: string
   projectId: string
   system: SystemOf
@@ -199,6 +201,12 @@ export default function SystemOverview({ project, projectId, system, parts, mark
   const step = base && base.how !== "printed" ? stepSaid(system.fits[0].steps, unit) : null
   const lead = (
     <>
+      {again ? (
+        <section className="border-b border-line-soft px-4 py-[13px]">
+          <h3 className={heading}>{again.count === 1 ? "1 print no longer fits" : `${again.count} prints no longer fit`}</h3>
+          <p className={soft}>The fit changed after you made {again.count === 1 ? "it" : "them"}. <button type="button" className={link} onClick={again.onShow}>{again.count === 1 ? "Show it" : "Show them"}</button></p>
+        </section>
+      ) : null}
       <Rest projectId={projectId} system={system} parts={own} rest={rest} printer={printer} onPlate={onPlate} onAddPrinter={exportProps?.manage} onOpen={open} />
       {base && base.how !== "printed" ? (
         <section className="border-t border-line-soft px-4 py-[13px]">

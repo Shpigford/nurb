@@ -52,7 +52,7 @@ def things(result):
 OBSTACLE = 'return hook, obstacle(hammer, "Your hammer")'
 
 
-@pytest.mark.parametrize("end", ["return show_with(hook, hammer)", "pieces = [hook]; pieces[-1] = show_with(pieces[-1], hammer); return pieces", "return show_with([hook], hammer)", "return show_with(hook, hammer), hammer"])
+@pytest.mark.parametrize("end", ["return show_with(hook, hammer)", "pieces = [hook]; pieces[-1] = show_with(pieces[-1], hammer); return pieces", "return show_with([hook], hammer)"])
 def test_it_is_the_same_as_an_obstacle(tmp_path, end):
     """The picture, the lists, the checks and what prints, so whatever keeps obstacles out of something keeps these out too."""
     with_it, plain = built(tmp_path, end), built(tmp_path, OBSTACLE)
@@ -81,14 +81,44 @@ def test_what_a_part_brings_itself_is_not_there_a_second_time(tmp_path):
     assert things(built(tmp_path, "return hook", own)) == []
 
 
-def test_a_check_that_only_a_part_has_is_refused_in_words(tmp_path):
-    assert "individual part" in built(tmp_path, 'return show_with(hook, hammer, insert="-Z")')["error"]
+# What 1.57 built without showing any of it. (the end of the assembly, how many it prints, a word of what is said about it now)
+OLD = [
+    ('return show_with(hook, scanned("mug"))', 1, "a few plain solids"),
+    ('return show_with(hook, load_mesh("objects/mug.stl", units="mm"))', 1, "a few plain solids"),
+    ('return show_with(hook, obstacle(scanned("mug"), "Mug"))', 1, "a few plain solids"),
+    ('return show_with(hook, hammer, insert="-Z")', 1, "individual part"),
+    ('return show_with(hook, hammer, access={})', 1, "individual part"),
+    ('return show_with(hook, hammer, insert="-Z", spans={"diameter": "wide"})', 1, "individual part"),
+    ('return show_with(hook, made(hammer, "bought", "Hammer"))', 1, "something to get"),
+    ("return show_with(hook, Line((0, 0), (50, 0)))", 1, "no thickness"),
+    ("return show_with(hook.solids(), hammer)", 1, None),
+    # Returned itself, so it is what it always was: something to buy, or a second print.
+    ('h = made(hammer, "bought", "Hammer"); return show_with(hook, h), h', 1, None),
+    ('lid = Pos(60, 0, 0) * use("hook"); return show_with(hook, lid), lid', 2, None),
+    # There in some positions only.
+    ('drive("turn", through=(0, 90)); hook = Rot(turn, 0, 0) * hook; return show_with(hook, hammer) if turn > 20 else hook', 1, None),
+]
 
 
-@pytest.mark.parametrize("end", ['return show_with(hook, scanned("mug"))', 'return hook, obstacle(scanned("mug"), "Mug")'])
-def test_a_scan_says_what_to_do_instead(tmp_path, end):
+@pytest.mark.parametrize("end, prints, says", OLD)
+def test_a_design_from_before_still_builds(tmp_path, end, prints, says):
     import trimesh
 
     (tmp_path / "objects").mkdir()
     trimesh.creation.icosphere(radius=20).export(tmp_path / "objects" / "mug.stl")
-    assert "a few plain solids" in built(tmp_path, end)["error"]
+    result = built(tmp_path, end)
+    assert result["error"] is None, result.get("traceback")
+    assert result["stats"]["prints"] == prints and not [one for one in result["findings"] if one["severity"] == "fail"]
+    said = [one for one in result["findings"] if one["rule"] == "not_shown"]
+    # The person reads one sentence, and the AI the exact one, which says what to do.
+    assert len(said) == (says is not None) and all("Ask to" in one["message"] for one in said), result["findings"]
+    assert says is None or says in "\n".join(result["inspect"])
+
+
+def test_a_scan_that_is_not_shown_is_in_no_file(tmp_path):
+    (tmp_path / "objects").mkdir()
+    import trimesh
+
+    trimesh.creation.icosphere(radius=20).export(tmp_path / "objects" / "mug.stl")
+    result = built(tmp_path, 'return show_with(hook, scanned("mug"))')
+    assert things(result) == [] and result["glb_bytes"] == built(tmp_path, "return hook")["glb_bytes"]

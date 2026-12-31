@@ -55,6 +55,14 @@ test("the rest goes on the plate with what it hangs on", async () => {
   expect(sent).toEqual([{ path: "/projects/p/whole/plate", body: {} }])
 })
 
+test("prints that no longer fit stay in sight after their list was put away", () => {
+  const onShow = vi.fn()
+  open({ again: { count: 3, onShow } })
+  screen.getByText("3 prints no longer fit")
+  fireEvent.click(screen.getByRole("button", { name: "Show them" }))
+  expect(onShow).toHaveBeenCalled()
+})
+
 test("a click on the picture opens the part that is there", async () => {
   const { onOpen } = open()
   const picture = screen.getByRole("img", { name: /^All of it together/ }).parentElement!
