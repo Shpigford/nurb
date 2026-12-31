@@ -447,6 +447,8 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
+  /** Systems are open in this nurb. */
+  systems?: boolean
   /** This project is one. */
   system?: SystemOf
 }
