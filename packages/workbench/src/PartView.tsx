@@ -49,6 +49,7 @@ import {
   UnitContext,
   sizeIn,
   partInside,
+  useIsDark,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
@@ -106,6 +107,7 @@ import {
   type Finished,
   type Project,
   type SliceResult,
+  wholePicture,
 } from "./api"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
@@ -247,6 +249,32 @@ export interface PublishView {
   question: (design: PublishDesign, made: { part: Part; after: "steps" | "print"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
 }
 
+/** A project that is a system, and publishing all of it. */
+export interface SystemDesign {
+  projectId: string
+  title: string
+  /** Somebody else's, that the parts here are made for, and which of these are the person's own. */
+  theirs: { title: string; name: string | null; address: string | null; own: string[] } | null
+  /** Changes with every build in it. */
+  state: string
+  /** The picture of all of it. */
+  whole: string | null
+  thumb: (part: string) => string | null
+  onAgent?: (text: string) => void
+}
+export interface PublishSystemView {
+  /** Changes whenever one of its parts may stand somewhere else. */
+  stands: string
+  onProject: (id: string | null) => void
+  look: () => void
+  open: boolean
+  leave: () => void
+  button: (design: SystemDesign) => ReactNode
+  /** In place of the part's own button while it can go on the system's page, else null. */
+  part: (design: SystemDesign, part: string) => ReactNode
+  screen: (design: SystemDesign) => ReactNode
+}
+
 export function conversationHidden(): boolean {
   return readHidden(CONVERSATION_HIDDEN_KEY)
 }
@@ -367,6 +395,7 @@ export default function PartView({
   onCopyText,
   onOpenLink,
   publish,
+  publishSystem,
   marks,
   onStartFrom,
 }: {
@@ -463,6 +492,7 @@ export default function PartView({
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
   publish?: PublishView
+  publishSystem?: PublishSystemView
   /** Which designs others can see on nurb.app, by id. */
   marks?: Record<string, Mark>
 }) {
@@ -660,9 +690,15 @@ export default function PartView({
   const publishPart = part && !libraryOpen ? part.id : null
   // Again once there is somebody to tell: the site can answer after the design is open.
   useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
+  const dark = useIsDark()
+  const systemHere = project?.system && !libraryOpen ? project.id : null
+  useEffect(() => publishSystem?.onProject(systemHere), [systemHere, !publishSystem])
+  // Another part, or a new shape of one.
+  useEffect(() => { if (systemHere) publishSystem?.look() }, [buildKey])
+  useEffect(() => publishSystem?.leave(), [part?.id, overviewKey])
   const { finished, say: sayMade } = useFinished(publishPart)
   // A new build is another design than the one that was sent.
-  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
+  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id, publishSystem?.stands])
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
@@ -2000,7 +2036,21 @@ export default function PartView({
       }
     : null
   const question = (after: "steps" | "print") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
-  const publishing = !!publish?.open && !!publishable && !libraryOpen
+  const systemDesign: SystemDesign | null = publishSystem && project?.system && !libraryOpen
+    ? {
+        projectId: project.id,
+        title: project.name,
+        theirs: project.system.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
+        state: buildKey,
+        whole: project.system.picture ? wholePicture(project.id, project.system.picture, dark) : null,
+        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? absolute(url) : null },
+        onAgent: ask ? (text) => { publishSystem.leave(); ask(text) } : undefined,
+      }
+    : null
+  const ofSystem = systemDesign && part && publishable ? publishSystem!.part(systemDesign, part.id) : null
+  const publishingAll = !!publishSystem?.open && !!systemDesign
+  const systemButton = systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen)) ? publishSystem!.button(systemDesign) : ofSystem
+  const publishing = publishingAll || (!!publish?.open && !!publishable && !libraryOpen)
 
   const headerEl = (
     <FloatingHeader
@@ -2119,7 +2169,7 @@ export default function PartView({
                 tall
                 label="What to do with the part"
                 value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
-                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                onValueChange={(next) => (publish?.leave(), publishSystem?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
                 options={[
                   { value: "design", label: "Design" },
                   { value: "print", label: mixed ? "Make" : "Print" },
@@ -2129,7 +2179,9 @@ export default function PartView({
             </div>
           ) : null}
           {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
-          {publish && publishable ? (
+          {systemButton ? (
+            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{systemButton}</div></div>
+          ) : publish && publishable ? (
             <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
           ) : null}
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
@@ -2155,7 +2207,7 @@ export default function PartView({
   )
 
   if (publishing) {
-    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publish.screen(publishable)}</Stage>
+    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publishingAll ? publishSystem!.screen(systemDesign!) : publish!.screen(publishable!)}</Stage>
   }
 
   const working = viewing ? null : (
@@ -2279,7 +2331,7 @@ export default function PartView({
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
-              ? <SystemOverview key={project.id} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} {...home} />
+              ? <SystemOverview key={project.id} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
               : <FolderOverview key={project.id} folder={project.name} canBeSystem={!!project.systems} onAsk={ask} {...home} />)}
           </StageColumn>
         )
@@ -2788,7 +2840,7 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
-              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}

@@ -30,7 +30,7 @@ export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome
   onHome: () => void;
   onNewPart: () => void;
   /** The copy is in the library. */
-  onTaken: (projectId: string, part: string) => Promise<void>;
+  onTaken: (projectId: string, part: string | null, seed?: string) => Promise<void>;
   /** Opens the tools in Settings. */
   onTools: () => void;
   /** Starts a new part with this in its chat's box. */

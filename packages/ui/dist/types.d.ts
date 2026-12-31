@@ -180,8 +180,13 @@ export interface BuildStats {
     /** How those pieces line up across each cut. */
     joint?: "pins" | "dovetail" | "puzzle" | "glue";
     /** The attached files a mesh part was cut from, as the project keeps them. */
-    meshes?: string[];
+    meshes?: MadeFrom[];
 }
+/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. */
+export type MadeFrom = string | {
+    path: string;
+    mended: string;
+};
 export interface BuildEvent {
     id: string;
     part_name: string;

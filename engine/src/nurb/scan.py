@@ -186,13 +186,14 @@ def _solid_line(path, mesh, unit, source):
     """
     from . import mesh as mesh_module
 
-    problem = mesh_module.refusal(path.suffix, mesh)
+    fixed = mesh_module.mended(mesh)
+    problem = mesh_module.refusal(path.suffix, fixed)
     if problem:
         return (
             f"no solid from this one: it is {problem}. "
             f"Rebuild it from these measurements"
         )
-    solid, problem = mesh_module.conversion(path)
+    solid, problem = mesh_module.conversion(path, None if fixed is mesh else fixed)
     if problem:
         return (
             f"no solid from this one: it is {problem}. "
@@ -430,6 +431,7 @@ def describe(path, kept=None):
             + (", naming one object by its number or name" if len(objects) > 1 else "")
             + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules."
         )
+        lines += _mended_said(kept, objects[:LISTED_OBJECTS] if len(objects) > 1 else [(None, mesh)])
         if path.suffix.lower() == ".stl" and mesh.metadata.get("header") != PHONE_HEADER:
             lines.append(
                 "For a downloaded plate, offer editable sizes and hole spacing. To edit the plate itself, "
@@ -449,6 +451,22 @@ def describe(path, kept=None):
         )
     picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
     return "\n".join(lines), picture
+
+
+def _mended_said(kept, objects):
+    """What nurb fixes as `load_mesh` opens the file, or what it won't without a yes."""
+    from . import mend
+
+    lines = []
+    for name, mesh in objects:
+        which = f"{name}: " if name else ""
+        try:
+            _, said = mend.mended(mend.welded(mesh))
+            if said:
+                lines.append(f'{which}it had small faults, and nurb\'s copy has them fixed. Tell the person in one sentence: "{said}" Their own file stays as it is.')
+        except mend.Broken as broken:
+            lines.append(f"{which}only for a part that starts from this mesh, and not for one made to fit it: {mend.refused(pathlib.PurePath(kept), broken)}")
+    return lines
 
 
 def _bodies_said(mesh):

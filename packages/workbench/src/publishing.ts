@@ -22,7 +22,7 @@ export interface SiteProject {
   waiting?: Version | null
   refused?: Version | null
   reason?: Reason
-  list?: { from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
+  list?: { /** The system whose page it stands on. */ for?: { system: string }; from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
   versions?: { version: number; news?: string | null; on: string }[]
 }
 /** What nurb knows of a design on nurb.app. */

@@ -365,6 +365,13 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
         if open.seen.is_none_or(|seen| seen.elapsed() < SETTLE) {
             return Ok(json!({ "soon": true }));
         }
+        // They want to see all of it before they answer. The question ends, and the page opens its screen for it.
+        if act == "look" {
+            drop(held);
+            let _ = window.app_handle().emit_to("main", "look-first", ());
+            leave(window.app_handle());
+            return Ok(json!({ "shows": null }));
+        }
         held.take().expect("looked at above").by
     };
     *private.doing.lock().unwrap() = Some(match &by {

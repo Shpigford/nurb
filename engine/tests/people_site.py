@@ -17,6 +17,13 @@ def no(status, code, **more):
     raise Answer(status, code=code, **more)
 
 
+def through_the_app(path, status, answer, account):
+    """What the engine hears: the app keeps the name and the address of an account to itself, `relay` in desktop/src-tauri/src/people.rs."""
+    if path != "/me" or status != 200:
+        return status, answer
+    return status, {key: answer.get(key) for key in ("about", "picture", "picture_waiting", "words_waiting", "follows")} | {"who": f"account of {account}"}
+
+
 class Site:
     def __init__(self):
         self.people, self.sessions, self.projects, self.links, self.builds, self.reports = {}, {}, {}, {}, {}, {}
@@ -263,6 +270,26 @@ class Site:
         project = self._own(who, id, change=False)
         if project["state"] not in ("down", "removed"):
             self._end(project, "down")
+        return 200, {"state": project["state"]}
+
+    def show_system(self, who, body, id):
+        """Which parts a system has right now, by its owner."""
+        _, core = self.show(None, body, id)
+        if "system" not in core["list"]:
+            no(404, "unknown")
+        parts = []
+        for one in self.projects.values():
+            said = one["public"] and one["versions"][one["public"]]["read"].said
+            if one["state"] == "public" and said and said.get("for", {}).get("system") == id and one["by"] == self.projects[id]["by"]:
+                parts.append({"id": one["id"], "address": f"https://nurb.app/@{one['by']}/{one['id']}", "title": said["title"], "version": one["public"], "say": said["for"].get("say"), "fits": said["for"]["fits"], "picture": None})
+        return 200, {"id": id, "address": f"https://nurb.app/@{core['by']['name']}/{id}", "title": core["list"]["title"], "version": core["version"], "parts": parts}
+
+    def drop_system(self, who, body, id):
+        project = self._own(who, id, change=False)
+        for one in [project, *self.projects.values()]:
+            last = one["versions"].get(max(one["versions"], default=0))
+            if one["by"] == who and one["state"] not in ("down", "removed") and (one is project or last and last["read"].said.get("for", {}).get("system") == id):
+                self._end(one, "down")
         return 200, {"state": project["state"]}
 
     def show(self, who, body, id, n=None):
@@ -532,6 +559,8 @@ class Site:
 WHY = {"intimate", "me_or_child", "dangerous", "private", "hateful", "copied", "spam", "other"}
 ID = "([A-Za-z0-9]{10})"
 ROUTES = {
+    ("GET", r"/systems/(\w+)"): Site.show_system,
+    ("DELETE", r"/systems/(\w+)"): Site.drop_system,
     ("POST", "/projects"): Site.new_project,
     ("POST", f"/projects/{ID}/versions"): Site.new_version,
     ("PUT", f"/projects/{ID}/files/([0-9a-f]{{64}})"): Site.put_file,

@@ -432,9 +432,9 @@ def host():
     return urllib.parse.urlsplit(HOST).netloc.lower()
 
 
-def land(conn, shared, origin=None):
+def land(conn, shared, origin=None, origins=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
-    `db.add_origin`). Returns (project id, part name)."""
+    `db.add_origin`), and `origins` the same for parts of it that are from somewhere else, by their names. Returns (project id, part name)."""
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -458,7 +458,7 @@ def land(conn, shared, origin=None):
             )
         source = {"title": shared.get("title") or name, **(origin or {})}
         for entry in [*parts, shared]:
-            db.add_origin(conn, _add_part(conn, project_id, entry), source)
+            db.add_origin(conn, _add_part(conn, project_id, entry), {**source, **(origins or {}).get(entry["name"], {})})
     return project_id, name
 
 

@@ -28,6 +28,8 @@ engine/src/nurb/around_ready.py  the things nurb draws from a few sizes, a panel
 engine/src/nurb/first_set.py     the first parts of such a system together, placed by what the parts say of their fits, until its test print is answered
 engine/src/nurb/from_parts.py    a system out of parts that exist: nurb's one offer in a project, let through only when the marked place is the same shape on both builds, and make_system, which builds every part as it was and as it would be, saves those that keep their shape as one change with one Undo, and names the ones that don't fit
 engine/src/nurb/fit_rooms.py     how much room each fit gets on somebody's own printer and in their filament, in the table `rooms` and as rooms.toml in a build; what a test print's numbers mean, held against its shape; and `as_designed`, inside which nobody's own fit exists. Whatever leaves this computer is made in there
+engine/src/nurb/arrange.py       the picture of a whole system: one of each part on its steps, in rows on a wall, a desk, in a drawer or on a rail, or in piles. From finished builds alone, it never runs a design, stores no place and says nothing about somebody's wall. `glb` is the same for other people's eyes
+engine/src/nurb/wholes.py        what the page and the agent get of it while systems are open: the picture, kept on disk, which part is where on it, what is printed, what is left to print with what it hangs on (`rest`), and the tool mark_printed. `public` never says what is printed
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/changed.py       a part that an assembly cut, joined or took apart after use(): which part it was, by the surfaces its faces still lie on, so it prints in its changed shape on its own side
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
@@ -121,6 +123,7 @@ engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-e
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
 engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids in the file's own colors. The colors are for looks: `LOOKS` and `seen` in color.py show them, and nothing that prints asks for them
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
+engine/src/nurb/mend.py          small faults of a mesh fixed as it opens, and what may be meant left alone and said: `mended` gives back the same object for a sound mesh, and raises `Broken` with where and whether a yes would do. scans in objects.py go without it
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
 engine/src/nurb/step_parts.py    a STEP file with several bodies as a part for each and an assembly that places them, made by the tool import_step_file: which bodies are exact copies, what each is called, and how many are too many
@@ -196,6 +199,10 @@ engine/src/nurb/finished.py      what somebody made for real, all steps done or 
 engine/src/nurb/others.py        other people's published projects: finding one by the tools and words that never leave this computer, its plan and pictures, and the copy that Open makes
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
+engine/src/nurb/system_desk.py   a whole system on its way out: which parts go and why one can't, what somebody needs first, the words, each part made ready, and `system_links`, which remembers whose system a project is or makes parts for
+engine/src/nurb/system_sending.py  the one yes for all of it, and sending it project by project from what the yes wrote to disk, so it goes on after nurb was closed and nothing is there twice
+engine/src/nurb/system_open.py   somebody's published system in the library: all of it, or only what a part of one's own for it needs
+engine/src/nurb/system_routes.py  what the screen that publishes a system asks for, under `/api/projects/{id}/publishing`
 engine/src/nurb/published_system.py  what that list says of systems: `system`, with what somebody needs first, and `for` in the list of a part
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/back.py          which side of a design is against the wall, off its screws, its slots or hooks, or a flat back, for `in_use`; None when nothing is sure

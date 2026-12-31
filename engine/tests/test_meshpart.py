@@ -61,7 +61,7 @@ def test_a_relative_path_reads_from_the_project_being_built(tmp_path):
 def test_an_open_surface_is_refused_and_an_inverted_one_is_turned_right(tmp_path):
     box = trimesh.creation.box([10, 10, 10])
     torn = trimesh.Trimesh(box.vertices, box.faces[2:])
-    with pytest.raises(ValueError, match="torn.stl is not closed"):
+    with pytest.raises(ValueError, match="torn.stl has an opening"):
         load_mesh(written(tmp_path, torn, "torn.stl"))
     inverted = box.copy()
     inverted.invert()

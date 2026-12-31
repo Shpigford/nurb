@@ -97,6 +97,8 @@ pub struct People {
     version: String,
     /// Whether something can be published there with this app, as the site said last. None until it answered.
     offers: Mutex<Option<bool>>,
+    /// Whether it takes a whole system. Older sites say nothing of it.
+    systems: Mutex<bool>,
     /// The outer one is None until the keychain was asked.
     kept: Mutex<Option<Option<Kept>>>,
     /// Told when the modal closes.
@@ -162,7 +164,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, marker, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new(), far: Arc::default() })
+        Ok(Self { host, http, vault, marker, version: version.into(), offers: Mutex::default(), systems: Mutex::default(), kept: Mutex::default(), closed: Notify::new(), far: Arc::default() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -263,7 +265,10 @@ impl People {
             let _ = self.forget(&kept.session);
         }
         if path == "/me" && said.0 == 200 {
-            return Some((200, seen_of(&said.1)));
+            let mut seen = seen_of(&said.1);
+            // Whose session it is, for what goes on over a while. The address itself stays here.
+            seen["who"] = json!(who_is(&kept.email));
+            return Some((200, seen));
         }
         Some(said)
     }
@@ -341,6 +346,7 @@ impl People {
         let hello = said.unwrap_or_default();
         let open = hello["open"] == true;
         *self.offers.lock().unwrap() = Some(open && !older(&self.version, hello["min_app"].as_str().unwrap_or_default()));
+        *self.systems.lock().unwrap() = open && hello["systems"] == true;
         open
     }
 
@@ -351,6 +357,7 @@ impl People {
             return Ok(None);
         }
         let offers = *self.offers.lock().unwrap();
+        let systems = *self.systems.lock().unwrap();
         Ok(Some(match kept {
             Some(one) => json!({
                 "email": one.email,
@@ -359,8 +366,9 @@ impl People {
                 "address": one.name.as_ref().map(|name| format!("{}/@{name}", self.site())),
                 "page": one.name.as_ref().map(|name| format!("{}/@{name}", self.host)),
                 "offers": offers,
+                "systems": systems,
             }),
-            None => json!({ "email": null, "offers": offers }),
+            None => json!({ "email": null, "offers": offers, "systems": systems }),
         }))
     }
 
@@ -584,6 +592,12 @@ fn seen_of(me: &Value) -> Value {
     json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting"), "follows": of("follows") })
 }
 
+/// The same for one account every time, and nothing anybody can read.
+fn who_is(email: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(format!("nurb-account-1:{}", email.to_lowercase())))
+}
+
 fn short(text: &str) -> String {
     text.chars().take(LONGEST).collect()
 }
@@ -594,7 +608,9 @@ fn may_ask(method: &str, path: &str) -> bool {
     let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
     // The photo beside what they say of somebody's project.
     let photo = method == "PUT" && path.starts_with("/builds/") && path.contains("/files/");
-    (reads || photo || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
+    // A whole system, to look at with its parts or to take down with them.
+    let system = matches!(method, "GET" | "DELETE") && path.strip_prefix("/systems/").is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    (reads || photo || system || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 
 /// An address the site named, so that nothing else can hide in the link made of it.
@@ -761,12 +777,13 @@ pub async fn people_state(app: AppHandle, door: State<'_, Door>) -> Result<Optio
     let Ok(people) = door.open() else { return Ok(None) };
     let told = people.told().await?;
     tauri::async_runtime::spawn(async move {
-        let offered = *people.offers.lock().unwrap();
+        let said = || (*people.offers.lock().unwrap(), *people.systems.lock().unwrap());
+        let offered = said();
         // Nobody signed in was asked about just now.
         if people.kept().is_ok_and(|kept| kept.is_some()) {
             people.is_open().await;
         }
-        let new = *people.offers.lock().unwrap() != offered;
+        let new = said() != offered;
         if people.look().await.unwrap_or(false) || new {
             changed(&app);
         }
@@ -858,29 +875,30 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if kind == "take" { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if matches!(kind.as_str(), "take" | "system-go" | "system-videos") { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
 }
 
-/// The last question about a design, "publish" or "take-down", in nurb's modal. For
+/// The last question about a design, "publish" or "take-down", or about a whole system, in nurb's modal. For
 /// somebody new it comes after the steps to a name.
 #[tauri::command]
 pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<(), Value> {
     let other = |why: String| json!({ "code": "other", "says": why });
-    if !["publish", "take-down", "made"].contains(&kind.as_str()) {
+    if !["publish", "take-down", "publish-system", "take-down-system", "made"].contains(&kind.as_str()) {
         return Err(other("There is no such question.".into()));
     }
     let people = door.open().map_err(other)?;
     let came = match kind.as_str() {
         // Who has no profile yet sees what waits for one, as the engine has it.
-        "publish" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
+        "publish" | "publish-system" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
             let (app, people, about) = (app.clone(), people.clone(), about.clone());
-            let card = tauri::async_runtime::spawn_blocking(move || line(&app, &people)?.ask(json!({ "what": "now", "kind": "card", "about": about }), PATIENCE)).await;
+            let card = if kind == "publish" { "card" } else { "system-card" };
+            let card = tauri::async_runtime::spawn_blocking(move || line(&app, &people)?.ask(json!({ "what": "now", "kind": card, "about": about }), PATIENCE)).await;
             Why::Publish(card.ok().and_then(Result::ok).map_or(Value::Null, |card| card["said"].clone()))
         }
-        "publish" => Why::Publish(Value::Null),
+        "publish" | "publish-system" => Why::Publish(Value::Null),
         "made" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
             let (app, people, mut about) = (app.clone(), people.clone(), about.clone());
             about["host"] = json!(people.host);
