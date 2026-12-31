@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1249,7 +1249,20 @@ def _projects(conn):
     ).fetchall()
     # Every active part, the ones inside assemblies included, so a project of ten assemblies
     # does not read as ten parts.
-    return [{**dict(row), "folder": bool(row["folder"])} for row in rows]
+    return [{**dict(row), "folder": bool(row["folder"]), **({"system": whole} if systems.OPEN and row["folder"] and (whole := _whole_card(conn, row["id"])) else {})} for row in rows]
+
+
+def _whole_card(conn, project_id):
+    """What the library's card says of a system, or None for a project that isn't one."""
+    if wholes.of(conn, project_id) is None:
+        return None
+    told = wholes.told(conn, project_id)
+    base = told["base"]
+    return {
+        "parts": len(told["parts"]), "printed": sum(one["printed"] for one in told["parts"].values()), "picture": told["picture"],
+        # What it goes on, when that was bought, and else how it holds.
+        "says": base["name"] if base and base["how"] != "printed" else told["fits"][0]["says"],
+    }
 
 
 def _grouping(conn, project_id, rows=None):
@@ -1567,6 +1580,7 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
@@ -4722,6 +4736,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 finished.handed(part["id"], part["project_id"], sent["file"][:512])
                 run = db.latest_ok_run(conn, part["id"])
                 refit.handed(conn, part["project_id"], sent["file"][:512], [(part["id"], run and json.loads(run["overrides"] or "{}"))])
+            if isinstance(sent.get("printed"), bool):
+                try:
+                    wholes.say_printed(conn, part["id"], part["project_id"], sent["printed"])
+                except ValueError as exc:
+                    raise _Refused(409, str(exc)) from None
             if sent.get("asked") is True:
                 finished.ask_no_more(part["id"])
             if sent.get("never") is True:
@@ -6143,6 +6162,28 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def projects(request):
         return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
+    def shown_whole(find):
+        """A route about a system's whole. While systems are closed there is none."""
+        async def route(request):
+            found = await query(lambda conn: find(conn, request.path_params["project_id"], request))
+            if found is None:
+                raise _Refused(404, "There is no picture of this yet.")
+            return found if isinstance(found, Response) else JSONResponse(found)
+        return route
+
+    def whole_picture(conn, project_id, request):
+        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark")
+        # The address has what the picture goes by, so one that is there never changes.
+        return png and Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def whole_on_plate(request):
+        def work(conn):
+            if wholes.of(conn, request.path_params["project_id"]) is None:
+                raise _Refused(404, "This project is no system.")
+            return {"parts": wholes.put_on_plate(conn, request.path_params["project_id"])}
+
+        return await acted(work)
+
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
         found = await query(lambda conn: _all_parts(conn, cards=cards))
@@ -6516,6 +6557,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/export/check", endpoint=answering(check_export_settings), methods=["POST"]),
         Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
+        Route("/api/projects/{project_id}/whole.png", endpoint=answering(shown_whole(whole_picture))),
+        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, _: wholes.where(conn, id)))),
+        Route("/api/projects/{project_id}/whole/rest", endpoint=answering(shown_whole(lambda conn, id, _: {"parts": wholes.rest(conn, id)} if wholes.of(conn, id) else None))),
+        Route("/api/projects/{project_id}/whole/plate", endpoint=answering(whole_on_plate), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),

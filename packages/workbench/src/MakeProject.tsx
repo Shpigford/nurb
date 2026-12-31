@@ -294,10 +294,12 @@ export interface MakeProjectProps {
   onManageHardware?: () => void
   onCopy?: (text: string) => Promise<unknown> | void
   onExport?: () => void
+  /** What a system has in place of the heading and the row for the prints. */
+  lead?: ReactNode
 }
 
 /** How to make all of a project: a row for each tool, what to buy, and the files. */
-export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport }: MakeProjectProps) {
+export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport, lead }: MakeProjectProps) {
   const plans = useMade(parts)
   const connected = isConnected(useContext(OnHandContext)?.list)
   const designs = designsOf(parts)
@@ -311,7 +313,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
   const elsewhere = brokenOf(parts).filter((part) => !cut.has(part.id) && unprinted(part))
   const many = manyOf(prints, counts)
   const boards = built.filter((part) => makingOf(part)?.rows.some((row) => row.board))
-  const plates = usePlates(projectId, plateKey, prints, prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
+  const plates = usePlates(projectId, plateKey, prints, !lead && prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
   const buy = shopping(built, saved, many)
   const loose = built.flatMap((part) => makingOf(part)?.rows.filter((row) => row.how === "loose").map((row) => ({ part, count: row.count })) ?? [])
   const scroller = useRef<HTMLDivElement>(null)
@@ -327,13 +329,15 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
     if (scroller.current?.firstElementChild) watch.observe(scroller.current.firstElementChild)
     return () => watch.disconnect()
   }, [])
+  const others = ways.length > 0 || boards.length > 0 || missing > 0 || elsewhere.length > 0 || loose.length > 0
   const row = (way: Way) => (ways.includes(way) ? <WayRow key={way} way={way} plans={plans.filter((plan) => plan.way === way)} onOpen={onOpen} onMake={onMake} /> : null)
   return (
     <aside aria-label="Make this project" className="panel relative flex min-h-0 w-full flex-col overflow-hidden @min-[560px]:max-h-full @min-[560px]:w-[328px]">
       <div ref={scroller} onScroll={look} className="min-h-0 overflow-y-auto">
         <div>
-          <section className="px-4 pt-3 pb-1.5">
-            <h2 className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make {many > 1 ? `${NUMBERS[many] ?? many} of ` : ""}this project</h2>
+          {lead}
+          {lead && !others ? null : <section className={clsx("px-4 pt-3 pb-1.5", lead && "border-t border-line-soft")}>
+            <h2 hidden={!!lead} className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make {many > 1 ? `${NUMBERS[many] ?? many} of ` : ""}this project</h2>
             {missing || elsewhere.length || loose.length ? (
               <div className="flex flex-col gap-1 pb-1.5">
                 {missing ? <Line>{count(missing, "part isn’t", "parts aren’t")} built yet, so not counted here.</Line> : null}
@@ -343,11 +347,11 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
             ) : null}
             <ul>
               {(["sheet", "cnc", "laser", "cutter", "leather"] as const).map(row)}
-              {prints.length ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
+              {prints.length && !lead ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
               {row("ordered")}
               {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}
             </ul>
-          </section>
+          </section>}
           {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
           <ListOffer rows={buy} />
           {onExport ? (

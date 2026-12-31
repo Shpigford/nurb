@@ -18,7 +18,7 @@ from nurb.systems import fit_at, room
 
 # How it goes together. nurb reads this and checks every part against it.
 SYSTEM = {
-    "nurb": 1, "whole": "wall", "first": ["fit_coupon"],
+    "nurb": 1, "whole": "wall", "first": ["fit_test"],
     "base": {"name": "Wall Control panel", "how": "bought"},
     "fits": {
         "dovetail": {
