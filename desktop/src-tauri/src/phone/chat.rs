@@ -64,6 +64,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "pin_spec" | "amend_spec" => "planning the part",
         "record_measurement" => "noting the sizes",
         "profile_object" => "checking the scan",
+        "ask_found" => "checking which one you have",
         "ask_measurement" => "asking for a size",
         "ask_tools" | "save_tools" => "checking what you can use",
         "find_photos" => "looking at the photos",
@@ -395,6 +396,7 @@ fn source(size: &Value) -> &'static str {
     match size["source"].as_str() {
         Some("standard") => "Published",
         Some("measured") => "You measured",
+        Some("found") => "Found",
         Some("asked") => "You told us",
         Some(_) => "Rule of thumb",
         // Plans from before the source was kept say it in prose.
