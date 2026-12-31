@@ -492,3 +492,12 @@ def test_a_version_that_becomes_public_while_the_site_lists_them_is_public(desk,
     with publish_desk._said():
         system_sending._look(desk.conn, going)
     assert [row["state"] for row in going["rows"]] == ["public", "public"]
+
+
+def test_a_grid_in_a_drawer_has_squares_and_a_test_without_numbers_asks_for_none():
+    steps = [{"way": (1.0, 0.0), "long": 42.0}, {"way": (0.0, 1.0), "long": 42.0}]
+    fits = [{"fit": "grid", "added": True, "count": 2, "covers": [2, 1]}]
+    taken = lambda whole: system_desk.takes({"whole": whole, "fits": {"grid": {"steps": steps, "follows": None, "comes": "gives"}}}, fits)  # noqa: E731
+    assert (taken("drawer"), taken("desk")) == ("2 × 1 squares", "2 × 1 holes")
+    said = lambda stats: system_desk.first_said(system_desk.Part({"name": "fit_test"}, {"stats": json.dumps(stats)}), None)["say"]  # noqa: E731
+    assert "number" in said({"room_steps": {"foot": [0.1, 0.2]}}) and said({}) == "Print it first, and try whether it goes together and apart without force."
