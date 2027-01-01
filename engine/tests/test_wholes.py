@@ -196,6 +196,15 @@ def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():
     assert all(np.abs(middles - at).max(1).min() < 0.1 for at in hung)
 
 
+def test_an_empty_place_in_a_drawer_looks_like_the_plate_and_not_like_lines_on_wood():
+    whole = arrange.arrange(system_of("drawer")[0], KINDS["drawer"][1](2))
+    (_, floor), *more = boxes(whole, "floor") or [(None, None)]
+    plates = np.array([box for _, box in boxes(whole, "base")])
+    assert not more and (floor[0][:2] <= plates[:, 0, :2].min(0)).all() and (floor[1][:2] >= plates[:, 1, :2].max(0)).all() and floor[1][2] < plates[:, 0, 2].min()
+    colors = {piece.role: name for piece, (name, _) in zip([piece for piece in whole.pieces for _ in piece.meshes], arrange.shot(whole)[0].meshes)}
+    assert colors["floor"] == colors["base"] != colors["wood"]
+
+
 def test_a_bought_plate_in_a_drawer_shows_its_studs():
     system, shapes = system_of("drawer")
     system = {**system, "base": {"name": "Bought plate", "how": "bought"}}  # a copy, because what is read once is kept
