@@ -161,7 +161,9 @@ fn configured_agent(
     }
     if kind == AgentKind::Codex && inspection_model.is_none() {
         // Whatever the person's own Codex is set to: a board nobody knows is only on its maker's page.
-        config = config.env("CODEX_CONFIG", r#"{"web_search":"live"}"#);
+        // The limit reaches only models that call tools directly, like GPT-5.5. Newer ones call them in scripts
+        // with a limit of their own, and read_guide and get_project tell them what to allow.
+        config = config.env("CODEX_CONFIG", r#"{"web_search":"live","tool_output_token_limit":40000}"#);
     }
     if inspection_model.is_none() && works_through_tools(kind, cwd) {
         config = config.env(grok::WHOLE_ANSWERS.0, grok::WHOLE_ANSWERS.1);
