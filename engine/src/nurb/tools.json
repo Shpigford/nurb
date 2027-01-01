@@ -1808,7 +1808,7 @@
  {
   "name": "write_shared_source",
   "title": "Write a shared file",
-  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Confirm the physical feature before connecting parts. It is refused if it breaks a dependent part or variant. What already failed doesn't refuse it and is named in still_failing. Use apply_shared_settings for shared numbers. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
+  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Confirm the physical feature before connecting parts. It is refused if it breaks a dependent part or variant, or adds a failure to one that already failed. An old failure doesn't refuse it and is named in still_failing. One there was no time to compare is in not_compared. Use apply_shared_settings for shared numbers. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1899,7 +1899,7 @@
  {
   "name": "edit_shared_source",
   "title": "Edit a shared file",
-  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. It is refused if it breaks a dependent part or variant. What already failed doesn't refuse it and is named in still_failing. Use apply_shared_settings for shared numbers.",
+  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. It is refused if it breaks a dependent part or variant, or adds a failure to one that already failed. An old failure doesn't refuse it and is named in still_failing. One there was no time to compare is in not_compared. Use apply_shared_settings for shared numbers.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

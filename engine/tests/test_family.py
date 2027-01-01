@@ -153,6 +153,26 @@ def loose():
     assert failing, "the old failure is let through and still said"
 
 
+def test_an_old_failure_does_not_excuse_another_one(conn, rails):
+    """It builds before and after. Too big for the bed is its old failure, and the edit makes it fall in two pieces as well."""
+    long = db.create_part(conn, rails, "long", """from nurb import *
+from rail import PITCH
+
+@part
+def long():
+    bar = Box(2000, 10, 10)
+    return bar + Pos(0, 50, 0) * Box(10, 10, 10) if PITCH > 23 else bar
+""")
+    before = family.version(conn, rails)
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "long: " in message(result) and "2 separate pieces" in message(result), message(result)
+    assert family.version(conn, rails) == before
+    said = payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))
+    assert [e["part"] for e in said["still_failing"]] == ["long"]
+    assert db.latest_run(conn, long)["status"] == "ok"
+
+
 BROKEN = """from nurb import *
 from rail import PITCH
 

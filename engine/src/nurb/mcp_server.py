@@ -3472,12 +3472,12 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         extra["still_checking"] = [other["name"] for other in late]
         said.append("Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result.")
         if not unclear:
-            said.append("This is not a problem with the design.")
+            said.append("Running out of time is not a problem with the design.")
     elif failing:
         said.append("Saved. Every dependent part and saved variant was checked, and none that worked before fails now.")
     if failing:
         extra["still_failing"] = failing
-        said.append("What is in still_failing failed before this edit too. Its reason is what it says now, and before is what it said then, when that differs.")
+        said.append("What is in still_failing failed before this edit too. Its reason is what it says now. before is there only when it did not build then and gave another error.")
     if unclear:
         extra["not_compared"] = unclear
         said.append("What is in not_compared fails now, and there was no time to see if it did before this edit. Find out before you go on.")

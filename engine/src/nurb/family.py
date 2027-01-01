@@ -99,9 +99,10 @@ def settings(conn, project, sent, deadline=None):
     return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
 
 
-def _trial(root, part, plan, deadline, before=None, attempt=None, old=None):
+def _trial(root, part, plan, deadline, before=None, attempt=None, old=None, failed=None):
     """The part's default build, or None, and whether everything it saves was checked in time. `before` is the project as
-    it is now: what already failed there refuses nothing, and is added to the list `old`, so whoever asked can name it."""
+    it is now: what already failed there refuses nothing, and is added to the list `old`, so whoever asked can name it.
+    With the list `failed` nothing is refused: each failure goes in there and the sizes after it are checked too."""
     name, given = part["name"], []
 
     def last(result):
@@ -111,6 +112,12 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None):
         if old is not None:
             old.append({"part": name, **({"variant": preset["name"]} if preset else {}), "reason": reason,
                         **({"before": was} if was and was != reason else {}), "compared": compared})
+
+    def refuse(blocked, result):
+        if failed is None:
+            raise blocked
+        failed.append(blocked)
+        return result
 
     def failures(result):
         checks = requirements.evaluate(plan, result["values"], result["findings"]) if plan else []
@@ -153,9 +160,9 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None):
         if result["glb_bytes"] is None:
             blocked = Blocked(part, preset, last(result))
             blocked.message = failures_said(result.get("traceback") or result["error"])
-            raise blocked
+            return refuse(blocked, result)
         if wrong:
-            raise Blocked(part, preset, wrong[0][2])
+            return refuse(Blocked(part, preset, wrong[0][2]), result)
         return result
 
     default = build()
@@ -165,6 +172,21 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None):
     params = default["params"] if default["glb_bytes"] is not None else default["params"] or given or None
     presets = [build(preset) for preset in variants.of(part["card_md"], params)]
     return default, None not in presets
+
+
+def _not_working(blockers):
+    """What the chat says about sizes that fail after the save, or None. They may have failed before the change as well,
+    and the project as it was is gone by now, so it blames no change."""
+    if not blockers:
+        return None
+    if len(blockers) == 1:
+        return f"{blockers[0]['part']} does not work with the shared files as they are now. {blockers[0]['reason']}"
+    # One broken import fails every size with the same words, and those are said once.
+    reasons = {}
+    for blocker in blockers:
+        reasons.setdefault(blocker["reason"], []).append(blocker["part"])
+    return "These do not work with the shared files as they are now:\n\n" + "\n".join(
+        f"- {', '.join(parts)}: {reason}" for reason, parts in reasons.items())
 
 
 def finish(conn, part_id):
@@ -185,14 +207,13 @@ def finish(conn, part_id):
         if owed["presets"]:
             with materialize.trial_folder(part["project_id"]) as folder:
                 root = materialize.materialize(conn, part["project_id"], into=folder)
-                try:
-                    _, done = _trial(root, part, requirements.snapshot(conn, part, {}),
-                                     time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS)
-                    if not done:
-                        said = f"Some sizes of {_title(part)} take too long to check. Pick each one to see it before you print it."
-                except Blocked as exc:
-                    # It may have failed before the change as well, and the project as it was is gone by now.
-                    said = f"{exc.blocker['part']} does not work with the shared files as they are now. {exc.blocker['reason']}"
+                failed = []
+                _, done = _trial(root, part, requirements.snapshot(conn, part, {}),
+                                 time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS, failed=failed)
+                said = _not_working([blocked.blocker for blocked in failed])
+                if not done:
+                    slow = f"Some sizes of {_title(part)} take too long to check. Pick each one to see it before you print it."
+                    said = f"{said}\n\n{slow}" if said else slow
     except sqlite3.OperationalError:
         # Another writer held the database, so nothing was recorded and the check is still owed.
         raise

@@ -177,6 +177,27 @@ def test_a_saved_size_that_fails_after_the_save_is_said_in_the_chat(conn, client
     assert variants.find(bin_b["card_md"], "Small") is not None
 
 
+def test_an_old_failure_does_not_end_the_check_after_the_save(conn, client, rails, monkeypatch):
+    """The default and the first size failed before. The edit breaks the last size, and only the check after the save sees it."""
+    db.create_part(conn, rails, "aaa", """from nurb import *
+from rail import PITCH
+
+@part
+def aaa(limit=10.0):
+    if PITCH > limit:
+        raise ValueError(f"No room in {limit:g}")
+    return Box(10, 10, 10)
+""", variants.save(variants.save("", "Tiny", {"limit": 10.0}), "Wide", {"limit": 21.0}))
+    answer = late(monkeypatch, lambda name, values: name == "aaa" and values == {"limit": 21.0})
+    failed, said = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
+    assert not failed, said
+    assert said["still_checking"] == ["aaa"] and "Running out of time is not a problem with the design." in said["note"]
+    answer()
+    family.finish(conn, next(p for p in db.parts_of(conn, rails) if p["name"] == "aaa")["id"])
+    said = client.get(f"/api/projects/{rails}").json()["messages"][-1]["content"]
+    assert said == "These do not work with the shared files as they are now:\n\n- AAA, AAA (Tiny): No room in 10\n- AAA (Wide): No room in 21"
+
+
 def test_a_shared_source_edit_names_what_it_still_checks(conn, rails, monkeypatch):
     late(monkeypatch, lambda name, values: True)
     failed, said = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
