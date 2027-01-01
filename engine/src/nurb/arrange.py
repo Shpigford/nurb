@@ -4,8 +4,9 @@ It works from finished builds alone, from their triangles and what `goes_on` wro
 picture of what there is and says nothing about somebody's wall: no place is stored, and nothing can be moved.
 
 Everything is laid out in the frame of the fits: x across, y up on a wall or away from the person on a desk, z off the base. Parts stand
-in rows on the steps of their fit. A row starts at the top or at the back, where the tallest things hide nothing, and how wide the rows are
-follows from the shape the picture should have. Without a base things stand on each other, in as many piles as that takes.
+in rows on the steps of their fit. A row starts at the back, where the tallest things hide nothing, and how wide the rows are follows from
+the shape the picture should have. Without a base things stand on each other, in as many piles as that takes. A wall has rules of its own,
+see `_wall`.
 """
 
 import math
@@ -49,10 +50,12 @@ class Whole:
 
 
 class _Item:
-    """A part, or a pile of them, with where its first place is at (0, 0, 0)."""
+    """A part, or a pile of them, with where its first place is at (0, 0, 0). `seen` is what it takes of a wall, as (low, high): what stands
+    out covers more of it to the left and below, because the picture looks from the right and from above. `top` is the upper edge of the
+    part itself, without what it is shown with."""
 
-    def __init__(self, low, high, pieces, places=()):
-        self.low, self.high, self.pieces, self.places = low, high, pieces, places
+    def __init__(self, low, high, pieces, places=(), seen=None, top=0.0):
+        self.low, self.high, self.pieces, self.places, self.seen, self.top = low, high, pieces, places, seen, top
 
 
 def needs(system, parts):
@@ -177,7 +180,11 @@ def _item(part, row):
     beside = part.get("beside", ())
     points = _points(part, beside) @ into[:3, :3].T + into[:3, 3]
     places = [(into @ np.append(np.array(place, dtype=float).reshape(3, 4)[:, 3], 1.0))[:3] for place in row["places"]]
-    return _Item(points.min(0), points.max(0), [Piece(part["meshes"], into, part["name"], beside=beside)], places)
+    right, front, up = EYES["wall"]
+    covers = points[:, :2] + np.maximum(points[:, 2:], 0) * (right / front, up / front)
+    top = (_points(part) @ into[:3, :3].T + into[:3, 3])[:, 1].max()
+    seen = np.minimum(points[:, :2].min(0), covers.min(0)), points[:, :2].max(0)
+    return _Item(points.min(0), points.max(0), [Piece(part["meshes"], into, part["name"], beside=beside)], places, seen, top)
 
 
 class _Steps:
@@ -271,6 +278,82 @@ def _packed(items, steps, kind, gap, unit=None, least=0.0, most=math.inf):
         if best is None or off < best[0] - 1e-9:
             best = off, n * unit, placed
     return best[1], best[2]
+
+
+def _even(ends, long, step, edge, gap, starts=None):
+    """Where things go along one side of a wall, each on a step. What is free is shared out evenly, as near as the steps allow, and there is
+    always `edge` at both ends and `gap` between two. `ends` are (low, high) of each, and `starts` where the steps of each begin."""
+    starts = starts or [0.0] * len(ends)
+    up = lambda x, start: start + math.ceil((x - start) / step - 1e-6) * step  # noqa: E731
+    down = lambda x, start: start + math.floor((x - start) / step + 1e-6) * step  # noqa: E731
+    last, most = [], long - edge
+    for (low, high), start in zip(reversed(ends), reversed(starts)):
+        last.insert(0, down(most - high, start))
+        most = last[0] + low - gap
+    free = (long - sum(high - low for low, high in ends)) / (len(ends) + 1)
+    out, before, ideal = [], edge, free
+    for (low, high), start, most in zip(ends, starts, last):
+        near = start + round((ideal - low - start) / step) * step
+        out.append(min(max(near, up(before - low, start)), most))
+        before, ideal = out[-1] + high + gap, ideal + high - low + free
+    return out
+
+
+def _least(ends, step, edge, gap):
+    """How long that side has to be at least, in whole steps."""
+    at = None
+    for low, high in ends:
+        at = math.ceil(((edge if at is None else at) - low) / step - 1e-6) * step + high + gap
+    return math.ceil((at - gap + edge) / step - 1e-6) * step
+
+
+def _shared(items, wide):
+    """The ways to share things out into rows that are about as wide: the widest first, each into the shortest row, or things that are about as
+    tall together, which takes less of the wall when there are many. The widest of a row is in its middle."""
+    total = sum(wide(item) for item in items)
+    for count in range(1, len(items) + 1):
+        even, alike, long, used = [[] for _ in range(count)], [[] for _ in range(count)], [0.0] * count, 0.0
+        for item in sorted(items, key=wide, reverse=True):
+            shortest = long.index(min(long))
+            even[shortest].append(item)
+            long[shortest] += wide(item)
+        for item in items:  # the tallest first
+            alike[int(count * (used + wide(item) / 2) / total)].append(item)
+            used += wide(item)
+        for rows in (even, alike) if all(alike) else (even,):
+            yield [row[::2][::-1] + row[1::2] for row in (sorted(row, key=wide, reverse=True) for row in rows)]
+
+
+def _wall(items, steps, gap, tile, size):
+    """[(item, x, y)] and the corners of the wall under them. The rules: as many rows as make a small wall with a good shape, all about as
+    wide, with the widest thing of each in the middle. The parts of a row have their upper edges on one line, as far as the steps allow. One
+    step stays free at every edge, and what else is free is shared out evenly. What a part is shown with counts as much as the part."""
+    step = np.array([steps.x or 1.0, steps.y or 1.0])
+    edge = [steps.x or BESIDE, steps.y or BESIDE]
+    gaps = [gap, min(gap, edge[1])]
+    unit = np.array([*tile] if tile else step)
+    low = -step / 2  # half a step beside the first place, which is where a tile begins
+    wide = lambda item: item.seen[1][0] - item.seen[0][0]  # noqa: E731
+    best = None
+    for rows in _shared(items, lambda item: wide(item) + gap):
+        rows.sort(key=lambda row: -max(item.seen[1][1] - item.seen[0][1] for item in row))
+        # How much higher or lower each hangs than the first of its row, and what the row takes up and down with that.
+        off = [[round((row[0].top - item.top) / step[1]) * step[1] for item in row] for row in rows]
+        tall = [(min(item.seen[0][1] + y for item, y in zip(row, ys)) - low[1], max(item.seen[1][1] + y for item, y in zip(row, ys)) - low[1]) for row, ys in zip(rows, off)]
+        across = [[(item.seen[0][0] - low[0], item.seen[1][0] - low[0]) for item in row] for row in rows]
+        # Slanted steps start elsewhere in each row, which can cost each thing one more.
+        need = [max(_least(row, step[0], edge[0], gaps[0]) + (len(row) * step[0] if steps.lean else 0) for row in across), _least(tall[::-1], step[1], edge[1], gaps[1])]
+        sides = [max(math.ceil(need[k] / unit[k] - 1e-3), int(size[k] // unit[k]) if size and tile else 1) * unit[k] for k in (0, 1)]
+        # A small wall says more about the system than one in the best shape for its picture, so that counts half.
+        score = _off(np.zeros(3), np.array([*sides, 0.0]), "wall") / 2 + math.log(sides[0] * sides[1])
+        if best is None or score < best[0] - 1e-9:
+            best = score, rows, off, tall, across, sides
+    _, rows, off, tall, across, sides = best
+    placed = []
+    for row, ys, ends, y in zip(rows, off, across, reversed(_even(tall[::-1], sides[1], step[1], edge[1], gaps[1]))):
+        xs = _even(ends, sides[0], step[0], edge[0], gaps[0], [steps.left(y + up) for up in ys])
+        placed += [(item, x, y + up) for item, x, up in zip(row, xs, ys)]
+    return placed, low, low + sides
 
 
 def arrange(system, parts, shapes=None):
@@ -377,8 +460,13 @@ def _on_the_base(whole, system, fit, some, between, base, shape, down):
     items = [item for item, _ in items]
     size = system["base"].get("size")
     tile = _tile(base, fit) if base is not None else None
-    # A rail is as long as what is on it needs, and never longer than the real one: then there is another one below.
-    wide, placed = _packed(items, steps, kind, gap, unit=tile and tile[0], least=size[0] - size[0] % tile[0] if size and tile else 0.0, most=size[0] if size and rail else math.inf)
+    wall = kind == "wall" and not steps.anywhere
+    if wall:
+        placed, low, high = _wall(items, steps, gap, tile, size)
+        down = steps.down_y(down - high[1])  # its upper edge is where the one before ends
+        low, high = low + (0, down), high + (0, down)
+    else:  # a rail is as long as what is on it needs, and never longer than the real one: then there is another one below
+        wide, placed = _packed(items, steps, kind, gap, unit=tile and tile[0], least=size[0] - size[0] % tile[0] if size and tile else 0.0, most=size[0] if size and rail else math.inf)
     placed = [(item, x, y + down) for item, x, y in placed]
     for item, x, y in placed:
         for piece in item.pieces:
@@ -389,13 +477,14 @@ def _on_the_base(whole, system, fit, some, between, base, shape, down):
             for place in item.places:
                 whole.pieces.append(Piece(holder["meshes"], _at(x + place[0], y + place[1], place[2]) @ _frame(held["places"][0]), holder["name"], "holder"))
             whole.holders[holder["name"]] = whole.holders.get(holder["name"], 0) + len(item.places)
-    low, high = _span(placed)
+    if not wall:
+        low, high = _span(placed)
     if base is not None:
         _tiles(whole, base, fit, tile, steps, low, high, system["base"].get("size"))
     elif rail:
         _rails(whole, placed, wide, shape)
     else:
-        _panel(whole, steps, mark, "hole" if kind == "wall" or fit["comes"] == "gives" else "base", low, high, down)
+        _panel(whole, steps, mark, "hole" if kind == "wall" or fit["comes"] == "gives" else "base", low, high, down, 0.0 if wall else None)
     return low[1] - (40.0 if rail else 0.0)
 
 
@@ -499,11 +588,11 @@ def _mark(kind, fit, steps, shape):
     return _box((-SLOT * steps.x, up.min(), -0.05), (SLOT * steps.x, up.max(), 0.05))
 
 
-def _panel(whole, steps, mark, role, low, high, down):
+def _panel(whole, steps, mark, role, low, high, down, edge=None):
     """The bought thing on the wall or under everything: a sheet a little larger than what is on it, with its places where they repeat."""
     import trimesh
 
-    edge = max(steps.x, 20.0) * 0.75
+    edge = max(steps.x, 20.0) * 0.75 if edge is None else edge
     x0, x1, y0, y1 = low[0] - edge, high[0] + edge, low[1] - edge, high[1] + edge
     whole.pieces.append(Piece([("base", _box((x0, y0, -3.0), (x1, y1, -0.05)))], np.eye(4), None, "base"))
     if mark is None:

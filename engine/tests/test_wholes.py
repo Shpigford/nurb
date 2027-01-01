@@ -2,6 +2,7 @@
 to print comes with what it hangs on."""
 
 import json
+import math
 import shutil
 
 import numpy as np
@@ -371,6 +372,48 @@ def test_a_tool_hangs_in_its_holder_and_covers_no_other():
     assert len(tools) == 6 and all(name.startswith("context@") and mesh.metadata["beside"] == "thing" and mesh.metadata["look"] == {"color": in_use.GRAY} for name, mesh in tools.items())
     made = np.concatenate([mesh.vertices for mesh in in_use._open(glb).geometry.values() if not mesh.metadata.get("beside")])
     assert np.allclose(size, np.ptp(made, axis=0), atol=0.1)
+
+
+@pytest.mark.parametrize("sizes", [[3], [7, 3], [3, 7, 2], [2 + k * 5 % 7 for k in range(20)], [3, 2, 24, 3, 2, 4]], ids=["one", "two", "three", "twenty", "giant"])
+@pytest.mark.parametrize("lean", [0.0, 14.0], ids=["grid", "slanted"])
+def test_a_wall_is_tidy(sizes, lean):
+    """Nothing reaches over an edge or over anything else, also as the picture sees it, rows hang at one height, and what is free is even."""
+    step = 28.0
+    cube = lambda *ends: trimesh.creation.box(bounds=ends)  # noqa: E731
+    places = lambda *at: [[1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, 0] for x, y in at]  # noqa: E731
+    fit = {"name": "hook", "comes": "takes", "follows": None, "steps": [{"way": (1.0, 0.0), "long": step}, {"way": (lean / math.hypot(lean, step), step / math.hypot(lean, step)), "long": math.hypot(lean, step)}]}
+    grid = {"name": "grid", "meshes": [("color-a", cube((-14, -14, -4), (154, 154, 0)))], "fits": [{"fit": "hook", "side": "takes", "added": False, "count": 36, "places": places(*((i * step, j * step) for j in range(6) for i in range(6)))}]}
+    parts = []
+    for n, wide in enumerate(sizes):
+        # Every other one hangs by its second row of holes, and its thing stands up, hangs down and comes forward by different amounts.
+        top, size = 13 + step * (n % 2), wide * step - 3
+        thing = cube((size / 2 - 8 * wide, top - 30 * wide, 5), (size / 2 + 8 * wide, top + 40 * (n % 3), 20 + 9 * (n % 5)))
+        parts.append({"name": f"h{n}", "meshes": [("color-b", cube((-11, top - 50, 0), (size - 11, top, 8)))], "beside": [("a8b2c0", thing)], "fits": [{"fit": "hook", "side": "takes", "added": True, "count": 1, "places": places((0, 0))}]})
+    system = {"whole": "wall", "fits": {"hook": fit}, "base": {"name": "Board", "how": "bought"} if lean else {"name": "Grid", "how": "printed", "part": "grid"}, "first": []}
+    hook = cube((-2, -5, -3), (2, 5, 0))
+    whole = arrange.arrange(system, parts if lean else [grid, *parts], {"hook": {"gives": (hook.vertices, hook.faces), "takes": (hook.vertices, hook.faces)}} if lean else None)
+    wall = np.concatenate([arrange._corners(piece)[:, :2] for piece in whole.pieces if piece.role == "base"])
+    low, high, held, rows = wall.min(0), wall.max(0), [], {}
+    # The places that are there to see: the slots of the board, eight corners each, or the squares of every grid.
+    slots = [mesh.vertices.reshape(-1, 8, 3).mean(1)[:, :2] for piece in whole.pieces if piece.role == "hole" for _, mesh in piece.meshes]
+    squares = [[piece.at[0, 3] + i * step, piece.at[1, 3] + j * step] for piece in whole.pieces if piece.role == "base" and piece.part for i in range(6) for j in range(6)]
+    real = np.concatenate(slots) if lean else np.array(squares)
+    for piece in whole.pieces:
+        if piece.role != "part":
+            continue
+        assert np.abs(real - piece.at[:2, 3]).max(1).min() < 1e-6, piece.part
+        ends = np.array([mesh.bounds for _, mesh in [*piece.meshes, *piece.beside]]) + piece.at[:3, 3]
+        ends[:, 0, :2] = np.minimum(ends[:, 0, :2], ends[:, 0, :2] - ends[:, 1, 2:] * 0.42)
+        a, b = ends[:, 0, :2].min(0), ends[:, 1, :2].max(0)
+        assert (a - low >= step - 0.01).all() and (high - b >= step - 0.01).all(), (piece.part, a - low, high - b)
+        assert all((a >= d).any() or (c >= b).any() for c, d in held), piece.part
+        held.append((a, b))
+        rows.setdefault(round(ends[0, 1, 1]), []).append((a[0], b[0]))
+    assert len(held) == len(sizes) and len(rows) <= (len(sizes) + 1) // 2
+    for row in rows.values():
+        row = sorted(row)
+        free = [after - before for before, after in zip([low[0], *(b for _, b in row)], [*(a for a, _ in row), high[0]])]
+        assert max(free) - min(free) <= 2 * step
 
 
 def test_only_what_goes_in_a_part_is_shown_with_it():
