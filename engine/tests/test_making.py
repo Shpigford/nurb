@@ -543,3 +543,23 @@ def test_an_assembly_says_how_many_prints_it_places(library):
     run, _ = engine_run.run_build(conn, pair)
     stats = json.loads(conn.execute("SELECT stats FROM build_runs WHERE id = ?", (run,)).fetchone()["stats"])
     assert stats["prints"] == 3 and "making" not in stats
+
+
+UNSAID = {
+    "a plywood shelf": ('@part\ndef thing(length=600.0, plywood=18.0):\n    return Box(length, 200, plywood)\n', "Thing"),
+    "a short one, as thick as its plywood": ('@part\ndef thing(ply=18.0):\n    return Box(200, 150, ply)\n', "Thing"),
+    "a stool": ('@assembly\ndef thing(ply=18.0):\n    top = Pos(0, 0, 100) * Box(200, 200, ply)\n    top.label = "Top"\n    screw = Pos(0, 0, 140) * Cylinder(2, 40)\n    screw.label = "wood screw"\n    return [top, screw]\n', "Top, Wood screw"),
+    "a clip for plywood": ('@part\ndef thing(plywood=18.0):\n    """With wood screws under a plywood desk."""\n    return Box(30, plywood + 6, 20) - Pos(5, 0, 0) * Box(30, plywood, 20)\n', None),
+    "a spacer": ('@part\ndef thing(plywood=18.0):\n    return Box(60, 30, plywood)\n', None),
+    "an ornament": ('@part\ndef thing():\n    """A maple leaf with wood grain, for the pine tree."""\n    return Box(180, 70, 3)\n', None),
+    "a key": ('@assembly\ndef thing():\n    key = Box(30, 5, 5)\n    key.label = "key"\n    return [key, Pos(0, 0, 50) * Box(20, 20, 20)]\n', None),
+}
+
+
+@pytest.mark.parametrize("what", UNSAID)
+def test_wood_and_screws_without_made_are_named_and_prints_hear_nothing(tmp_path, what):
+    source, named = UNSAID[what]
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "thing.py").write_text("from nurb import *\n\n" + source)
+    found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing", defer_render=True)["findings"] if f["rule"] == "how_made"]
+    assert found == ([f"nurb doesn't know how these are made yet: {named}"] if named else [])
