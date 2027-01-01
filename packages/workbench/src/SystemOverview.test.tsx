@@ -49,7 +49,7 @@ test("what is printed, what isn't, and one by its name", () => {
 
 test("the rest goes on the plate with what it hangs on", async () => {
   const { onPlate } = open()
-  await screen.findByText("The pen cup, the wide shelf and the 5 brackets they hang on.")
+  await screen.findByText("The pen cup, the wide shelf and the 5 brackets they need.")
   fireEvent.click(screen.getByRole("button", { name: "Print plate" }))
   await waitFor(() => expect(onPlate).toHaveBeenCalled())
   expect(sent).toEqual([{ path: "/projects/p/whole/plate", body: {} }])
@@ -78,7 +78,7 @@ test("a click on the picture opens the part that is there", async () => {
 
 test("what is left, in a sentence", () => {
   const say = (of: Record<string, number>, more: Partial<SystemOf> = {}) => restSaid(Object.fromEntries(Object.entries(of).map(([name, n]) => [`id-${name}`, n])), parts, { ...system, ...more })
-  expect(say({ pen_cup: 1, bracket: 1 })).toBe("The pen cup and the bracket it hangs on.")
+  expect(say({ pen_cup: 1, bracket: 1 })).toBe("The pen cup and the bracket it needs.")
   expect(say({ bracket: 7 })).toBe("7 brackets.")
   const desk = { parts: { "id-pen_cup": { printed: false } }, base: { name: "Boxes", how: "printed" as const, part: "bracket" } }
   expect(say({ pen_cup: 1, wide_shelf: 1, bracket: 4 }, desk)).toBe("The pen cup, the wide shelf and the 4 brackets they stand on.")

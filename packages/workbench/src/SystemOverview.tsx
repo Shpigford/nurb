@@ -32,7 +32,9 @@ export function restSaid(rest: Record<string, number>, parts: Part[], system: Sy
   const things = own.length > 3 ? [`${own.length} parts`] : own.map((part) => `the ${low(spokenName(part))}`)
   if (!things.length) return upper(`${listed(under.map((part) => `${count(part)} ${several(spokenName(part), count(part))}`))}.`)
   const them = own.length === 1 ? "it" : "they"
-  const besides = under.map((part) => `the ${count(part) > 1 ? `${count(part)} ` : ""}${several(spokenName(part), count(part))} ${them} ${part.name === base ? (them === "it" ? "stands on" : "stand on") : them === "it" ? "hangs on" : "hang on"}`)
+  const named = (some: Part[]) => listed(some.map((part) => `${count(part) > 1 ? `${count(part)} ` : ""}${several(spokenName(part), count(part))}`))
+  const [needed, ground] = [under.filter((part) => part.name !== base), under.filter((part) => part.name === base)]
+  const besides = [...(needed.length ? [`the ${named(needed)} ${them} ${them === "it" ? "needs" : "need"}`] : []), ...(ground.length ? [`the ${named(ground)} ${them} ${them === "it" ? "stands" : "stand"} on`] : [])]
   return upper(`${listed([...things, ...besides])}.`)
 }
 
