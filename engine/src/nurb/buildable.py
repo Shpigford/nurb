@@ -149,14 +149,17 @@ def _room(piece, others):
 
 
 def _ways(solid):
-    """The sides to try: along the world, its corners, and off its own biggest faces."""
+    """The sides to try: along the world, its corners, off its own biggest sides, and along the biggest one, as out of a slot."""
     import trimesh
 
     from . import way_in
 
     shape = solid.to_mesh()
     mesh = trimesh.Trimesh(np.asarray(shape.vert_properties)[:, :3], shape.tri_verts, process=False)
-    big = mesh.face_normals[np.argsort(-mesh.area_faces)[:12]]
+    # By side and not by triangle: a front with holes or letters has hundreds, and the narrow edge that shows the way none of the biggest.
+    sides, of = np.unique(np.round(mesh.face_normals, 3), axis=0, return_inverse=True)
+    big = sides[np.argsort(-np.bincount(of.ravel(), mesh.area_faces))[:12]]
+    big = np.array([way / np.linalg.norm(way) for way in [*big, *np.cross(big[0], np.eye(3))] if np.linalg.norm(way) > 0.1])
     out = []
     for way in [*way_in.BALL[:6], *big, *-big, *way_in.BALL[6:]]:
         if all(way @ other < 0.999 for other in out):
@@ -208,7 +211,9 @@ def _apart(pieces, solids, way_in):
             for place in sorted(rest, key=lambda p: -np.linalg.norm(boxes[p].mean(axis=0) - middle)):
                 if len(rest) < 2:
                     return []
-                if look(room(place), ways[place]):
+                # Of two, one comes out of the other along the sides of either.
+                sides = ways[place] if len(rest) > 2 else [*ways[place], *(-way for q in rest if q != place for way in ways[q])]
+                if look(room(place), sides):
                     rest.remove(place)
                     again = True
                     if look is not way_in._straight:
