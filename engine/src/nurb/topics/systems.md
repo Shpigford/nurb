@@ -74,6 +74,10 @@ Write only what you know or have looked up, and leave out a link or a license yo
 
 **A part of several pieces is one part of the system.** Make an assembly of its pieces, like a shelf of a deck and two supports, and let the assembly say with `fit_at` where it hangs, in its own frame, for all its places together. Then it has one card, one page and one number, its pieces print with it, and nurb counts the brackets it takes. Its pieces are in no list beside it. Leave the brackets themselves out of it. An assembly without `fit_at` only shows parts together, and they stay parts by themselves.
 
+**What goes in a part** tells people what it is for, so a holder is shown with its tool: on its card, on the wall with all the others, and on its page. Draw it in the part's own file or in a shared one, and return `show_with(body, tool)` as the last thing. Draw the thing about as big as it really is, out of a few plain shapes, in the place where it hangs or stands in use, and let it follow the part's own sizes, so that it fits in every saved size too. It keeps a little air round it, or the check says that it runs into the part. Give it a name, `tool.label = "Your hammer"`, and no color: what nobody prints is gray. No brand and no logo. Several things are one `Compound` with one name.
+
+When several parts are shown empty, send all of them in one `draw_in_use`. Nothing else in them may change, and nurb saves nothing while one of them would print differently. A bin, a tray or a shelf says what it is without anything in it: name it in `stays_empty`, unless the person wants it filled.
+
 A flat bottom on pegs hangs in the air while it prints. Let the part widen from each peg at 45 degrees until they meet.
 
 **A system that stands on another person's.** Then its shared file is here as `base_cobble.py`, and nobody edits it. The new system has a `system.py` of its own for what is new, and nurb writes its `base`. Their fits have a name in front, `cobble.foot`. The part that connects both stands on theirs with their own function, `from base_cobble import STEP, stand`, or with `fit_at(body, "cobble.foot", "gives", ...)`, and gives or takes the new fit on top.

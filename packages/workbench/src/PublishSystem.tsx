@@ -8,7 +8,7 @@ import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
 import PartTexts, { type Writer } from "./PartTexts"
 import { useTexts } from "./useTexts"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, textsSeen, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, listed, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, textsSeen, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
@@ -64,6 +64,18 @@ function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; ha
 }
 
 const NONE: SystemPart[] = []
+
+/** Holders that nobody can tell what they are for, and nurb's offer to draw that. */
+function Empty({ parts, onAgent }: { parts: SystemPart[]; onAgent?: (text: string) => void }) {
+  if (!parts.length || !onAgent) return null
+  const one = parts.length === 1
+  return (
+    <div className="flex shrink-0 flex-col items-start gap-2.5 rounded-[6px] bg-raised px-3.5 py-3 text-[13px] leading-[19px] text-pretty text-ink-soft">
+      <p><b className="font-semibold text-ink">{one ? `The ${lower(parts[0].title.split(",")[0])} is shown empty.` : `${parts.length} parts are shown empty.`}</b> nurb can draw what goes in {one ? "it" : "them"}, for the pictures only.</p>
+      <Button onClick={() => onAgent(`Draw what goes in ${listed(parts.map((part) => `“${part.title}”`))}, for the pictures only and as one change. What can stay empty, like a bin, stays empty.`)}>Draw what goes in</Button>
+    </div>
+  )
+}
 
 /** Something in a part that everybody could read. */
 function Exposed({ found, title, onAgent, onLeaveIn }: { found: ReadyPart["exposed"][number]; title: string; onAgent?: (text: string) => void; onLeaveIn: (text: string) => void }) {
@@ -402,6 +414,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
           {whole && draft?.first.length ? <p className="shrink-0 text-[13px] leading-[19px]"><span className="block font-semibold text-ink">{draft.first.map((one, n) => (one.test ? "the test print" : `${n ? "" : "The "}${lower(one.title)}`)).join(" and ")}</span><span className="block text-muted">What everybody needs first</span></p> : null}
           {inFirst ? <div data-open="part" className="shrink-0"><Exposed found={inFirst.found} title={inFirst.title} onAgent={onAgent} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} /></div> : null}
           {list}
+          <Empty parts={there.filter((part) => draft?.empty?.includes(part.id))} onAgent={onAgent} />
           <div className="shrink-0">
             <h3 className="text-[14px] leading-5 font-semibold text-ink">Doesn’t go along</h3>
             <ul className="text-[13px] leading-[21px] text-ink-soft"><li>Your printer and your own fit</li><li>What you have printed</li><li>Your chats, photos and notes</li></ul>
