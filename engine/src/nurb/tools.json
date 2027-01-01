@@ -798,6 +798,11 @@
     "topic": {
      "type": "string",
      "description": "One feature's how-to, by its name in the index, for example \"magnets\" or \"hinges\". Leave it out for the core rules and the index."
+    },
+    "part": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Only when an answer says that the guide has another part."
     }
    }
   },

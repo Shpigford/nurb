@@ -3925,7 +3925,12 @@ def read_guide(conn, args, base_url):
     from . import guide
 
     topic = args.get("topic")
-    if topic is None:
+    if topic is None and "part" in args:
+        try:
+            text = guide.part(int(args["part"]))
+        except LookupError as lost:
+            return _error(str(lost.args[0]))
+    elif topic is None:
         text = guide.text()
     else:
         known = guide.topics()
@@ -4528,7 +4533,10 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=offered())
+        # ChatGPT in the app gets the guide through an entry of its own, which its program calls without a script around it (acp/mcp.rs).
+        asked = ctx.request.query_params if ctx.request is not None else {}
+        only, without = asked.get("only"), asked.get("without")
+        return types.ListToolsResult(tools=[tool for tool in offered() if (not only or tool.name == only) and tool.name != without])
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4547,6 +4555,8 @@ def make_server(conn, base_url, lock=None, lent=None):
                     origin = ctx.request.query_params.get("library") if ctx.request is not None else None
                     told = bool(origin) and params.name in library_story.TOOLS
                     sent = params.arguments or {}
+                    if params.name == "read_guide" and not sent and ctx.request is not None and not ctx.request.query_params.get("only") and ctx.request.headers.get("user-agent", "").startswith("codex-mcp-client"):
+                        sent = {"part": 1}  # see guide.PART: every other program takes the guide whole
                     if told:
                         # Before the write, so the history has the request ahead of what it changed.
                         library_story.keep(conn, sent.get("project_id"), sent.get("part_name"))
@@ -4555,7 +4565,7 @@ def make_server(conn, base_url, lock=None, lent=None):
                     result = dispatch(
                         conn,
                         params.name,
-                        params.arguments or {},
+                        sent,
                         base_url,
                         deadline=deadline,
                         lent=lent,
