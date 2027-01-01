@@ -589,7 +589,7 @@ def test_serve_takes_lock_after_exiting_predecessor_releases_it(home, monkeypatc
     from nurb import serve
 
     started = []
-    monkeypatch.setattr(uvicorn.Server, "run", lambda self: started.append(self.config.port))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets: started.extend(held.getsockname()[1] for held in sockets))
 
     holder = subprocess.Popen(
         [
@@ -3766,3 +3766,16 @@ def test_photo_readings_stay_with_the_message_and_out_of_dimensions(home):
         assert detail["photo_readings"] == [{"part": "hook", "photos": [reading], "user_opening": "right"}]
         post(f"{url}/api/projects/{project}/messages", sent)
         assert "photo_readings" not in json.loads(call_mcp(url, home, "get_project", args)[1])
+
+
+def test_two_serves_that_start_in_the_same_moment_have_a_port_each():
+    from nurb import serve
+
+    first, one = serve._take_port(None)
+    second, two = serve._take_port(None, remembered=first)
+    with one, two:
+        assert second != first
+        with pytest.raises(SystemExit, match=f"port {first} is in use"):
+            serve._take_port(first)
+    with serve._take_port(first)[1]:
+        pass  # free again, and the home that remembers it comes back to it

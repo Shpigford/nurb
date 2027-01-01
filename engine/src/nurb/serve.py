@@ -19,6 +19,7 @@ import pathlib
 import re
 import secrets
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -262,33 +263,35 @@ def _state_alive(state, timeout=2.0):
         return False
 
 
-def _is_free(port):
-    """Whether the serve could bind this port."""
-    import socket
+def _listening(port):
+    """A socket that has this port from now on, or None when somebody else has it."""
+    held = socket.socket()
+    if sys.platform != "win32":  # there it would take a port that another program listens on
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        held.bind(("127.0.0.1", port))
+        held.listen()  # Linux lets two bind the same port, and only one listen
+        return held
+    except OSError:
+        held.close()
+        return None
 
-    with socket.socket() as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            probe.bind(("127.0.0.1", port))
-            return True
-        except OSError:
-            return False
 
-
-def _pick_port(asked, remembered=None):
-    """The port asked for, else the one this home used last, else the next free one.
+def _take_port(asked, remembered=None):
+    """(port, its socket): the port asked for, else the one this home used last, else the next free one.
 
     A connect command a user pasted into an agent names a port, so moving after a
     restart breaks it. The remembered port is tried first and only walked past when
-    something else holds it.
+    something else holds it. The socket is kept, so that two serves that start in the
+    same moment never have the same one.
     """
     if asked is not None:
-        return asked
-    if remembered and _is_free(remembered):
-        return remembered
-    for port in range(DEFAULT_PORT, DEFAULT_PORT + 40):
-        if _is_free(port):
-            return port
+        if (held := _listening(asked)) is None:
+            raise SystemExit(f"  port {asked} is in use by another program")
+        return asked, held
+    for port in (*([remembered] if remembered else []), *range(DEFAULT_PORT, DEFAULT_PORT + 40)):
+        if (held := _listening(port)) is not None:
+            return port, held
     raise SystemExit(f"  no free port between {DEFAULT_PORT} and {DEFAULT_PORT + 39}")
 
 
@@ -6955,7 +6958,7 @@ def run(port=None):
     _withdraw(home)
 
     connect = read_connect(home)
-    port = _pick_port(port, connect["port"])
+    port, held = _take_port(port, connect["port"])
     url = f"http://127.0.0.1:{port}"
     token = connect["token"]
     if connect["kept"] and {"token": token, "port": port} != connect["saved"]:
@@ -7044,7 +7047,7 @@ def run(port=None):
 
         server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
-        server.run()
+        server.run(sockets=[held])
     except KeyboardInterrupt:
         by_hand = True
     finally:
