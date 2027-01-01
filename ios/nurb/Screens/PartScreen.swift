@@ -3,12 +3,14 @@ import SwiftUI
 /// A part and the conversation that makes it. The part stays in view while you talk: above
 /// the words on a phone, and beside them where there is room.
 struct PartScreen: View {
-    /// The project whose conversation this is. A part on its own has one to itself.
-    let chat: String
+    /// The project of the part as it was opened. Empty once that part is gone.
+    private let project: String
     /// The part that was opened. Nil for one that was only just asked for, which is found
     /// by its project once the computer has it.
     var id: String?
     let pair: () -> Void
+    /// The part this screen began with, as the computer last had it.
+    @State private var first: Part?
     @Environment(AppState.self) private var state
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
@@ -67,10 +69,21 @@ struct PartScreen: View {
         }
     }
 
+    init(chat: String, id: String? = nil, pair: @escaping () -> Void) {
+        (project, self.id, self.pair) = (chat, id, pair)
+    }
+
+    /// The project whose conversation this is. A part on its own has one to itself.
+    private var chat: String { first?.project.id ?? project }
     private var part: Part? {
-        if let id { return state.library?.part(id) }
-        let parts = state.library?.parts(in: chat) ?? []
-        return parts.first
+        if let id, let part = state.library?.part(id) { return part }
+        return id == nil || named ? state.library?.parts(in: chat).first : nil
+    }
+    /// The empty part that the first message started went away when its system got a name, and the conversation
+    /// is the whole system's now. Without a word in it the project itself is gone.
+    private var named: Bool {
+        guard let first, first.state == .draft, let library = state.library, library.part(first.id) == nil else { return false }
+        return !(conversation?.whole == true && conversation?.rows.isEmpty == true)
     }
     private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
     private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
@@ -80,7 +93,7 @@ struct PartScreen: View {
 
     var body: some View {
         Group {
-            if id != nil, part == nil, state.library != nil {
+            if id != nil, part == nil, !named, state.library != nil {
                 ContentUnavailableView(
                     "This part is gone", systemImage: "cube", description: Text("It is no longer in the library on your computer."))
             } else {
@@ -88,9 +101,12 @@ struct PartScreen: View {
             }
         }
         .background(Theme.stage)
-        .navigationTitle(part?.name ?? "New part")
+        .navigationTitle(named ? part?.project.name ?? "New system" : part?.name ?? "New part")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .onChange(of: part, initial: true) {
+            if let part, first == nil || first?.id == part.id { first = part }
+        }
         .onAppear { state.show(chat, part: id) }
         .onChange(of: state.asks?.text, initial: true) {
             // From a step somebody has a question about.
@@ -489,7 +505,7 @@ struct PartScreen: View {
         let taken = files.take()
         state.send(
             Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, files: taken, scan: scan, to: agent,
-            chat: chat, part: part)
+            chat: chat, part: named ? nil : part)
         (text, photos, spots, scan, checking, writing) = ("", [], [], nil, false, false)
     }
 
@@ -512,7 +528,7 @@ struct PartScreen: View {
         }
         Task {
             if await sizing.send(given, with: { size, id in
-                try await state.answer(ask, size: size, unit: sizing.unit(for: ask), how: sizing.how, skip: given == .skip, id: id, to: agent, chat: chat, part: part)
+                try await state.answer(ask, size: size, unit: sizing.unit(for: ask), how: sizing.how, skip: given == .skip, id: id, to: agent, chat: chat, part: named ? nil : part)
             }), conversation?.missing == 0 { measuring = false }
         }
     }
