@@ -565,6 +565,21 @@ def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_f
             plan_of(found)
 
 
+@pytest.mark.parametrize("material, warned", [
+    ("3/4 in plywood", False), ("3/4 plywood", False), ("18 mm birch plywood", False), ("1 in pine board", False), ("plywood, 24 in wide", False),
+    ("1/2 in plywood", True), ("1/2 plywood", True), ("1 in plywood", True), ("12 mm MDF", True),
+])
+def test_a_material_that_names_another_thickness_is_told(material, warned, tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9), extra="").replace("18 mm plywood", material))
+    assert rules(found) == ({"panel_thickness": "warn"} if warned else {})
+
+
+def test_a_screw_through_a_panel_without_a_hole_is_told(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9).replace('"Base", ', ""), extra=""))
+    assert rules(found) == {"screw_hole": "warn"}
+    assert sheets.worth_knowing(found["findings"]) == ["A #8 × 2 in wood screw goes through Base (A), but there is no hole for it on the cut list."]
+
+
 def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
     found = build("two", tmp_path_factory, two(x=0, z=18, more="", extra=""))
     assert rules(found)["panel_loose"] == "warn" and plan_of(found)

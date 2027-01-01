@@ -881,6 +881,11 @@ def refused_by(findings, own="panel_flat"):
     return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in rules]
 
 
+def worth_knowing(findings):
+    """What doesn't stop anybody from cutting, and is better known before the first cut, in the words a person reads."""
+    return list(dict.fromkeys(f["message"].rstrip(".") + "." for f in findings if f.get("rule") in ("panel_thickness", "screw_hole", "panel_loose")))
+
+
 def made(stats, findings, glb, have):
     """The checked plan for one build, or Refused with everything that is in the way."""
     if wrong := refused_by(findings):
