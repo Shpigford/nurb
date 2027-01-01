@@ -185,9 +185,9 @@ class Use:
         return {"from": [round(float(v), 4) for v in self.eye], "window": [round(float(v), 3) for v in self.window], "cut": self.cut, "placed": self.patch is not None}
 
 
-def beside(part):
+def beside(part, whole=True):
     """What a part of a system is shown with, [(color, mesh)] in the design's own frame: the hammer in its holder, and no wall or desk. What
-    would make its holder a speck stays out. `part` has "glb", "source" and, for somebody else's eyes, "public", which leaves scans out."""
+    would make its holder a speck stays out, unless somebody only asks whether there is anything (`whole` is False). `part` has "glb", "source" and, for somebody else's eyes, "public", which leaves scans out."""
     import trimesh
 
     use = _worked_out(bytes(part["glb"]), json.dumps(said(part.get("source"))), part.get("public", False))
@@ -196,7 +196,7 @@ def beside(part):
     back, out = np.eye(3) if use.turn is None else use.turn, []
     for color, row, points, faces in [*((GRAY, *one) for one in use.solids), *use.worn]:
         reach = np.maximum(points.max(0), use.ends[1]) - np.minimum(points.min(0), use.ends[0])
-        if max(reach) <= (1 + ROOM) * max(use.ends[1] - use.ends[0]):
+        if not whole or max(reach) <= (1 + ROOM) * max(use.ends[1] - use.ends[0]):
             mesh = trimesh.Trimesh(points @ back, faces, process=False)
             if row.get("scan"):
                 mesh.metadata["sculpted"] = True

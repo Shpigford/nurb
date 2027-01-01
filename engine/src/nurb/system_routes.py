@@ -7,7 +7,7 @@ import json
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import db, goes_with, publish_desk, published, saved_sizes, share, system_desk, system_on, system_texts
+from . import db, goes_with, publish_desk, published, saved_sizes, share, stand_ins, system_desk, system_on, system_texts
 from .project_files import Refused
 
 
@@ -27,6 +27,7 @@ def told(conn, project_id):
     buy = system["base"]["name"] if system["base"] and system["base"]["how"] == "bought" else None
     drawn = buy and system_desk.bought(conn, project_id)
     return {
+        "empty": stand_ins.empty(system, conn, project_id, parts),
         "title": project["name"], "words": words, "found": system_desk.keep(project_id, words) if words else [], "whole": system["whole"], "facts": system_desk.facts(system), "invented": system["invented"],
         "parts": [one.told() | system_texts.told(one.row["id"]) | {"needs": needs.told(needs.of(one.row["name"]))} for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
         "nc": (under := system_on.below(conn, project_id)) is not None and under["license"] == published.LICENSES[1],

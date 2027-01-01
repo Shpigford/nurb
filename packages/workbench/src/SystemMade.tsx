@@ -22,7 +22,9 @@ export default function SystemMade({ message }: { message: Message }) {
       setState(failure instanceof Error ? failure.message : "That did not go through. Try again.")
     }
   }
-  const line = it.undone
+  const line = it.shown
+    ? it.undone ? "The parts are shown empty again." : `nurb drew what goes in ${parts(it.count)}, for the pictures only. What you print is the same.`
+    : it.undone
     ? "The parts are as they were before they became a system."
     : `${it.count === 1 ? "1 part joined the system." : `${parts(it.count)} are a system now.`}${it.changed ? "" : it.count === 1 ? " Its shape is the same." : " Their shapes are the same."}${it.new?.length ? ` New: ${it.new.join(", ")}.` : ""}`
   return (
