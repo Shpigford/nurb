@@ -26,3 +26,12 @@ it("names one that doesn't fit, and asks to change it only when somebody presses
   expect(heard).toEqual(["Change Wire holder so that it fits the system too."])
   window.removeEventListener(ASK, hear)
 })
+
+it("what was drawn for the pictures says that prints stay the same", () => {
+  const one = { id: "m", role: "assistant", content: null, payload: { type: "system_made", id: "m", project_id: "p", count: 6, changed: 0, left: [], undone: false, undo: true, shown: true } } as unknown as Message
+  const { rerender } = render(<SystemMade message={one} />)
+  expect(screen.getByText("nurb drew what goes in 6 parts, for the pictures only. What you print is the same.")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Undo this for all parts" })).toBeTruthy()
+  rerender(<SystemMade message={{ ...one, payload: { ...one.payload, undone: true, undo: false } } as Message} />)
+  expect(screen.getByText("The parts are shown empty again.")).toBeTruthy()
+})

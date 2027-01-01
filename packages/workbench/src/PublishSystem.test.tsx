@@ -20,6 +20,7 @@ let found: Record<string, string> = {}
 let sizes: Record<string, string[]> = {}
 let missing: Record<string, { what: string; why: string }[]> = {}
 let invented: Invented | null = null
+let empty: string[] = []
 beforeEach(() => {
   parts = [part("Cup"), part("Tray"), part("Hook", { why: "One foot misses its hole.", ask: "Please fix the hook.", on: false })]
   words = { built: true, license: "CC-BY-4.0", read: true }
@@ -29,6 +30,7 @@ beforeEach(() => {
   sizes = {}
   missing = {}
   invented = null
+  empty = []
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -42,7 +44,7 @@ beforeEach(() => {
     if (path.startsWith("/texts/")) return say({ found: /@/.test(body.about) ? [{ what: "email", text: "a@example.com", where: "about" }] : [] })
     if (path === "/pack") return say({ stamp: "stamp" })
     if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0, sizes: sizes[body.part] ?? [], missing: missing[body.part] ?? [] })
-    return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented })
+    return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented, empty })
   })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -258,4 +260,17 @@ test("an update with nothing to send says so, and has no empty list", async () =
   open(here({ project: up, parts: { Cup: up }, texts: { Cup: "" } }))
   expect(await screen.findByText("Nothing is different from the page yet.")).toBeTruthy()
   expect(screen.queryByText("0 of 0 parts")).toBeNull()
+})
+
+test("parts shown empty are offered to be drawn all at once, and one that stays home isn't among them", async () => {
+  parts = [part("Hammer holder, up to 700 g"), part("Small bin, up to 500 g"), part("Rail")]
+  empty = ["Small bin, up to 500 g", "Hammer holder, up to 700 g"]
+  words = { ...words, out: ["Hammer holder, up to 700 g"] }
+  const ask = vi.fn()
+  render(<PublishSystem projectId="p" state="1" by="Maya" publication={null} thumb={() => null} onAsk={vi.fn()} onAgent={ask} onLeave={() => {}} />)
+  expect(await screen.findByText("The small bin is shown empty.")).toBeTruthy()
+  fireEvent.click(screen.getByRole("checkbox", { name: "Hammer holder, up to 700 g" }))
+  expect(screen.getByText("2 parts are shown empty.")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Draw what goes in" }))
+  expect(ask).toHaveBeenCalledWith("Draw what goes in “Hammer holder, up to 700 g” and “Small bin, up to 500 g”, for the pictures only and as one change. What can stay empty, like a bin, stays empty.")
 })

@@ -640,7 +640,7 @@ def line(conn, row, payload):
         "type": KIND, "id": row["id"], "project_id": row["project_id"], "count": len(set(payload["parts"]) - set(payload.get("new", ()))),
         "new": [part_names.called(there[one]) for one in payload.get("new", ()) if one in there], "changed": len(payload["changed"]),
         "left": [{"id": one["id"], "name": part_names.called(there[one["id"]]), "says": one["says"]} for one in payload["left"] if one["id"] in there],
-        "undone": bool(payload.get("undone")), "undo": not payload.get("undone") and _stands(conn, payload),
+        "undone": bool(payload.get("undone")), "undo": not payload.get("undone") and _stands(conn, payload), **({"shown": True} if payload.get("shown") else {}),
     }
 
 
@@ -662,7 +662,7 @@ def undo(conn, project_id, message_id, said):
     with db.transaction(conn):
         for key, revision in said["was"].items():
             kept = db.get_revision(conn, key, revision)
-            db.add_revision(conn, key, kept["source"], kept["card_md"], note="Took it out of the system again")
+            db.add_revision(conn, key, kept["source"], kept["card_md"], note="Took out again what was shown with it" if said.get("shown") else "Took it out of the system again")
         for one in [*since, *new]:  # a test print has nothing left to test, and is put away with its history
             db.archive_part(conn, one["id"])
         if said["created"] and not since and not new:

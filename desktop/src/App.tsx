@@ -237,11 +237,13 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const anyAgent = agentStatuses.some((status) => status.loggedIn);
+  // The one they use, or else one that is signed in: after the first sign-in the usual one may be another.
+  const signedIn = agentStatuses.filter((status) => status.loggedIn).map((status) => status.id as string);
+  const writes = signedIn.includes(defaultAgent) ? defaultAgent : signedIn[0];
   const writer = useMemo(() => (agentStatuses.length ? {
-    write: (input: string) => invoke<Record<string, string>>("write_texts", { agent: defaultAgent, input }),
-    connect: anyAgent ? undefined : () => setSettingsSection("agents"),
-  } : undefined), [agentStatuses.length, anyAgent, defaultAgent]);
+    write: (input: string) => invoke<Record<string, string>>("write_texts", { agent: writes, input }),
+    connect: writes ? undefined : () => setSettingsSection("agents"),
+  } : undefined), [agentStatuses.length, writes]);
   const publishSystem = useSystemPublishing(person, preview, writer);
   const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, `${JSON.stringify(stands)} ${publishSystem?.stands}`);
   // Whoever closes the site takes Find and Profile with it.
