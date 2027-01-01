@@ -16,6 +16,7 @@ class Sizes:
     names: dict = field(default_factory=dict)  # {path: the size's name}, in order. Empty for a part with one size
     usual: str | None = None  # the path of the one the part has now
     missing: list = field(default_factory=list)  # [(a size, why it stays here)]
+    fits: dict = field(default_factory=dict)  # {path: where a size goes on}, for those that aren't the usual one
 
 
 def called(text):
@@ -56,15 +57,15 @@ def added(design, files, sizes, wide):
     plates = [one for one in files if one.kind == "3mf"]
     if not sizes or len(plates) != 1 or any(one.kind not in ("3mf", "stl", "steps", "shopping") for one in files):
         return files, Sizes()  # several plates, or pieces somebody cuts: then a print file alone is no size of it
-    (now,), out, names, usual, missing = plates, [], {}, None, []
+    (now,), out, names, usual, missing, goes = plates, [], {}, None, [], {}
     if len(sizes) > MOST:
         keep = [one for one in sizes if one[1] is not None][: MOST - 1]
         missing.append((f"{len(sizes) - MOST} more sizes", f"nurb.app gets {MOST} sizes of a part."))
         sizes = [one for one in sizes if one[1] is None or one in keep]
     for name, values in sizes:
-        name, file = name or f"{' × '.join(f'{round(n):g}' for n in wide)} mm", now
+        name, file, fits = name or f"{' × '.join(f'{round(n):g}' for n in wide)} mm", now, None
         if values is not None:
-            file, why = _made(design, now, values)
+            file, why, fits = _made(design, now, values)
             if why:
                 missing.append((name, why))
                 continue
@@ -73,22 +74,23 @@ def added(design, files, sizes, wide):
             path, n = f"files/{called(name)}-{n}.3mf", n + 1
         names[path] = name
         usual = path if values is None else usual
+        goes |= {} if values is None else {path: fits}
         out.append(replace(file, path=path, label=f"{design.title}, {name}"[:100]))
     if len(out) < 2:
         return files, Sizes(missing=missing)
     at = files.index(now)
-    return [*files[:at], *out, *files[at + 1 :]], Sizes(names, usual, missing)
+    return [*files[:at], *out, *files[at + 1 :]], Sizes(names, usual, missing, goes)
 
 
 def _made(design, now, values):
-    """(the print file at these values, None), or (None, why there is none). `now` is the one of the part as it is."""
+    """(the print file at these values, None, where it goes on), or (None, why there is none, None). `now` is the one of the part as it is."""
     result = engine_run._build_project(*design.identity, values, None, engine_run.BUILD_TIMEOUT_SECONDS, design.part["current_revision_id"])
     if why := _why(result):
-        return None, why
+        return None, why, None
     plates = engine_run.print_geometry(design.identity, overrides=values, want="files")["plates"]
     if len(plates) != 1 or plates[0]["3mf"] is None:
-        return None, "It doesn’t fit on one bed of 256 × 256 mm."
+        return None, "It doesn’t fit on one bed of 256 × 256 mm.", None
     takes, note = _hardware(result["stats"]), now.note
     if takes != _hardware(design.stats):
         note = f"{note} This size takes {project_files._and([f'{what}, {many} of them' for what, many in takes.items()]) or 'nothing else'}."
-    return replace(now, data=plates[0]["3mf"], note=project_files._short(note)), None
+    return replace(now, data=plates[0]["3mf"], note=project_files._short(note)), None, result["stats"].get("fits") or []

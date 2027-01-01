@@ -328,6 +328,21 @@ describe("A finer nozzle for small letters", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Sharper letters" })).toBeNull())
   })
 
+  it("lays what it can't be used without beside it, and takes it off again", async () => {
+    bed = { ...laid(), along: true } as PrintBed
+    show({ needs: [{ name: "Pin", count: 2 }] })
+    const list = await screen.findByRole("region", { name: "It can’t be used without" })
+    expect(list).toHaveTextContent("Pin×2")
+    await screen.findByTestId("viewer")
+    await userEvent.click(screen.getByRole("button", { name: /^Download/ }))
+    await waitFor(() => expect(exported[0]).toMatchObject({ along: true }))
+    bed = laid()
+    await userEvent.click(screen.getByRole("button", { name: "Print without them" }))
+    await waitFor(() => expect(asked.at(-1)).not.toHaveProperty("along"))
+    expect(asked[0]).toMatchObject({ along: true })
+    expect(await screen.findByRole("button", { name: "Print them with it" })).toBeInTheDocument()
+  })
+
   it("says which plate takes which nozzle, and hands over a file for each", async () => {
     bed = laid({
       pieces: three, files: 2, finer: { ...finer, on: true, offered: false },

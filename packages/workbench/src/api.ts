@@ -33,7 +33,7 @@ export interface SystemOf {
   base: { name: string; how: "bought" | "printed" | "system"; part?: string } | null
   /** `steps` in mm across and away: null where it doesn't repeat and for a fit that has another one's. */
   fits: { name: string; says: string; stays: string; steps: (number | null)[] | null }[]
-  /** Its parts by id. The test print isn't one. `needs` is what a part hangs on, by name. */
+  /** Its parts by id. The test print isn't one. `needs` is what a part can't be used without, by name: the brackets it hangs on, its pins. */
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
   picture: string | null
   /** What the person found out about the fit on their own printer. Null for a system that has nothing to try. */
@@ -1414,18 +1414,19 @@ export function chooseFiner(projectId: string, choice: "yes" | "no" | "back", co
   return post(projectUrl(projectId, "plate/finer/choice"), { choice, count, part })
 }
 
-export function fetchPrintBed(partId: string, values: Params, byColor: boolean, signal?: AbortSignal): Promise<PrintBed> {
-  return post(partUrl(partId, "print"), { values, by_color: byColor }, signal)
+/** With `along` the parts it can't be used without lie on the same plates. */
+export function fetchPrintBed(partId: string, values: Params, byColor: boolean, along: boolean, signal?: AbortSignal): Promise<PrintBed> {
+  return post(partUrl(partId, "print"), { values, by_color: byColor, ...(along && { along }) }, signal)
 }
 
 /** What every color's plate, or every nozzle's, costs together. */
-export function slicePrintBed(partId: string, values: Params, byColor: boolean): Promise<SliceResult> {
-  return post(partUrl(partId, "print/slice"), { values, by_color: byColor })
+export function slicePrintBed(partId: string, values: Params, byColor: boolean, along: boolean): Promise<SliceResult> {
+  return post(partUrl(partId, "print/slice"), { values, by_color: byColor, ...(along && { along }) })
 }
 
 /** One of the files as a 3MF: a color's plate, or everything one nozzle prints. */
-export function exportPrintFile(partId: string, values: Params, plate: number, byColor: boolean) {
-  return file(partUrl(partId, "print/export"), { values, plate, by_color: byColor })
+export function exportPrintFile(partId: string, values: Params, plate: number, byColor: boolean, along: boolean) {
+  return file(partUrl(partId, "print/export"), { values, plate, by_color: byColor, ...(along && { along }) })
 }
 
 /** Where a change by hand can go, once nurb has worked it out, or why it can't. */
@@ -1796,6 +1797,8 @@ export const fetchWholeMap = (projectId: string) => get<WholeMap>(projectUrl(pro
 /** How many of which part are left to print, by id, with what those parts hang on. */
 export const fetchRest = (projectId: string) => get<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/rest"))
 /** Puts exactly that on the print plate. */
+/** Exactly so many of this part on the print plate, with what they can't be used without. */
+export const plateWithNeeds = (partId: string, count: number) => post(partUrl(partId, "plate"), { count })
 export const plateRest = (projectId: string) => post<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/plate"), {})
 /** The person says that they have printed it, or that they haven't. */
 export const sayPrinted = (partId: string, printed: boolean) => post(partUrl(partId, "finished"), { printed })
@@ -2931,6 +2934,8 @@ export interface Publishable {
   buy: { name: string; count: number; note?: string }[]
   /** Why others are asked before it opens, each in a sentence. Mostly there is nothing. */
   asks: { where: string; what: string }[]
+  /** What it can't be used without: for all of its sizes, or for the print files that are named. */
+  needs?: { parts: { name: string; count: number }[]; files: string[]; sizes?: string[] }[]
   /** Whose projects it was made from. They are named on its page. */
   sources: { id: string; version: number; title: string | null; name: string | null; license: NonNullable<PublishWords["license"]> }[]
 }

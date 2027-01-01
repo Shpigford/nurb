@@ -1,6 +1,7 @@
 import clsx from "clsx"
 import type { CSSProperties, ReactNode } from "react"
 import { Icon, Lockup, useIsDark } from "@nurb/ui"
+import { neededSaid } from "./needs"
 import type { SystemDraft, SystemPart, SystemWords } from "./systemPublishing"
 
 /** A system's page on nurb.app, as others would see it: the site's own order and sizes (its src/pages/system.ts). A picture of the page, so
@@ -75,6 +76,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
                 <span className={clsx("grid place-items-center rounded-[8px] bg-stage", wide ? "h-[158px]" : "h-[120px]")}>{shot(part.id, wide ? "max-h-[122px] max-w-[80%]" : "max-h-[92px] max-w-[80%]")}</span>
                 <span className="mt-2.5 block text-[16px] leading-[22px] font-semibold break-words text-ink">{part.title}</span>
                 {part.say ? <span className="block text-[14px] leading-5 text-muted">{part.say}</span> : null}
+                {part.needs?.length ? <span className="block text-[14px] leading-5 text-ink-soft">Needs {neededSaid(part.needs, ", ")}</span> : null}
               </li>
             ))}
           </ul>

@@ -7,7 +7,7 @@ import json
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import db, publish_desk, published, saved_sizes, share, system_desk, system_on
+from . import db, goes_with, publish_desk, published, saved_sizes, share, system_desk, system_on
 from .project_files import Refused
 
 
@@ -23,12 +23,12 @@ def told(conn, project_id):
     """The screen as it opens, before anything is made ready."""
     project, system, made = _its(conn, project_id)
     parts, first = system_desk.parts_of(conn, project_id, system, made)
-    words = system_desk.draft(project_id)
+    words, needs = system_desk.draft(project_id), goes_with.Needs(conn, project_id)
     buy = system["base"]["name"] if system["base"] and system["base"]["how"] == "bought" else None
     drawn = buy and system_desk.bought(conn, project_id)
     return {
         "title": project["name"], "words": words, "found": system_desk.keep(project_id, words) if words else [], "whole": system["whole"], "facts": system_desk.facts(system), "invented": system["invented"],
-        "parts": [one.told() for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
+        "parts": [one.told() | {"needs": needs.told(needs.of(one.row["name"]))} for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
         "nc": (under := system_on.below(conn, project_id)) is not None and under["license"] == published.LICENSES[1],
         "buy": buy, "buy_picture": f"data:image/png;base64,{base64.b64encode(drawn).decode()}" if drawn else None,
     }

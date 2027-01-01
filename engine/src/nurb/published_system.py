@@ -30,6 +30,24 @@ def belongs(take, value):
     return one
 
 
+def needs(take, value):
+    """`needs`: the other parts that this one can't be used without."""
+    return [_needed(take, row, f"needs[{n}]") for n, row in enumerate(take.list(value, "needs", SIZES))]
+
+
+def _needed(take, value, where):
+    """Those of all its sizes, or of the ones that are named, and the files that print exactly them."""
+    one = take.object(value, where, ("parts", "files", "sizes"))
+    paths = lambda key: [published._text(path, f"{where}.{key}[{n}]", 100) for n, path in enumerate(take.list(one.get(key), f"{where}.{key}", SIZES))]  # noqa: E731
+    out = {"parts": [], "files": paths("files")}
+    for n, row in enumerate(take.list(one.get("parts"), f"{where}.parts", SIZES)):
+        its = take.object(row, f"{where}.parts[{n}]", ("name", "count"))
+        out["parts"].append({"name": published._text(its.get("name"), f"{where}.parts[{n}].name", 100), "count": published._number(its.get("count"), f"{where}.parts[{n}].count", 1, 1000, whole=True)})
+    if not out["parts"]:
+        raise published.Refused("field", f"{where}.parts")
+    return out | ({"sizes": paths("sizes")} if "sizes" in one else {})
+
+
 def system(take, value, sent):
     """`system`, or None for a kind of whole that came later, in a list from the site: then it is a project like any other."""
     one = take.object(value, "system", ("whole", "first", "facts", "invented", "wishes", "fits"))
@@ -101,6 +119,13 @@ def pictures(said):
 def together(said, sent):
     """What it names is in the list. In one from the site a picture can be hidden: then its line stands without it."""
     kinds = {one["path"]: one["kind"] for one in said["files"]}
+    for n, one in enumerate(said.get("needs", ())):
+        for key in ("files", "sizes"):
+            for m, path in enumerate(one.get(key, ())):
+                if sent and kinds.get(path) != "3mf":
+                    raise published.Refused("field", f"needs[{n}].{key}[{m}]")
+            if key in one:
+                one[key] = [path for path in one[key] if kinds.get(path) == "3mf"]
     for n, one in enumerate((said.get("system") or {}).get("first", ())):
         for key, there in (("file", kinds.get(one.get("file")) in ("3mf", "stl")), ("picture", f"steps/{one.get('picture')}.png" in kinds)):
             if key in one and not there:

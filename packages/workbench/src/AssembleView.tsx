@@ -1,4 +1,5 @@
 import clsx from "clsx"
+import { NeedsList, type GoesWith } from "./needs"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { motion, useReducedMotion } from "motion/react"
 import { Button, duration, EmptyProject, HardwareList, PlainCount, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
@@ -145,10 +146,12 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onShareVideo, onAsk, onKeepFile, onBuilt, onOpenLink, onMake, onShopping, closing }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, needs = [], desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onShareVideo, onAsk, onKeepFile, onBuilt, onOpenLink, onMake, onShopping, closing }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   projectId: string
+  /** Other parts that this one can't be used without. */
+  needs?: GoesWith[]
   /** What the page calls a part, from its name. */
   named: (name: string) => string
   values: Params
@@ -363,6 +366,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
             </div>
           ) : null}
         </div>
+        {!wiring && !fault ? <div className="border-t border-line-soft empty:hidden"><NeedsList needs={needs} /></div> : null}
         <div className={clsx("flex shrink-0 flex-col gap-2 p-3", (pieces.length > 0 || hardware.length > 0) && "border-t border-line-soft")}>
           {failed ? (
             <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>

@@ -76,7 +76,8 @@ def needs(system, parts):
         known = {one["name"] for one in parts} - {part["name"]}
         if asks := {name: many for name, many in (part.get("asks") or {}).items() if name in known}:
             out[part["name"]] = {name: many for name, many in (out.get(part["name"], {}) | asks).items() if many}
-    return {name: one for name, one in out.items() if one}
+    # In the order the system has them, so pins come before keys wherever they are named.
+    return {name: {part["name"]: one[part["name"]] for part in parts if part["name"] in one} for name, one in out.items() if one}
 
 
 def _count(part, fit):
