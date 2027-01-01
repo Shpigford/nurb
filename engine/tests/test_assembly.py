@@ -140,7 +140,7 @@ def test_printability_rules_stay_off_assemblies(project):
     nothing: each part already answered those alone."""
     path = write(project, "rig", FLAP_ASM)
     shape, _, _ = builder.build(path)
-    assert all(f.rule == "motion" for f in checks.run(shape))
+    assert {f.rule for f in checks.run(shape)} <= {"motion", "not_printed"}
 
 
 def test_an_assembly_says_when_a_part_it_prints_needs_support(project):
@@ -311,7 +311,7 @@ def test_a_stop_that_turns_true_interrupts_the_sweep_between_poses(project):
     with pytest.raises(Interrupted):
         checks.run(shape, stop=lambda: True)
     # A stop that stays false changes nothing.
-    assert [f.rule for f in checks.run(shape, stop=lambda: False)] == ["motion"] * 2
+    assert [f.rule for f in checks.run(shape, stop=lambda: False) if f.rule != "not_printed"] == ["motion"] * 2
 
 
 THREADED_ASM = '''from nurb import *

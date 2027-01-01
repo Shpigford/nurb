@@ -195,7 +195,11 @@ def leaves(shape):
 def _every(shape):
     from . import builder
 
-    return [{"piece": piece, "name": name, "solid": solid, "made": of(solid)} for piece, name, solid in builder.printed_parts(shape)]
+    sets, places = builder.in_place(shape._nurb_scene), set(shape._nurb_scene.places)
+    return [
+        {"piece": piece, "name": name, "solid": solid, "made": of(solid), "prints": piece in places or any(not at or piece.startswith(f"{at}.") for at in sets)}
+        for piece, name, solid in builder.printed_parts(shape)
+    ]
 
 
 def gluing(shape):
@@ -215,13 +219,13 @@ ALONG = re.compile(r"\bcomes? with the\b", re.I)
 
 def loose(one):
     """A solid that nothing prints and nobody said how to get: drawn in the assembly itself, or
-    a part changed there after use() that changed.py can't follow."""
-    return one["made"] is None and not hasattr(one["solid"], "_nurb_instances")
+    a part changed there after use() that changed.py can't follow. What prints in place is printed, whoever drew it."""
+    return one["made"] is None and not one["prints"]
 
 
 def drawn(shape):
     """The rows of `leaves` for what an assembly only draws, without made() or obstacle(): a phone, or a key somebody meant to
-    print. nurb can't tell which, so it is said wherever the prints are listed, and it is no finding."""
+    print. nurb can't tell which, so `findings` names them."""
     return [one for one in _every(shape) if _drawn(one)]
 
 
@@ -232,7 +236,22 @@ def _drawn(one):
 
 def only_drawn(shape):
     """Their names, for the agent."""
-    return list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in drawn(shape)))
+    return _named(shape, drawn(shape))
+
+
+def _named(shape, rows):
+    """What to call these rows of `leaves`, each kind once with how many there are: by its own name, and by the assembly that draws it."""
+    count = {}
+    for one in rows:
+        scene, *below = shape._nurb_scene, *map(int, one["piece"].split("."))
+        for n in below[:-1]:
+            scene = ([h.solid for h in scene.hinges] + scene.statics)[n]._nurb_scene
+        key = _spoken(one["solid"]), _plain(scene.name), len(below) > 1
+        count[key] = count.get(key, 0) + 1
+    return [
+        (f"{name} in {where}" if inside else name) + (f" ({n})" if n > 1 else "") if name else f"{n} pieces of {where}" if n > 1 else f"a piece of {where}"
+        for (name, where, inside), n in count.items()
+    ]
 
 
 def size(solid):
@@ -557,15 +576,24 @@ def color(mark):
 
 
 def findings(shape):
-    """A piece drawn in a mixed assembly that nobody will print, cut or buy."""
+    """A piece that an assembly draws itself and nobody will print, cut or buy."""
     from .checks import WARN, Finding
 
     pieces = leaves(shape) or ()
     out = _lost(shape)
-    found = [one for one in pieces if _drawn(one)]
+    found = drawn(shape) if getattr(shape, "_nurb_scene", None) is not None else []
     if not found:
         return [*out, *_unglued(shape, pieces or gluing(shape) or ())]
-    names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
+    names = _named(shape, found)
+    if not pieces:
+        said = ", ".join(names)
+        return [*out, Finding(
+            "not_printed", WARN,
+            f"{said}: drawn in the assembly itself, so shown and not on the print plate. What is printed needs a part file and use(), or print_in_place() around "
+            "every piece when they print together. What is only there goes in obstacle(), and what is bought, cut or ordered in made()",
+            plain=f"Only shown, not printed: {said}. To print it, ask to make it a part of its own",
+            value=float(len(found)),
+        ), *_unglued(shape, gluing(shape) or ())]
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     return [*out, Finding(
         "how_made", WARN,
@@ -579,7 +607,7 @@ def _lost(shape):
     """Printed parts that an assembly changed so much that nothing says how they lie on the bed any more: see changed.py."""
     from .checks import WARN, Finding
 
-    lost = [solid for one in _every(shape) if hasattr(solid := one["solid"], "_nurb_lost")] if getattr(shape, "_nurb_scene", None) is not None else []
+    lost = [solid for one in _every(shape) if hasattr(solid := one["solid"], "_nurb_lost") and not one["prints"]] if getattr(shape, "_nurb_scene", None) is not None else []
     if not lost:
         return []
     names = list(dict.fromkeys(" and ".join(_plain(name) for name in solid._nurb_lost) for solid in lost))

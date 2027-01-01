@@ -329,7 +329,7 @@ def _build_in_process(
                 stats["_leather"] = hides.told(ways, making.to_cut(ways, cut, told, "leather"))
             stats["making"] = making.summary(ways, told, making.glue(shape, ways), stats["_leather"]["buy"] if "_leather" in stats else ())
             if scene:
-                stats["making"]["printed"] += sum(len(scene.cut[id(i.solid)]) - 1 for i in scene.instances if id(i.solid) in scene.cut)
+                stats["making"]["printed"] = stats["prints"]
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn

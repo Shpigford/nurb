@@ -93,11 +93,12 @@ def test_a_bolt_drawn_with_the_same_thread_as_a_part_is_not_that_part(tmp_path):
 
 
 @pytest.mark.parametrize("what", NOT_PRINTS)
-def test_what_nobody_prints_is_neither_printed_nor_warned_about(tmp_path, what):
-    """The opposite mistake, #527."""
+def test_what_nobody_prints_is_not_printed(tmp_path, what):
+    """The opposite mistake, #527. Nobody is warned about what the design says: it is there already, or bought."""
     result = built(project(tmp_path, f"return Pos(0, 90, 0) * use('block'), {NOT_PRINTS[what]}"))
     assert result["stats"]["prints"] == 1
-    assert not {"not_printed", "how_made"} & set(rules(result))
+    said = "obstacle(" in NOT_PRINTS[what] or "made(" in NOT_PRINTS[what]
+    assert [r for r in rules(result) if r in ("not_printed", "how_made")] == ([] if said else ["not_printed"])
 
 
 LOST = {
@@ -117,11 +118,43 @@ def test_a_part_that_can_not_be_followed_is_named(tmp_path, how):
     assert found["message"] == f"{name} won't print, because the assembly changed it too much. Ask to make it a part of its own" and "obstacle()" in "\n".join(result["inspect"])
 
 
-def test_what_is_only_drawn_is_told_without_a_warning(tmp_path):
-    root = project(tmp_path, "key = Box(30, 5, 5)\nkey.label = 'long_key'\nreturn use('block'), Pos(60, 0, 0) * key")
+RAILS = "@assembly\ndef rails(wide=20.0):\n    return print_in_place(Box(wide, 20, 5), Pos(30, 0, 0) * Box(20, 20, 5))\n"
+CUBE = "@assembly\ndef cube():\n    return [Box(20, 20, 20)]\n"
+INLINE = {  # issue #1610: what it returns, and what goes on the plate
+    "one solid": ("Box(20, 20, 20)", ["rig"]),
+    "one solid in another": ("use('block'), Pos(0, 60, 0) * use('cube')", ["block", "cube"]),
+    "in place": ("print_in_place(Box(20, 20, 5), Pos(30, 0, 0) * Box(20, 20, 5))", ["rig"]),
+    "in place in another": ("use('block'), Pos(0, 60, 0) * use('rails')", ["block", "rails"]),
+    "in place from use()": ("use('block'), Pos(0, 60, 0) * use('used')", ["block", "used"]),
+    "nested twice, and placed several times": ("use('pair'), Pos(0, 200, 0) * use('pair'), Pos(0, 400, 0) * use('rails', wide=22.0), Pos(0, 500, 0) * use('cube')", ["cube"] + ["rails"] * 5),
+    "beside something bought": ("use('rails'), use('cube'), made(Pos(0, 0, 60) * Box(9, 9, 9), 'bought', 'Caster')", ["cube", "rails"]),
+    "with its stand-in": ("Box(20, 20, 20), obstacle(Pos(0, 0, 30) * Box(9, 9, 9), 'Your phone')", ["rig"]),
+    "only a stand-in": ("[obstacle(Box(9, 9, 9), 'Your phone')]", []),
+    "only bought": ("[made(Box(9, 9, 9), 'bought', 'Caster')]", []),
+    "only wood": ("[made(Box(300, 90, 18), 'sheet', 'Shelf', material='18 mm plywood')]", []),
+}
+
+
+@pytest.mark.parametrize("what", INLINE)
+def test_what_an_assembly_draws_itself_prints_the_same_alone_and_in_another(tmp_path, what):
+    body, plate = INLINE[what]
+    result = built(project(tmp_path, f"return {body}", rails=RAILS, cube=CUBE, pair="@assembly\ndef pair():\n    return use('rails'), Pos(0, 60, 0) * use('rails')\n",
+                           used="@assembly\ndef used():\n    return print_in_place(use('block'), Pos(30, 0, 0) * use('block'))\n"))
+    stats = result["stats"]
+    assert sorted(name for name, _ in printed(tmp_path)) == plate and "only_drawn" not in stats
+    assert stats["prints"] == stats.get("making", stats).get("printed", stats["prints"]) == len(plate)
+    assert sorted(p["name"] for p in engine_run._print_in_process(tmp_path, "rig")["pieces"]) == plate
+    assert not {"not_printed", "how_made"} & set(rules(result))
+
+
+def test_what_is_only_drawn_is_named_by_the_assembly_it_is_from(tmp_path):
+    desk = "@assembly\ndef desk():\n    lamp = Pos(60, 0, 0) * Box(9, 9, 9)\n    lamp.label = 'lamp'\n    return Box(20, 20, 5), Pos(30, 0, 0) * Box(9, 9, 9), lamp\n"
+    root = project(tmp_path, "key = Box(30, 5, 5)\nkey.label = 'long_key'\nreturn use('block'), Pos(60, 0, 0) * key, Pos(0, 90, 0) * use('desk')", desk=desk)
     result = built(root)
-    assert result["stats"]["only_drawn"] == ["Long key"] and rules(result) == []
-    assert engine_run._print_in_process(root, "rig")["beside"] == [{"name": "Long key", "count": 1}]
+    (found,) = result["findings"]
+    assert result["stats"]["prints"] == 1 and result["stats"]["only_drawn"] == ["Long key", "2 pieces of Desk", "Lamp in Desk"]
+    assert found["rule"] == "not_printed" and found["message"].startswith("Only shown, not printed: Long key, 2 pieces of Desk, Lamp in Desk.")
+    assert {"name": "Long key", "count": 1} in engine_run._print_in_process(root, "rig")["beside"]
 
 
 def test_a_part_cut_for_the_bed_prints_as_its_pieces_in_an_assembly_too(tmp_path):

@@ -452,7 +452,8 @@ def printing(scene):
             ] if cut else [(instance, place)]
         elif (sets[whole], whole) not in out:
             out.append((sets[whole], whole))
-    return out
+    # Pieces drawn in a smaller assembly itself have no instance to stand for them, and print together all the same.
+    return out + [(whole, at) for at, whole in sets.items() if (whole, at) not in out]
 
 
 def in_place(scene, at=""):
