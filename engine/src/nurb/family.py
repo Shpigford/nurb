@@ -287,11 +287,10 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                                         requirements.input_digest(conn, part))
             if told is not None:
                 since = {row["name"]: row["value_changed_at"] for row in db.measurements_of(conn, project) if row["name"] in was}
-                chat = db.active_chat(conn, project)
                 db.add_message(conn, project, "assistant", None, {
                     "type": "followed", "scoped": True, "revisions": revisions, "since": since, "checked_parts": len(users) - len(late),
                     "was": {name: {key: row[key] for key in ("value", "how", "provisional")} for name, row in was.items()}, **told,
-                }, part=chat["part"] if chat else None)
+                }, part=db.chat_for_undo(conn, project))
             elif revisions and not silent and (users or undo):  # nothing uses it yet, so there is nothing to tell a person
                 summary = note or "Updated the shared design."
                 count = len(users) - len(late)

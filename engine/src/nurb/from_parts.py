@@ -601,11 +601,10 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
             tracked = [label for label in db.labels_of(conn, row["id"]) if label["role"]]
             engine_run.record_build(conn, row, made, db.now(), None, tracked, requirements.snapshot(conn, row, {}), requirements.input_digest(conn, row))
         trials.unfinished(conn, owed, presets=True)
-        chat = db.active_chat(conn, project_id)
         db.add_message(conn, project_id, "assistant", None, {
             "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "new": list(made_now.values()), "parts": [rows[name]["id"] for name in sources if good[name]["stats"].get("fits") or good[name]["stats"].get("room_steps")],
             "changed": [rows[name]["id"] for name in sources if name in changed and name not in made_now], "left": [{"id": rows[one["part"]]["id"], "says": _said(one)} for one in left],
-        }, part=chat["part"] if chat and chat["part"] in rows else None)  # the chat of a part that is gone is closed: nobody would see Undo there
+        }, part=db.chat_for_undo(conn, project_id))
     db.changed("project", project_id, project_id)
 
 

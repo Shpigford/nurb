@@ -31,8 +31,7 @@ def changed(conn, project_id, name, before, chat=None):
         system = system_tools.of(conn, project_id)
         if system and now["name"] in system["measured"]:
             payload["before"] = refit.before(conn, project_id)
-        chat = chat or db.active_chat(conn, project_id)
-        db.add_message(conn, project_id, "assistant", None, {"scoped": True, **payload}, part=chat["part"] if chat else None)
+        db.add_message(conn, project_id, "assistant", None, {"scoped": True, **payload}, part=db.chat_for_undo(conn, project_id, chat))
     engine_run.want_rebuild(ids, project_id)
 
 
