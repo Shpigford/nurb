@@ -6,7 +6,9 @@ import { ApiError, type Invented } from "./api"
 import PublishedSystem from "./PublishedSystem"
 import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
+import PartTexts, { type Writer } from "./PartTexts"
+import { useTexts } from "./useTexts"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, textsSeen, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
@@ -60,6 +62,8 @@ function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; ha
   useEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
   return <input ref={box} type="checkbox" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="size-[18px] shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
 }
+
+const NONE: SystemPart[] = []
 
 /** Something in a part that everybody could read. */
 function Exposed({ found, title, onAgent, onLeaveIn }: { found: ReadyPart["exposed"][number]; title: string; onAgent?: (text: string) => void; onLeaveIn: (text: string) => void }) {
@@ -131,7 +135,7 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
  * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, one after the other, and nothing leaves
  * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
  */
-export default function PublishSystem({ projectId, state, by, face, publication, thumb, onVideos, onAsk, onAgent, onLeave }: {
+export default function PublishSystem({ projectId, state, by, face, publication, thumb, writer, onVideos, onAsk, onAgent, onLeave }: {
   projectId: string
   /** Changes with every build in the project: then what changed is made ready anew. */
   state: string
@@ -140,6 +144,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   publication: SystemPublication | null
   /** A part's picture as the library has it. */
   thumb: (id: string) => string | null
+  /** Who can write the texts of the parts. Left out where no AI is at hand. */
+  writer?: Writer
   /** Makes the videos anew that these parts would lose, and says which one it is at. */
   onVideos?: (parts: string[], say: (doing: string) => void) => Promise<void>
   onAsk: (about: SystemAsk) => Promise<void>
@@ -154,7 +160,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const [trouble, setTrouble] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const [filming, setFilming] = useState<string | null>(null)
-  const [wide, setWide] = useState(false)
+  const [view, setView] = useState<"texts" | "phone" | "computer">("phone")
+  const wide = view === "computer"
   const [looking, setLooking] = useState(false)
   const [again, setAgain] = useState(0)
   const project = publication?.project ?? null
@@ -181,14 +188,16 @@ export default function PublishSystem({ projectId, state, by, face, publication,
     return () => { live = false }
   }, [projectId, state, again])
 
+  const texts = useTexts(projectId, draft?.parts ?? NONE, publication?.texts, writer, view === "texts", (id) => setDraft((was) => was && { ...was, parts: was.parts.map((part) => (part.id === id ? { ...part, unseen: true } : part)) }), setTrouble)
+
   // What there is to say about: everything the first time, and later only what is new or changed.
   const offered = useMemo(() => {
     if (!draft) return []
     if (!update && !theirs) return draft.parts
-    const wanted = new Set([...(publication?.new ?? []), ...(publication?.changed ?? [])])
+    const wanted = new Set([...(publication?.new ?? []), ...(publication?.changed ?? []), ...texts.changed])
     // What they took out, or what has a problem, is still in the list.
     return draft.parts.filter((part) => wanted.has(part.id) || !publication?.parts[part.id])
-  }, [draft, publication, update, theirs])
+  }, [draft, publication, update, theirs, texts.changed.join()])
   // Once a fit no longer goes together with what is public, all of it goes up or nothing.
   const together = !!publication?.fits.length
   const along = offered.filter((part) => goes(part, words) || (together && !part.why && !!publication?.changed.includes(part.id)))
@@ -236,19 +245,25 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   }
 
   const offline = useOffline()
+  const there = draft?.parts.filter((part) => publication?.parts[part.id] || along.includes(part)) ?? []
+  const marked = along.some((part) => texts.found(part).some((one) => !words.left?.includes(one.text)))
   const warned = found.filter((one) => !words.left?.includes(one.text))
   const open = [
     !theirs && !words.title?.trim() ? { id: "title", said: "it needs a name" } : null,
     warned.length ? { id: warned[0].where, said: `there’s ${exposedSaid(warned[0].what)} in the text` } : null,
     needs.some((id) => ready[id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: "one part has something in it that you may not want to show" } : null,
+    marked ? { id: "text", said: "one text has something in it that you may not want to show" } : null,
     !update && !theirs && words.built === undefined ? { id: "built", said: "say whether you’ve built it" } : null,
     !words.license ? { id: "license", said: "say what others may do with it" } : null,
+    // Nothing goes up that nobody has read, and the first time everybody has seen that there are texts.
+    along.length && (along.some((part) => part.unseen) || (!update && !theirs && !words.read)) ? { id: "texts", said: "look through the texts once" } : null,
   ].filter((one) => one !== null)
   // What everybody needs first has no tick, and is read all the same.
   const inFirst = whole ? draft?.first.flatMap((one) => { const found = ready[one.id]?.exposed.find((text) => !words.left?.includes(text.text)); return found ? [{ found, title: one.title }] : [] })[0] : undefined
   const nothing = !whole && !along.length
   const screen = useRef<HTMLDivElement>(null)
   const go = (id: string) => {
+    if (id === "texts" || (id === "text" && view !== "texts")) return setView("texts")
     const at = screen.current?.querySelector<HTMLElement>(`[data-open="${id}"]`)
     at?.scrollIntoView({ block: "center" })
     at?.querySelector<HTMLElement>("input, textarea, button")?.focus({ preventScroll: true })
@@ -260,7 +275,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
     setTrouble(null)
     try {
       if (waits.current === null) waits.current = { words, timer: 0 }
-      await flush()
+      await Promise.all([flush(), texts.flush()])
       const parts = along.map((part) => part.id)
       await onVideos?.(parts, setFilming)
       setFilming(null)
@@ -285,7 +300,6 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   }, [looking, onLeave])
 
   const title = theirs?.title ?? (words.title?.trim() || "it")
-  const there = draft?.parts.filter((part) => publication?.parts[part.id] || along.includes(part)) ?? []
   const shown = draft ? [...draft.first.filter((one) => !one.test), ...(update ? there : along)].map((one) => one.id) : []
   const [picture, setPicture] = useState<string | null>(null)
   const key = shown.join()
@@ -350,10 +364,30 @@ export default function PublishSystem({ projectId, state, by, face, publication,
 
       <section aria-label="Preview" className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3">
-          <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{theirs ? `These go on the page of ${title}` : update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
-          {theirs ? null : <SegmentedControl fit label="Preview as on" value={wide ? "computer" : "phone"} onValueChange={(value) => setWide(value === "computer")} options={[{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }]} />}
+          <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{view === "texts" ? "What people read about each part" : theirs ? `These go on the page of ${title}` : update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
+          <SegmentedControl fit label="Show" value={view} onValueChange={(value) => setView(value as typeof view)} options={[{ value: "texts", label: "Texts" }, ...(theirs ? [{ value: "phone", label: "Parts" }] : [{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }])]} />
         </div>
-        {theirs ? (
+        {view === "texts" ? (
+          <PartTexts
+            parts={there}
+            text={texts.text}
+            found={(part) => texts.found(part).filter((one) => !words.left?.includes(one.text))}
+            thumb={thumb}
+            writer={writer}
+            writing={texts.writing}
+            wrote={texts.wrote}
+            failed={texts.failed}
+            onChange={texts.change}
+            onWrite={(parts) => void texts.write(parts)}
+            onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })}
+            onSeen={() => {
+              if (!words.read) change({ read: true })
+              if (!draft?.parts.some((part) => part.unseen)) return
+              void textsSeen(projectId).catch(() => {})
+              setDraft((was) => was && { ...was, parts: was.parts.map((part) => ({ ...part, unseen: false })) })
+            }}
+          />
+        ) : theirs ? (
           <ul className="grid grid-cols-2 gap-x-5 gap-y-6 overflow-y-auto pt-2 xl:grid-cols-3">
             {along.map((part) => <li key={part.id}><span className="panel grid h-[158px] place-items-center">{thumb(part.id) ? <img src={thumb(part.id)!} alt="" className="max-h-[122px] max-w-[80%]" /> : null}</span><span className="mt-2.5 block text-[16px] leading-[22px] font-semibold text-ink">{part.title}</span><span className="block text-[14px] leading-5 text-on-stage-muted">{part.say}</span></li>)}
           </ul>

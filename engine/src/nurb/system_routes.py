@@ -7,7 +7,7 @@ import json
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import db, goes_with, publish_desk, published, saved_sizes, share, system_desk, system_on
+from . import db, goes_with, publish_desk, published, saved_sizes, share, system_desk, system_on, system_texts
 from .project_files import Refused
 
 
@@ -28,7 +28,7 @@ def told(conn, project_id):
     drawn = buy and system_desk.bought(conn, project_id)
     return {
         "title": project["name"], "words": words, "found": system_desk.keep(project_id, words) if words else [], "whole": system["whole"], "facts": system_desk.facts(system), "invented": system["invented"],
-        "parts": [one.told() | {"needs": needs.told(needs.of(one.row["name"]))} for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
+        "parts": [one.told() | system_texts.told(one.row["id"]) | {"needs": needs.told(needs.of(one.row["name"]))} for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
         "nc": (under := system_on.below(conn, project_id)) is not None and under["license"] == published.LICENSES[1],
         "buy": buy, "buy_picture": f"data:image/png;base64,{base64.b64encode(drawn).decode()}" if drawn else None,
     }
@@ -64,6 +64,22 @@ def routes(on_desk, body_of, answering, refused):
     async def words(request):
         sent = await body_of(request)
         return JSONResponse({"found": await on_desk(lambda conn: system_desk.keep(_its(conn, request.path_params["project_id"])[0]["id"], sent))})
+
+    async def text(request):
+        sent = await body_of(request)
+        if not isinstance(sent.get("about"), str):
+            raise refused(422, "A text is words.")
+        found = await on_desk(lambda conn: system_texts.keep(conn, _its(conn, request.path_params["project_id"])[0]["id"], request.path_params["part_id"], sent["about"], sent.get("drafted") is True))
+        return JSONResponse({"found": found})
+
+    async def texts_seen(request):
+        await on_desk(lambda conn: system_texts.seen(conn, _its(conn, request.path_params["project_id"])[0]["id"]))
+        return JSONResponse({})
+
+    async def texts_asked(request):
+        sent = await body_of(request)
+        ids = [one for one in sent.get("parts") or () if isinstance(one, str)]
+        return JSONResponse({"portions": await on_desk(lambda conn: system_texts.asked(conn, _its(conn, request.path_params["project_id"])[0]["id"], ids))})
 
     async def ready(request):
         sent = await body_of(request)
@@ -112,6 +128,9 @@ def routes(on_desk, body_of, answering, refused):
     return [
         Route(at, endpoint=answering(shown)),
         Route(f"{at}/words", endpoint=answering(words), methods=["PUT"]),
+        Route(f"{at}/texts/seen", endpoint=answering(texts_seen), methods=["POST"]),
+        Route(f"{at}/texts/asked", endpoint=answering(texts_asked), methods=["POST"]),
+        Route(f"{at}/texts/{{part_id}}", endpoint=answering(text), methods=["PUT"]),
         Route(f"{at}/ready", endpoint=answering(ready), methods=["POST"]),
         Route(f"{at}/pack", endpoint=answering(pack), methods=["POST"]),
         Route(f"{at}/whole.png", endpoint=answering(whole)),

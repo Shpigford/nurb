@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 
-from . import db, engine_run, fit_versions, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, systems
+from . import db, engine_run, fit_versions, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, system_texts, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -118,7 +118,7 @@ def _is_there(conn, host, project_id, going, row, packed):
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (row["part"],)).fetchone()
         if part is None:
             return
-        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), "comes": going.get("comes", {}).get(row["part"]), **({"film": True} if "film.mp4" in packed.files else {})})
+        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), "comes": going.get("comes", {}).get(row["part"]), "about": json.loads(packed.raw).get("about") or "", **({"film": True} if "film.mp4" in packed.files else {})})
         fit_versions.handed_out(conn, project_id, [row["part"]])
         folder = publish_desk._folder(row["part"])
     (folder / "sent.png").write_bytes(packed.files["picture.png"])
@@ -475,7 +475,7 @@ def answers(library):
             parts, first = system_desk.parts_of(conn, project_id, system, "own" if own else "other")
             words = system_desk.draft(project_id)
             if link is None and not ours:
-                return {"project": None, "parts": {}, "apart": [], "new": [], "rest": [], "changed": [], "whole": False, "fits": [], "theirs": None, "going": going, "others": 0, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
+                return {"project": None, "parts": {}, "apart": [], "new": [], "rest": [], "changed": [], "whole": False, "fits": [], "texts": {}, "theirs": None, "going": going, "others": 0, "down": publish_desk._read(project_id, "sent.json").get("down") is True}
             known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
             told = None
             if own and link is not None:
@@ -486,6 +486,8 @@ def answers(library):
                 if told and told["state"] in ("down", "removed", "new") and not told.get("waiting"):
                     told = None if told["state"] != "removed" else told
             its = {part: known[there] for part, there in ours.items() if there in known and known[there]["state"] not in ("down", "removed")}
+            here = {one.row["id"] for one in parts}
+            texts = {part: text for part, one in its.items() if part in here and one["latest"] and (text := system_texts.public(private_line.ask, part, one)) is not None}
             apart = []
             if own and told and told.get("latest"):
                 # A page of one's own is not this page. What was sent and isn't through yet is on its way here.
@@ -506,10 +508,10 @@ def answers(library):
             stale = lambda one: bool(set(one.fits or ()) & set(fits))  # noqa: E731
             new = [one.row["id"] for one in parts if one.row["id"] not in its and system_desk.chosen(one, words)] if up else []
             rest = [one.row["id"] for one in parts if one.row["id"] not in its and one.row["id"] not in new and not one.why and one.fits] if up else []
-            changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]))] if up else []
+            changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]) or system_texts.another(one.row["id"], texts.get(one.row["id"])))] if up else []
             sent = publish_desk._read(project_id, "sent.json")
             whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
-        return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others, "wrong": {one.row["id"]: {"why": one.why, "ask": one.ask} for one in parts if one.broken}}
+        return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "texts": texts, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others, "wrong": {one.row["id"]: {"why": one.why, "ask": one.ask} for one in parts if one.broken}}
 
     def videos(about):
         """[{"part", "title"}] of the videos that the page has to make anew, because these parts would lose theirs."""

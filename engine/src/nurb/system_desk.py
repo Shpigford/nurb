@@ -31,7 +31,7 @@ SMALL = 480, 360  # pixels, for a picture of what somebody needs first
 _ready, _lock, _gathering = {}, threading.Lock(), threading.Lock()  # {project: {part: Gathered}}, for the project looked at last
 _asked = {}  # {project: (stamp, system, [Row])}: what the open question is about
 
-FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list, "wishes": list}
+FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list, "wishes": list, "read": bool}
 
 
 # --- which system a project is for --------------------------------------------
@@ -477,7 +477,8 @@ def stamp(conn, project_id, ids, words):
     if [id for id in ids if id not in held or not packing.unchanged(conn, held[id])]:
         raise Refused("Something changed since you opened this. Open it again.")
     lists = [[id, *(published.fingerprint(data) for _, data in held[id].entries)] for id in ids]
-    return hashlib.sha256(json.dumps([lists, {key: value for key, value in words.items() if key not in ("left", "out", "back")}], sort_keys=True).encode()).hexdigest()
+    texts = [publish_desk.draft(id).get("about") for id in ids]
+    return hashlib.sha256(json.dumps([lists, texts, {key: value for key, value in words.items() if key not in ("left", "out", "back", "read")}], sort_keys=True).encode()).hexdigest()
 
 
 @dataclass

@@ -367,6 +367,8 @@ pub(crate) async fn single_answer(
 
 pub(crate) enum Purpose {
     Probe,
+    /// A long question whose answer is a page of text.
+    Write,
     Inventory(Option<String>),
     Inspect(String),
 }
@@ -398,11 +400,12 @@ async fn run_prompt(
 ) -> Option<(String, String, bool)> {
     let inspect = matches!(purpose, Purpose::Inspect(_));
     let probe = matches!(purpose, Purpose::Probe);
+    let writes = matches!(purpose, Purpose::Write);
     let photo_model = match purpose {
         Purpose::Inspect(model) if serve.is_none() && !model.is_empty() => Some(model),
         Purpose::Inspect(_) => return None,
         Purpose::Inventory(model) => model,
-        Purpose::Probe => None,
+        Purpose::Probe | Purpose::Write => None,
     };
     let (stdin, stdout, stderr, child) = crate::process::agent(&config).ok()?;
     let pgid = child.id() as i32;
@@ -435,7 +438,7 @@ async fn run_prompt(
     let probing = serve.is_some();
     let photos = blocks.iter().any(|block| matches!(block, ContentBlock::Image(_)));
     let asked = tokio::time::timeout(
-        Duration::from_secs(if photos { 180 } else { 60 }),
+        Duration::from_secs(if photos || writes { 180 } else { 60 }),
         Client
             .builder()
             .on_receive_notification(
