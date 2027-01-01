@@ -129,8 +129,8 @@ def _trial(root, part, plan, deadline, before=None, attempt=None):
             if not was or was["timed_out"] or time.monotonic() >= deadline:
                 return None
             if was["glb_bytes"] is None:
-                # It was broken before this, so there is nothing to hold it to.
-                return result if result["glb_bytes"] is not None else {}
+                # It was broken before this, so there is nothing to hold it to. What it says now is still its result.
+                return result
             if result["glb_bytes"] is not None:
                 new = trials._new_trouble(failures(was), wrong)
                 if new:
@@ -147,7 +147,7 @@ def _trial(root, part, plan, deadline, before=None, attempt=None):
 
     default = build()
     if not default:
-        return None, default is not None
+        return None, False
     presets = [build(preset) for preset in variants.of(part["card_md"], default["params"])]
     return default, None not in presets
 

@@ -138,6 +138,46 @@ def loose():
     assert failing, "the old failure is let through and still said"
 
 
+BROKEN = """from nurb import *
+from rail import PITCH
+
+@part
+def {name}(fixed=False):
+    if not fixed or PITCH > 23:
+        raise ValueError(f"No room at {{PITCH}}")
+    return Box(10, 10, 10)
+"""
+
+
+def test_a_part_that_never_built_is_named_and_a_working_one_is_shown(conn, rails):
+    """It comes first by name and has no build yet, so there was nothing to read back for it."""
+    broken = db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["changed"] and said["passed"] and "bin_a" in said["inspect"]
+    assert said["still_failing"] == ["aaa"] and "failed before this edit too" in said["note"]
+    assert "No room at 22.0" in db.latest_run(conn, broken)["error"]
+
+
+def test_when_no_part_builds_the_answer_is_the_failure_as_it_is_now(conn, rails):
+    for row in db.parts_of(conn, rails):
+        if row["kind"] == "part":
+            conn.execute("UPDATE parts SET archived=1 WHERE id=?", (row["id"],))
+    broken = db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    engine_run.run_build(conn, broken)
+    assert "No room at 20.0" in db.latest_run(conn, broken)["error"]
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["changed"] and said["status"] == "error" and not said["passed"]
+    assert said["still_failing"] == ["aaa"] and "No room at 22.0" in said["error"]
+
+
+def test_a_working_variant_of_a_broken_part_still_refuses(conn, rails):
+    db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"), variants.save("", "Fixed", {"fixed": True}))
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "aaa (Fixed): No room at 24.0" in message(result)
+    assert payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))["changed"]
+
+
 def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
     root = tmp_path / "Notch"
     (root / "parts").mkdir(parents=True)

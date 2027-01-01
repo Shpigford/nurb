@@ -3471,7 +3471,16 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         if not using:
             _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
             return _ok(extra)
-    return _build_result(conn, project["id"], using[0], base_url, tool, note, deadline, extra, saved=True)
+    # An old failure is let through, so it is named here, and a part that works is the one to show.
+    runs = {other["id"]: db.latest_run(conn, other["id"], summary=True) for other in using}
+    broken = [other for other in using if runs[other["id"]]["status"] != "ok"]
+    failing = [other for other in using if other in broken or any(f["severity"] == "fail" for f in json.loads(runs[other["id"]]["findings"]))]
+    if failing:
+        extra["still_failing"] = [other["name"] for other in failing]
+        said = "The parts in still_failing failed before this edit too, and it did not fix them. Call read_findings on one to see why."
+        extra["note"] = f"{extra['note']} {said}" if late else f"Saved. No dependent part or saved variant fails in a new way. {said}"
+    shown = next((other for group in (failing, broken) for other in using if other not in group), using[0])
+    return _build_result(conn, project["id"], shown, base_url, tool, note, deadline, extra, saved=True)
 
 
 def apply_shared_settings(conn, args, base_url, deadline=None):
