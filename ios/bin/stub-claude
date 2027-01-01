@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for Claude Code in ios/bin/e2e, so the checks cost nothing and go the same way
 every time. Words in the message say what it does: "slow" talks for a while, "limit" fails,
-"make" writes a part (in the library chat it starts one first, "ask first" stops at a question, and "break off" fails after the build), and "measure" asks for two sizes and makes a part of the answers. It writes down every prompt in asked.jsonl, in the project's folder."""
+"system" asks for the name of one and "call it" gives it, "make" writes a part (in the library chat it starts one first, "ask first" stops at a question, and "break off" fails after the build), and "measure" asks for two sizes and makes a part of the answers. It writes down every prompt in asked.jsonl, in the project's folder."""
 import json, os, pathlib, re, signal, sys, time, urllib.request
 
 args = sys.argv[1:]
@@ -82,6 +82,11 @@ for line in sys.stdin:
         say("Two sizes and I can build it.")
         tool("ask_measurement", {"project_id": project, "name": "rail_width", "unit": "mm", "guess_mm": 25, "measure": "Across the flat face, from edge to edge.", "why": "The hook has to slide on without wobbling."})
         tool("ask_measurement", {"project_id": project, "name": "lip_height", "unit": "mm", "guess_mm": 8, "measure": "From the shelf up to the top of the lip.", "why": "The hook has to clear it."})
+    elif "system" in words:
+        say("What should the system be called?")
+    elif "call it" in words:
+        tool("name_system", {"project_id": project, "name": "Cobble"})
+        say("Cobble it is.")
     elif "make" in words:
         say("I'll make that. The cable is the only size that matters.")
         if not found:

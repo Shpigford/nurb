@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 data class PendingMessage(val id: String, val chat: String, val text: String, val agent: String,
-    val newPart: Boolean, val part: String?, val photos: List<String> = emptyList(), val files: List<String> = emptyList(),
+    val newPart: Boolean, var part: String?, val photos: List<String> = emptyList(), val files: List<String> = emptyList(),
     val fileNames: List<String> = emptyList(), var state: String = "waiting",
     /** Why it came back, in the computer's words. */
     var why: String? = null) {
@@ -39,6 +39,8 @@ class Outbox(value: JSONObject? = null) {
     fun next(): PendingMessage? = messages.firstOrNull { it.state == "waiting" || it.state == "handing" }
     /** Files whose bytes are still needed, to send them again or to put them back in the message box. */
     fun kept(): Set<String> = messages.flatMapTo(mutableSetOf()) { it.photos + it.files }
+    /** What was written about an empty part that is gone is about its whole system, or the computer would refuse it. */
+    fun leave(parts: Set<String>): Boolean = messages.filter { it.part in parts }.onEach { it.part = null }.isNotEmpty()
     fun forChat(chat: String): List<PendingMessage> = messages.filter { it.chat == chat }
     fun acknowledged(chat: String): JSONArray = JSONArray(forChat(chat).filter { it.state == "accepted" }.map { it.id })
     fun reconcile(chat: String, history: JSONObject) {

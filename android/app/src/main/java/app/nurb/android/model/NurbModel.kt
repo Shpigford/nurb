@@ -78,6 +78,11 @@ class NurbModel(private val context: Context) {
     private var uploadingFile = false
     val waitingFiles get() = fileJobs.size
     private var newChat = false
+    /** The empty part that the first message started went away when its system got a name, and this conversation is the whole system's now. */
+    var named = false
+        private set
+    /** The part that what is written here is about. None when it is about a whole system. */
+    private val about get() = if (named) null else selectedPartId
     private var readingLibrary = false
     private var libraryAgain = false
     private var readingHistory = false
@@ -363,7 +368,11 @@ class NurbModel(private val context: Context) {
             if (!demo && current == generation) {
                 if (failure == null) {
                     val old = selectedPart
+                    val drafts = parts.filter { it.state == "draft" }.map { it.id }.toSet()
                     runCatching { parts = Part.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
+                    val left = drafts - parts.map { it.id }.toSet()
+                    if (selectedPartId in left) named = true
+                    if (left.isNotEmpty() && outbox.leave(left)) persistOutbox()
                     openTapped()
                     io.execute { store.write("library", result) }
                     if (selectedPartId != null && parts.none { it.id == selectedPartId }) selectedPartId = null
@@ -412,7 +421,7 @@ class NurbModel(private val context: Context) {
     }
     private fun openConversation(id: String, isNew: Boolean = false) {
         if (chat != id) { draft = ""; photos.clear(); photoJobs.clear(); clearFiles() }
-        chat = id; newChat = isNew; historyChat = id; chatNow = null; detail = null; streamBlocks.clear(); needsWholeHistory = true
+        chat = id; newChat = isNew; named = false; historyChat = id; chatNow = null; detail = null; streamBlocks.clear(); needsWholeHistory = true
         history = if (demo) runCatching { JSONObject(context.assets.open("demo/blobs/chat.$id").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
             else store.read("chat:$id") ?: JSONObject()
         if (!demo && !isNew && ready) openRemoteChat(id)
@@ -484,7 +493,7 @@ class NurbModel(private val context: Context) {
         // Connected, what is still uploading finishes first. Out of reach, it goes along with the message later.
         val uploading = photoJobs.isNotEmpty() || fileJobs.isNotEmpty()
         if ((words.isEmpty() && photos.isEmpty() && files.isEmpty() && !uploading) || !writes || !hasConsent(who) || (ready && uploading)) return
-        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, selectedPartId, photos + photoJobs.map { it.id },
+        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, about, photos + photoJobs.map { it.id },
             files.map { it.id } + fileJobs.map { it.id }, files.map { it.name } + fileJobs.map { it.name })
         val first = ready && outbox.next() == null
         outbox.messages.add(message); draft = ""; photos.clear(); files.clear(); photoJobs.clear(); fileJobs.clear()
@@ -624,7 +633,7 @@ class NurbModel(private val context: Context) {
         val id = chat ?: return
         val who = agent ?: return
         command("chat.size", json("chat" to id, "ask" to ask.getString("id"), "msg" to PendingMessage.id(), "agent" to who.getString("id"),
-            "size" to size, "unit" to unit, "skip" to skip, "part" to selectedPartId))
+            "size" to size, "unit" to unit, "skip" to skip, "part" to about))
     }
     fun loadBlob(name: String): CompletableFuture<ByteArray> {
         val isDemo = demo; val current = generation; val key = "$current:$isDemo:$name"
