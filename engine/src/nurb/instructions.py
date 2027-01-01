@@ -536,7 +536,7 @@ def _called(leaves, named, title):
     leaves = [leaf for leaf in leaves if "how" not in leaf]
     for n, leaf in enumerate(leaves, 1):
         name = leaf["name"]
-        leaf["label"] = f"Piece {n}" if "cell" in leaf else title if name is None else named(name) if name else "Piece"
+        leaf["label"] = leaf["drawn"] if "drawn" in leaf else f"Piece {n}" if "cell" in leaf else title if name is None else named(name) if name else "Piece"
         if leaf["label"] in taken:
             leaf["label"] += " (printed)"
     letter(leaves, lambda a, b: (a["name"], a.get("made")) == (b["name"], b.get("made")))
@@ -1432,8 +1432,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
 
     parts = {}
+    drawn = [leaf["label"] for leaf in leaves.values() if "drawn" in leaf]  # needed, and not printed
     for leaf in (leaves if mixed else every).values():
-        parts.setdefault(leaf["label"], []).append(leaf)
+        if "drawn" not in leaf:
+            parts.setdefault(leaf["label"], []).append(leaf)
     said = ["Print this first." if sum(map(len, parts.values())) == 1 else "Print these first."]
     said += [f"If {_the(label)} is too big for your printer, it prints in pieces: open it by itself for the steps that join them." for label, same in parts.items() if same[0].get("split")]
     plan = [(
@@ -1447,7 +1449,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     # A design that says how it's used or where it hangs marks with made() what somebody has to get, and the rest is theirs already.
     used = in_use.said(source) or "fit_at(" in (source or "")
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
-             "things": [{"name": _spoken(label), "count": beside.count(label), **({"there": True} if used else {})} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
+             "things": [{"name": _spoken(label), "count": beside.count(label), **({"there": True} if used else {})} for label in shown] + [{"name": label, "count": drawn.count(label)} for label in dict.fromkeys(drawn)] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title, hides)
         needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]

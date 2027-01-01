@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from nurb import builder, engine_run
+from nurb import builder, engine_run, instructions
 
 BLOCK = "@part\ndef block(size=20.0):\n    return Box(size, size, size, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
 BIG = "@part\ndef big(length=300.0):\n    return split_for_bed(Box(length, 60, 10, align=(Align.CENTER, Align.CENTER, Align.MIN)))\n"
@@ -155,6 +155,16 @@ def test_what_is_only_drawn_is_named_by_the_assembly_it_is_from(tmp_path):
     assert result["stats"]["prints"] == 1 and result["stats"]["only_drawn"] == ["Long key", "2 pieces of Desk", "Lamp in Desk"]
     assert found["rule"] == "not_printed" and found["message"].startswith("Only shown, not printed: Long key, 2 pieces of Desk, Lamp in Desk.")
     assert {"name": "Long key", "count": 1} in engine_run._print_in_process(root, "rig")["beside"]
+
+
+def test_the_steps_print_what_the_plate_has_and_call_it_the_same(tmp_path):
+    root = project(tmp_path, "return use('rails'), Pos(0, 60, 0) * use('rails'), Pos(0, 120, 0) * use('cube'), Pos(0, 200, 0) * Box(9, 9, 9)", rails=RAILS, cube=CUBE)
+    shape = engine_run._solid(root, "rig", None, None, None, None)[1]
+    pieces = instructions.assembly_plan(builder.to_glb(shape), "Rig", str.capitalize)[0]["needs"]["pieces"]
+    assert [name for name, _ in printed(root)] == ["rails", "rails", "cube"]
+    assert [(p["name"], p["count"]) for p in pieces] == [("Rails", 2), ("Cube", 1)]
+    makes = [p["make"] for p in engine_run._print_in_process(root, "rig")["pieces"]]
+    assert makes[0] == makes[1] < makes[2]  # the letters both pages give go by this
 
 
 def test_a_part_cut_for_the_bed_prints_as_its_pieces_in_an_assembly_too(tmp_path):

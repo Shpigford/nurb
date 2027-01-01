@@ -1380,9 +1380,11 @@ def _print_rows(root, part_name, overrides):
     modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
     seen, rows, materials, wears = {}, [], [], builder.worn(shape)
     # Which of the pieces with its name each one is, counted the way the assembly steps count them.
-    makes, made = {}, {}
+    makes, made, sets = {}, {}, builder.in_place(scene) if scene else {}
     for place, name, leaf in builder.printed_parts(shape) if scene else ():
-        made[place] = makes.setdefault((name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])), len(makes))
+        at = next((at for at in sets if not at or place.startswith(f"{at}.")), None)
+        key = (name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])) if at is None else id(sets[at].solid)
+        made[place if at is None else at] = makes.setdefault(key, len(makes))
     # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
     joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
     for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):

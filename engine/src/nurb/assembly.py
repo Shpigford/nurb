@@ -124,6 +124,7 @@ class Scene:
     unshown: tuple = ()  # what show_with() asked for and an assembly can't do, in words
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
     name: str = ""  # the assembly's own, for what it draws and nobody named
+    alone: str = ""  # the same when its one piece is drawn in it and prints, which is called that then
     stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
@@ -815,6 +816,7 @@ def assembly(fn):
         )
         if not scene.instances and (piece := _only_piece(rec, own)) is not None:
             values = tuple(sorted((k, v) for k, v in kwargs.items() if k != "draft"))
+            scene.alone = fn.__name__
             scene.instances, scene.places = (PrintInstance(rec.file or fn.__name__, values, piece),), ("0",)
         for pieces, glue in rec.glued:
             if lost := next((s for s in pieces if id(s) not in at), None):
