@@ -546,6 +546,29 @@ axe tap --tap-style physical -x 200 -y 90 --udid "$sim" >/dev/null
 until_ok 20 sees "40 × 20 × 10 mm" || fail "the alert did not open its part from a closed app"
 pass "one alert for one turn, in words that name nothing, and it opens the part"
 
+say "A system gets its name"
+# nurb starts an empty part with the first message, and naming the system takes that away while the phone shows it.
+tap BackButton; until_ok 10 sees "project-notch" || fail "there is no way back to the library"
+write "start a system of tiles"
+until_ok 30 sees "What should the system be called" || fail "the agent did not ask for a name"
+draft() { engine GET /api/parts | field "next(p['name'] for p in d['parts'] if not p['source'] and not p['archived'])"; }
+empty=$(draft) || fail "the first message started no part"
+tap BackButton; until_ok 10 sees "part-$empty" || fail "the new part is not in the library"
+opens "part-$empty" "What should the system be called" || fail "the empty part does not open"
+write "call it Cobble"
+until_ok 30 sees "Cobble it is" || fail "the phone lost the chat when the system got its name"
+gone "This part is gone" || fail "the phone says the part is gone"
+sees "New system" || fail "the phone does not say what this is now"
+write "now make a clip for it"; until_ok 60 sees "40 × 20 × 10 mm" || fail "the system's first part does not show"
+until_ok 10 sees "Cobble" || fail "the system's name does not show"
+shot system-named
+asks_all=$(engine GET /api/projects | field "next(p['id'] for p in d['projects'] if p['name'] == 'Cobble')")
+[ "$(engine GET "/api/projects/$asks_all" | field "{m['part'] for m in d['messages'] if m['role'] == 'user'} == {None}")" = True ] || fail "a message went to one part's chat"
+engine DELETE "/api/projects/$asks_all" >/dev/null
+tap BackButton; until_ok 10 sees "part-cable_clip" || fail "there is no way back to the library"
+opens part-cable_clip "40 × 20 × 10 mm"
+pass "a system that gets its name keeps its chat on the phone"
+
 say "Both sides of one conversation"
 write "slow please"
 until_ok 20 sees "step 3" || fail "the words do not stream to the phone"

@@ -1401,7 +1401,7 @@ def drawn(plan, title, number=1):
 
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware", **({"wrong": " ".join(filter(None, [step["wrong"], step.get("ask")]))} if "wrong" in step else {}))
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -1425,11 +1425,17 @@ def picture(step, n, width, height, dark=False, bare=False, sharp=1):
     return raster.pointed_out(*glb, view, width, height, dark=dark, sharp=sharp)
 
 
+# The findings of a build that a step can't be done for, and the sentence a step has when nurb found no way in.
+IN_STEPS = ("panel_overlap", "pieces_overlap", "no_way_in", "screw_reach", "screw_hidden", "hangs_in_air", "panels_meet")
+TURN_IT = " You may need to turn or tilt {} to get past the other parts."
+ASK = "Ask for a change in the chat before you make anything."
+
+
 class Nothing(ValueError):
     """A design that has no steps, and needs none."""
 
 
-def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None, hides=None, source=None, last_only=False):
+def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None, hides=None, source=None, last_only=False, findings=()):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
@@ -1454,7 +1460,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`.
     `hides` is what a build says about its leather, whose steps `leather_steps` has.
     `source` says how the design is used (`in_use`): it stands so in every picture, and what it is for goes on at the very end. `last_only` gives
-    no steps, only the names of that."""
+    no steps, only the names of that. `findings` are the ones of the build: a step that can't be done as designed has `wrong`, which says why, and `ask`."""
+    blocked = [(row["rule"], some) for row in findings if row["rule"] in IN_STEPS for some in row.get("pieces", ())], []  # and (a step's first picture, what is wrong in it)
     use = in_use.of(glb_bytes, source)
     glb_bytes = in_use.upright(glb_bytes, source)
     leaves, things = _leaves(glb_bytes)
@@ -1616,7 +1623,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             built.add(block["label"])
             same = sum(b["label"] == block["label"] for b in blocks.values())
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
-                              mine, leaves, fitted, cut, far=far, puts=puts)
+                              mine, leaves, fitted, cut, far=far, puts=puts, blocked=blocked)
             first = f"Build {_the(_mid(block) if block.get('own') else block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
             plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
@@ -1663,7 +1670,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
     elif len(blocks) > 1 or joins:
-        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far, puts)
+        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far, puts, blocked)
         plan += pages
     else:
         standing = [m for meshes in fitted.values() for m in meshes]
@@ -1727,12 +1734,16 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
-    moved = {id(shot): what for shot, what in puts}
+    moved, wrong = {id(shot): what for shot, what in puts}, {id(shot): said for shot, said in blocked[1]}
     shown = {id(mesh): thing["name"] for thing in things for _, mesh in thing["meshes"]}
     for step in plan:
         if step["heading"].isdigit() and step["pictures"] and (what := moved.get(id(step["pictures"][0][0]))):
             what.shown = shown
             step["puts"] = what
+        if step["pictures"] and (said := wrong.get(id(step["pictures"][0][0]))):
+            step["wrong"], step["ask"] = said, ASK
+            for them in ("it", "them"):
+                step["text"] = step["text"].replace(TURN_IT.format(them), "")
     if not (_nets(leaves) or bladed and any(row["scores"] for row in bladed["rows"])):
         plan[-1]["whole"] = step_moves.Puts([m for m in standing if m not in table] if (table := _table(behind)) else standing, shown=shown)  # wires in it are laid once somebody looks
     if wired:  # each step says its tools, and the first page has every one of them
@@ -2205,12 +2216,12 @@ def _corners(blocks, corners=CORNERS):
     return [c for c in corners if all(a @ c <= 1 for a in away)] or corners
 
 
-def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS, far=_far, puts=None):
+def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS, far=_far, puts=None, blocked=((), None)):
     """The pages that put `blocks` together, and everything standing at the end of them.
     `alone` is the part's name when there is only one, and its screws go into the world. `order` is the steps
     when they are known already: one with `apart` leaves the piece of that name on the table with all that is on it, and
     one that `brings` (that piece, the way) puts it on. `eyes` is CORNERS, the one the design is seen from first. `puts` gets
-    (a step's first picture, what moves in it), for `step_moves`."""
+    (a step's first picture, what moves in it), for `step_moves`. `blocked` is what the build found wrong, and gets (a step's first picture, what that is there)."""
     meshes_of = {i: [m for place in b["leaves"] for m in fitted.get(place, b["meshes"])] for i, b in blocks.items()}
     if cut:
         place, steps = [], _order_pieces(blocks) if "row" not in next(iter(blocks.values())) else [
@@ -2377,6 +2388,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         many = len(step.get("was", (n,)))
+        if pictures and (wrong := _wrong(blocked[0], blocks, step, there, mine, placed, bool(shut_off))):
+            blocked[1].append((pictures[0][0], wrong))
         placed += mine if puts is None else ()
         if puts is not None and pictures:
             moved = {i: now[i] for i in ids} if "brings" not in step else {step["brings"][0]: added}
@@ -2391,6 +2404,42 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             placed += mine
         plan.append((None, (text, step.get("more"), shut_off, step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
+
+
+def _wrong(found, blocks, step, there, mine, placed, said):
+    """Why this step can't be done as the thing is designed, or None. `found` is [(rule, the pieces)], and `said` is when the step tells of its screws by itself."""
+    home, ids, out = {place: i for i, block in blocks.items() for place in block["leaves"]}, step["ids"], []
+    among = lambda some: [i for i in dict.fromkeys(home.get(place) for place in some) if i is not None and i in there]  # noqa: E731
+    it = _some(blocks, ids, ids)
+    runs, shut, heads, loose = [], [], {}, []
+    for rule, some in found:
+        if rule in ("screw_reach", "screw_hidden"):
+            screw, over = some
+            # What is bought lies on it from an earlier step on. In the same step it can go on after the screw.
+            if any(item.get("place") == screw for item in mine) and (among([over]) or any(item.get("place") == over for item in placed)):
+                heads.setdefault(over, set()).add(screw)
+        elif len(some) == 1:
+            loose += [i for i in among(some) if i in ids and len(there) > len(ids)]  # the first one stands on the table
+        elif len(mates := among(some)) > 1 and any(i in ids for i in mates):
+            if rule != "no_way_in":
+                runs.append(mates)
+            elif len(mates) == len({home.get(place) for place in some}) and step["tilt"] and not step.get("how"):
+                shut += [i for i in mates if i not in ids]
+    if runs:
+        for one, other in dict.fromkeys(tuple(sorted(pair, key=lambda i: i not in ids)) for pair in runs):
+            out.append(f"{_some(blocks, [one], [one])} runs into {_some(blocks, [other], [other]) if blocks[one]['label'] != blocks[other]['label'] else 'the other one'}, so they can’t go together like this.")
+        out = list(dict.fromkeys(out))[:2]
+    elif shut:
+        out.append(f"{it} can’t get in here: {_some(blocks, shut, shut)} {'is' if len(shut) == 1 else 'are'} in the way.")
+    if heads and not said:
+        over = among(heads)
+        names = _listed([*([_some(blocks, over, over)] if over else []), *dict.fromkeys(f"the {_inside_a_sentence(_noun(item['name']))}" for item in placed if item.get("place") in heads)])
+        many, all_ = len(set().union(*heads.values())), sum(item.get("fastens", True) for item in mine)
+        which = ("the screw" if many == 1 else "the screws") if many == all_ else f"{COUNTS[many] if many < len(COUNTS) else many} of the screws"
+        out.append(f"you can’t get a screwdriver to {which}: {names} {'covers' if len(heads) == 1 else 'cover'} {'its head' if many == 1 else 'their heads'}.")
+    if loose and not out:
+        out.append(f"nothing touches {_some(blocks, loose, loose)}, so nothing holds {'it' if len(loose) == 1 else 'them'} here.")
+    return " ".join(one[:1].upper() + one[1:] for one in out) or None
 
 
 def _twins(blocks, first, pages, twins, own, fitted):
@@ -2717,4 +2766,4 @@ def _said(blocks, step, place, there, first):
     if held["teeth"] and not where:
         return f"Add {said}. Turn {'it' if one else 'them'} until the teeth mesh."
     return (f"Add {said}{',' if where and ',' in blocks[ids[-1]]['label'] else ''}{where}" + (", one at a time." if step.get("stack") else ".")
-            + (f" Put {'it' if one else 'them'} in where there is room, then slide {'it' if one else 'them'} along." if step.get("how") == "corner" else "" if step.get("how") == "straight" else f" You may need to turn or tilt {'it' if one else 'them'} to get past the other parts." if step["tilt"] else ""))
+            + (f" Put {'it' if one else 'them'} in where there is room, then slide {'it' if one else 'them'} along." if step.get("how") == "corner" else "" if step.get("how") == "straight" else TURN_IT.format("it" if one else "them") if step["tilt"] else ""))

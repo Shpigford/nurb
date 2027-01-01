@@ -5,6 +5,7 @@ import { Button, Icon, useIsDark } from "@nurb/ui"
 import { absolute, type AssemblyPlan } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
+import { Warning } from "./MakeParts"
 import Readings from "./Readings"
 import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
@@ -363,6 +364,12 @@ export default function AssemblySteps({ steps, plan = null, onFilm, onWatching, 
           </p>
         )}
         {(compare?.more ?? first?.more ?? step.more) ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{compare?.more ?? first?.more ?? step.more}</p> : null}
+        {step.wrong && !first ? (
+          <div className="-mt-1 flex items-start gap-4">
+            <Warning className="max-w-[560px] min-w-0">{step.wrong}</Warning>
+            {onAsk ? <Button className="shrink-0" title="Writes the request in the chat for you to send" onClick={() => onAsk(`Fix this so I can put it together. At step ${step.heading}: ${step.wrong}`)}>Ask for a fix</Button> : null}
+          </div>
+        ) : null}
         {way.on ? <p role="note" className="-mt-2 text-[14px] leading-5 font-semibold text-pretty text-ink">Take the USB cable out before you touch a wire or a plug.</p> : null}
         {step.use && !first ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
