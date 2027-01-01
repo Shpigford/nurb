@@ -158,6 +158,9 @@
     .shelf h2 { margin-bottom: 24px; font-size: 30px; line-height: 34px; }
     .shelf .lead:not(:first-child) { grid-column: auto; }
     .shelf .lead:first-child .thing { width: min(var(--w), 320px, 100%, var(--top) * var(--r)); }
+    /* The systems are two: side by side here, and each in a row of its own on a phone. */
+    .shelf#systems .lead { grid-column: auto; }
+    .shelf#systems .lead .thing { width: min(var(--w), 320px, 100%, var(--top) * var(--r)); }
     .picked { padding-top: 64px; }
     .picked h2 { font-size: 34px; line-height: 38px; margin-bottom: 28px; }
     .picked h3.also { font-size: 24px; }
@@ -191,7 +194,8 @@
   }
   @media (max-width: 600px) {
     .shelf .first { --top: 150px; }
-    .shelf .lead:first-child { --top: 220px; }
+    .shelf .lead:first-child, .shelf#systems .lead { --top: 220px; }
+    .shelf#systems .lead { grid-column: span 2; }
     .flat { --top: 150px; }
   }
 </style>
@@ -226,8 +230,8 @@
       <nav class="have" aria-labelledby="have">
         <h2 id="have">Which tool do you have?</h2>
         <div class="tools">
-        <a href="/can-do" data-tool="" aria-current="true"><span><b>Any tool</b>45 things</span></a>
-        <a href="/can-do?tool=printer" data-tool="printer"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><span><b>3D printer</b>11 things</span></a>
+        <a href="/can-do" data-tool="" aria-current="true"><span><b>Any tool</b>47 things</span></a>
+        <a href="/can-do?tool=printer" data-tool="printer"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><span><b>3D printer</b>13 things</span></a>
         <a href="/can-do?tool=saw" data-tool="saw"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-circular-saw-dark.webp"><img src="pictures/tool-circular-saw.webp" width="144" height="108" alt=""></picture><span><b>Saw and drill</b>9 things</span></a>
         <a href="/can-do?tool=laser" data-tool="laser"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-laser-cutter-dark.webp"><img src="pictures/tool-laser-cutter.webp" width="192" height="144" alt=""></picture><span><b>Laser cutter</b>5 things</span></a>
         <a href="/can-do?tool=cricut" data-tool="cricut"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cricut-dark.webp"><img src="pictures/tool-cricut.webp" width="144" height="108" alt=""></picture><span><b>Cricut</b>3 things</span></a>
@@ -240,8 +244,15 @@
 
 <main>
 <div class="wrap shelves" id="shelves">
-  <nav class="jump" aria-label="Shelves"><a class="go" href="#desk">Desk</a><a class="go" href="#home">Home</a><a class="go" href="#shop">Shop</a><a class="go" href="#kitchen">Kitchen</a><a class="go" href="#garden">Garden</a><a class="go" href="#electronics">Electronics</a><a class="go" href="#fun">Fun</a><a class="go" href="#abilities">Hinges, threads, joints and more</a></nav>
+  <nav class="jump" aria-label="Shelves"><a class="go" href="#systems">Systems</a><a class="go" href="#desk">Desk</a><a class="go" href="#home">Home</a><a class="go" href="#shop">Shop</a><a class="go" href="#kitchen">Kitchen</a><a class="go" href="#garden">Garden</a><a class="go" href="#electronics">Electronics</a><a class="go" href="#fun">Fun</a><a class="go" href="#abilities">Hinges, threads, joints and more</a></nav>
   <p class="note starters">The words in quotes are what you could write to nurb. The ones marked Starter come with the app, ready to change.</p>
+  <section class="shelf" id="systems" aria-labelledby="systems-name">
+    <h2 id="systems-name">Systems of parts that fit together</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="printer" data-words="cable grid headphone modular notes organizer pen phone stand storage system tile" style="--w:300px;--lead:500px;--r:1.399"><div class="stand"><div class="thing cast"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-desk-dark-small.webp 960w, pictures/system-desk-dark.webp 1803w" sizes="(max-width: 900px) 320px, 500px"><img src="pictures/system-desk.webp" srcset="pictures/system-desk-small.webp 960w, pictures/system-desk.webp 1803w" sizes="(max-width: 900px) 320px, 500px" width="1803" height="1289" loading="lazy" alt=""></picture></div></div><div class="words"><h3><a href="/#systems">Desk tiles</a></h3><p>“My own system of tiles for my desk, with things that stand on them. I want to be able to move everything around.”</p><small>3D printer</small></div></li>
+      <li class="lead first hangs" data-tools="printer" data-words="accessories custom garage hammer hex hook key modular pliers screwdriver storage system tool wall" style="--w:300px;--lead:440px;--r:1.317"><div class="stand"><div class="thing cast wall"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-wall-dark-small.webp 720w, pictures/system-wall-dark.webp 1443w" sizes="(max-width: 900px) 320px, 440px"><img src="pictures/system-wall.webp" srcset="pictures/system-wall-small.webp 720w, pictures/system-wall.webp 1443w" sizes="(max-width: 900px) 320px, 440px" width="1443" height="1096" loading="lazy" alt=""></picture></div></div><div class="words"><h3><a href="/#systems">Pegboard holders</a></h3><p>“My own system of holders for my pegboard that all go on the same way and don’t fall off when I take a tool out.”</p><small>3D printer</small></div></li>
+    </ul>
+  </section>
   <section class="shelf" id="desk" aria-labelledby="desk-name">
     <h2 id="desk-name">Desk</h2>
     <ul class="things">
