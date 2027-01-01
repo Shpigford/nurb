@@ -98,9 +98,11 @@ def _gap(one, other):
     return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
 
 
-def _stands_before(way, mouth, meshes, head):
-    """Does any of these stand over a screw that goes in at `mouth`, this way? In the way of a screwdriver, or of all of `head`, its own meshes."""
+def _stands_before(way, mouth, meshes, head, near=None):
+    """Does any of these stand over a screw that goes in at `mouth`, this way? In the way of a screwdriver, or of all of `head`, its own meshes. With
+    `near`, only what is this close to it in mm."""
     out, (thin, long) = -way, DRIVER
+    long = near or long
     if head:
         off = np.concatenate([mesh.vertices for _, mesh in head]) - mouth
         thin = float(np.linalg.norm(off - np.outer(off @ out, out), axis=1).max())

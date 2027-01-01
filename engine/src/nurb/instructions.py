@@ -81,6 +81,7 @@ SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|
 HINGE = re.compile(r"\bhinges?\b", re.I)
 # A bought thing that touches nothing goes with the nearest piece this side of this, in mm.
 NEAR = 5.0
+AT_HEAD = 6.0  # mm over a screw's head in which something covers it
 # What the first page says to do with each kind of piece, in order. None is a print.
 WAYS = {"sheet": "Cut", "cnc": "CNC", "laser": "Laser", "cutter": "Cutter", "leather": "Leather", None: "Print", "ordered": "Order", "bought": "Buy"}
 # The pages only the PDF has.
@@ -643,10 +644,68 @@ def _meet(a, b):
 
 
 def _order(blocks, place, screws):
+    """The steps after `place` is there, as `_taken_apart` has them. Pieces of one name come off together, and the two ends of a
+    shelf then leave no way in for the rail between them, and a screw may end up under what came before it. Then it is worked out again, with
+    each piece by itself and with what lies on a screw after it, and that order counts when nothing is wrong with it. One that is right stays as it is."""
+    asked, covered = {}, _covered(blocks, screws)
+
+    def wrong(steps):
+        """(how many pieces have no way in, how many lie on a screw before it is there)"""
+        if steps is None:
+            return 2, 0
+        at = {**dict.fromkeys(place, -1), **{i: n for n, step in enumerate(steps) for i in step["ids"]}}
+        return sum(step["tilt"] and not step.get("how") for step in steps), sum(at[q] <= at[p] for p, q in covered)
+
+    steps = _taken_apart(blocks, place, screws, (), asked)
+    if not any(wrong(steps)):
+        return steps
+    twice = len({b["label"] for b in blocks.values()}) < len(blocks)
+    for named, heads in itertools.product((True, False) if twice else (True,), ((), covered) if covered else ((),)):
+        if (named, heads) != (True, ()) and not any(wrong(other := _taken_apart(blocks, place, screws, heads, asked, named, or_none=True))):
+            return other
+    return steps
+
+
+def _covered(blocks, screws):
+    """{(a piece, another)} for each screw whose head the other lies on: the piece is fastened first. What goes in a circle is left out, because no
+    order helps there, and the build says so (`wood._circle`). Only right at the head counts: a caster stands over nobody else's screws."""
+    home = {place: i for i, block in blocks.items() for place in block["leaves"]}
+    ids = [i for i, block in blocks.items() if not block["thing"]]
+    if not ids or not screws:
+        return set()
+    lows, highs = (np.array(ends).reshape(-1, 3) for ends in zip(*(_span(blocks[i]["meshes"]) for i in ids)))
+    after = set()
+    for item in screws:
+        if item.get("name") and TAPE.search(item["name"]):
+            continue
+        mine = {home[p] for p in item.get("through", ()) if p in home}
+        reach = np.array([item["mouth"] - item["way"] * AT_HEAD, item["mouth"]])
+        low, high = reach.min(axis=0) - 8, reach.max(axis=0) + 8
+        for n in np.flatnonzero(((lows < high) & (low < highs)).all(axis=1)) if mine else ():
+            if (q := ids[n]) not in mine and _shut_off(item, blocks[q]["meshes"], near=AT_HEAD):
+                after |= {(p, q) for p in mine}
+    return {(p, q) for p, q in after if not reached(after, q, p)}
+
+
+def reached(edges, start, end):
+    """Is there a way from one to the other along these pairs?"""
+    seen, todo = {start}, [start]
+    while todo:
+        here = todo.pop()
+        for a, b in edges:
+            if a == here and b not in seen:
+                seen.add(b)
+                todo.append(b)
+    return end in seen
+
+
+def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=False):
     """The steps after `place` is there: [{ids, ways: {id: the way it came from}, tilt}], the first laid out and
     every later one put on. The finished thing is taken apart, always what it holds or else
     what sits highest of what can come off upwards or sideways, and the list turned round.
-    What can only drop out underneath goes after that, and then the highest of what is caught."""
+    What can only drop out underneath goes after that, and then the highest of what is caught.
+    Nothing comes off before what it is `covered` by, pieces with one name come off together when they are `named`, `asked` keeps what
+    was found out about a piece and what is round it, and with `or_none` there is no answer once something has no way out."""
     ids = list(blocks)
     # Straight up and across, then the way a leaning part leans and a slanted screw points.
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
@@ -679,7 +738,10 @@ def _order(blocks, place, screws):
         # A clip that turns behind a slot is caught every way, and comes out of its front once it is turned back.
         for d, way in enumerate(ways):
             stopped[d, spot[i]] = way @ out < 0.999
+    for p, q in covered:
+        stopped[:, spot[p], spot[q]] = True  # its screw can't be undone before that is off
     down = np.array([way[2] < -0.7 for way in ways])
+    kind = {i: b["label"] if named else i for i, b in blocks.items()}
 
     def forced(d, i, q):
         """Across the way these two click together. Rails a millimeter deep are too little to be seen in the way,
@@ -730,10 +792,10 @@ def _order(blocks, place, screws):
         kinds = {}
         for i, rank in zip(left, ranks.tolist()):
             if (found[i][0][0] if found else rank) == easiest:
-                kinds.setdefault(blocks[i]["label"], []).append(i)
-        alone = len({blocks[i]["label"] for i in left}) == 1
+                kinds.setdefault(kind[i], []).append(i)
+        alone = len({kind[i] for i in left}) == 1
         ways_of = lambda some: found or {i: best(i, place + left) for i in some}  # noqa: B023, E731
-        if len(left) == 1 or (alone and easiest < 1 and len(kinds[blocks[left[0]]["label"]]) == len(left)):
+        if len(left) == 1 or (alone and easiest < 1 and len(kinds[kind[left[0]]]) == len(left)):
             steps.append({"ids": left, "ways": together(left, ways_of(left), place + left), "tilt": False})
             break
         if easiest < 1:
@@ -743,14 +805,22 @@ def _order(blocks, place, screws):
         else:
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
-            off, how = next((([i], how) for i in likely if (how := _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget))), ([likely[0]], None))
+            def out_of(i):
+                key = i, frozenset(place + left)  # noqa: B023
+                if key not in asked:
+                    asked[key] = _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)  # noqa: B023
+                return asked[key]
+
+            off, how = next((([i], how) for i in likely if (how := out_of(i))), ([likely[0]], None))
+            if or_none and not how:
+                return None
         if easiest < 1 and len(off) == 1 and len(left) == 2 and not place:
             # Nobody starts with a disk that leans in its stand and holds it up to put the stand round it. It goes into the stand from below.
             [stays] = [i for i in left if i not in off]
             if free[down][:, left.index(stays)].any() and _weight(blocks[stays]) < _weight(blocks[off[0]]) and _falls_over(blocks[stays]["meshes"]) and not _falls_over(blocks[off[0]]["meshes"]):
                 off = [stays]
         last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
-        if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
+        if last and easiest < 2 and not last["tilt"] and kind[last["ids"][0]] == kind[off[0]]:
             # One of the same came off just before: a stack is one step, not one a piece.
             last["ids"] = off + last["ids"]
             last["ways"].update(ways_out)
@@ -962,6 +1032,57 @@ def _place(blocks, driven=()):
     return out
 
 
+def _shut_in(blocks, wall):
+    """The things that nobody can take out of the finished thing, whichever way: the tea in a box with its lid on."""
+    hard = [m for i, b in blocks.items() if not b["thing"] and i not in wall for m in b["meshes"]]
+    things = {i: b for i, b in blocks.items() if b["thing"] and i not in wall}
+    if not hard or not things:
+        return set()
+    ways = _in_the_way({**things, "all": {"meshes": hard}}, list(np.eye(3)))
+    return {i for i in things if all(way.get((i, "all"), 0) for way in ways)}
+
+
+def _by_itself(blocks, joins, wall):
+    """The blocks with pieces as one that are glued or screwed to each other and to nothing else, and come off the rest in one: a lid and the lip under
+    it. Glued together in their places, one after the other, they could be glued to the box as well."""
+    pieces = [i for i, b in blocks.items() if not b["thing"] and i not in wall]
+    home = {place: i for i in pieces for place in blocks[i]["leaves"]}
+    ties = {(i, home[p]) for i in pieces for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if p in home}
+    for item in joins:
+        through = [home[p] for p in item["through"] if p in home] if item.get("fastens", True) else []
+        ties |= set(zip(through, through[1:]))
+    ties |= {(b, a) for a, b in ties}
+    groups, seen = [], set()
+    for i in pieces:
+        if i not in seen:
+            groups.append([q for q in pieces if reached(ties, i, q)])
+            seen |= set(groups[-1])
+    if len(groups) < 2 or all(len(some) < 2 for some in groups):
+        return blocks
+    # What everything else goes on or in: the heaviest that stands on the ground.
+    low = {i: _span(blocks[i]["meshes"])[0][2] for i in pieces}
+    ground = min(low.values()) + TOUCH
+    base = max(groups, key=lambda some: (min(low[i] for i in some) < ground, sum(_weight(blocks[i]) for i in some)))
+    out, made = dict(blocks), []
+    for some in groups:
+        rest = [i for i in pieces if i not in some]
+        if some is base or len(some) < 2 or any(len(blocks[i]["leaves"]) > 1 for i in some) or not any(_touching(blocks, i, rest) for i in some):
+            continue
+        whole = {"meshes": [m for i in some for m in blocks[i]["meshes"]]}
+        ways = _in_the_way({"it": whole, "all": {"meshes": [m for i in rest for m in blocks[i]["meshes"]]}}, [UP, *np.eye(3)[:2]])
+        if all(way.get(("it", "all"), 0) for n, way in enumerate(ways) if n != 1):  # 1 is down
+            continue
+        biggest = max(some, key=lambda i: _weight(blocks[i]))
+        words = [re.findall(r"\w+", blocks[i]["label"].lower()) for i in some]
+        name = " ".join(word for word in words[0] if all(word in other for other in words)) or blocks[biggest]["label"]
+        block = {**whole, "leaves": {p: leaf for i in some for p, leaf in blocks[i]["leaves"].items()}, "label": name[:1].upper() + name[1:], "thing": False, "own": True}
+        block["held"] = [item for item in joins if item["through"] and all(p in block["leaves"] for p in item["through"])]
+        made.append(block)
+        out = {(biggest if i == some[0] else i): (block if i == some[0] else b) for i, b in out.items() if i == some[0] or i not in some}
+    letter(made, _same_build)
+    return out
+
+
 def _only_shown(blocks, joins):
     """The things that are no step: nothing holds them, and no part goes on after them. What a lid shuts in or a
     screw goes into has to be there in time, and the headphones on a finished shelf don't. Also the steps without
@@ -1043,11 +1164,13 @@ def _through(item, meshes, end=False):
 
 
 
-def _shut_off(item, meshes, whole=False):
+def _shut_off(item, meshes, whole=False, near=None):
     """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside.
-    With `whole`, does any lie over a bit of the head, so that the screw itself can't get in any more?"""
+    With `whole`, does any lie over a bit of the head, so that the screw itself can't get in any more? With `near`, only what is that close to it."""
     hard = [(name, mesh) for name, mesh in meshes if not mesh.metadata.get("wire")]
     head, where = _of([item]) if whole else (), tuple(float(n) for n in (*item["way"], *item["mouth"]))
+    if near:
+        return once("over", lambda: between._stands_before(item["way"], item["mouth"], hard, head, near), hard, head, (*where, float(near)))
     return once("shut", lambda: between._stands_before(item["way"], item["mouth"], hard, head), hard, head, where)
 
 
@@ -1223,6 +1346,8 @@ def _several(block, many):
     name = _mid(block)
     if many > 1 and re.search(r" ([A-Z]|\d+)$", name):
         return f"{many} x {name}"  # nobody says "the two Row As"
+    if many == 1 and block.get("twins"):
+        return _lettered(f"{block['twins']} {name}", block)
     return _lettered(_the(name, block["thing"]) if many == 1 else f"the {COUNTS[many] if many < len(COUNTS) else many} {_plural(name)}", block)
 
 
@@ -1386,9 +1511,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if in_use.said(source):  # what stands beside such a design is what it's for. Without a name it is no step above, and goes on at the end too
         rests += [{**thing, "rests": True} for thing in things if thing["name"] in ("", "an obstacle")]
     if mixed:
-        # What somebody has to get for it went through made(), so the rest is only there to look at.
-        rests += [{"name": b["label"], "meshes": b["meshes"]} for i, b in blocks.items() if b["thing"] and i not in wall and in_use.said(source)]
-        blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
+        # What somebody has to get for it went through made(), so the rest is only there to look at. What is shut in goes in before the lid.
+        kept = _shut_in(blocks, wall) if in_use.said(source) and not wired else ()
+        rests += [{"name": b["label"], "meshes": b["meshes"]} for i, b in blocks.items() if b["thing"] and i not in wall and i not in kept and in_use.said(source)]
+        blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall or i in kept}
     cut = any("cell" in leaf for leaf in leaves.values())
     if len(leaves) < 2 and not items and not bought:
         raise Nothing("this part prints in one piece and needs no hardware, so there is nothing to put together")
@@ -1421,6 +1547,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if hung or any(item["kind"] in ("wall_screw", "strip") for item in last):
         # It hangs on the wall by these, so it goes there last and is built without it.
         blocks = {i: b for i, b in blocks.items() if i not in wall}
+    if mixed and not wired and not cut:
+        blocks = _by_itself(blocks, joins, wall)
     looks, order = _only_shown(blocks, joins)
     # What the finished thing is for. In a design with wires its own steps say what goes where.
     rests = [] if wired else rests + [{"name": blocks[i]["label"], "meshes": blocks[i]["meshes"]} for i in looks]
@@ -1492,7 +1620,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             same = sum(b["label"] == block["label"] for b in blocks.values())
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
                               mine, leaves, fitted, cut, far=far, puts=puts)
-            first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
+            first = f"Build {_the(_mid(block) if block.get('own') else block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
             plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
             if not cut:
@@ -2141,6 +2269,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             plan.append(step["page"])
             continue
         ids, first = step["ids"], not there or "apart" in step
+        for i in ids:  # of two with one name, the second one that comes is "the other"
+            same = [q for q, b in blocks.items() if not b["thing"] and b["label"] == blocks[i]["label"] and not re.search(r" ([A-Z]|\d+)$", b["label"])]
+            blocks[i]["twins"] = None if len(ids) > 1 or len(same) < 2 else "one" if not any(q in there for q in same) else "the other" if len(same) == 2 else "another"
         if "apart" in step:
             aside[step["apart"]], standing = standing, []
         walls = [m for i in place for m in meshes_of[i]] if "places" in step else []
@@ -2204,7 +2335,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         one, held = _in_one(blocks, step, there, [item for item in mine if not any(item is other for other in its)], home, said) if plainly else (None, False)
         which = alike.where(blocks, ids) if len(step.get("was", ())) > 1 else ""
         # Drawers that only slide in between shelves need nothing marked.
-        heights = _along(far, blocks, ids, there) if not which or mine or said or any(len(blocks[i]["leaves"]) == 1 for i in ids) else ()
+        for i in ids:
+            blocks[i]["twins"] = None  # which of two it is, is said once
+        heights = () if any(blocks[i].get("own") for i in ids) else _along(far, blocks, ids, there) if not which or mine or said or any(len(blocks[i]["leaves"]) == 1 for i in ids) else ()
         text = " ".join(filter(None, [one or " ".join([text, *said]), which, *heights]))
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
@@ -2349,6 +2482,8 @@ def _in_one(blocks, step, there, mine, home, glued):
     # Nails, dowels and bolts are no screws.
     if not all(item["kind"] == "screw" or re.search(r"\bscrews?$", _noun(item["name"])) for item in turned):
         turned = []
+    if all(blocks[i].get("own") for i in ids) and not glued and not mine:  # its lip reaches into half a dozen pieces, and it goes on top
+        return f"Put {what} in {'its place' if not many else 'their places'}{_from(step)}. Nothing here is glued or screwed.", False
     between = _between(blocks, ids, there)
     into = {q for item in turned for p in item["through"] if (q := home.get(p)) in there}
     pairs = [(i, home[p]) for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if home.get(p) in there]
