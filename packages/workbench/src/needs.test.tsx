@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vitest"
-import type { Part, SystemOf } from "./api"
+import type { Part, Publishable, SystemOf } from "./api"
+import PublishedPage from "./PublishedPage"
 import { neededSaid, needsOf, NeedsRow } from "./needs"
 
 const part = (id: string, name: string, title: string | null = null) => ({ id, name, title }) as unknown as Part
@@ -26,4 +27,11 @@ it("says nothing for a part that is used by itself", () => {
 
 it("keeps a name with a number or a comma as it is", () => {
   expect(neededSaid([{ name: "Pin, short", count: 2 }, { name: "Brush", count: 2 }, { name: "LED clip", count: 2 }], ", ")).toBe("2 × Pin, short, 2 brushes, 2 LED clips")
+})
+
+it("a part's own page says it before the download, and for each size when they differ", () => {
+  const file = (path: string, label: string) => ({ path, label, kind: "3mf", bytes: 1 })
+  const ready = { sources: [], design: [], pieces: [], buy: [], files: [file("files/narrow.3mf", "Shelf, Narrow"), file("files/wide.3mf", "Shelf, Wide")], needs: [{ parts: [{ name: "Bracket", count: 2 }], files: [], sizes: ["files/narrow.3mf"] }, { parts: [{ name: "Bracket", count: 3 }], files: [], sizes: ["files/wide.3mf"] }] } as unknown as Publishable
+  const { container } = render(<PublishedPage partId="p" wide={false} words={{}} by="Gina" face={null} ready={ready} plan={null} doing={null} unit="mm" video={null} picture={null} />)
+  expect(container).toHaveTextContent(/Print these too\. It can’t be used without them\.For Narrow2 × BracketFor Wide3 × BracketThey’re in the download\..*Download/)
 })
