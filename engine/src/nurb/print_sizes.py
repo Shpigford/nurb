@@ -47,7 +47,8 @@ def _why(result):
     """What keeps a size from being printed by somebody else, or None."""
     if result["glb_bytes"] is None:
         return failures.said(result["error"])
-    broken = next((one for one in result["findings"] if one["severity"] == "fail"), None)
+    # What is drawn in it is drawn for the usual size, and says nothing about the others.
+    broken = next((one for one in result["findings"] if one["severity"] == "fail" and one["rule"] != "object"), None)
     return broken and (broken.get("plain") or broken["message"])
 
 

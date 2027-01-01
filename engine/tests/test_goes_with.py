@@ -79,6 +79,20 @@ def test_each_size_goes_along_with_its_own_number(conn, panel):  # noqa: F811
     assert system_desk.ready(conn, project, ids["bracket"])["needs"] == []
 
 
+def test_a_size_is_judged_without_what_is_drawn_in_it(conn, panel):  # noqa: F811
+    """The thing is drawn for the usual size, and the wide one would cut into it. One that is really broken stays here, with its reason."""
+    project, ids = panel
+    row = next(row for row in db.parts_of(conn, project) if row["name"] == "holder")
+    source = row["source"].replace("return Rot(90, 0, 0) * fit_at(", "return show_with(Rot(90, 0, 0) * fit_at(").replace("every=(every, 1))", "every=(every, 1)), Pos(52, -4, 0) * Box(10, 4, 10))")
+    card = variants.save(row["card_md"], "Broken", {"count": 2, "spacing": 25.4, "every": 1, "tall": -1.0, "stop": 4.0, "said": 0.0})
+    db.add_revision(conn, row["id"], source, card)
+    assert engine_run.run_build(conn, row["id"])[1]["error"] is None
+    wide = engine_run._build_project(*engine_run.part_identity(conn, row["id"]), {"count": 3}, None, 60)
+    assert "object" in {one["rule"] for one in wide["findings"] if one["severity"] == "fail"}
+    told = system_desk.ready(conn, project, ids["holder"])
+    assert set(told["sizes"]) == {"Narrow", "Usual", "Wide"} and [one["what"] for one in told["missing"]] == ["Broken"] and told["missing"][0]["why"]
+
+
 def test_a_changed_bracket_makes_the_holder_go_again(conn, panel):  # noqa: F811
     project, ids = panel
     rows = lambda: {row["name"]: row for row in db.parts_of(conn, project)}  # noqa: E731

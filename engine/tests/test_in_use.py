@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import re
 
 import numpy as np
@@ -70,15 +71,30 @@ def test_a_hook_hangs_and_its_tool_is_gray(conn):
     assert meshes(in_use.for_app(run["glb"], source))["part"].bounds.tolist() == whole["part"].bounds.tolist()
 
 
-def test_the_picture_keeps_to_the_made_thing(conn):
+def test_a_tool_is_whole_and_only_a_pole_is_cut_off(conn):
     run, source = built(conn)
     x0, y0, x1, y1 = in_use.told(in_use.scene(run["glb"], source))["window"]
+    drill, its = built(conn, wide=250)
+    told = in_use.told(in_use.scene(drill["glb"], its))
+    assert not told["cut"] and np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(drill["glb"], its)))))[:, 3:-3, 3].max(axis=0).min() > 200, "nobody knows half a drill"
     huge, its = built(conn, wide=3000)
     told = in_use.told(in_use.scene(huge["glb"], its))
     a0, b0, a1, b1 = told["window"]
-    assert {0, 2} <= set(told["cut"]) and a1 - a0 < 1.9 * (x1 - x0), "a long thing is cut off on both sides"
+    assert {0, 2} <= set(told["cut"]) and a1 - a0 < 6 * (x1 - x0), "a long thing is cut off on both sides"
     picture = np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(huge["glb"], its)))))
     assert picture[:, 0, 3].max() < 60 and picture[:, -1, 3].max() < 60, "and fades out there"
+
+
+def test_the_size_on_the_page_is_as_it_hangs(conn):
+    """The plate is 60 wide, 80 tall and 6 thick, and the hook stands 45 off it."""
+    run, source = built(conn)
+    assert in_use.size((60, 80, 45), source, run["glb"]) == [60, 45, 80]
+    # Modeled standing with its back to the side: what goes away from the wall is its depth.
+    turned = source.replace(WALL, 'IN_USE = {"up": "+Z", "on": "wall", "back": "-X"}\n').replace("return show_with(body, held)", "return Rot(0, 0, 90) * Rot(90, 0, 0) * body")
+    run, told = engine_run.run_build(conn, db.create_part(conn, db.create_project(conn, "Turned"), "hook", turned))
+    row = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run,)).fetchone()
+    assert told["error"] is None and [round(v) for v in json.loads(row["stats"])["bbox"]] == [45, 60, 80]
+    assert [round(v) for v in in_use.size((45, 60, 80), turned, row["glb"])] == [60, 45, 80]
 
 
 def test_what_covers_the_thing_is_see_through(conn):
@@ -172,7 +188,7 @@ def test_the_steps_end_with_what_it_is_for(conn):
     [look] = film["steps"][str(len(steps) - 2)]["looks"]
     plate = [[round(end, 1) for end in ends] for ends in zip(*(mesh.bounds[:, 2] for _, mesh in steps[-2]["puts"].before if "beside" not in mesh.metadata))]
     first, last = look["box"]
-    assert first[2] <= min(plate[0]) + 0.1 and last[2] >= max(plate[1]) - 0.1 and last[0] - first[0] < 300
+    assert first[2] <= min(plate[0]) + 0.1 and last[2] >= max(plate[1]) - 0.1 and last[0] - first[0] < 500
     assert step_moves.ROOM == in_use.ROOM
     # The end is the page's own picture: the long tool is cut off.
     assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60
