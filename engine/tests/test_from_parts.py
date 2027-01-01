@@ -150,6 +150,18 @@ def test_those_that_stay_the_same_move_and_one_undo_brings_all_back(conn, five):
     assert from_parts.line(conn, *(lambda row: (row, json.loads(row["payload"])))(conn.execute("SELECT * FROM messages WHERE id = ?", (row["id"],)).fetchone()))["undone"]
 
 
+def test_the_line_with_undo_is_in_a_chat_that_is_still_open(conn, five):
+    def chat_of_the_line(asked_in):
+        db.add_message(conn, five, "user", "Make these a system", {"scoped": True}, part=asked_in)
+        assert call(conn, "make_system", five, **all_five(leave_different=True))[1]["saved"]
+        row = conn.execute("SELECT id, part FROM messages WHERE json_extract(payload, '$.type') = 'system_made' ORDER BY sequence_number DESC LIMIT 1").fetchone()
+        follow.undo(conn, five, row["id"])
+        return row["part"]
+
+    assert chat_of_the_line("wire") == "wire"
+    assert chat_of_the_line("new_part_123456") is None, "a draft that never became a part has no chat any more, so it's in the project's own"
+
+
 def test_one_that_differs_moves_only_after_a_yes(conn, five):
     moved(conn, five)
     wrong, said = call(conn, "make_system", five, edits=[], parts=[{"name": "wire", "edits": EDITS}], new_shape=["wire"])

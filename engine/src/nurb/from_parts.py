@@ -605,7 +605,7 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
         db.add_message(conn, project_id, "assistant", None, {
             "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "new": list(made_now.values()), "parts": [rows[name]["id"] for name in sources if good[name]["stats"].get("fits") or good[name]["stats"].get("room_steps")],
             "changed": [rows[name]["id"] for name in sources if name in changed and name not in made_now], "left": [{"id": rows[one["part"]]["id"], "says": _said(one)} for one in left],
-        }, part=chat["part"] if chat else None)
+        }, part=chat["part"] if chat and chat["part"] in rows else None)  # the chat of a part that is gone is closed: nobody would see Undo there
     db.changed("project", project_id, project_id)
 
 
