@@ -9,7 +9,7 @@ import json
 import mcp_types as types
 import numpy as np
 
-from . import arrange, db, engine_run, fit_rooms, fit_tests, plate, refit, saved_sizes, shared, systems
+from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, plate, refit, saved_sizes, shared, systems
 
 VERSION = 4  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
@@ -249,6 +249,17 @@ def put_on_plate(conn, project_id):
     # Split at once when it needs more than one: nobody who wants all of it has another choice.
     plate.change(conn, project_id, chosen, split=True)
     return {id: many for id, many in wanted.items() if id in chosen}
+
+
+def part_on_plate(conn, part_id, count):
+    """The print plate holds so many of this part, and what they can't be used without."""
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    _, rows, _ = plate.items(conn, part["project_id"])
+    wanted = {part["name"]: count} | {name: many * count for name, many in goes_with.Needs(conn, part["project_id"]).of(part["name"]).items()}
+    chosen = {row["id"]: {"count": wanted[row["name"]], "on": True} if row["name"] in wanted else {"on": False} for row in rows}
+    saved = db.plate_of(conn, part["project_id"])["parts"]
+    chosen |= {key: {"on": False} for key in saved if "/" in key and key.partition("/")[0] in chosen}
+    plate.change(conn, part["project_id"], chosen, split=True)
 
 
 # ---------------------------------------------------------------- what the agent can do about it

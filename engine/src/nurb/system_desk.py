@@ -310,7 +310,7 @@ def ready(conn, project_id, part_id):
             held[part_id] = had
     finally:
         _gathering.release()
-    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "missing": [{"what": what, "why": why} for what, why in had.sizes.missing]}
+    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing]}
 
 
 def _little(glb):
@@ -402,7 +402,7 @@ def core(conn, project_id, system, first, along, stays=()):
         test, printed, sizes = _is_test(one.row["name"]), None, []
         for entry, data in had.entries:
             kind = entry["kind"]
-            if not entry["path"].startswith("files/") or kind == "stl" and any(other["kind"] == "3mf" for other, _ in had.entries):
+            if not entry["path"].startswith("files/") or entry["path"] in {path for need in had.needs for path in need["files"]} or kind == "stl" and any(other["kind"] == "3mf" for other, _ in had.entries):
                 continue  # the plates have all of the single pieces
             path = f"files/{slug}-{entry['path'].removeprefix('files/')}" if entry["path"] in had.sizes.names else f"files/{slug}.{kind}" if kind == "3mf" and printed is None else f"files/{slug}-{entry['path'].removeprefix('files/')}"[:86]
             named = had.sizes.names.get(entry["path"])
@@ -430,7 +430,7 @@ def core(conn, project_id, system, first, along, stays=()):
         drawn = share.cutout(glb)
     main = all_[0]
     made = replace(
-        main, kind="whole", size=None, glb=glb, pieces=pieces, buy=buy, tools=main.tools, plan={}, page=None, fixed=None, scan=None,
+        main, kind="whole", size=None, glb=glb, pieces=pieces, buy=buy, tools=main.tools, plan={}, page=None, fixed=None, scan=None, needs=[],
         sources=list({(one["host"], one["id"], one["version"]): one for had in all_ for one in had.sources}.values()),
         entries=[({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, packing.light_view.lighter(packing.light_view.drawn(glb), packing.VIEW)), ({"path": "picture.png", "kind": "picture"}, drawn), *meshes, *entries],
     )

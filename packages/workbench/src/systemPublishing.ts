@@ -18,6 +18,8 @@ export interface SystemPart {
   title: string
   /** "2 × 2 holes" */
   say: string | null
+  /** What it can't be used without. */
+  needs?: { name: string; count: number }[]
   /** Why it can't go, in words for the person. */
   why: string | null
   /** What nurb's agent can be asked to do about that. */

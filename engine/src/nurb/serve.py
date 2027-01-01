@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -705,7 +705,7 @@ class _Bed:
 
     def asked(self, nozzle=None):
         """What `engine_run.print_geometry` was asked for this bed, and for everything one nozzle prints."""
-        return {"by_color": self.meta["by_color"], "finer": self.meta["finer"], "nozzle": nozzle if self.by_nozzle() else None}
+        return {"by_color": self.meta["by_color"], "finer": self.meta["finer"], "beside": self.meta["beside"], "nozzle": nozzle if self.by_nozzle() else None}
 
     def by_nozzle(self):
         """One file for each nozzle, however many plates that is, which the slicer lays out."""
@@ -3348,9 +3348,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
     beds = {}
     one_bed = asyncio.Lock()
 
-    async def bed_of(part_id, values, by_color):
+    async def bed_of(part_id, values, by_color, along=False):
         """The part's Print view at these values, laid out again when anything it was laid
-        out from has changed."""
+        out from has changed. `along` lays what it can't be used without beside it."""
 
         def prepare(conn):
             part = _part_row(conn, part_id)
@@ -3362,10 +3362,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # The steps of a design with wires put on nothing at the end, and with made() what is only shown is on no list anyway.
             stats = json.loads(run["stats"] or "{}")
             drawn = None if stats.get("_circuit") or stats.get("making") else (run["glb"], _run_source(conn, part["project_id"], part["name"], run["id"]))
-            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)]), drawn
+            needed = list(goes_with.Needs(conn, part["project_id"]).of(part["name"], stats.get("fits") or []).items()) if along else []
+            # Those are made of their own code too.
+            theirs = [[name, many, *next([row["current_revision_id"], row["card_md"]] for row in db.parts_of(conn, part["project_id"]) if row["name"] == name)] for name, many in needed]
+            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None), *([theirs] if theirs else [])]), drawn, needed
 
         try:
-            identity, now, finer, key, drawn = await query(prepare)
+            identity, now, finer, key, drawn, needed = await query(prepare)
             # Asked twice at once, for the plates and for their price, it is still one layout.
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
@@ -3378,13 +3381,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                             # The order of assembly takes a big one many seconds, so it is worked out from the build on the page while the worker lays the plates.
                             with concurrent.futures.ThreadPoolExecutor(1) as pool:
                                 last = drawn and pool.submit(instructions.goes_on_last, *drawn)
-                                made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                                made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer, beside=needed)
                                 made["beside"] = engine_run.without_last(made["beside"], made.pop("shown"), last.result() if last else [])
                             saved_beds.keep(key, made)
                         return made
 
                     made = await anyio.to_thread.run_sync(work)
-                    bed = _Bed(key, db.new_id(), made, identity, {"values": now, "by_color": by_color, "finer": finer})
+                    bed = _Bed(key, db.new_id(), made, identity, {"values": now, "by_color": by_color, "finer": finer, "beside": needed})
                     beds[bed.version] = bed
                     for old in list(beds)[:-FILLS_KEPT]:
                         beds.pop(old, None)
@@ -3396,7 +3399,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """What the Print view shows: see `engine_run._print_in_process`."""
         sent = await body_of(request)
         part_id = request.path_params["part_id"]
-        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is True)
+        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is True, sent.get("along") is True)
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
             offered = bool(bed.made.get("finer")) and plate.offers_finer(conn, project_id)
@@ -3428,7 +3431,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_print_export(request):
         """One color's plate, or all of one nozzle's, as a 3MF. The whole part goes out through `part_export`."""
         sent = await body_of(request)
-        bed = await bed_of(request.path_params["part_id"], sent.get("values"), sent.get("by_color") is not False)
+        bed = await bed_of(request.path_params["part_id"], sent.get("values"), sent.get("by_color") is not False, sent.get("along") is True)
         files, index = bed.files(), sent.get("plate")
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(files):
             raise _Refused(400, "plate must be the plate's number, counting from 0")
@@ -3448,7 +3451,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """What every color's plate, or every nozzle's, costs together."""
         sent = await body_of(request)
         part_id = request.path_params["part_id"]
-        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is not False)
+        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is not False, sent.get("along") is True)
         if bed.price is None:
             price = await slice_part(part_id, bed)
             if price["kind"] != "slice":
@@ -6224,6 +6227,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_on_plate(request):
+        sent = await body_of(request)
+        count = sent.get("count")
+        if type(count) is not int or not 1 <= count <= 999:
+            raise _Refused(400, "count must be a whole number from 1 to 999")
+
+        def work(conn):
+            wholes.part_on_plate(conn, _part_row(conn, request.path_params["part_id"])["id"], count)
+            return {}
+
+        return await acted(work)
+
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
         found = await query(lambda conn: _all_parts(conn, cards=cards))
@@ -6731,6 +6746,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/in-place", endpoint=answering(part_in_place), methods=["POST"]),
         Route("/api/parts/{part_id}/print", endpoint=answering(part_print), methods=["POST"]),
         Route("/api/parts/{part_id}/print/{version}/{index:int}.glb", endpoint=part_print_glb),
+        Route("/api/parts/{part_id}/plate", endpoint=answering(part_on_plate), methods=["POST"]),
         Route("/api/parts/{part_id}/print/export", endpoint=answering(part_print_export), methods=["POST"]),
         Route("/api/parts/{part_id}/print/slice", endpoint=answering(part_print_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/print/finer", endpoint=answering(part_finer), methods=["POST"]),

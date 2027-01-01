@@ -48,6 +48,7 @@ A project is one design, a part or an assembly, with everything it needs. It has
 | `files` | up to 1,000, and besides those the plan with its pictures and the meshes of a large design, see Files |
 | `for` | what it is a part of, see Systems |
 | `system` | it is a system, see Systems |
+| `needs` | other parts that this one can't be used without, see Systems |
 | `app` | the nurb that made it, as three numbers |
 
 A field that may be left out may also be `null`.
@@ -276,6 +277,19 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 | `system` | needed: the system's id. The site takes a part whose system isn't there or is gone, and then it is a project like any other |
 | `fits` | which fits it uses, up to 40, each with the version nurb checked it with, a whole number from 1. A name is `foot`, or `cobble.foot` for one of the system that this one stands on: small letters, digits and `_`, a letter first, up to 40 on each side of the dot |
 | `say` | what it takes there, up to 60 characters |
+
+**`needs`, in the list of a part that can't be used without others:** `[{"parts": [{"name": "Pin", "count": 2}, {"name": "Locking key", "count": 2}], "files": ["files/needed-2-pins-and-2-locking-keys.3mf"]}]`
+
+| Field | Rule |
+| :-- | :-- |
+| `needs` | up to 20, one for each number that its sizes take, the usual size first. Without it the part is used by itself |
+| `needs[].parts` | needed, 1 to 20: `name` (100), as it is called on the system's page, and `count`, a whole number from 1 to 1000 |
+| `needs[].files` | up to 20 paths of a `3mf` in this list, which print exactly those parts. Empty when they don't fit on a bed |
+| `needs[].sizes` | the paths of the part's own `3mf` that this is for. Left out when it's for all of them |
+
+- **The page says it before the download,** with the picture of each where the system has one, and the system's page says it under the part. `READ ME.txt` names the numbers and the file.
+- **Those files are in the part's own ZIP** and never one of its sizes. "Download all" of a system leaves them out, because the parts are in there themselves.
+- **The design has those parts too,** so whoever opens only this one has them. An app that doesn't know `needs` reads past it, and a list without it is as good as ever.
 
 **`system`, in the list of the system:**
 

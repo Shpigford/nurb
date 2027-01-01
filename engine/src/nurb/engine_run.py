@@ -1366,9 +1366,62 @@ def without_last(beside, shown, last):
     return [{"name": name, "count": count} for name, count in left.items()]
 
 
+def _print_rows(root, part_name, overrides):
+    """(its pieces as they lie on the bed with what the page says of each, the context, what goes along, the choice, their materials)."""
+    from . import orient
+    from .color import placed_bodies
+    from .printsettings import carried
+
+    _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
+    scene = getattr(shape, "_nurb_scene", None)
+    # The pieces as modeled, in the order `print_set` lays them out.
+    split = getattr(shape, "_nurb_pieces", None)
+    prints = builder.printing(scene) if scene else []
+    modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
+    seen, rows, materials, wears = {}, [], [], builder.worn(shape)
+    # Which of the pieces with its name each one is, counted the way the assembly steps count them.
+    makes, made = {}, {}
+    for place, name, leaf in builder.printed_parts(shape) if scene else ():
+        made[place] = makes.setdefault((name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])), len(makes))
+    # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
+    joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
+    for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
+        progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
+        name = pathlib.Path(prints[i - 1][0].path).stem if scene else part_name
+        size = [round(v, 2) for v in flat.bounding_box().size]
+        # The same part at the same sizes is one shape, placed again. Two that only measure
+        # the same can be cut differently, and need supports differently.
+        alike = id(solid)
+        if alike not in seen:
+            kept = orient.fixed(shape if split else solid)
+            its = replace(its, up=orient.Z_UP) if kept else its
+            asks = bool(getattr(carried(flat), "supports", False))
+            needs = asks or orient.needs_support(solid, its)
+            seen[alike] = {
+                "name": name, "up": list(its.up), "fixed": kept, "size": size,
+                # Whether it needs supports, and whether the print file turns them on.
+                "supports": "on" if asks else "off" if needs else None,
+                "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
+                "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
+            }
+        if split:
+            called = {"piece": f"Piece {i}" if joined else None}
+        elif scene:
+            (one, place) = prints[i - 1]
+            called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i), **({"piece": one.piece} if one.piece else {})}
+        else:
+            called = {"make": 0}
+        flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
+        rows.append((flat, {**seen[alike], **called}))
+        materials.append(its.material or ctx.material)
+    # Only said where the person can pick: whether the pieces print together, as assembled.
+    choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
+    return rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials
+
+
 def _print_in_process(
     scratch_root, part_name, overrides=None, database_path=None, project_id=None,
-    by_color=False, plate=None, want="glb", tolerance=0.1, finer=None, nozzle=None,
+    by_color=False, plate=None, want="glb", tolerance=0.1, finer=None, nozzle=None, beside=(),
 ):
     """One part's Print view: what goes on the bed, how each piece lies there and whether it
     needs supports, laid out in rows on as many plates as that takes.
@@ -1378,66 +1431,26 @@ def _print_in_process(
     one `nozzle` prints ("all" for one nozzle for everything), for the slicer to arrange; as "slice", the same with what an estimate
     slices it with; as "closeup", one small piece for `toolpaths.picture`. Only plates split this
     way come out here: the whole part has its own export. As "files", every plate and every
-    different piece at once, for somebody with another printer: see `_print_files`.
+    different piece at once, for somebody with another printer: see `_print_files`. `beside` is [(part, how many)] of other
+    parts on the same plates, which this one can't be used without, or of more of itself: each at its own sizes.
     """
     from . import orient
 
     import tempfile
 
     from . import fine, slicing
-    from .color import bodies, placed_bodies, slot, slots
-    from .printsettings import carried
+    from .color import bodies, slot, slots
 
     root = _root_for(scratch_root, database_path, project_id)
     key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
     if key not in _prints:
-        _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
-        scene = getattr(shape, "_nurb_scene", None)
-        # The pieces as modeled, in the order `print_set` lays them out.
-        split = getattr(shape, "_nurb_pieces", None)
-        prints = builder.printing(scene) if scene else []
-        modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
-        seen, rows, materials, wears = {}, [], [], builder.worn(shape)
-        # Which of the pieces with its name each one is, counted the way the assembly steps count them.
-        makes, made = {}, {}
-        for place, name, leaf in builder.printed_parts(shape) if scene else ():
-            made[place] = makes.setdefault((name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])), len(makes))
-        # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
-        joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
-        for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
-            progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
-            name = pathlib.Path(prints[i - 1][0].path).stem if scene else part_name
-            size = [round(v, 2) for v in flat.bounding_box().size]
-            # The same part at the same sizes is one shape, placed again. Two that only measure
-            # the same can be cut differently, and need supports differently.
-            alike = id(solid)
-            if alike not in seen:
-                kept = orient.fixed(shape if split else solid)
-                its = replace(its, up=orient.Z_UP) if kept else its
-                asks = bool(getattr(carried(flat), "supports", False))
-                needs = asks or orient.needs_support(solid, its)
-                seen[alike] = {
-                    "name": name, "up": list(its.up), "fixed": kept, "size": size,
-                    # Whether it needs supports, and whether the print file turns them on.
-                    "supports": "on" if asks else "off" if needs else None,
-                    "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
-                    "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
-                }
-            if split:
-                called = {"piece": f"Piece {i}" if joined else None}
-            elif scene:
-                (one, place) = prints[i - 1]
-                called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i), **({"piece": one.piece} if one.piece else {})}
-            else:
-                called = {"make": 0}
-            flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
-            rows.append((flat, {**seen[alike], **called}))
-            materials.append(its.material or ctx.material)
+        made = _print_rows(root, part_name, overrides)
         _prints.clear()
-        # Only said where the person can pick: whether the pieces print together, as assembled.
-        choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials)
-    rows, ctx, beside, choice, materials = _prints[key]
+        _prints[key] = made
+    rows, ctx, others, choice, materials = _prints[key]
+    for name, many in beside:
+        own = _prints[key] if name == part_name and not overrides else _print_rows(root, name, None)
+        rows, materials = rows + many * own[0], materials + many * own[4]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
     palette = slots([c for colors in found for c in colors])
@@ -1467,8 +1480,8 @@ def _print_in_process(
             # The slicer that writes print settings into the file, and arranges what is in it.
             "arranger": kit["label"] if kit else None,
             "pieces": [row for _, row in rows],
-            "beside": beside[0],
-            "shown": beside[1],
+            "beside": others[0],
+            "shown": others[1],
             **choice,
             # The pieces a finer nozzle prints sharper, and whether they have plates of their own for it.
             "finer": {"nozzle": finer["size"], "now": finer["now"], "on": finer["on"], "pieces": better} if better else None,
@@ -3135,14 +3148,14 @@ def copies_geometry(identity, want, *, overrides=None, plate=()):
     return result
 
 
-def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None, finer=None, nozzle=None):
+def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None, finer=None, nozzle=None, beside=()):
     """One part's Print view, from the worker: see `_print_in_process`. A "3mf" comes back
     with its print settings embedded when the project can have them."""
     database_path, project_id, part_name = identity
     result = _on_worker({
         "op": "print", "scratch_root": None, "database_path": database_path, "project_id": project_id,
         "part_name": part_name, "overrides": overrides, "by_color": by_color, "want": want, "plate": plate,
-        "finer": finer, "nozzle": nozzle,
+        "finer": finer, "nozzle": nozzle, "beside": beside,
     }, BUILD_TIMEOUT_SECONDS)
     if result.get("error"):
         raise ValueError(result["error"])

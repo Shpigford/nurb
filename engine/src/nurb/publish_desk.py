@@ -23,7 +23,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
 
-from . import __version__, db, engine_run, failures, fit_rooms, others, packing, private_line, project_files, published, requirements, typed
+from . import __version__, db, engine_run, failures, fit_rooms, goes_with, others, packing, private_line, project_files, published, requirements, systems, typed
 from .platform_support import patiently
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "video": bool, "scan": str}
@@ -393,7 +393,7 @@ def questions(library):
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": fit_rooms.as_designed(requirements.input_digest)(conn, part), "comes": comes(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": design_of(conn, part), "comes": comes(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
         _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:
@@ -461,10 +461,23 @@ def _changed(conn, part_id, host, told):
     if sent.get("host") != host or sent.get("project") != told["id"] or sent.get("version") != told["latest"]:
         return False
     part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-    if not part or sent["design"] == fit_rooms.as_designed(requirements.input_digest)(conn, part):
+    if not part or sent["design"] == design_of(conn, part):
         return False
     # A shared file is in the design of every part, and a change in it is one only for those that come out another way.
     return sent.get("comes") is None or sent["comes"] != comes(conn, part)
+
+
+def design_of(conn, part):
+    """What a part is made of, to know whether it has to go again. What it can't be used without goes along with it."""
+    return _with_needs(fit_rooms.as_designed(requirements.input_digest)(conn, part), conn, part)
+
+
+def _with_needs(digest, conn, part):
+    """The same digest for a part that needs no other one, as every nurb has made it."""
+    if not systems.OPEN or not (needed := goes_with.Needs(conn, part["project_id"]).of(part["name"])):
+        return digest
+    theirs = [[name, many, *next([row["current_revision_id"], row["card_md"], row["title"]] for row in db.parts_of(conn, part["project_id"]) if row["name"] == name)] for name, many in sorted(needed.items())]
+    return hashlib.sha256(json.dumps([digest, theirs]).encode()).hexdigest()
 
 
 def comes(conn, part):
@@ -473,7 +486,7 @@ def comes(conn, part):
     if (built := engine_run.stored_build(conn, part)) is None:
         return None
     said = {key: value for key, value in built["stats"].items() if key not in engine_run.NOT_SAID}
-    return hashlib.sha256(json.dumps([requirements.own_digest(conn, part).hexdigest(), published.fingerprint(built["glb_bytes"]), built["params"], said], sort_keys=True).encode()).hexdigest()
+    return _with_needs(hashlib.sha256(json.dumps([requirements.own_digest(conn, part).hexdigest(), published.fingerprint(built["glb_bytes"]), built["params"], said], sort_keys=True).encode()).hexdigest(), conn, part)
 
 
 _scans = {}  # {(host, project, version): the meshes beside its design, which are scans and models from makers}

@@ -59,6 +59,18 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
       <Thing key={video ? (dark ? video.dark : video.light) : "picture"} picture={picture} video={video ? (dark ? video.dark : video.light) : null} wide={wide} />
       <div inert>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
+      {ready?.needs?.length ? (
+        <div className="mt-6 flex flex-col gap-3 border-y border-stage-line pt-4 pb-[18px]">
+          <p className="text-[18px] leading-[26px] font-semibold text-pretty text-ink">Print these too. It can’t be used without them.</p>
+          {ready.needs.map((need, n) => (
+            <div key={n} className="flex flex-col gap-1">
+              {need.sizes ? <p className="text-[15px] leading-[22px] text-ink-soft">{`For ${and(need.sizes.map((path) => ready.files.find((file) => file.path === path)?.label?.split(", ").slice(1).join(", ") || "this size"))}`}</p> : null}
+              {need.parts.map((one) => <p key={one.name} className="text-[17px] leading-6 text-ink">{one.count} × <span className="underline underline-offset-4">{one.name}</span></p>)}
+            </div>
+          ))}
+          <p className="text-[16px] leading-6 text-ink-soft">They’re in the download.</p>
+        </div>
+      ) : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
         <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
         <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>

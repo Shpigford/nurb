@@ -156,6 +156,7 @@ import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
 import FitsRow, { fitsRow, onBase } from "./FitsRow"
+import { needsOf, NeedsRow } from "./needs"
 import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -1158,6 +1159,7 @@ export default function PartView({
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
+  const needs = needsOf(part, project?.system, parts)
   const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
@@ -2367,6 +2369,7 @@ export default function PartView({
           ref={awayStage}
           key={part.id}
           part={part}
+          needs={needs}
           projectId={projectId ?? ""}
           named={nameOf}
           values={values}
@@ -2498,6 +2501,8 @@ export default function PartView({
           // Pieces that still go together aren't the thing yet.
           onHanded={assembles(part) ? undefined : (name) => sayMade({ file: name ?? `${fileName.current}.3mf` })}
           after={question("print")}
+          needs={needs}
+          onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
           onDesign={() => setOpen("design")}
         />
       ) : (
@@ -2868,6 +2873,7 @@ export default function PartView({
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
               {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? (onBase(shownBuild?.stats?.fits) ? project.system?.base?.name : null) ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} own={part && spokenName(part)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <NeedsRow needs={needs} onPrint={canPrint && !making ? () => openPrint() : undefined} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}

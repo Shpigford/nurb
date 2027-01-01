@@ -228,7 +228,7 @@ def _read(raw, sent):
     if number > VERSION:
         raise Refused("newer")
     take = _Fields()
-    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "for", "system", "app"))
+    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "for", "system", "needs", "app"))
     said["nurb"] = VERSION
     said["title"] = _text(said.get("title"), "title", 80, code="title")
     said["about"] = _text(said.get("about", ""), "about", 2000, code="about", lines=True, empty=True)
@@ -251,6 +251,8 @@ def _read(raw, sent):
         said["for"] = published_system.belongs(take, said["for"])
     if "system" in said and (its := published_system.system(take, said.pop("system"), sent)):
         said["system"] = its
+    if "needs" in said:
+        said["needs"] = published_system.needs(take, said["needs"])
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
     said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
     said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]

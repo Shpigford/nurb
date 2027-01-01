@@ -2,10 +2,11 @@ import clsx from "clsx"
 import { useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, circuitOf, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
+import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, circuitOf, makingOf, plateWithNeeds, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
+import { NeedsButton, NeedsList, type GoesWith } from "./needs"
 import MakeTabs from "./MakeTabs"
 import { MadeSections } from "./Making"
 import { Named } from "./MakeParts"
@@ -21,8 +22,8 @@ const turned = (piece: PrintPiece) => piece.up.some((v, i) => Math.abs(v - Z_UP[
 type Slicer = { name: string; app: string }
 
 /** The part on its bed, asked for again whenever its build, its printer or a side changes. */
-function useBed(partId: string, values: Params, basis: string, byColor: boolean) {
-  const [bed, setBed] = useState<(PrintBed & { byColor: boolean }) | null>(null)
+function useBed(partId: string, values: Params, basis: string, byColor: boolean, along: boolean) {
+  const [bed, setBed] = useState<(PrintBed & { byColor: boolean; along: boolean }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [again, setAgain] = useState(0)
@@ -30,10 +31,10 @@ function useBed(partId: string, values: Params, basis: string, byColor: boolean)
   useEffect(() => {
     const controller = new AbortController()
     setBusy(true)
-    fetchPrintBed(partId, values, byColor, controller.signal).then(
+    fetchPrintBed(partId, values, byColor, along, controller.signal).then(
       (now) => {
         if (controller.signal.aborted) return
-        setBed({ ...now, byColor })
+        setBed({ ...now, byColor, along })
         setError(null)
         setBusy(false)
       },
@@ -44,7 +45,7 @@ function useBed(partId: string, values: Params, basis: string, byColor: boolean)
       }
     )
     return () => controller.abort()
-  }, [partId, basis, byColor, at, again])
+  }, [partId, basis, byColor, along, at, again])
   return { bed, error, busy, refresh: () => setAgain((n) => n + 1) }
 }
 
@@ -133,7 +134,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign, onHanded, after,
+  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign, onHanded, after, needs = [], onPlate,
 }: {
   ref?: Ref<HTMLDivElement>
   save: (filename: string, blob: Blob) => Promise<string | void>
@@ -174,6 +175,10 @@ export default function PrintView({
   onHanded?: (filename?: string) => void
   /** What stands over the print, once it has been made. */
   after?: ReactNode
+  /** What it can't be used without. It lies on the bed from the start. */
+  needs?: GoesWith[]
+  /** To the project's print plate. */
+  onPlate?: () => void
   /** Saves the whole part as a file, or opens it in the slicer for null. */
   onExport: (format: ExportFormat | null) => Promise<void>
   onDesign: () => void
@@ -181,6 +186,8 @@ export default function PrintView({
   const [byColor, setByColor] = useState(false)
   const [shown, show] = useState(0)
   const [laying, setLaying] = useState(false)
+  const [wanted, setWanted] = useState(true)
+  const [plating, setPlating] = useState<{ error?: string } | null>(null)
   const [side, setSide] = useState<{ busy?: boolean; said?: string }>({})
   const [joining, setJoining] = useState<{ to?: boolean; error?: string }>({})
   const [sent, setSent] = useState<{ opened: boolean } | null>(null)
@@ -196,16 +203,19 @@ export default function PrintView({
     partId: part.id, runId, built: part.build?.status === "ok", values: part.overrides ?? {}, params: part.params, printerKey: printer?.key ?? null, fill,
   })
   const { several } = copies
-  const { bed, error, busy, refresh } = useBed(part.id, values, basis, byColor && !several)
+  const { bed, error, busy, refresh } = useBed(part.id, values, basis, byColor && !several, wanted && !several && needs.length > 0)
   // Only once the plates on hand are the split ones: before that they are all the part's.
   const split = byColor && !several && !!bed?.byColor && bed.colors > 1
   // Small letters print through a finer nozzle, on plates of their own.
   const finer = !several && bed?.finer ? { ...bed.finer, count: bed.finer.pieces.length } : null
+  // With its pins and keys the plates are more than the part, so they go out and are priced as plates.
+  const along = !several && !!bed?.along
   const apart = split || !!finer?.on
+  const plated = apart || along
   const settled = bed?.plates[0]?.glb_url ?? ""
 
   // What was sent or shown was about one shape on one printer.
-  useEffect(() => setSent(null), [settled, copies.count, byColor])
+  useEffect(() => setSent(null), [settled, copies.count, byColor, wanted])
   useEffect(() => show(0), [several, byColor, settled])
   useEffect(() => {
     if (!several) return
@@ -214,30 +224,33 @@ export default function PrintView({
   }, [several])
 
   useEffect(() => {
-    if (!apart || !settled) return
+    if (!plated || !settled) return
     if (bed?.price) return setColorPrice({ of: settled, said: bed.price })
     let live = true
     setColorPrice({ of: settled })
-    slicePrintBed(part.id, values, split).then(
+    slicePrintBed(part.id, values, split, along).then(
       (said) => live && setColorPrice({ of: settled, said }),
       (failure) => live && setColorPrice({ of: settled, error: message(failure, "The slicer did not answer.") })
     )
     return () => {
       live = false
     }
-  }, [apart, split, settled])
+  }, [plated, split, settled])
 
   const name = spokenName(part)
   const pieces = bed?.pieces ?? []
   const called = (of: string, i: number) => (part.name === of ? `Piece ${i + 1}` : named(of))
-  const rows = rowsOf(pieces).map(({ piece, count }, i) => ({ name: piece.label ?? called(piece.name, i), count }))
+  // What it needs has a list of its own.
+  const extra = new Set(along ? needs.map((one) => one.name) : [])
+  const mine = pieces.filter((piece) => piece.name === part.name || !extra.has(named(piece.name)))
+  const rows = rowsOf(mine).map(({ piece, count }, i) => ({ name: piece.label ?? called(piece.name, i), count }))
   // What is on the bed is known from the design long before where each piece goes.
   const coming = new Map<string, number>()
   if (!pieces.length) for (const { part: of } of expected) if (of) coming.set(of, (coming.get(of) ?? 0) + 1)
   const listed = pieces.length ? rows : [...coming].map(([name, count], i) => ({ name: called(name, i), count }))
   // Cut, ordered and bought pieces share this view with the prints. Without any, it is Print as ever.
   const making = makingOf(part)
-  const one = making ? false : pieces.length ? pieces.length === 1 : !part.uses?.length || part.build?.stats?.prints === 1
+  const one = making ? false : pieces.length ? mine.length === 1 : !part.uses?.length || part.build?.stats?.prints === 1
   const doing = progress ? progressWords(progress, named) : null
   const count = copies.count
   // A file only carries settings to the slicer that wrote them.
@@ -255,10 +268,10 @@ export default function PrintView({
   const laid = pieces.some(turned)
 
   // ---- what it costs ----
-  const colors = apart && colorPrice?.of === settled ? colorPrice : null
+  const colors = plated && colorPrice?.of === settled ? colorPrice : null
   const status: ExportStatus | null = several
     ? copies.status
-    : apart
+    : plated
       ? !colors || (!colors.said && !colors.error)
         ? { state: "queued" }
         : colors.said?.kind === "slice"
@@ -271,7 +284,7 @@ export default function PrintView({
   const slicing = status?.state === "queued" || (several && copies.busy)
   const rough = pieces.reduce((sum, p) => sum + p.grams, 0) * count
   const source = priced?.grams
-    ? `From ${priced.slicer ? slicerName(priced.slicer) : "your slicer"}${apart ? ", all plates together" : ""}`
+    ? `From ${priced.slicer ? slicerName(priced.slicer) : "your slicer"}${plated && (bed?.plates.length ?? 0) > 1 ? ", all plates together" : ""}`
     : rough ? "Rough weight, worked out from the shape" : null
 
   // ---- the plates ----
@@ -299,7 +312,7 @@ export default function PrintView({
     }
   }
   const sentences = (...said: (string | null | false | undefined)[]) => said.filter(Boolean).map((line) => `${line}.`).join(" ")
-  const plateFile = (i: number) => (several ? exportCopies(part.id, i) : exportPrintFile(part.id, values, i, split))
+  const plateFile = (i: number) => (several ? exportCopies(part.id, i) : exportPrintFile(part.id, values, i, split, along))
   // A file for each nozzle holds all of its plates.
   const nozzles = finer?.on && !split ? [...new Set((bed?.plates ?? []).map((plate) => plate.nozzle ?? finer.now))] : []
   const files = nozzles.length || plates.length
@@ -337,6 +350,8 @@ export default function PrintView({
       return sentences("Saved to Downloads", note, times(at) > 1 && `Print it ${times(at)} times`)
     })
   const exportWhole = async (format: ExportFormat | null) => {
+    // The print file has all that is on the bed. Any other file is of the part.
+    if (along && (format === null || format === "3mf")) return format === null ? openPlate(opener!) : downloadPlates()
     await onExport(format)
     if (whole && (format === null || format === "3mf")) onHanded?.()
     if (format === null || format === "3mf" || format === "stl") setSent({ opened: format === null })
@@ -583,6 +598,16 @@ export default function PrintView({
             ) : null}
           </div>
 
+          <NeedsList needs={needs} times={count}>
+            {several ? (
+              <>
+                <p className="text-xs leading-4 text-pretty text-muted">They aren’t on this plate.</p>
+                {onPlate ? <Button size="md" disabled={!!plating && !plating.error} onClick={() => { setPlating({}); plateWithNeeds(part.id, count).then(onPlate, (failure) => setPlating({ error: message(failure, "That did not work.") })) }}>Put all of it on the print plate</Button> : null}
+                {plating?.error ? <p role="alert" className="text-xs leading-4 text-fail">{plating.error}</p> : null}
+              </>
+            ) : <NeedsButton along={wanted} disabled={failed} onChange={setWanted} />}
+          </NeedsList>
+
           {offers && finer ? <FinerNozzleOffer finer={finer} offer={offer} all={finer.count === pieces.length} projectId={projectId} part={part.name} onChosen={refresh} /> : null}
           {finer?.on ? <TwoNozzles finer={finer} nozzles={bed!.plates.map((plate) => plate.nozzle)} projectId={projectId} part={part.name} onChosen={refresh} /> : null}
 
@@ -631,7 +656,7 @@ export default function PrintView({
         <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-3">
           {failed ? (
             <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
-          ) : several || apart ? (
+          ) : several || apart || (along && plates.length > 1) ? (
             <>
               {opener ? (
                 <Button variant="accent" size="md" disabled={blocked} onClick={() => void openPlate(opener)}>
@@ -654,7 +679,7 @@ export default function PrintView({
               openIn={opener ? { name: opener.name, open: () => exportWhole(null) } : null}
             />
           )}
-          {!several && !apart && plates.length > 1 && !failed ? (
+          {!several && !plated && plates.length > 1 && !failed ? (
             <p className="text-xs leading-4 text-muted">{inFile && opener ? `${opener.name} lays these out on its own plates, often fewer.` : `One file with ${making ? "all the prints" : "everything"} in it. It needs ${plates.length} plates.`}</p>
           ) : null}
           {guide ? (

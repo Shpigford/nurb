@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 
-from . import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, system_joined, systems
+from . import db, engine_run, fit_versions, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -303,7 +303,7 @@ def questions(library):
             if not held or [[row.part, row.packed.mark] for row in held[2]] != that["marks"]:
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             parts = {row["id"]: row for row in db.parts_of(conn, project_id)}
-            designs = {row.part: fit_rooms.as_designed(requirements.input_digest)(conn, parts[row.part]) for row in held[2] if row.part}
+            designs = {row.part: publish_desk.design_of(conn, parts[row.part]) for row in held[2] if row.part}
             comes = {id: publish_desk.comes(conn, parts[id]) for id in designs}
         with _going:
             _begin(project_id, {**{key: that[key] for key in ("host", "system", "who", "yes") if key in that}, "designs": designs, "comes": comes}, held[2], dict(map(tuple, that["latest"])))
@@ -453,7 +453,7 @@ def answers(library):
             rows = system_desk.rows(conn, project_id, system, link["system"], {"license": link["license"]}, [part_id], link=link, whole=False, public=public)
             if json.loads(rows[0].packed.raw)["license"] != link["license"]:
                 raise private_line.No(system_joined.WHY["terms"], "show_page")
-            design = fit_rooms.as_designed(requirements.input_digest)(conn, one.row)
+            design = publish_desk.design_of(conn, one.row)
             if now()[0] != run["revision_id"] or not packing.unchanged(conn, system_desk._ready[project_id][part_id]):
                 raise private_line.No(MOVED, "changed")
         with _going:
