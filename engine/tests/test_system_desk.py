@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems, variants, wholes
+from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, system_texts, systems, variants, wholes
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -589,3 +589,57 @@ def test_every_pin_and_key_that_holders_need_comes_first():
     assert core("bought", ["fit_test", "pin", "key", "hammer"]) == (["pin", "key"], ["fit_test"])
     assert core("bought", ["fit_test", "hammer", "pin"]) == (["hammer"], ["fit_test"])
     assert core("printed", ["pin", "key"])[0] == ["bin"]
+
+
+def test_a_text_alone_goes_up_for_a_part_that_is_public(desk):
+    """Every part's text goes along, and another one later makes that part, and no other, one that goes up again."""
+    ids, conn, project = desk.ids(), desk.conn, desk.project
+    assert system_texts.keep(conn, project, ids["tray"], "Holds keys. Write to walt@example.com.", drafted=True)[0]["text"] == "walt@example.com"
+    assert system_texts.told(ids["tray"])["unseen"] and not system_texts.told(ids["pen_cup"])["unseen"]
+    system_texts.keep(conn, project, ids["tray"], "Holds keys.", drafted=True)
+    system_texts.seen(conn, project)
+    assert system_texts.told(ids["tray"]) == {"about": "Holds keys.", "unseen": False, "exposed": []}
+    desk.press(desk.ask_for("tray", "pen_cup"))
+    desk.through()
+    assert said_of(desk, "Tray")["about"] == "Holds keys." and not said_of(desk, "Pen cup").get("about")
+    now = desk.state()
+    assert now["texts"] == {ids["tray"]: "Holds keys.", ids["pen_cup"]: ""} and now["changed"] == []
+
+    system_texts.keep(conn, project, ids["tray"], "Holds keys and coins.")
+    assert desk.state()["changed"] == [ids["tray"]] and not desk.state()["whole"]
+    desk.press(desk.ask_for("tray", whole=False))
+    desk.through()
+    assert said_of(desk, "Tray")["about"] == "Holds keys and coins." and desk.state()["changed"] == []
+    # One that went up with a nurb from before is asked about once, and a text that is taken away again counts too.
+    sent = publish_desk._read(ids["tray"], "sent.json")
+    sent.pop("about")
+    publish_desk._write(ids["tray"], "sent.json", sent)
+    system_texts.keep(conn, project, ids["tray"], "")
+    assert desk.state()["texts"][ids["tray"]] == "Holds keys and coins." and desk.state()["changed"] == [ids["tray"]]
+    assert publish_desk._read(ids["tray"], "text.json")["about"] == "Holds keys and coins."
+
+
+def test_a_text_changed_after_the_screen_was_made_ready_is_asked_about_again(desk):
+    ids = desk.ids()
+    system_desk.keep(desk.project, WORDS)
+    system_desk.ready(desk.conn, desk.project, ids["tray"])
+    before = system_desk.stamp(desk.conn, desk.project, [ids["tray"]], WORDS)
+    system_texts.keep(desk.conn, desk.project, ids["tray"], "Another one.")
+    assert system_desk.stamp(desk.conn, desk.project, [ids["tray"]], WORDS) != before
+
+
+def test_what_the_ai_gets_comes_in_portions_and_without_addresses(desk, monkeypatch):
+    conn, project = desk.conn, desk.project
+    rows = [row for row in db.parts_of(conn, project) if row["kind"] == "part"]
+    conn.execute("UPDATE part_revisions SET source = source || ? WHERE id = ?", ("\n# For walt@example.com, in /Users/walter/parts\n", rows[0]["current_revision_id"]))
+    monkeypatch.setattr(system_texts, "TOGETHER", 2)
+    asked = system_texts.asked(conn, project, [row["id"] for row in rows])
+    assert [len(one["parts"]) for one in asked] == [2] * (len(rows) // 2) + [1] * (len(rows) % 2)
+    assert {id for one in asked for id in one["parts"].values()} == {row["id"] for row in rows}
+    said = json.loads(asked[0]["input"])
+    assert set(said) == set(asked[0]["parts"]) and "walt" not in asked[0]["input"]
+    # One long design has a portion of its own, and what doesn't fit in it is left out.
+    monkeypatch.undo()
+    monkeypatch.setattr(system_texts, "PORTION", 100)
+    monkeypatch.setattr(system_texts, "LONGEST", 50)
+    assert all(len(one["parts"]) == 1 and len(next(iter(json.loads(one["input"]).values()))["design"]) <= 50 for one in system_texts.asked(conn, project, [row["id"] for row in rows]))

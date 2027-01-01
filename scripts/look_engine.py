@@ -199,10 +199,14 @@ class Shell:
     def platform_info(self):
         return {"os": "macos", "agentSandbox": "seatbelt", "workerSandbox": "seatbelt", "selfUpdates": False}
 
+    def write_texts(self, agent, input):
+        """A pretend answer, so that the screen has something to show. It costs nobody anything."""
+        return {name: f"{said['title']}: what it holds, how that goes in, and which size to pick." for name, said in json.loads(input).items()}
+
     def invoke(self, command, args):
         if command in self.QUIET:
             return self.QUIET[command]
-        if command not in ("people_now", "people_ask", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "on_hand_keep", "on_hand_take_off", "on_hand_undo", "on_hand_bring", "serve_info", "about_info", "platform_info"):
+        if command not in ("people_now", "people_ask", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "on_hand_keep", "on_hand_take_off", "on_hand_undo", "on_hand_bring", "serve_info", "about_info", "platform_info", "write_texts"):
             print(f"the page asked its shell for {command}, which npm run look doesn't have", file=sys.stderr, flush=True)
             raise private_line.No(f"npm run look has no {command}: that is the shell's own.")
         return getattr(self, command)(**args)

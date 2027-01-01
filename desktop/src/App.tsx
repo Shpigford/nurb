@@ -237,7 +237,12 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const publishSystem = useSystemPublishing(person, preview);
+  const anyAgent = agentStatuses.some((status) => status.loggedIn);
+  const writer = useMemo(() => (agentStatuses.length ? {
+    write: (input: string) => invoke<Record<string, string>>("write_texts", { agent: defaultAgent, input }),
+    connect: anyAgent ? undefined : () => setSettingsSection("agents"),
+  } : undefined), [agentStatuses.length, anyAgent, defaultAgent]);
+  const publishSystem = useSystemPublishing(person, preview, writer);
   const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, `${JSON.stringify(stands)} ${publishSystem?.stands}`);
   // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);

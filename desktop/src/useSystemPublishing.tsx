@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { PublishSystemView, SystemDesign } from "@nurb/workbench/PartView";
 import PublishSystem from "@nurb/workbench/PublishSystem";
+import type { Writer } from "@nurb/workbench/PartTexts";
 import SystemButton from "@nurb/workbench/SystemButton";
 import SystemPart, { partSaid } from "@nurb/workbench/SystemPart";
 import JoinedPart, { joinedPart } from "@nurb/workbench/JoinedPart";
@@ -50,7 +51,7 @@ const AGAIN = 30_000;
 
 /** A whole system on nurb.app, for the header and the stage: its button, its screen, and the sending, which goes on wherever somebody is in
  *  nurb and after it was closed. Undefined while the site takes no systems from this nurb. */
-export function useSystemPublishing(person: Person | null, /** Opens the page of one part, before anything is sent. */ onPage: (part: string, why?: string) => void): PublishSystemView | undefined {
+export function useSystemPublishing(person: Person | null, /** Opens the page of one part, before anything is sent. */ onPage: (part: string, why?: string) => void, /** Who can write the texts of its parts. */ writer?: Writer): PublishSystemView | undefined {
   const page = useRef(onPage);
   page.current = onPage;
   const [project, setProject] = useState<string | null>(null);
@@ -167,6 +168,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
     try {
       if (publication.fits.length || (publication.theirs && !publication.theirs.one_press)) return setHere(project);
       const draft = await fetchSystemDraft(project);
+      if (draft.parts.some((one) => one.unseen && parts.includes(one.id))) return setHere(project);  // nobody has read what nurb wrote
       const license = draft.words.license ?? publication.project?.list?.license;
       if (!license) return setHere(project);
       if (!draft.words.license) await keepSystemWords(project, { ...draft.words, license });
@@ -320,6 +322,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
           face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
           publication={known(design)}
           thumb={design.thumb}
+          writer={writer}
           onVideos={(parts, say) => remake(design.projectId, parts, say)}
           onAsk={(about: SystemAsk) => question("publish-system", { project: design.projectId, ...about })}
           onAgent={design.onAgent}
@@ -327,5 +330,5 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
         />
       ),
     };
-  }, [person, signedIn, offers, shown, publication, project, here, busy, trouble, look, add, put, renew]);
+  }, [person, signedIn, offers, shown, publication, project, here, busy, trouble, look, add, put, renew, writer]);
 }

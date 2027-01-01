@@ -78,7 +78,19 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
 }
 
 pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> Option<String> {
-    let (program, mut args) = command(launcher, kind, prompt)?;
+    let (program, args) = command(launcher, kind, prompt)?;
+    answer(launcher, kind, program, args, None, Duration::from_secs(45)).await
+}
+
+/// The same for Claude with a long question. It goes in through stdin, because Windows
+/// takes about 32,000 characters on a command line.
+pub(crate) async fn long_answer(launcher: &crate::env::Launcher, who: &str, prompt: String, limit: Duration) -> Option<String> {
+    let program = AgentKind::Claude.native_bin()?.to_string_lossy().into_owned();
+    let args = ["-p", "--model", "sonnet", "--tools", "", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--system-prompt", who];
+    answer(launcher, AgentKind::Claude, program, args.map(String::from).to_vec(), Some(prompt), limit).await
+}
+
+async fn answer(launcher: &crate::env::Launcher, kind: AgentKind, program: String, mut args: Vec<String>, said: Option<String>, limit: Duration) -> Option<String> {
     let key = crate::gemini::configure(kind, &mut args).ok()?;
     // A scratch folder to stand in, under the same sandbox every agent runs in.
     let cwd = std::env::temp_dir().join("nurb-naming");
@@ -92,20 +104,45 @@ pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKi
         .args(args)
         .env("PATH", launcher.adapter_path().unwrap_or_else(|| crate::env::user_path().into()))
         .current_dir(&cwd)
-        .stdin(std::process::Stdio::null())
+        .stdin(if said.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(45), command.output()).await.ok()?.ok()?;
+    let output = tokio::time::timeout(limit, said_to(&mut command, said)).await.ok()?.ok()?;
     if !output.status.success() {
         return None;
     }
     String::from_utf8(output.stdout).ok()
 }
 
+/// What a program answers. It may start to answer before it has read everything.
+async fn said_to(command: &mut tokio::process::Command, said: Option<String>) -> std::io::Result<std::process::Output> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = command.spawn()?;
+    let stdin = child.stdin.take();
+    let asks = async move {
+        if let (Some(text), Some(mut stdin)) = (said, stdin) {
+            // One that closes early says why in its answer.
+            let _ = stdin.write_all(text.as_bytes()).await;
+        }
+    };
+    tokio::join!(asks, child.wait_with_output()).1
+}
+
 #[cfg(test)]
 mod tests {
     use super::title_from;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_question_longer_than_a_command_line_goes_in_whole() {
+        // `cat` stands in for the agent: it says what it was asked.
+        let long = "a".repeat(400_000);
+        let mut command = tokio::process::Command::new("cat");
+        command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let back = tauri::async_runtime::block_on(super::said_to(&mut command, Some(long.clone()))).unwrap();
+        assert_eq!(String::from_utf8(back.stdout).unwrap(), long);
+    }
 
     #[test]
     fn provisioned_codex_naming_uses_the_platform_cli_without_widening_permissions() {
