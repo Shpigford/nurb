@@ -112,9 +112,24 @@ from rail import PITCH
 def stuck():
     return Box(10, 10, 10), Pos(5, 0, 0) * Box(10, 10, 10)
 """)
-    result = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
-    assert not result.is_error, message(result)
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
     assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 22.0")
+    assert [e["part"] for e in said["still_failing"]] == ["stuck"] and "overlap" in said["still_failing"][0]["reason"]
+
+
+def test_shared_settings_still_want_every_part_to_pass(conn, rails):
+    db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    before = family.version(conn, rails)
+    assert "aaa: No room at 22" in message(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert family.version(conn, rails) == before
+
+
+def test_an_old_failure_of_a_saved_variant_is_named(conn, rails):
+    bin_a = next(p for p in db.parts_of(conn, rails) if p["name"] == "bin_a")
+    db.create_part(conn, rails, "aaa", bin_a["source"].replace("def bin(", "def aaa("), variants.save("", "Tiny", {"limit": 10.0}))
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["still_failing"] == [{"part": "aaa", "variant": "Tiny", "reason": "Too wide for the bracket"}]
+    assert "bin_a" in said["inspect"]
 
 
 def test_a_part_that_failed_before_still_refuses_what_an_edit_adds(conn, rails):
@@ -150,11 +165,12 @@ def {name}(fixed=False):
 
 
 def test_a_part_that_never_built_is_named_and_a_working_one_is_shown(conn, rails):
-    """It comes first by name and has no build yet, so there was nothing to read back for it."""
+    """It comes first by name and has no build to read back, and its failure is recorded all the same."""
     broken = db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
     said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
     assert said["changed"] and said["passed"] and "bin_a" in said["inspect"]
-    assert said["still_failing"] == ["aaa"] and "failed before this edit too" in said["note"]
+    assert said["still_failing"] == [{"part": "aaa", "reason": "No room at 22.0", "before": "No room at 20.0"}]
+    assert "failed before this edit too" in said["note"]
     assert "No room at 22.0" in db.latest_run(conn, broken)["error"]
 
 
@@ -167,7 +183,7 @@ def test_when_no_part_builds_the_answer_is_the_failure_as_it_is_now(conn, rails)
     assert "No room at 20.0" in db.latest_run(conn, broken)["error"]
     said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
     assert said["changed"] and said["status"] == "error" and not said["passed"]
-    assert said["still_failing"] == ["aaa"] and "No room at 22.0" in said["error"]
+    assert [e["part"] for e in said["still_failing"]] == ["aaa"] and "No room at 22.0" in said["error"]
 
 
 def test_a_working_variant_of_a_broken_part_still_refuses(conn, rails):
@@ -175,6 +191,9 @@ def test_a_working_variant_of_a_broken_part_still_refuses(conn, rails):
     edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
     result = call(conn, "edit_shared_source", edit)
     assert result.is_error and "aaa (Fixed): No room at 24.0" in message(result)
+    # A file that fails at its imports names no parameters, and its variant is no second default for that.
+    result = call(conn, "edit_shared_source", {**edit, "old_string": "PITCH = 20.0\nDOUBLE = PITCH", "new_string": "WIDTH = 20.0\nDOUBLE = WIDTH"})
+    assert result.is_error and "aaa (Fixed): " in message(result) and "PITCH" in message(result)
     assert payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))["changed"]
 
 

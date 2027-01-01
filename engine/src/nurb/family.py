@@ -99,10 +99,18 @@ def settings(conn, project, sent, deadline=None):
     return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
 
 
-def _trial(root, part, plan, deadline, before=None, attempt=None):
+def _trial(root, part, plan, deadline, before=None, attempt=None, old=None):
     """The part's default build, or None, and whether everything it saves was checked in time. `before` is the project as
-    it is now: what already failed there refuses nothing."""
-    name = part["name"]
+    it is now: what already failed there refuses nothing, and is added to the list `old`, so whoever asked can name it."""
+    name, given = part["name"], []
+
+    def last(result):
+        return (result["error"] or "Build failed").strip().splitlines()[-1][:300].removeprefix("ValueError: ")
+
+    def let_through(preset, reason, was=None, compared=True):
+        if old is not None:
+            old.append({"part": name, **({"variant": preset["name"]} if preset else {}), "reason": reason,
+                        **({"before": was} if was and was != reason else {}), "compared": compared})
 
     def failures(result):
         checks = requirements.evaluate(plan, result["values"], result["findings"]) if plan else []
@@ -125,20 +133,25 @@ def _trial(root, part, plan, deadline, before=None, attempt=None):
             return None
         wrong = [] if result["glb_bytes"] is None else failures(result)
         if before and (wrong or result["glb_bytes"] is None):
+            now = wrong[0][2] if wrong else last(result)
             was = tried(before)
             if not was or was["timed_out"] or time.monotonic() >= deadline:
+                let_through(preset, now, compared=False)
                 return None
+            if not preset:
+                given.extend(was["params"])
             if was["glb_bytes"] is None:
                 # It was broken before this, so there is nothing to hold it to. What it says now is still its result.
+                let_through(preset, now, last(was))
                 return result
             if result["glb_bytes"] is not None:
                 new = trials._new_trouble(failures(was), wrong)
                 if new:
                     raise Blocked(part, preset, new)
+                let_through(preset, now)
                 return result
         if result["glb_bytes"] is None:
-            detail = (result["error"] or "Build failed").strip().splitlines()[-1][:300]
-            blocked = Blocked(part, preset, detail.removeprefix("ValueError: "))
+            blocked = Blocked(part, preset, last(result))
             blocked.message = failures_said(result.get("traceback") or result["error"])
             raise blocked
         if wrong:
@@ -148,7 +161,9 @@ def _trial(root, part, plan, deadline, before=None, attempt=None):
     default = build()
     if not default:
         return None, False
-    presets = [build(preset) for preset in variants.of(part["card_md"], default["params"])]
+    # A file that fails at its imports names no parameters, and without them every saved size would be the default again.
+    params = default["params"] if default["glb_bytes"] is not None else default["params"] or given or None
+    presets = [build(preset) for preset in variants.of(part["card_md"], params)]
     return default, None not in presets
 
 
@@ -176,7 +191,8 @@ def finish(conn, part_id):
                     if not done:
                         said = f"Some sizes of {_title(part)} take too long to check. Pick each one to see it before you print it."
                 except Blocked as exc:
-                    said = f"The last shared change does not work for {exc.blocker['part']}. {exc.blocker['reason']}"
+                    # It may have failed before the change as well, and the project as it was is gone by now.
+                    said = f"{exc.blocker['part']} does not work with the shared files as they are now. {exc.blocker['reason']}"
     except sqlite3.OperationalError:
         # Another writer held the database, so nothing was recorded and the check is still owed.
         raise
@@ -200,10 +216,10 @@ def _settle(conn, part_id, token, part=None, said=None):
             db.changed("part", part_id, part["project_id"])
 
 
-def check(conn, project, files, users, deadline, known=False, attempt=None, sizes=None):
+def check(conn, project, files, users, deadline, known=False, attempt=None, sizes=None, old=None):
     """Return a check to run inside the write transaction, the results that are ready, and
     the parts that ran out of time. Running out of time is no answer, so it never refuses. With
-    `known`, neither does what already failed before the change. `sizes` are measurements that change with it."""
+    `known`, neither does what already failed before the change, which goes into the list `old`. `sizes` are measurements that change with it."""
     def snapshot():
         if engine_run.needs_approval(conn, project):
             raise engine_run.ask_first()
@@ -224,7 +240,7 @@ def check(conn, project, files, users, deadline, known=False, attempt=None, size
                 (root / "measurements.toml").write_text(materialize.measurements_toml(rows), encoding="utf-8")
             # A piece before what places it, so the one it does not work for is named.
             for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
-                built, done = _trial(root, part, before[1][part["id"]], deadline, now, attempt)
+                built, done = _trial(root, part, before[1][part["id"]], deadline, now, attempt, old)
                 if built:
                     defaults[part["id"]] = built
                 if not done:
@@ -237,11 +253,11 @@ def check(conn, project, files, users, deadline, known=False, attempt=None, size
     return validate, defaults, late
 
 
-def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, known=False, attempt=None, sizes=None, told=None, silent=False):
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, old=None, attempt=None, sizes=None, told=None, silent=False):
     """Check every part a change of shared files reaches, then save all of it or nothing. `typed` is a size typed on
-    a part's page, where a refusal is said beside it, and an old failure is no reason for one. Nor is it with `known`,
-    an agent's edit of a shared file: one old failure in a big project would hold back every edit of a file that part
-    imports. The dialog for shared settings keeps its own rule, that every part passes. `sizes` are measurements that
+    a part's page, where a refusal is said beside it, and an old failure is no reason for one. Nor is it with `old`,
+    for an agent's edit of a shared file: one old failure in a big project would hold back every edit of a file that part
+    imports. It is a list that takes those failures, for the answer. Shared settings and fits keep the stricter rule, that every part passes. `sizes` are measurements that
     change as part of it, {name: {"value", "how"}}, and `told` is what the line in the chat has to say (`follow.py`)."""
     from . import refit
     from .mcp_server import _measurement_uses, importers
@@ -266,7 +282,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed or known, attempt, sizes)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed or old is not None, attempt, sizes, old)
         with db.transaction(conn):
             validate()
             revisions, was = {}, {row["name"]: dict(row) for row in db.measurements_of(conn, project) if row["name"] in (sizes or ())}

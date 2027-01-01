@@ -173,7 +173,7 @@ def test_a_saved_size_that_fails_after_the_save_is_said_in_the_chat(conn, client
     family.finish(conn, bin_b["id"])
     assert not trials.owes(conn, bin_b["id"])
     said = client.get(f"/api/projects/{rails}").json()["messages"][-1]["content"]
-    assert said == "The last shared change does not work for Bin b (Small). Too wide for the bracket"
+    assert said == "Bin b (Small) does not work with the shared files as they are now. Too wide for the bracket"
     assert variants.find(bin_b["card_md"], "Small") is not None
 
 
@@ -182,6 +182,21 @@ def test_a_shared_source_edit_names_what_it_still_checks(conn, rails, monkeypatc
     failed, said = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
     assert not failed, said
     assert said["still_checking"] == ["bin_a", "bin_b"] and "not a problem with the design" in said["note"]
+
+
+def test_a_failure_there_was_no_time_to_compare_is_said(conn, rails, monkeypatch):
+    """The build after the edit fails, and the one before it never answers."""
+    real, asked = engine_run.trial_build, []
+
+    def trial(root, name, *args, **kwargs):
+        asked.append(name)
+        return None if asked.count(name) > 1 else real(root, name, *args, **kwargs)
+
+    monkeypatch.setattr(engine_run, "trial_build", trial)
+    failed, said = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="70.0"))
+    assert not failed, said
+    assert {e["part"]: e["reason"] for e in said["not_compared"]} == dict.fromkeys(("bin_a", "bin_b"), "Too wide for the bracket")
+    assert "still_failing" not in said and "not a problem with the design" not in said["note"]
 
 
 def test_going_back_out_of_time_goes_back(conn, client, monkeypatch):

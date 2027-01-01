@@ -3453,7 +3453,8 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"Not saved. {exc}.") from None
     if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
         raise Refused(said)
-    using = family.save(conn, project["id"], {name: source}, note, deadline, known=True)
+    old = []
+    using = family.save(conn, project["id"], {name: source}, note, deadline, old=old)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
         return _ok({"changed": True, "importers": [], **told, "note": f"no part imports {name} yet; import it from a part, then build that part"})
@@ -3464,22 +3465,31 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         **told,
     }
     late = [other for other in using if trials.owes(conn, other["id"])]
+    # An old failure is let through, so it is named here.
+    failing, unclear = ([{k: v for k, v in e.items() if k != "compared"} for e in old if e["compared"] is known] for known in (True, False))
+    said = []
     if late:
         extra["still_checking"] = [other["name"] for other in late]
-        extra["note"] = "Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result. This is not a problem with the design."
-        using = [other for other in using if other not in late]
-        if not using:
-            _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
-            return _ok(extra)
-    # An old failure is let through, so it is named here, and a part that works is the one to show.
-    runs = {other["id"]: db.latest_run(conn, other["id"], summary=True) for other in using}
-    broken = [other for other in using if runs[other["id"]]["status"] != "ok"]
-    failing = [other for other in using if other in broken or any(f["severity"] == "fail" for f in json.loads(runs[other["id"]]["findings"]))]
+        said.append("Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result.")
+        if not unclear:
+            said.append("This is not a problem with the design.")
+    elif failing:
+        said.append("Saved. Every dependent part and saved variant was checked, and none that worked before fails now.")
     if failing:
-        extra["still_failing"] = [other["name"] for other in failing]
-        said = "The parts in still_failing failed before this edit too, and it did not fix them. Call read_findings on one to see why."
-        extra["note"] = f"{extra['note']} {said}" if late else f"Saved. No dependent part or saved variant fails in a new way. {said}"
-    shown = next((other for group in (failing, broken) for other in using if other not in group), using[0])
+        extra["still_failing"] = failing
+        said.append("What is in still_failing failed before this edit too. Its reason is what it says now, and before is what it said then, when that differs.")
+    if unclear:
+        extra["not_compared"] = unclear
+        said.append("What is in not_compared fails now, and there was no time to see if it did before this edit. Find out before you go on.")
+    if said:
+        extra["note"] = " ".join(said)
+    using = [other for other in using if other not in late]
+    if not using:
+        _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
+        return _ok(extra)
+    # The one to show is a part that works, or at least one that builds.
+    troubled = {e["part"] for e in old}
+    shown = min(using, key=lambda other: (other["name"] in troubled, db.latest_run(conn, other["id"], summary=True)["status"] != "ok"))
     return _build_result(conn, project["id"], shown, base_url, tool, note, deadline, extra, saved=True)
 
 
