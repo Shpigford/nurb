@@ -105,6 +105,7 @@ type AgentStatus = {
   loggedIn: boolean | null;
   account: string | null;
   detail: string | null;
+  warning?: string | null;
   note: string;
   install: string | null;
 };
@@ -1454,6 +1455,7 @@ function App() {
       id: status.id,
       label: AGENT_LABEL[status.id] ?? status.label,
       loggedIn: status.loggedIn,
+      warning: status.warning,
     }));
 
   const addAgent =
