@@ -80,6 +80,16 @@ def test_a_first_size_needs_no_line(conn):
     assert engine_run.take_rebuild() == part and not lines(conn, project), "it failed without the size, so it is built now"
 
 
+def test_the_line_is_not_in_the_chat_of_a_part_that_is_gone(conn):
+    project = db.create_project(conn, "Wall", folder=True)
+    db.set_measurement(conn, project, "pitch", 20, "calipers")
+    engine_run.run_build(conn, db.create_part(conn, project, "shelf", READS.format("shelf", 1)))
+    for value, asked_in in ((21, "shelf"), (22, "new_part_123456")):
+        db.add_message(conn, project, "user", "It's wider", {"scoped": True}, part=asked_in)
+        mcp_server.record_measurement(conn, {"project_id": project, "name": "pitch", "value_mm": value, "how": "calipers", "provisional": False}, "")
+    assert [row["part"] for row, _ in lines(conn, project)] == ["shelf", None]
+
+
 def test_the_answers_on_cards_have_the_same_line(conn):
     project = db.create_project(conn, "Wall", folder=True)
     for name in ("pitch", "width", "lip"):

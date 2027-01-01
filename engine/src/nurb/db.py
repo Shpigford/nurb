@@ -1375,6 +1375,14 @@ def active_chat(conn, project_id):
     return row if row and row["scoped"] else None
 
 
+def chat_for_undo(conn, project_id, chat=None):
+    """Where a line with Undo goes when a change was for several parts: the part whose chat it is, or None for the project's own. `chat` is the
+    one it was asked in, else it's the one that asked last. The chat of a part that is gone is closed, and nobody would see Undo there."""
+    chat = chat or active_chat(conn, project_id)
+    there = chat and any(row["name"] == chat["part"] and row["kind"] == "part" and not row["archived"] for row in parts_of(conn, project_id))
+    return chat["part"] if there else None
+
+
 def draft_of(conn, project_id):
     """The project's newest part with no source yet, or None. An older draft is one the
     person walked away from; the newest is the one being described now."""

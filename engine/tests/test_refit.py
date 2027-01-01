@@ -127,6 +127,16 @@ def test_both_kinds_of_numbers_are_one_change(wall):
         follow.undo(conn, project, rows[0]["id"])
 
 
+def test_the_line_is_not_in_the_chat_of_a_part_that_is_gone(wall):
+    conn, project, ids = wall
+    here = next(iter(ids))
+    for value, asked_in in ((25.2, here), (25.3, "new_part_123456")):
+        db.add_message(conn, project, "user", "The slots are further apart", {"scoped": True}, part=asked_in)
+        spacing(conn, project, value)
+    rows = conn.execute("SELECT part FROM messages WHERE json_extract(payload, '$.type') = 'followed' ORDER BY sequence_number").fetchall()
+    assert [row["part"] for row in rows] == [here, None]
+
+
 def test_nothing_is_saved_when_a_part_does_not_work(wall):
     conn, project, ids = wall
     db.add_revision(conn, ids["five"], PART.format("five", "5, 0, 5").replace("    return", "    if measured('bracket_pitch') > 25.3:\n        raise ValueError('too wide for the bed')\n    return"))
