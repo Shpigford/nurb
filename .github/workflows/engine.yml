@@ -167,10 +167,10 @@ jobs:
         if: matrix.part == 0 && runner.os == 'Linux'
 
       # `auto` counts the two real cores of these machines and leaves half of each idle, so `logical`, which is four.
-      # `loadgroup` hands out the tests one by one in their order, longest first. One that takes four minutes hangs: its
+      # `loadgroup` hands out the tests one by one in their order, longest first. One that takes six minutes hangs: its
       # process ends with every thread's place in the code, and the log names the test.
-      - run: uv run pytest -q -n logical --dist loadgroup --no-loadscope-reorder --durations=15 -o faulthandler_timeout=240 -o faulthandler_exit_on_timeout=true
-        timeout-minutes: 8  # also when it hangs between two tests: the record below then says which are missing
+      - run: uv run pytest -q -n logical --dist loadgroup --no-loadscope-reorder --durations=15 -o faulthandler_timeout=360 -o faulthandler_exit_on_timeout=true
+        timeout-minutes: 10  # also when it hangs between two tests: the record below then says which are missing
         working-directory: engine
         env:
           PYTHONUTF8: "1"

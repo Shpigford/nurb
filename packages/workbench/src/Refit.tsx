@@ -63,7 +63,7 @@ export default function Refit({ refit, parts, onPrint, onSay, onOpen }: {
         </ul>
       ) : null}
       {still.length ? (
-        <Group title={still.length === 1 ? "This one still fits" : `These ${still.length} still fit`} says="Made with the old fit. Keep using them." quiet={!again.length}>
+        <Group title={still.length === 1 ? "This one still fits" : `These ${still.length} still fit`} says={`Made with the old fit. Keep using ${still.length === 1 ? "it" : "them"}.`} quiet={!again.length}>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-3">
             {still.slice(0, FEW).map(({ part }) => <Card key={part.id} part={part} onOpen={() => onOpen(part.name)} />)}
           </ul>

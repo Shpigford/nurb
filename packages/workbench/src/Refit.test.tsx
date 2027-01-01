@@ -15,6 +15,7 @@ it("says what to print again, what can stay and what nurb doesn't know", async (
   expect(screen.getByRole("heading", { name: "Print this one again" })).toBeInTheDocument()
   expect(screen.getByText("1.9 mm too short")).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "This one still fits" })).toBeInTheDocument()
+  expect(screen.getByText("Made with the old fit. Keep using it.")).toBeInTheDocument()
   expect(screen.getByText(/Long rail is on nurb.app with the old fit. This is version 2/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "I printed Shelf before the change" }))
   expect(onSay).toHaveBeenCalledWith({ printed: ["shelf"] })

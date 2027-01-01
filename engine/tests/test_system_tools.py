@@ -24,7 +24,7 @@ def opened(monkeypatch):
     monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
     yield
     for one in (engine_run._WORKER, *engine_run._PARKED.values()):
-        one.end()
+        one._stop()
 
 
 @pytest.fixture

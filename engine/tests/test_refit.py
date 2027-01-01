@@ -23,7 +23,7 @@ def notch(tmp_path, monkeypatch):
             db.set_measurement(conn, project, name, value, how)
         yield conn, project
     for one in (engine_run._WORKER, *engine_run._PARKED.values()):
-        one.end()
+        one._stop()
 
 
 SYSTEM = '''from nurb import *
