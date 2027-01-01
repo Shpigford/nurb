@@ -32,7 +32,10 @@ def items(conn, project_id):
     settings = db.plate_of(conn, project_id)
     parts = db.parts_of(conn, project_id)
     active = [r for r in parts if r["kind"] == "part" and not r["archived"]]
-    owner = shared.owners({r["name"]: r["source"] for r in active})
+    from . import wholes  # which needs this file
+
+    if (owner := wholes.owners(conn, project_id, active) if systems.OPEN else None) is None:
+        owner = shared.owners({r["name"]: r["source"] for r in active})
     rows = [r for r in active if r["source"] and r["name"] not in owner]
     if any(making.says_so(r["source"]) for r in parts):
         rows = [r for r in rows if not _unprinted(conn, r)]

@@ -77,3 +77,10 @@ def said(told):
     """ "2 pins and 2 locking keys" """
     words = [several(one["name"], one["count"]) for one in told]
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def too(told):
+    """The same as a sentence for the steps on paper, or None."""
+    if not told:
+        return None
+    return f"Print {'this' if (one := sum(row['count'] for row in told) == 1) else 'these'} too: {said(told)}. It can’t be used without {'it' if one else 'them'}."

@@ -9,7 +9,7 @@ import json
 import mcp_types as types
 import numpy as np
 
-from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, plate, refit, saved_sizes, shared, systems
+from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, making, plate, refit, saved_sizes, shared, systems
 
 VERSION = 4  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
@@ -29,22 +29,70 @@ def of(conn, project_id):
     return None if found and found.get("below") else found  # one that only stands on somebody else's so far has nothing of its own
 
 
-def _parts(conn, project_id):
-    """(the parts of a system with their last good build, what else its shared files say). The test print is no part of it, and neither is an
-    assembly of its parts, which is only a scene."""
-    rows, sources, numbers = _said(conn, project_id)
-    system = systems.find(sources, numbers)
+def _reach(name, uses, seen=()):
+    """Everything that is in a put-together view, also by way of another one."""
+    for used in uses.get(name, ()):
+        if used not in seen and used != name:
+            seen = (*seen, used)
+            seen = (*seen, *(one for one in _reach(used, uses, seen) if one not in seen))
+    return seen
+
+
+def inside(system, parts):
+    """{a piece: the put-together view it comes with}. A view that says with `fit_at` where it hangs is one part of the system, and its
+    pieces are made for it. What other parts need too, like a bracket, stays a part by itself. `parts` have "name", "fits", "asks", "bbox"
+    and "source"."""
+    uses = {part["name"]: shared.placed(part["source"] or "") for part in parts}
+    fits = {part["name"]: part["fits"] for part in parts}
+    out = {}
+    for view in parts:
+        if uses[view["name"]] and view["fits"]:
+            for piece in _reach(view["name"], uses):
+                if piece in fits:
+                    out.setdefault(piece, view["name"])
+    needs = arrange.needs(system, parts)
+    stays = {*system["first"], (system["base"] or {}).get("part"), *(name for part, wanted in needs.items() if part not in out for name in wanted)}
+    return {piece: view for piece, view in out.items() if piece not in stays}
+
+
+def owners(conn, project_id, rows):
+    """`shared.owners` for the print plate of a system, or None for a project that isn't one. A view that doesn't say where it hangs only shows
+    parts together: they print by themselves, and the view doesn't."""
+    if of(conn, project_id) is None:
+        return None
+    system, members, _ = _parts(conn, project_id)
+    pieces, sources = inside(system, _all(conn, project_id)), {row["name"]: row["source"] or "" for row in rows}
+    uses = {name: shared.placed(source) for name, source in sources.items()}
+    hangs = {part["name"] for part in members if part["fits"]}
+    scenes = {name for name in sources if uses[name] and name not in hangs and {*hangs, *pieces} & set(_reach(name, uses))}
+    rest = shared.owners({name: source for name, source in sources.items() if name not in scenes and name not in hangs and name not in pieces})
+    return rest | pieces | dict.fromkeys(scenes)
+
+
+def _all(conn, project_id):
+    """Every part of the project with what its last good build says, scenes too."""
     out = []
-    for row in rows:
+    for row in db.parts_of(conn, project_id):
         if row["kind"] != "part" or row["archived"] or fit_tests.tries_a_system(row["name"]):
             continue
         run = conn.execute(
             "SELECT b.id, b.stats FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
             " WHERE r.part_id = ? AND b.status = 'ok' AND b.glb IS NOT NULL ORDER BY b.started_at DESC LIMIT 1", (row["id"],)).fetchone()
         stats = json.loads(run["stats"] or "{}") if run else {}
-        if not stats.get("fits") and (stats.get("assembles") or shared.placed(row["source"] or "")):
-            continue
-        out.append({"id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or [], "bbox": stats.get("bbox"), "asks": systems.asks(row["source"])})
+        out.append({
+            "id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or [], "bbox": stats.get("bbox"), "asks": systems.asks(row["source"]),
+            "source": row["source"], "together": bool(stats.get("assembles") or shared.placed(row["source"] or "")), "unprinted": making.nothing_printed(stats),
+        })
+    return out
+
+
+def _parts(conn, project_id):
+    """(the parts of a system with their last good build, what else its shared files say). The test print is no part of it. A put-together view
+    that says where it hangs is one, in the place of its pieces, and any other is only a scene."""
+    _, sources, numbers = _said(conn, project_id)
+    system, every = systems.find(sources, numbers), _all(conn, project_id)
+    pieces = inside(system, every)
+    out = [part for part in every if part["name"] not in pieces and (part["fits"] or not part["together"])]
     first = {name: n for n, name in enumerate(system["first"])}
     out.sort(key=lambda part: first.get(part["name"], len(first)))
     return system, out, hashlib.sha256(json.dumps([VERSION, sorted(sources.items()), sorted(numbers.items())]).encode()).hexdigest()
@@ -70,7 +118,8 @@ def told(conn, project_id):
     """What the page needs of a system, without drawing anything."""
     system, parts, files = _parts(conn, project_id)
     printed = _printed(conn, project_id, parts)
-    needs = arrange.needs(system, parts)
+    needs, every = arrange.needs(system, parts), _all(conn, project_id)
+    pieces = inside(system, every)
     base, first = system["base"], next(iter(system["fits"].values()))
     built = [part for part in parts if part["run"]]
     return {
@@ -80,6 +129,8 @@ def told(conn, project_id):
             "steps": [None if step is None else round(step["long"], 3) for step in fit["steps"]] if fit is first or not fit["follows"] else None,
         } for name, fit in system["fits"].items()],
         "parts": {part["id"]: {"printed": part["name"] in printed, **({"needs": needs[part["name"]]} if part["name"] in needs else {})} for part in parts},
+        # Made for a view that is a part itself, so the page has no place for them beside it.
+        "pieces": [part["id"] for part in every if part["name"] in pieces],
         "picture": _key(built, files, printed) if any(part["fits"] for part in built) else None,
         "your_fit": fit_rooms.settled(conn, project_id),
     }
@@ -225,7 +276,7 @@ def rest(conn, project_id):
     system, parts, files = _parts(conn, project_id)
     printed, ids = _printed(conn, project_id, parts), {part["name"]: part["id"] for part in parts}
     needs, holders = arrange.needs(system, parts), {}
-    left = [part for part in parts if part["name"] not in printed and part["run"]]
+    left = [part for part in parts if part["name"] not in printed and part["run"] and not part.get("unprinted")]
     for part in parts:
         for name, many in needs.get(part["name"], {}).items():
             if part in left or name not in printed:  # a holder is printed, and its pins aren't
@@ -242,6 +293,13 @@ def put_on_plate(conn, project_id):
     """The print plate holds exactly the rest. Returns it."""
     wanted = rest(conn, project_id)
     _, rows, _ = plate.items(conn, project_id)
+    # A lid and its box that hang nowhere are on the plate as what they make together.
+    there, names = {row["name"]: row["id"] for row in rows}, {row["id"]: row for row in db.parts_of(conn, project_id)}
+    owner = shared.owners_of(names.values())
+    for id in [id for id in wanted if id not in there.values()]:
+        if (made := there.get(owner.get(names[id]["name"]))) is not None:
+            wanted.setdefault(made, 1)
+            del wanted[id]
     chosen = {row["id"]: {"count": wanted.get(row["id"], 1), "on": row["id"] in wanted} for row in rows}
     saved = db.plate_of(conn, project_id)["parts"]
     # Saved sizes that were on it are no part of the rest.

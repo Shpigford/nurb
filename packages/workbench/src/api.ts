@@ -35,6 +35,8 @@ export interface SystemOf {
   fits: { name: string; says: string; stays: string; steps: (number | null)[] | null }[]
   /** Its parts by id. The test print isn't one. `needs` is what a part can't be used without, by name: the brackets it hangs on, its pins. */
   parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
+  /** What is made for a part that is put together, by id. Those are in it and stand nowhere beside it. */
+  pieces?: string[]
   picture: string | null
   /** What the person found out about the fit on their own printer. Null for a system that has nothing to try. */
   your_fit?: YourFit | null

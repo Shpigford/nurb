@@ -130,3 +130,18 @@ test("the step leads to the test print, to its question, or to the chat while th
   open()
   expect(screen.queryByText("Your fit")).toBeNull()
 })
+
+test("the pieces of a part that is put together stand nowhere beside it, and one without a shape is named", async () => {
+  const pieces = ["deck", "gusset"].map((name) => ({ ...part(name, `/glb/${name}.glb`), id: `id-${name}` })) as Part[]
+  const bare = { ...part("towel_arm", "/glb/a.glb"), id: "id-towel_arm", build: null } as unknown as Part
+  open({ parts: [...parts, ...pieces, bare], system: { ...system, parts: { ...system.parts, "id-towel_arm": { printed: false } }, pieces: pieces.map((one) => one.id) } })
+  expect(cards()).not.toContain("Deck")
+  expect(cards()).toHaveLength(6)
+  await screen.findByText("The towel arm has no shape yet, so it isn’t on the plate.")
+})
+
+test("nobody in a system is taken to a part of several pieces", () => {
+  const shelf = { ...part("wide_shelf", "/glb/wide_shelf.glb"), id: "id-wide_shelf", uses: ["pen_cup"] } as Part
+  const project = { name: "Hooks", folder: true, system, parts: [shelf, ...parts.slice(0, 3)], messages: [] }
+  for (const arriving of [true, false]) expect([toShow(project, "bracket", undefined, arriving), toShow(project, null, undefined, arriving)]).toEqual(["bracket", null])
+})

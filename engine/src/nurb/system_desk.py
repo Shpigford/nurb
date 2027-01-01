@@ -193,12 +193,16 @@ def parts_of(conn, project_id, system, made="own"):
         rows = [row for row in rows if (came := db.origin_of(conn, row["id"])) is None or came["id"] != base["system"]]
     runs = {row["id"]: db.latest_ok_run(conn, row["id"]) for row in rows}
     main, test = _core(rows, system, {row["name"]: json.loads(run["stats"] or "{}").get("fits") for row in rows if (run := runs[row["id"]])})
+    from . import wholes  # which draws the pictures
+
+    known = {id: json.loads(run["stats"] or "{}") if run else {} for id, run in runs.items()}
+    pieces = wholes.inside(system, [{**{key: row[key] for key in ("name", "source")}, "asks": systems.asks(row["source"]), "fits": known[row["id"]].get("fits") or [], "bbox": known[row["id"]].get("bbox")} for row in rows])
     parts, core = [], []
     for row in rows:
         run, last = runs[row["id"]], db.latest_run(conn, row["id"])
         stats = json.loads(run["stats"] or "{}") if run else {}
-        if stats.get("assembles") and not stats.get("fits"):
-            continue  # a scene of its parts
+        if row["name"] in pieces or stats.get("assembles") and not stats.get("fits"):
+            continue  # made for a part that is put together, or a scene of its parts
         if made == "other" and db.origin_of(conn, row["id"]) is not None:
             continue  # somebody else's
         said = Part(row, run)

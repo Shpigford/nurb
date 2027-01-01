@@ -84,7 +84,7 @@ const wholes = (parts: Design[]) => topLevel(parts).tops.filter((part) => part.u
 /** A part somebody went to: what they had said last by then, and which whole things they knew. */
 export type Choice = { part: string; said: string | null; knew: string[] }
 
-type Shown = { name: string; folder: boolean; /** Its overview has the picture of all of it, so nobody is taken to one part. */ system?: unknown; parts: Design[]; messages: Pick<Project["messages"][number], "id" | "role">[] }
+type Shown = { name: string; folder: boolean; /** Its overview has the picture of all of it, so nobody is taken to one part, also not to one of several pieces. */ system?: unknown; parts: Design[]; messages: Pick<Project["messages"][number], "id" | "role">[] }
 
 const lastSaid = (project: Shown) => [...project.messages].reverse().find((message) => message.role === "user")?.id ?? null
 
@@ -103,7 +103,7 @@ export const chosen = (project: Shown, part: string): Choice => ({
 export function toShow(project: Shown, open: string | null, choice: Choice | undefined, arriving: boolean): string | null {
   const { parts } = project
   const now = parts.find((part) => part.name === open)
-  if (!project.folder || (!now && !arriving) || (project.system && !open)) return open
+  if (!project.folder || (!now && !arriving) || project.system) return open
   const things = mainThings(parts, project.name)
   const main = things[0]
   const whole = Boolean(main?.uses?.length)
