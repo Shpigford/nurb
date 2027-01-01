@@ -542,12 +542,15 @@ def answers(library):
 
     def mine(about):
         """{a design's id: how it is on the site} for the marks in the library."""
+        from . import system_desk
+
         with library() as conn, _said():
-            ours = _ours(conn, about["host"])
-            if not ours:
+            ours, linked = _ours(conn, about["host"]), conn.execute("SELECT 1 FROM system_links WHERE host = ? AND made = 'own'", (about["host"],)).fetchone()
+            if not ours and not linked:
                 return {}
-            told = packing._asked(private_line.ask, "GET", "/me/projects")["projects"]
-            return {ours[one["id"]]: {"project": one, "changed": _changed(conn, ours[one["id"]], about["host"], one)} for one in told if one["id"] in ours}
+            told = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
+            marks = {ours[id]: {"project": one, "changed": _changed(conn, ours[id], about["host"], one)} for id, one in told.items() if id in ours}
+            return marks | system_desk.public_first(conn, about["host"], told)
 
     def page(about):
         """The person's own page: what they say about themselves, and each project that is public or on its way there. `part` is

@@ -267,6 +267,24 @@ def hook():
     assert said["needs"]["things"] == [] == view(client, part)["beside"]
 
 
+@pytest.mark.parametrize("label, listed", [("", []), ("Battery", [{"name": "Battery", "count": 1}])])
+def test_what_an_assembly_shows_without_a_name_is_nothing_to_get(tmp_path, label, listed):
+    """A stand showed the phone it's for, and the list said "Object 144 × 72 × 60 mm"."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts/plate.py").write_text(PLATE)
+    (tmp_path / "parts/cover.py").write_text(COVER)
+    (tmp_path / "parts/stand.py").write_text(f"""from nurb import *
+
+
+@assembly
+def stand():
+    thing = Pos(0, 0, 40) * Box(60, 20, 50)
+    thing.label = "{label}"
+    return [use("plate"), show_with(use("cover"), thing)]
+""")
+    assert engine_run._print_in_process(tmp_path, "stand")["beside"] == listed
+
+
 def test_an_assembly_splits_into_a_plate_for_each_color(conn, client):
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     whole = view(client, parts["box"])

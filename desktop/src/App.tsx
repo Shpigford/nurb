@@ -74,6 +74,7 @@ import { opened, wasOpened } from "./profileWas";
 import { useMine } from "./useMine";
 import { HOLDER, lookAtOther, projectBehind, takeOther, whyNot, type OtherProject } from "./others";
 import { answered } from "./joining";
+import StandsOn from "./StandsOn";
 import SystemsThere from "./SystemsThere";
 import { useJoining } from "./useJoining";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
@@ -1620,7 +1621,7 @@ function App() {
             const { project_id } = await takeOther(system.id, 0, "make");
             await joined(project_id, begun);
             seedComposer(project_id, HOLDER);
-          }} /> : undefined)}
+          }} /> : begins && project?.stands_on ? <StandsOn title={project.stands_on} parts={chatParts} /> : undefined)}
           marks={marks}
           dragRegion
           header={{
@@ -1641,6 +1642,7 @@ function App() {
                 // The project name gives part chats a way to point back to Overview.
                 wholeProject={Boolean(project?.folder)}
                 makesFor={project?.system?.theirs?.title}
+                standsOn={project?.stands_on}
                 subject={
                   project?.folder
                     ? project.name

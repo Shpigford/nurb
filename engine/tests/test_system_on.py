@@ -10,7 +10,7 @@ from test_system_desk import COBBLE, cobble, library, worker  # noqa: F401  (fix
 from test_system_open import cobble as public  # noqa: F401  (a fixture)
 from test_system_open import take
 
-from nurb import db, engine_run, mcp_server, private_line, system_desk, system_on, system_open, system_start, systems, wholes
+from nurb import db, engine_run, mcp_server, private_line, serve, system_desk, system_on, system_open, system_start, systems, wholes
 
 OWN = '''from build123d import *
 from nurb.systems import fit_at, room
@@ -77,6 +77,7 @@ def test_it_begins_as_a_project_of_its_own_on_what_came(begun, site, conn):  # n
     assert "from base_cobble import" in rows["tile"]["source"] and "def cobble_fit_test(" in rows["cobble_fit_test"]["source"]
     link = system_on.below(conn, project)
     assert (link["system"], link["title"], link["version"]) == (theirs, "Cobble", 1) and system_desk.other(conn, project) is None
+    assert serve._project(conn, project)["stands_on"] == "Cobble"  # beside its first chat
     # Nothing in it is their own yet, so it is no system to show or to publish.
     assert wholes.of(conn, project) is None and system_desk._of(conn, project) is None
     assert system_start.told(conn, db.get_project(conn, project))["new_system"]["file"] == "base_cobble.py"

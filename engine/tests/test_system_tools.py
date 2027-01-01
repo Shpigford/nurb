@@ -38,8 +38,8 @@ def call(conn, tool, **args):
     return json.loads(mcp_server._text_of(mcp_server.HANDLERS[tool](conn, args, "http://127.0.0.1:0")))
 
 
-def test_closed_an_agent_hears_nothing_of_it(conn):
-    assert not systems.OPEN  # until the pull request that opens it
+def test_closed_an_agent_hears_nothing_of_it(conn, monkeypatch):
+    monkeypatch.setattr(systems, "OPEN", False)
     assert mcp_server.offered() == [*(mcp_server.message_offer.with_argument(mcp_server.TOOLS) if mcp_server.going_online.OPEN else mcp_server.TOOLS)]
     assert "systems" not in guide.topics() and "fit_at" not in guide.text() and "[" + "systems]" not in guide.topic_text("shared-files")
     assert "A system is extracted, never scaffolded." in guide.topic_text("shared-files")

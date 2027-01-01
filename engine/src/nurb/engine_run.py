@@ -1339,7 +1339,7 @@ def _beside(shape):
     for item in [] if ways else [*(shown or []), *drawn]:
         called = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
         name = " ".join(called.replace("_", " ").split())
-        if PLACES.search(name.lower()):
+        if PLACES.search(name.lower()) or getattr(item, "_nurb_nameless", False):
             continue
         if name in ("", "an obstacle"):
             # Two alike can measure a hair apart, and are still one kind of thing.

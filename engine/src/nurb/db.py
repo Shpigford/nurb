@@ -18,6 +18,7 @@ import random
 import re
 import sqlite3
 import stat
+import sys
 import threading
 import time
 import uuid
@@ -799,12 +800,43 @@ def transaction(conn):
                 changed(*event)
 
 
+COPIES = "library-before-{}.db"  # beside the library, by the version that changed it
+
+
+def _keep_before(conn):
+    """The library as the older nurb left it, which is the only way back: that one can't open what this one makes of it.
+    The last two such copies stay. Without room for one the update goes on, because somebody still has to get at their parts."""
+    from . import __version__
+
+    file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not file:
+        return
+    kept = pathlib.Path(file).with_name(COPIES.format(__version__))
+    if kept.exists():  # begun by this version already, and cut short: the first copy is the untouched one
+        return
+    part = kept.with_suffix(".part")
+    try:
+        part.unlink(missing_ok=True)
+        part.touch(mode=0o600)
+        with contextlib.closing(sqlite3.connect(part)) as copy:
+            conn.backup(copy)
+        os.replace(part, kept)
+        for old in sorted(kept.parent.glob(COPIES.format("*")), key=lambda f: f.stat().st_mtime, reverse=True)[2:]:
+            old.unlink()
+    except (OSError, sqlite3.Error) as why:
+        print(f"no copy of the library before this update: {why}", file=sys.stderr, flush=True)
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+
+
 def migrate(conn):
     have = conn.execute("PRAGMA user_version").fetchone()[0]
     if have > len(MIGRATIONS):
         raise RuntimeError(
             "Your library was saved by a newer nurb. Update nurb to open it."
         )
+    if 0 < have < len(MIGRATIONS):
+        _keep_before(conn)
     for i, sql in enumerate(MIGRATIONS, start=1):
         if i <= have:
             continue

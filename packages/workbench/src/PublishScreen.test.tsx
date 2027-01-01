@@ -114,7 +114,7 @@ test("the button opens the screen while nothing is public, and a card once somet
   const up = button({ project })
   fireEvent.click(screen.getByRole("button", { name: "Public" }))
   screen.getByText("Public since December 12")
-  fireEvent.click(screen.getByRole("button", { name: "Take it down" }))
+  fireEvent.click(screen.getByRole("button", { name: "Take it down…" }))
   expect([up.takeDown.mock.calls.length, up.open.mock.calls.length]).toEqual([1, 0])
 })
 

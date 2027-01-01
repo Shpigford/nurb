@@ -128,6 +128,23 @@ def test_one_yes_for_all_of_it_and_nothing_before(desk):
     assert now["project"]["shown"] and set(now["parts"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]} and not (now["new"] or now["changed"] or now["whole"])
 
 
+def test_what_comes_first_is_as_public_as_its_system(desk):
+    # The tile had a page of its own before, which stays there as it was.
+    tile = desk.conn.execute("SELECT * FROM parts WHERE id = ?", (desk.ids()["tile"],)).fetchone()
+    run = db.latest_ok_run(desk.conn, tile["id"])
+    publish_desk.ready(desk.conn, tile, run)
+    publish_desk.keep(tile["id"], {**WORDS, "title": "Tile"})
+    desk.press(desk.look("publish", part=tile["id"], mark=publish_desk.pack(desk.conn, tile["id"], run["id"])))
+    (address,) = desk.site.projects
+    desk.site.look(address, 1, "fine")
+    desk.press(desk.ask_for("pen_cup"))
+    assert desk.ids()["fit_test"] not in desk.now("mine")["said"]
+    desk.through()
+    mine, system = desk.now("mine")["said"], desk.state()["project"]["id"]
+    assert {name: mine[id]["project"]["id"] == system for name, id in desk.ids().items() if id in mine} == {"tile": True, "fit_test": True, "pen_cup": False}
+    assert not any(one["changed"] for one in mine.values()) and all(one["project"]["shown"] for one in mine.values())
+
+
 def test_the_design_of_the_system_opens_with_what_every_part_shares(desk):
     desk.press(desk.ask_for("pen_cup"))
     desk.through()
@@ -309,6 +326,12 @@ def test_a_part_for_somebody_elses_system_goes_the_same_way(desk):
     desk.through()
     cup = said_of(desk, "Pen cup")
     assert cup["for"]["system"] == theirs and cup["from"] == [{"id": theirs, "version": 1}] and len(site.projects) == 2
+    # The page has the very same print already. The list of one's own projects doesn't say that, only the project itself.
+    assert "same_as" not in desk.state()["parts"][desk.ids()["pen_cup"]]
+    there = {"id": "k", "address": "https://nurb.app/@maya/cup", "title": "Cup", "by": {"name": "maya", "shown": "Maya"}}
+    site._same = lambda project: there
+    system_sending._same.clear()
+    assert desk.state()["parts"][desk.ids()["pen_cup"]]["same_as"] == there
     # Once how it holds is another one, it is no part of theirs any more.
     module = next(row for row in db.parts_of(conn, desk.project) if row["name"] == "system")
     assert not system_desk.still_theirs({"system": module["source"]}, {"system": module["source"].replace("STEP = 20.0", "STEP = 21.0")})
@@ -555,3 +578,14 @@ def test_a_grid_in_a_drawer_has_squares_and_a_test_without_numbers_asks_for_none
     assert "for numbers 3 and 7." in said({"room_steps": [foot, {**foot, "fit": "edge", "first": 6, "start": 0.1}]})
     assert said({"room_steps": [{key: foot[key] for key in foot if key != "start"}]}) == "Print it first, and keep the number that holds without force."
     assert said({}) == "Print it first, and try whether it goes together and apart without force."
+
+
+def test_every_pin_and_key_that_holders_need_comes_first():
+    steps = [{"way": (1.0, 0.0), "long": 25.4}, None]
+    fits = {"hook": {"steps": steps, "follows": None}, "pin": {"steps": [None, None], "follows": None}, "key": {"steps": [None, None], "follows": None}}
+    row = lambda fit, added=True: {"fit": fit, "added": added}  # noqa: E731
+    parts = {"fit_test": [row("hook"), row("pin", False)], "pin": [row("pin")], "key": [row("key")], "hammer": [row("hook"), row("pin", False), row("key", False)], "bin": [row("hook")]}
+    core = lambda how, first: system_desk._core([{"name": name} for name in parts], {"base": {"how": how, "part": "bin"}, "first": first, "fits": fits}, parts)  # noqa: E731
+    assert core("bought", ["fit_test", "pin", "key", "hammer"]) == (["pin", "key"], ["fit_test"])
+    assert core("bought", ["fit_test", "hammer", "pin"]) == (["hammer"], ["fit_test"])
+    assert core("printed", ["pin", "key"])[0] == ["bin"]

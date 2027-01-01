@@ -15,7 +15,7 @@ def steps(conn, project):  # noqa: F811
 
 def test_closed_nobody_hears_of_it(conn, basil, monkeypatch):  # noqa: F811
     monkeypatch.setattr(going_online, "OPEN", False)
-    assert mcp_server.offered() is mcp_server.TOOLS and "message your phone" not in guide.topic_text("electronics-start")
+    assert mcp_server.offered()[: len(mcp_server.TOOLS)] == mcp_server.TOOLS and "message your phone" not in guide.topic_text("electronics-start")
     assert "bad arguments" in call(conn, "show_things_needed", project_id=basil, things=[thing("Buzzer")], offers_messages=True)[0]
 
 

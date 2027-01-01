@@ -15,6 +15,7 @@ import base64
 import copy
 import hashlib
 import io
+import itertools
 import json
 import re
 import threading
@@ -137,14 +138,24 @@ def still_theirs(files, now):
 # --- its parts ----------------------------------------------------------------
 
 
-def _core(rows, system):
+def _core(rows, system, fits):
     """The names of what somebody needs first: what everything stands on or hangs by, and the test print. The other parts have a page of
-    their own."""
+    their own. On something bought that is what `first` begins with: one part, or all the pins and keys that every holder needs. `fits` has
+    those of each part."""
     there = {row["name"] for row in rows}
     base = system["base"]
-    main = [base["part"]] if base and base["how"] == "printed" else [name for name in system["first"] if not _is_test(name)][:1]
+    main = [base["part"]] if base and base["how"] == "printed" else [name for name in system["first"] if not _is_test(name)]
+    if not (base and base["how"] == "printed"):
+        locks = list(itertools.takewhile(lambda name: _locks(system, fits.get(name) or ()), main)) if base else []
+        main = locks or main[:1]
     test = [row["name"] for row in rows if _is_test(row["name"])]
     return [name for name in main if name in there], sorted(test, key=lambda name: name != TEST)[:1]
+
+
+def _locks(system, fits):
+    """Whether a part only goes into others and holds them, like a pin: into one place, and never on the base."""
+    known = [system["fits"][row["fit"]] for row in fits if row["fit"] in system["fits"]]
+    return bool(known) and all(row["added"] for row in fits) and not any(fit["follows"] or any(fit["steps"]) for fit in known)
 
 
 def _is_test(name):
@@ -186,10 +197,11 @@ def parts_of(conn, project_id, system, made="own"):
     rows = [dict(row) for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not fit_tests.is_coupon(row)]
     if (base := system_on.below(conn, project_id)) is not None:  # what came with the system under this one is on its page
         rows = [row for row in rows if (came := db.origin_of(conn, row["id"])) is None or came["id"] != base["system"]]
-    main, test = _core(rows, system)
+    runs = {row["id"]: db.latest_ok_run(conn, row["id"]) for row in rows}
+    main, test = _core(rows, system, {row["name"]: json.loads(run["stats"] or "{}").get("fits") for row in rows if (run := runs[row["id"]])})
     parts, core = [], []
     for row in rows:
-        run, last = db.latest_ok_run(conn, row["id"]), db.latest_run(conn, row["id"])
+        run, last = runs[row["id"]], db.latest_run(conn, row["id"])
         stats = json.loads(run["stats"] or "{}") if run else {}
         if stats.get("assembles") and not stats.get("fits"):
             continue  # a scene of its parts
@@ -542,6 +554,20 @@ def sent_digest(conn, project_id, system):
     """What the system itself is made of, to know whether it has to go again: what its parts share, and what comes first."""
     _, first = parts_of(conn, project_id, system)
     return hashlib.sha256(json.dumps([sorted(_shared(conn, project_id).items()), [requirements.input_digest(conn, one.row) for one in first]]).encode()).hexdigest()
+
+
+def public_first(conn, host, told):
+    """{part: how it is on the site} for what comes first in each public system of theirs. It has no page of its own there, so it is as
+    public as its system. `told` is what the site says of their projects, by id."""
+    out = {}
+    for link in conn.execute("SELECT * FROM system_links WHERE host = ? AND made = 'own'", (host,)).fetchall():
+        one, system = told.get(link["system"]), _of(conn, link["project_id"])
+        if one is None or system is None or not one.get("shown"):
+            continue
+        sent = publish_desk._read(link["project_id"], "sent.json")
+        changed = sent.get("project") == one["id"] and sent.get("version") == one["latest"] and sent.get("design") != sent_digest(conn, link["project_id"], system)
+        out |= {part.row["id"]: {"project": one, "changed": changed} for part in parts_of(conn, link["project_id"], system)[1]}
+    return out
 
 
 def netloc(host):

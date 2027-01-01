@@ -1,8 +1,10 @@
 """The store itself: schema, pragmas, and the few row helpers everything else uses."""
 
+import contextlib
 import json
 import os
 import pathlib
+import shutil
 import sqlite3
 import stat
 
@@ -50,6 +52,49 @@ def test_migrating_twice_is_a_no_op(tmp_path):
         assert "projects" in tables(conn)
     finally:
         conn.close()
+
+
+def test_an_update_keeps_the_library_as_the_older_nurb_left_it(tmp_path, monkeypatch):
+    """An older nurb can't open a library that a newer one has changed, so the copy is the only way back."""
+    file, last = tmp_path / "nurb.db", db.MIGRATIONS[-1]
+    copies = lambda: sorted(tmp_path.glob("library-before-*"))  # noqa: E731
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+    old = db.connect(file)
+    db.create_project(old, "Garage")
+    assert copies() == [], "a new library has nothing to keep"
+    before = old.execute("PRAGMA user_version").fetchone()[0]
+    monkeypatch.setattr(db, "MIGRATIONS", [*db.MIGRATIONS, last])
+    # The older one is still open, so its last words are only in the WAL.
+    db.connect(file).close()
+    old.close()
+    [kept] = copies()
+    with contextlib.closing(sqlite3.connect(kept)) as copy:
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == before
+        assert copy.execute("SELECT name FROM projects").fetchall() == [("Garage",)] and copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    stamp = kept.stat().st_mtime_ns
+    db.connect(file).close()
+    assert copies() == [kept] and kept.stat().st_mtime_ns == stamp
+
+
+def test_the_last_two_copies_stay_and_a_full_disk_never_keeps_anybody_out(tmp_path, monkeypatch):
+    file, last = tmp_path / "nurb.db", db.MIGRATIONS[-1]
+    for n, name in enumerate(("1.0.0", "1.1.0")):
+        (tmp_path / f"library-before-{name}.db").write_text("x")
+        os.utime(tmp_path / f"library-before-{name}.db", (n, n))
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+    db.connect(file).close()
+    monkeypatch.setattr(db, "MIGRATIONS", [*db.MIGRATIONS, last])
+    replace = os.replace
+    monkeypatch.setattr(db.os, "replace", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+    probe = tmp_path / "full"
+    probe.mkdir()
+    shutil.copy(file, probe / "nurb.db")
+    with contextlib.closing(db.connect(probe / "nurb.db")) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
+    assert [f.name for f in probe.glob("library-before-*")] == []
+    monkeypatch.setattr(db.os, "replace", replace)
+    db.connect(file).close()
+    assert len(list(tmp_path.glob("library-before-*"))) == 2 and not (tmp_path / "library-before-1.0.0.db").exists()
 
 
 def test_a_newer_schema_is_refused(tmp_path):

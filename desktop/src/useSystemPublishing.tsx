@@ -132,15 +132,18 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
   }, []);
   useEffect(() => {
     if (!signedIn) return;
-    const go = () => void now<string[]>("systems-going", {}).then((ids) => {
+    const ask = () => now<string[]>("systems-going", {}).then((ids) => {
       for (const id of ids) waits.current.add(id);
-      return drive();
-    }).catch(() => {});
-    go();
+      void drive();
+      return true;
+    });
+    const go = () => void ask().catch(() => {});
+    const stop = untilAnswered(ask);
     const timer = setInterval(() => { if (waits.current.size) void drive(); }, AGAIN);
     window.addEventListener("online", go);
     window.addEventListener("focus", go);
     return () => {
+      stop();
       clearInterval(timer);
       window.removeEventListener("online", go);
       window.removeEventListener("focus", go);
