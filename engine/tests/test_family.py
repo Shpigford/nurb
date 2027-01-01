@@ -117,6 +117,27 @@ def stuck():
     assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 22.0")
 
 
+def test_a_part_that_failed_before_still_refuses_what_an_edit_adds(conn, rails):
+    """Loose pieces are its old failure. Not building any more is a new one."""
+    loose = db.create_part(conn, rails, "loose", """from nurb import *
+from rail import PITCH
+
+@part
+def loose():
+    if PITCH > 23:
+        raise ValueError("Too wide for the shelf")
+    return Box(10, 10, 10) + Pos(PITCH, 0, 0) * Box(10, 10, 10)
+""")
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "loose: Too wide for the shelf" in message(result)
+    assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 20.0")
+    result = call(conn, "edit_shared_source", {**edit, "new_string": "22.0"})
+    assert not result.is_error, message(result)
+    failing = [f["rule"] for f in json.loads(db.latest_run(conn, loose)["findings"]) if f["severity"] == "fail"]
+    assert failing, "the old failure is let through and still said"
+
+
 def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
     root = tmp_path / "Notch"
     (root / "parts").mkdir(parents=True)
