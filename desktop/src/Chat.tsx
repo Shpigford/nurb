@@ -566,7 +566,7 @@ function Chat({
   // agent that ran it.
   defaultAgent: string;
   // Everything the app can host, for the header's switcher.
-  agents: { id: string; label: string; loggedIn: boolean | null }[];
+  agents: { id: string; label: string; loggedIn: boolean | null; warning?: string | null }[];
   hidden: boolean;
   // Text waiting for the composer, from a viewer nudge. Prefilled when the column
   // is visible, never sent; onSeed reports it landed so the owner clears it.
@@ -1962,7 +1962,7 @@ function Chat({
             </span>
           </p>
         ) : null}
-        {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
+        {[troubleNote, note, isOwn && !busy && agentStatus?.warning].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
         {refusedModel !== null && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">

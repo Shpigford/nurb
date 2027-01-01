@@ -105,6 +105,7 @@ type AgentStatus = {
   loggedIn: boolean | null;
   account: string | null;
   detail: string | null;
+  warning?: string | null;
   note: string;
   install: string | null;
 };
