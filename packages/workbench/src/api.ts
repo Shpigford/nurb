@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3 } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, MadeFrom, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3, Told } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -8,6 +8,65 @@ export interface ProjectSummary {
   last_built: string | null
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
+  /** Its parts share a way to fit together. Only while the engine says that systems are open. */
+  system?: SystemSummary
+}
+
+/** What a system's card in the library says. */
+export interface SystemSummary {
+  parts: number
+  printed: number
+  /** What its picture goes by, null while nothing that fits is built. */
+  picture: string | null
+  /** What it goes on when that was bought, and else how it holds. */
+  says: string
+}
+
+/** A project whose parts share a way to fit together. */
+/** Who had the idea of a system, when it is a known one of somebody else's. A link has a label and never comes without one. */
+export interface Invented { by: string; link?: string; label?: string; license?: string }
+export interface SystemOf {
+  whole: "wall" | "drawer" | "desk" | "stack"
+  invented?: Invented
+  /** Names of the parts somebody needs first. */
+  first: string[]
+  base: { name: string; how: "bought" | "printed" | "system"; part?: string } | null
+  /** `steps` in mm across and away: null where it doesn't repeat and for a fit that has another one's. */
+  fits: { name: string; says: string; stays: string; steps: (number | null)[] | null }[]
+  /** Its parts by id. The test print isn't one. `needs` is what a part can't be used without, by name: the brackets it hangs on, its pins. */
+  parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
+  /** What is made for a part that is put together, by id. Those are in it and stand nowhere beside it. */
+  pieces?: string[]
+  picture: string | null
+  /** What the person found out about the fit on their own printer. Null for a system that has nothing to try. */
+  your_fit?: YourFit | null
+  /** Somebody else's system that the parts here are made for. */
+  theirs?: { title: string; name: string | null; address: string | null; system: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
+}
+
+/** A printer as its owner calls it, null when it is gone, with a filament and a nozzle. */
+export interface TestedOn {
+  printer: string | null
+  material: string
+  nozzle: string
+}
+
+/** `state` is about `here`, the project's printer and filament now: "answer" when a file of the test went out and nobody said a number,
+ * "again" when none of its numbers was right. `test` is the test print's name, `others` where it is settled besides. */
+export interface YourFit {
+  test: string | null
+  state: "new" | "answer" | "again" | "fits"
+  here: TestedOn
+  others: TestedOn[]
+}
+
+/** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */
+export interface WholeMap {
+  key: string
+  across: number
+  parts: string[]
+  left: string[]
+  where: number[]
 }
 
 /** What the slicer said, or why it could not say anything. Only "slice" is a number. */
@@ -67,7 +126,7 @@ export interface BendingReport {
 /** One kind of piece that is not printed, and how many of it. */
 export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
-  how: "sheet" | "cnc" | "laser" | "cutter" | "ordered" | "bought" | "loose"
+  how: "sheet" | "cnc" | "laser" | "cutter" | "leather" | "ordered" | "bought" | "loose"
   name: string
   /** 0 is "some", like glue. */
   count: number
@@ -77,6 +136,8 @@ export interface MadeRow {
   thick?: number
   /** What to write on a panel, the same in Make, Assemble and the printed cut list. */
   letter?: string
+  /** They said that they have it already. */
+  have?: boolean
   /** A circuit board of their own: ordered from a file, and in no shop. */
   board?: boolean
   /** How many pins each row has that is snapped off this strip of 40, for one of the design. */
@@ -106,7 +167,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; fits?: FitRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; meshes?: MadeFrom[]; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -138,6 +199,8 @@ export interface Part {
   kind: string
   /** Hidden from active lists and the print plate without deleting it. */
   archived?: boolean
+  /** It has a page of its own on nurb.app. Left out while it has none. */
+  published?: boolean
   /** Null while the part is a draft: described, and not written yet. */
   revision_id: string | null
   revision: number | null
@@ -161,7 +224,7 @@ export interface Part {
   /** The part at its own sizes, sent with saved ones, because its last build may be of one of those. */
   own_thumbnail_url?: string
   build: PartBuild | null
-  /** What the size of the whole design is said in: inches when Make gives its pieces in inches. Left out for mm, and for prints alone. */
+  /** What its sizes are said in: inches when the person writes in them, or when Make gives its pieces in inches. Left out for mm. */
   unit?: "in"
   /** It never built, and its source says that some of it is not printed. */
   makes?: boolean
@@ -175,6 +238,12 @@ export interface Part {
   needed?: WhatItTakes
   /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
   looked_up?: WhatIsKnown
+  /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
+  joints?: JointChoice
+  /** nurb asks once whether these parts should become a system, until somebody answers. Older engines send none. */
+  system_offer?: SystemOffer
+  /** A thing they have and want their own system around, until there is a shape. */
+  base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -184,6 +253,7 @@ export interface Part {
   uses?: string[]
   /** The assembly this part is inside, which the library shows in its place. */
   assembly?: string | null
+  created_at?: string
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
   /** What it was opened from. Today's links say nothing of who made it. */
@@ -194,8 +264,16 @@ export interface Part {
   can_compare_print?: boolean
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** What the test print of a system asks. */
+  which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
+}
+
+/** The picture has the place that is the same in all of the parts marked. */
+export interface SystemOffer {
+  picture: string
+  shared: string
 }
 
 /** One thing to do next. `say` is a request for the chat; without it the page does the step. */
@@ -355,10 +433,25 @@ export function slicerName(name: string, label?: string): string {
   return label || SLICER_LABELS[name] || name
 }
 
+/** Where a part uses a fit of its system, one side of it turned one way: `goes_on.py`. */
+export interface FitRow {
+  fit: string
+  /** What the system says of this fit, in one sentence for the person. */
+  says: string
+  side: "gives" | "takes"
+  /** Whether this side goes onto something, and isn't what others go onto. */
+  added: boolean
+  count: number
+  /** The two nearest places, in mm. */
+  apart?: number
+}
+
 export interface Project {
   id: string
   name: string
   created_at: string
+  /** What its sizes read in, by the person's own words: inches, or left out for mm. */
+  unit?: "in"
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
@@ -371,18 +464,30 @@ export interface Project {
   printers: string[]
   /** The hardware the person saved in Settings, kept for the whole computer. */
   hardware?: HardwareItem[]
+  /** The other app that lists what the person owns, once nurb knows one. `hardware` is empty while it is connected. */
+  on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** The first parts of a new system, in place of the overview until its test print is answered. */
+  first_set?: FirstSet
+  /** The test print that nurb asked about last. The page goes there once. */
+  asks_fit?: { id: string; part: string }
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
+  /** Systems are open in this nurb. */
+  systems?: boolean
+  /** The name of the system that this one of their own stands on. */
+  stands_on?: string
+  /** This project is one. */
+  system?: SystemOf
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
-export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived" | "unit"> {
+export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "uses" | "published" | "created_at" | "revision" | "archived" | "unit"> {
   /** Only drafts need this field. Older engines send the full source. */
   source?: string | null
   build: (Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> &
@@ -544,12 +649,72 @@ export interface WhatItTakes {
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+/** One way for the pieces of a new system to hold each other. It has a picture once its pieces are built and go together. */
+export interface JointWay { name: string; says: string; picture?: string }
+
+export interface JointChoice {
+  id: string
+  question: string
+  /** Until the last picture is there, about. */
+  left_s: number
+  ways: JointWay[]
+  /** The picture of the one that was picked, while nothing is designed yet. */
+  picked?: string
+}
+
+/** One fit that a system's test print tries. Its numbers go on from the fit before. */
+export interface FitAsked {
+  fit: string
+  says: string
+  /** "gap": a higher number is looser. "catch": it holds harder. */
+  of: "gap" | "catch"
+  first: number
+  count: number
+  chosen: number | null
+  /** The file that was printed, or null while there is none for this printer and filament. */
+  export_id: string | null
+}
+
+/** An answer to a test print, as nurb kept it. */
+export interface FitKept { id: string; fit: string; outcome: "fits" | "tight" | "loose"; parts: number }
+
+export function answerFit(partId: string, said: { fit: string; said: number | "tight" | "loose"; export_id?: string }): Promise<FitKept> {
+  return post(partUrl(partId, "fit-room"), said)
+}
+
+export function undoFit(partId: string, id: string): Promise<{ undone: boolean }> {
+  return post(partUrl(partId, "fit-room"), { undo: id })
+}
+
+/** The first parts of a new system, until its test print is answered. */
+export interface FirstSet {
+  /** All of them together, once they are built, and until then the way somebody picked. */
+  picture?: string
+  picked?: string
+  test: string | null
+  parts: { name: string; many: number; picture?: string; tries?: { of: "gap" | "catch"; values: number[] }[] }[]
+}
+
+/** Keeps the way somebody picked. Their agent hears of it with the next message. */
+export function pickJoint(projectId: string, name: string): Promise<{ picked: string }> {
+  return post(projectUrl(projectId, "joint"), { name })
+}
+
 export interface WhatIsKnown {
   title: string
   under?: string
   rows: { what: string; value: string; note?: string }[]
   open_title: string
   open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
+}
+
+/** A thing somebody has, drawn with the places where something can hold on: see `HoldsWhere`. */
+export interface BaseThing {
+  name: string
+  rows: { what: string; value: string; note: string }[]
+  /** The size nurb asks for next, which is also a card in the chat. */
+  need: { id: string; what: string; measure: string; why: string; unit: "mm" | "in"; guess_mm: number } | null
   picture: { url: string; width: number; height: number; says: string }
 }
 
@@ -566,8 +731,12 @@ export class ApiError extends Error {
   /** One word for what is wrong, where the server gives one: a board does. */
   why?: string
 
-  constructor(message: string, status: number, why?: string) {
+  /** What nurb's agent can be asked to do about it. */
+  ask?: string
+
+  constructor(message: string, status: number, why?: string, ask?: string) {
     super(message)
+    this.ask = ask
     this.name = "ApiError"
     this.status = status
     this.why = why
@@ -579,8 +748,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string; why?: string }
-    if (said.error) return new ApiError(said.error, res.status, said.why)
+    const said = JSON.parse(text) as { error?: string; why?: string; ask?: string }
+    if (said.error) return new ApiError(said.error, res.status, said.why, said.ask)
   } catch {
     // Not every failure gets as far as the json writer.
   }
@@ -611,7 +780,7 @@ export function fetchLibraryMessages(): Promise<Message[]> {
   return get("/api/library/messages")
 }
 
-export function fetchProjects(): Promise<{ projects: ProjectSummary[] }> {
+export function fetchProjects(): Promise<{ projects: ProjectSummary[]; /** Somebody can make a system. */ systems?: boolean }> {
   return get("/api/projects")
 }
 
@@ -822,6 +991,8 @@ export interface SheetStock {
   /** The size of a whole sheet, and whether nurb guessed it. */
   sheet: string
   sheet_guess: boolean
+  /** A board like a 2×4 comes as wide as it is, so its size is how long it is. */
+  thing?: "sheet" | "board"
   /** What theirs measures, or null when nobody has. */
   measured: string | null
   differs: boolean
@@ -843,6 +1014,7 @@ export interface SheetPlan extends SheetSizes {
     number: number
     material: string
     thick: number
+    thing?: "sheet" | "board"
     /** In mm: along the grain, and across it. */
     size: [number, number]
     pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
@@ -871,7 +1043,7 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
 
 /** Keeps a thickness, a saw, its blade width and widest cut, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model" | /** Which of their routers it is for, by its name as the size. */ "router"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -938,14 +1110,31 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
 export interface CncSizes {
   unit: "in" | "mm"
   /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
-  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
+  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string; /** A Shaper Origin, which is held in the hand: a file for each piece, and no sheets. */ origin?: true; /** Every router on their list, when there are several to pick from. */ choice?: string[] }
   stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
 }
+
+/** What a Shaper Origin does in one file, in the order to cut it, with how deep each goes. */
+export interface OriginCut { kind: "pocket" | "groove" | "hole" | "drill" | "outline"; deep: string | null; count: number }
+
+/** A USB stick that is plugged in. */
+export interface Stick { path: string; name: string; /** FAT32, which is all that a Shaper Origin reads. */ fat: boolean; read_only: boolean }
+
+export async function fetchSticks(signal?: AbortSignal): Promise<Stick[]> {
+  const res = await fetch(`${base}/api/sticks`, { signal })
+  if (!res.ok) throw await refusal(res, "nurb could not look for USB sticks.")
+  return (await res.json()).sticks
+}
+
+/** Saves every file for a Shaper Origin on that stick. */
+export const saveOnStick = (partId: string, values: Params, stick: string): Promise<{ stick: string; files: number }> => post(partUrl(partId, "cnc/stick"), { values, stick })
 
 /** The pieces laid out for a CNC router. Paths are in mm, seen from above, with y down. */
 export interface CncPlan extends CncSizes {
   /** Does something fit into something, so that its corners are cleared? */
   joined: boolean
+  /** One for each different piece, only for a Shaper Origin. `sheets` are then the pieces of each material. */
+  files?: { number: number; /** The number of the one in `sheets` it is drawn in. */ sheet: number; letter: string; count: number; cuts: OriginCut[] }[]
   pieces: { letter: string; name: string; count: number; size: string; about: string; material: string }[]
   sheets: {
     number: number
@@ -954,7 +1143,7 @@ export interface CncPlan extends CncSizes {
     size: [number, number]
     pieces: { letter: string; path: string; pocket: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** Where the letter goes, and the room there. */ label: [number, number, number] }[]
     /** The kinds of line in the file, in the order to cut them. */
-    kinds: ("pocket" | "drill" | "inside" | "outside")[]
+    kinds: ("pocket" | "drill" | "inside" | "outside" | "groove" | "hole" | "outline")[]
     deep: string | null
     /** What the CAM program says it all measures. */
     selected: string
@@ -1027,6 +1216,35 @@ export async function exportCutter(partId: string, values: Params, sheet: number
   if (!res.ok) throw await refusal(res, "The cutting file did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return { blob: await res.blob(), filename: named?.[1] ?? "cut.svg" }
+}
+
+export type LeatherWay = "paper" | "laser" | "cutter" | "die"
+
+/** The flat pieces of leather. Paths are in mm, seen from the smooth side, with y down. */
+export interface LeatherPlan {
+  unit: "in" | "mm"
+  size: [number, number]
+  pieces: { letter: string; name: string; count: number; size: string; about: string; material: string; holes: number; /** Its holes are made once it is formed. */ after: boolean }[]
+  laid: { letter: string; path: string; folds: string; /** x, y, radius. */ holes: [number, number, number][]; box: [number, number, number, number]; label: [number, number, number] }[]
+  /** Only the machines on their list. */
+  machines: Partial<Record<"laser" | "cutter", { name: string; sheets: number } | { refused: string[] }>>
+}
+
+/** The flat pieces, or why there is no pattern. */
+export function fetchLeather(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: LeatherPlan } | { refused: string[] }> {
+  return post(partUrl(partId, "leather"), { values }, signal)
+}
+
+/** One file to cut leather by. */
+export async function exportLeather(partId: string, values: Params, way: LeatherWay, more: { sheet?: number; paper?: "letter" | "a4" } = {}): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "leather/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, way, ...more }),
+  })
+  if (!res.ok) throw await refusal(res, "The file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "leather.pdf" }
 }
 
 /** The cut list as a PDF. */
@@ -1112,6 +1330,8 @@ export interface OwnBoard {
   thick?: number
   rows?: string[]
   pins?: number[]
+  /** The places where a thing's own wires are soldered in, by the word printed there. */
+  wires?: string[]
   missing?: string | null
   makers?: { name: string; url: string; color: "green" | "purple"; count: string; choose: string; us: { time: string; way: string; tax: string; price: string } }[]
 }
@@ -1196,18 +1416,19 @@ export function chooseFiner(projectId: string, choice: "yes" | "no" | "back", co
   return post(projectUrl(projectId, "plate/finer/choice"), { choice, count, part })
 }
 
-export function fetchPrintBed(partId: string, values: Params, byColor: boolean, signal?: AbortSignal): Promise<PrintBed> {
-  return post(partUrl(partId, "print"), { values, by_color: byColor }, signal)
+/** With `along` the parts it can't be used without lie on the same plates. */
+export function fetchPrintBed(partId: string, values: Params, byColor: boolean, along: boolean, signal?: AbortSignal): Promise<PrintBed> {
+  return post(partUrl(partId, "print"), { values, by_color: byColor, ...(along && { along }) }, signal)
 }
 
 /** What every color's plate, or every nozzle's, costs together. */
-export function slicePrintBed(partId: string, values: Params, byColor: boolean): Promise<SliceResult> {
-  return post(partUrl(partId, "print/slice"), { values, by_color: byColor })
+export function slicePrintBed(partId: string, values: Params, byColor: boolean, along: boolean): Promise<SliceResult> {
+  return post(partUrl(partId, "print/slice"), { values, by_color: byColor, ...(along && { along }) })
 }
 
 /** One of the files as a 3MF: a color's plate, or everything one nozzle prints. */
-export function exportPrintFile(partId: string, values: Params, plate: number, byColor: boolean) {
-  return file(partUrl(partId, "print/export"), { values, plate, by_color: byColor })
+export function exportPrintFile(partId: string, values: Params, plate: number, byColor: boolean, along: boolean) {
+  return file(partUrl(partId, "print/export"), { values, plate, by_color: byColor, ...(along && { along }) })
 }
 
 /** Where a change by hand can go, once nurb has worked it out, or why it can't. */
@@ -1262,7 +1483,24 @@ export function setPrintInPlace(partId: string, inPlace: boolean): Promise<{ in_
 }
 
 /** A step of putting a part together: what the PDF prints, for the page to show. */
+/** Where somebody is in the steps of a design, on this computer or on their phone. */
+export interface Place {
+  step: string
+  /** The number people read. The first pages have none. */
+  n?: number
+  of?: number
+  end?: "first" | "last"
+  /** It is done at the computer, and a phone went there. */
+  computer?: boolean
+  /** The code went on the board while they were at that step. */
+  coded?: boolean
+  /** When, by the engine's clock. */
+  moved: number
+}
+
 export interface AssemblyStep {
+  /** Its name, which stays while others come and go before it. */
+  id?: string
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
@@ -1298,6 +1536,8 @@ export interface AssemblyStep {
   first?: FirstStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
   try?: string[]
+  /** The step where somebody holds a soil sensor in dry and in wet soil: the name its board says the number under. */
+  feels?: string
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1365,16 +1605,24 @@ export interface Needed {
   how?: MadeRow["how"] | "printed"
   material?: string
   letter?: string
+  /** What it is cut with, when that isn’t what others have for it. */
+  tool?: string
 }
 
 export interface AssemblyPlan {
   title: string
+  place?: Place | null
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
   /** Every wire of a thing with electronics, under the part it comes from. */
   wires?: WireGroup[]
   /** Why there are no steps: a check of the wiring fails. */
   trouble?: string
+  /** Where to ask how the pieces move, and for their shapes. */
+  moves?: string
+  shapes?: string
+  /** What those belong to. It stays the same when the very same design is built again. */
+  moving?: string
 }
 
 /** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
@@ -1432,9 +1680,25 @@ export function fetchLooseWires(partId: string, wires: number[], closed: boolean
   return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
-export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
-  return post(partUrl(partId, "steps"), { values }, signal)
+/** `ahead`: nobody waits for them yet, so everything else on the computer goes first. */
+export function fetchSteps(partId: string, values: Params, signal?: AbortSignal, ahead = false): Promise<AssemblyPlan> {
+  return post(partUrl(partId, "steps"), { values, ...(ahead ? { ahead } : {}) }, signal)
 }
+
+/** How the pieces move. The first to ask starts nurb working it out, and "none" says that nothing moves. */
+/** `at` is the step somebody is at, which nurb looks at first. With `after`, the number of the answer that is here already, only a newer one comes back. `more`: nurb still looks for ways in. */
+export const fetchMoves = (url: string, at?: string, after?: number): Promise<{ state: "working" | "none" } | ({ state: "ready"; n: number; more?: boolean } & Told)> => get(`${url}?${new URLSearchParams({ ...(at ? { at } : {}), ...(after === undefined ? {} : { after: String(after) }) })}`)
+
+export async function fetchShapes(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(base + url)
+  if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+  return res.arrayBuffer()
+}
+
+export const fetchPlace = (partId: string): Promise<Place | null> => get<{ place: Place | null }>(partUrl(partId, "place")).then(({ place }) => place)
+
+/** Somebody went to this step. The answer is where they are, which is another one when somebody else moved later. */
+export const movePlace = (partId: string, place: Omit<Place, "moved" | "coded">): Promise<{ place: Place | null }> => post(partUrl(partId, "place"), place)
 
 /** What is inside the case, measured on the build with this id. */
 export interface Inside extends InsideLook {
@@ -1528,6 +1792,18 @@ export function setPlate(
 ): Promise<PlateLayout> {
   return post(projectUrl(projectId, "plate"), change)
 }
+
+/** The picture of a whole system. `key` is what it goes by, so an address never shows an older one. */
+export const wholePicture = (projectId: string, key: string, dark = false) => absolute(projectUrl(projectId, `whole.png?v=${key}${dark ? "&theme=dark" : ""}`))
+export const fetchWholeMap = (projectId: string) => get<WholeMap>(projectUrl(projectId, "whole/where"))
+/** How many of which part are left to print, by id, with what those parts hang on. */
+export const fetchRest = (projectId: string) => get<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/rest"))
+/** Puts exactly that on the print plate. */
+/** Exactly so many of this part on the print plate, with what they can't be used without. */
+export const plateWithNeeds = (partId: string, count: number) => post(partUrl(partId, "plate"), { count })
+export const plateRest = (projectId: string) => post<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/plate"), {})
+/** The person says that they have printed it, or that they haven't. */
+export const sayPrinted = (partId: string, printed: boolean) => post(partUrl(partId, "finished"), { printed })
 
 /** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges,
  * with its name and the server's line about what is in it. */
@@ -1763,8 +2039,8 @@ export interface ChannelRow {
 export interface PegboardRow {
   /** "SKÅDIS", "openGrid" or "Multiboard". */
   board: string
-  /** SKÅDIS hooks stand out of the face; Multiconnect slots are cut into it. */
-  kind: "hook" | "slot"
+  /** SKÅDIS hooks stand out of the face; the seats for its T-clips and Multiconnect slots are cut into it. */
+  kind: "hook" | "seat" | "slot"
   /** Across and up the board between holes, mm. */
   pitch: [number, number]
   /** Which way the face points, in the part's axes ("-Y", "up", "sloped"). */
@@ -1865,6 +2141,58 @@ export function dismissTools(): Promise<Owned> {
 /** Shows sizes to cut in inches or mm, or in what the person writes in for null. */
 export function setUnits(units: "in" | "mm" | null): Promise<Owned> {
   return post("/api/tools", { kind: "units", units })
+}
+
+/** Another app's list of what somebody owns, which takes the place of the hardware saved in nurb while it is connected. */
+export interface OnHand {
+  name: string
+  site: string
+  /** "lost" is ended by the other app, until the person says what counts now. */
+  state: "on" | "off" | "lost"
+  /** Where this project offers it, or null for nowhere. */
+  offer: "chat" | "list" | null
+}
+
+export interface OnHandRow {
+  name: string
+  group: "buy" | "check" | "have"
+  count: number
+  /** Where it is, or why it has to be looked for. */
+  says?: string
+  /** They said themselves that they have it. */
+  ticked?: boolean
+}
+
+export interface OnHandSaid {
+  rows: OnHandRow[]
+  /** Why nobody answered. */
+  quiet?: string
+  /** There are parts of theirs on it, which the other app can hold for this design. */
+  keep?: boolean
+  /** It holds them: these, or what the list was before. */
+  kept?: "same" | "changed"
+  /** They were taken off, and that can be taken back. "done" is built without a way back in nurb. */
+  built?: "undo" | "done"
+}
+
+/** What of a list somebody has. `again` is in how many seconds to ask anew, `back` that they just came back to nurb's window. */
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }, back = false): Promise<OnHandSaid | { again: number }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }), ...(back && { back }) })
+}
+
+/** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; /** How much of nurb's own list was never sent there. */ bring?: number; /** Where the list that was sent waits. */ waits?: string; quiet?: string }) | null> {
+  return get("/api/on_hand")
+}
+
+/** Whether the other app takes new accounts today. */
+export function fetchOnHandOpen(): Promise<{ open: boolean }> {
+  return get("/api/on_hand/open")
+}
+
+/** No offers any more, in any project. */
+export function sayNoThanks(): Promise<unknown> {
+  return post("/api/on_hand/no_thanks", {})
 }
 
 /** The hardware saved for this computer, each named by the engine. */
@@ -2445,8 +2773,9 @@ export interface BoardPicture {
   url: string
   size: [number, number]
   boards: [number, number, number, number]
-  /** Where the cable goes in, at the top of the board with the code. */
+  /** Where the cable goes in, at the top of the board with the code, or at its left side. */
   plug: [number, number]
+  side?: "left"
   screen: [number, number, number, number] | null
 }
 
@@ -2472,6 +2801,26 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** What became of the prints somebody has, after the fit of their system changed. */
+export interface Refit {
+  /** The change it is about. */
+  id: string
+  closed: boolean
+  /** The parts are still being built with the new fit. */
+  waiting?: boolean
+  parts: { id: string; verdict: "again" | "still" | "unknown" | "not_yet"; says?: string }[]
+  /** What the parts go on is printed too, so old prints still fit each other. */
+  printed_base?: boolean
+  /** Parts that others can see on nurb.app with the fit from before. */
+  public: string[]
+  version: number | null
+}
+
+export const fetchRefit = (projectId: string) => get<{ refit: Refit | null }>(projectUrl(projectId, "refit"))
+/** `printed` are parts the person has, made before the change. */
+export const sayRefit = (projectId: string, said: { id: string; printed?: string[]; closed?: boolean }) => post<{ refit: Refit | null }>(projectUrl(projectId, "refit"), said)
+/** Takes back a changed measurement or shared file, for every part that followed it. */
+export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */
@@ -2485,6 +2834,8 @@ export interface Circuit {
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
   programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
+  /** Every sentence it can send to a phone, for the row on the design. */
+  messages?: string[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */
@@ -2535,8 +2886,12 @@ export interface PublishWords {
   built?: boolean
   /** Names of photos that are kept with it. */
   photos?: string[]
+  /** False once they left the video out. */
+  video?: boolean
   /** What nurb pointed out and the person wants to show all the same. */
   left?: string[]
+  /** Whether their scan goes along, once they said so. */
+  scan?: "in" | "out"
 }
 
 /** Something somebody may not want to show. */
@@ -2548,7 +2903,7 @@ export interface Exposed {
 
 export interface PublishFile {
   path: string
-  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "code" | "licenses"
+  kind: "design" | "view" | "picture" | "film" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "board" | "code" | "licenses"
   label?: string
   note?: string
   paper?: "letter" | "a4"
@@ -2559,6 +2914,8 @@ export interface PublishFile {
 /** Everything of one build that would go along. */
 export interface Publishable {
   run_id: string
+  /** The name in the videos that the engine still has for it. */
+  video?: string | null
   kind: "whole" | "fixed"
   size_mm: number[] | null
   pieces: { name: string; count: number }[]
@@ -2568,12 +2925,19 @@ export interface Publishable {
   design: { what: "part" | "helper" | "code" | "file" | "measurements"; name: string; text: string; bytes?: number }[]
   notes: { what: string; where: string; text: string }[]
   exposed: Exposed[]
-  /** Why only the shape goes along. */
+  /** What it means for others that only the shape goes along. */
   fixed: string | null
+  /** The scans that the design is built from. `names` are the person's own words for them, or null where there are none, and with
+   *  `needed` the design can't go along without them. */
+  scan?: { names: (string | null)[]; paths: string[]; needed: boolean; in: boolean } | null
+  /** What nurb's agent can be asked to do about that. */
+  help?: string | null
   /** Buy, as the list has it. */
   buy: { name: string; count: number; note?: string }[]
   /** Why others are asked before it opens, each in a sentence. Mostly there is nothing. */
   asks: { where: string; what: string }[]
+  /** What it can't be used without: for all of its sizes, or for the print files that are named. */
+  needs?: { parts: { name: string; count: number }[]; files: string[]; sizes?: string[] }[]
   /** Whose projects it was made from. They are named on its page. */
   sources: { id: string; version: number; title: string | null; name: string | null; license: NonNullable<PublishWords["license"]> }[]
 }
@@ -2613,15 +2977,28 @@ export async function keepPublishWords(partId: string, words: PublishWords): Pro
 }
 
 /** Makes every file that would go along. It can take half a minute. */
-export const fetchPublishable = (partId: string) => post<Publishable>(publishUrl(partId), {})
+export const fetchPublishable = (partId: string, scan?: "in" | "out") => post<Publishable>(publishUrl(partId), scan ? { scan } : {})
+export const scanPicture = (partId: string, run: string) => absolute(publishUrl(partId, `/${run}/scan.png`))
 export const fetchPagePlan = (partId: string, run: string) => get<PagePlan>(publishUrl(partId, `/${run}/plan`))
 /** `path` is picture.png or steps/<name>.png: the files that would go along. */
 export const publishPicture = (partId: string, run: string, path: string) => absolute(publishUrl(partId, `/${run}/pictures/${path}`))
 export const lookInto = (partId: string, run: string, path: string, page: number) => get<{ pages: number; picture: string }>(publishUrl(partId, `/${run}/look?path=${encodeURIComponent(path)}&page=${page}`))
 export const publishPhoto = (partId: string, name: string) => absolute(publishUrl(partId, `/photos/${name}.jpg`))
 export const publicPicture = (partId: string) => absolute(publishUrl(partId, "/public.png"))
+const publishVideo = (partId: string, run: string, dark: boolean) => publishUrl(partId, `/${run}/film${dark ? "-dark" : ""}.mp4`)
+/** With the name that is in it, so a new video has another address. */
+export const publishVideoAt = (partId: string, run: string, dark: boolean, title: string) => `${absolute(publishVideo(partId, run, dark))}?title=${encodeURIComponent(title)}`
+export async function keepPublishVideo(partId: string, run: string, dark: boolean, title: string, video: Blob, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`${base}${publishVideo(partId, run, dark)}?title=${encodeURIComponent(title)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: video, signal })
+  if (!res.ok) throw await refusal(res, "nurb could not keep the video.")
+}
+export async function fetchPublishVideo(partId: string, run: string, dark: boolean): Promise<Blob> {
+  const res = await fetch(base + publishVideo(partId, run, dark))
+  if (!res.ok) throw await refusal(res, "nurb could not open the video.")
+  return res.blob()
+}
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = []) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps }).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = [], without?: "late" | "failed" | "slow", system?: string) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps, without, system }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

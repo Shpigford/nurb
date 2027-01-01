@@ -3,6 +3,8 @@ import { absolute, type BoardPicture } from "./api"
 
 // Millimeters. The cable comes down to this point, where the picture of the boards has its plug.
 const PLUG = [25.7, 3]
+/** The same for a board with its socket on the left, like an Uno: the cable goes over the board and round to there. */
+const LEFT = [16, 26]
 /** Bigger boards are drawn smaller, so that they never reach the computer. */
 const WIDEST = 70
 const TALLEST = 62
@@ -53,17 +55,20 @@ export default function DeskPicture({ picture, name, cable, face, className }: {
   const dark = useIsDark()
   const line = dark ? "#4b525b" : "#15181c"
   const [px, py] = picture?.plug ?? [0, 0]
+  const left = picture?.side === "left"
+  // An Uno's own socket stands out over its edge by 6 mm.
+  const [x, y] = left ? LEFT : PLUG
   const scale = picture ? Math.min(1, WIDEST / picture.boards[2], TALLEST / picture.boards[3]) : 1
   return (
-    <svg viewBox="-12 -46 196 132.8" className={className} role="img" aria-label={cable === "in" ? `The ${name} on its cable to this computer` : `The ${name} and this computer, with no connection between them`}>
-      <path data-cable={cable} d="M25.7 -17V-24C25.7 -44 62 -40 74 -26S92 36 104 39" fill="none" stroke={cable === "in" ? line : "var(--color-faint)"} strokeWidth="2.8" strokeDasharray={cable === "in" ? undefined : "5 4"} />
-      <g stroke={dark ? "#7d868f" : undefined} strokeWidth={dark ? 0.2 : 0}>
+    <svg viewBox={left ? "-28 -46 212 132.8" : "-12 -46 196 132.8"} className={className} role="img" aria-label={cable === "in" ? `The ${name} on its cable to this computer` : `The ${name} and this computer, with no connection between them`}>
+      <path data-cable={cable} d={left ? "M-14 26C-32 26 -24 -34 14 -38S84 -34 92 -8S96 37 104 39" : "M25.7 -17V-24C25.7 -44 62 -40 74 -26S92 36 104 39"} fill="none" stroke={cable === "in" ? line : "var(--color-faint)"} strokeWidth="2.8" strokeDasharray={cable === "in" ? undefined : "5 4"} />
+      <g transform={left ? `translate(${x - 6} ${y}) rotate(-90) translate(-25.7 -3.6)` : undefined} stroke={dark ? "#7d868f" : undefined} strokeWidth={dark ? 0.2 : 0}>
         <rect x="22.3" y="-1.6" width="6.8" height="5.2" rx=".4" fill="#b7bfc7" />
         <rect x="20.3" y="-16" width="10.8" height="14.6" rx="1.6" fill={line} />
         <rect x="23.7" y="-21" width="4" height="5.4" rx=".8" fill={line} />
       </g>
       {picture ? (
-        <g transform={`translate(${PLUG[0] - px * scale} ${PLUG[1] - py * scale}) scale(${scale})`}>
+        <g transform={`translate(${x - px * scale} ${y - py * scale}) scale(${scale})`}>
           <image href={`${absolute(picture.url)}?theme=${dark ? "dark" : "light"}`} width={picture.size[0]} height={picture.size[1]} />
           {face && picture.screen ? <Face dots={face} at={picture.screen} /> : null}
         </g>

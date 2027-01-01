@@ -100,7 +100,7 @@ The pieces of one JSON message are never mixed with another message going the sa
 ```
 request    {"id":7,"op":"part.get","args":{"part":"…"}}
 response   {"id":7,"ok":{…}}    or    {"id":7,"err":{"code":"…","message":"…"}}
-event      {"ev":"library","seq":412,"working":[…]}    {"ev":"chat","data":{…}}
+event      {"ev":"library","seq":412,"working":[…]}    {"ev":"chat","data":{…}}    {"ev":"place","part":"…","place":{…}}
 ```
 
 Responses come in any order. `message` is a sentence a person can read. Unknown fields are ignored, so additions are safe.
@@ -110,7 +110,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer, and `computer: true` when accepted as a computer. Uses up the code |
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach, `production`, `sandbox` and `android` |
 | `printers.list` | none | `printers`, each with `id`, `name` and nullable `status` containing `state`, `percent` and `minutes_left`. Read again on library changes. Never cached offline. |
-| `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, `mixed`, true when some of it is cut, ordered or bought instead of printed, so it is ready to make and not ready to print, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
+| `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, `mixed`, true when some of it is cut, ordered or bought instead of printed, so it is ready to make and not ready to print, `assembles`, true when it has something to put together and so has steps, `steps`, true when `steps.get` answers for the shape on screen, also while a check fails or the last change doesn't build, false while a size isn't saved, and missing from an older computer, `place`, where somebody is who is building it, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, and in the same list each piece that isn't printed, with `kind` `sheet`, `ordered`, `bought` or `loose` and a `note` saying what it is cut from or ordered in and its size (a panel to cut has one only when nurb has a checked cut plan), `print_settings`, the lines saying what the part asks of the slicer, `next_steps`, up to three things to do next with an `id`, a `label` and, for a request to send to the chat, the words in `say` (a part with pieces that aren't printed has no print file when neither `print_file` nor `fix` is among them), and `slicer`, the app it opens in on the computer, or null |
 | `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
 | `part.file` | `part` | `blob` and `name`, the same 3MF, to read with `blob.get` soon after |
@@ -118,6 +118,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `part.link` | `part`, optional `digest` from `part.review` (reject a changed snapshot) | `url`. Puts the part at its public page on nurb.app, which it gets if it has none |
 | `part.unlink` | `part` | empty, once the page is gone |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
+| `steps.get` | `part` | the steps of putting it together, see below. Refused with a sentence when there are none for now, like a size that isn't saved |
+| `steps.place` | `part`, and to move also `step`, `n`, `of`, `end`, `computer`, `ago` | `place` as it is now, or null for a part nobody began |
 | `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |
 | `things.list` | none | `things`, each with `thing`, `list`, `name`, `called` and `says`, see below. Read again on library changes |
 | `things.answer` | `thing`, `list`, `yes` | empty. What the person said, once the relay has it |
@@ -178,6 +180,26 @@ A scan is a 3D scan of the object a part is for, made on the phone: a binary STL
 A file is any document, drawing, or model chosen on the phone (such as a Markdown spec, PDF, SVG, STL, 3MF or STEP file), of at most 40 MB, sent under `file.begin` and `file.put` with a plain filename (never a path) in `name`. A message has at most five in `files`. Its last piece is refused with `file_bad` when the whole does not match its hash. The computer hands it to the turn like a file attached on the desktop, and enforces the active agent's own format and size checks. A phone offers attaching files only when `file.begin` is in `ops`.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
+
+## Building it
+
+`steps.get` gives `title`, `of`, how many steps have a number, `place`, and `steps`. All of it is for the phone to keep, pictures too, so that somebody can go on where there is no signal:
+
+```
+{"id":"wire-4","where":"here","n":10,"title":"Blue wire: Pico to clock.","say":"Push each end in …","use":"Wire cutter",
+ "takes":[{"count":4,"name":"M3 × 8 mm screw"}],"joints":8,"notes":[{"title":"…","say":"…"}],
+ "pictures":[{"light":"step.…","dark":"step_dark.…","size":[360,380],"label":"…"}],
+ "compare":{"title":"…","say":"…","picture":{…}},"done":{"title":"…","say":"…","picture":{…}},
+ "groups":[{"title":"Buy these","say":"…","picture":{…},"things":[{"count":2,"name":"…","picture":{…}}]}]}
+```
+
+`id` names a step and stays when others come before it. `n` is the number people read, and the first pages and the last one have none. `light` and `dark` are blobs: a picture that lies on any page, its name never means other bytes, and after a restart the computer has the same steps under the same names once somebody asks for them. A phone that is told `gone` for one asks for the steps again. `size` is in points. `joints` is how many are soldered in it, and `compare` a picture to hold a joint against that looks different.
+
+`where` is `here` for a step at the bench. `code` is the one in which the code goes on the board: it is done at the computer, and `done` stands in its place once the code is on. `computer` is any other that only the computer can do, like testing a wire. A word a phone doesn't know means `computer` too: it shows the step and says to do this one at the computer.
+
+A place is where somebody is, the same on the computer and on every phone: `step`, `n` and `of`, `end` with `first` or `last` on the first and the last page, `computer` when the step is done there, `coded` once the code went on the board while they were at its step, and `moved`, when that was by the computer's clock. In between `first` and `last` somebody is building it. Whoever moved last is right. A phone without a signal keeps its own place and says later with `ago` how many milliseconds that was before, so two clocks never have to agree, and the answer is the other place when somebody moved after it. The computer sends each move to every phone as a `place` event. A phone ignores one while it has a move of its own to tell, or one with a `moved` it knows. After each greeting it asks for the places it keeps, because an event is said only once. With `computer` the computer opens that step by itself.
+
+A phone offers this only when `steps.get` is in `ops`. Without `steps` on the part it offers the steps only of a design that is built and has nothing to fix, because an older computer may refuse the others.
 
 ## Another computer
 

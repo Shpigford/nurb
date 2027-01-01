@@ -89,6 +89,7 @@ def test_nobodys_password_is_in_a_copy(tmp_path):
 
 @pytest.mark.parametrize("before, new", [(None, HOME), (HOME, board_wifi.private("Home", "other horse")), (HOME, None)], ids=["first", "other", "gone"])
 def test_a_cable_pulled_at_any_moment_never_starts_a_program_beside_a_password_that_isnt_its_own(tmp_path, monkeypatch, before, new):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     for after in range(1, 90):
         board = Board(fill(tmp_path / f"d{after}"))
         go(board, tmp_path, private=before)
@@ -115,8 +116,9 @@ def test_a_cable_pulled_at_any_moment_never_starts_a_program_beside_a_password_t
 
 @pytest.mark.parametrize("part", range(4))
 @pytest.mark.parametrize("before, new", [(None, HOME), (HOME, KEEP), (HOME, None)], ids=["first", "keeps", "gone"])
-def test_the_power_gone_at_any_change_never_starts_somebodys_other_program_beside_a_password(tmp_path, before, new, part):
+def test_the_power_gone_at_any_change_never_starts_somebodys_other_program_beside_a_password(tmp_path, monkeypatch, before, new, part):
     """Without a code.py a board starts main.py, and while it gets a new code.py over the line there is none for a moment."""
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     over_the_line(bare(fill(tmp_path / "first")), tmp_path, private=before)
     (tmp_path / "first" / "main.py").write_text("print('theirs')")
     ended = False

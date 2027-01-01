@@ -7,7 +7,7 @@ short_description = "Say what you need made. Your computer designs it, and you s
 full_description = """
 nurb designs things to make from a conversation: parts for a 3D printer, and pieces to cut from wood, card or sheet. This app puts that conversation on your phone or tablet.
 
-You need nurb on a Mac, Windows or Linux computer, a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Antigravity, Cursor or Grok. Your computer does the designing. There is a demo in the app, so you can look around before you connect anything.
+You need nurb on a Mac, Windows or Linux computer, a free download from nurb.app, and an account with one of the AIs it works with: ChatGPT, Claude, Antigravity, Cursor or Grok. A free ChatGPT account works, with a limit. Your computer does the designing. There is a demo in the app, so you can look around before you connect anything.
 
 ASK WHERE YOU ARE
 Type what you need, or add a photo of the thing it has to fit. No connection? Write anyway. It goes out when your computer is back.
@@ -22,7 +22,7 @@ HAND IT ON
 Save the 3MF for your slicer, open the part in the slicer on your computer from wherever you are, or make a link to share it.
 
 YOURS
-There is no account. You connect by scanning a code on your computer, or typing it, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
+You don't need an account for nurb. You connect by scanning a code on your computer, or typing it, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
 
 Your computer has to be awake with nurb open. While it isn't, you can still look at the parts you opened before.
 """

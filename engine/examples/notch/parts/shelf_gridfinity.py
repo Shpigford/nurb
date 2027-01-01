@@ -42,6 +42,8 @@ def socket(cell):
         ruled=True,
     )
 
+TITLE = "Gridfinity shelf"
+
 
 @part
 def shelf_gridfinity(

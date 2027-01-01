@@ -150,7 +150,7 @@ def test_it_hears_somebody_clap():
     first = by["open"]["motors"]["left"]["runs"][0][0]
     assert by["open"]["ended"] == "over" and 60 <= first < 61 and rules(said) == set(), (said["say"], by["open"])
     said, _ = tried(slow, "open", record=record)
-    assert rules(said) == {"missed_claps"} and "somebody clapped 3 times, and it drove after" in said["say"]
+    assert rules(said) == {"missed_claps"} and "somebody clapped 3 times, and it drove after" in said["say"], said["say"]
 
 
 def test_the_buttons_and_the_buzzer_on_the_board_itself_need_no_wire():

@@ -13,6 +13,8 @@ export type Place = {
   keys?: string;
   /** What needs a look there. Puts a dot on it. */
   problem?: string;
+  /** Nobody has been there yet. */
+  fresh?: boolean;
   onGo: () => void;
 };
 
@@ -27,12 +29,12 @@ export type Place = {
  */
 export default function SideBar({ places, last, at }: {
   places: Place[];
-  /** The one at the bottom. */
-  last: Place;
+  /** The ones at the bottom. */
+  last: Place[];
   /** Where the person is, or null while an open part or project is on screen. */
   at: string | null;
 }) {
-  const item = ({ id, label, icon, picture, keys, problem, onGo }: Place) => {
+  const item = ({ id, label, icon, picture, keys, problem, fresh, onGo }: Place) => {
     const said = problem ? `${problem[0].toUpperCase()}${problem.slice(1)}` : label;
     return (
       <button
@@ -51,6 +53,7 @@ export default function SideBar({ places, last, at }: {
         <span className={clsx("relative grid size-8 place-items-center rounded-[8px]", at === id && "bg-ink/8")}>
           {picture ?? <Icon name={icon} className="size-[19px]!" strokeWidth={1.25} />}
           {problem ? <span className="absolute top-1 right-1 size-2 rounded-full bg-fail" /> : null}
+          {fresh ? <span className="absolute -top-2 left-[15px] rounded-[3px] bg-ink px-1 text-[9.5px] leading-[15px] font-bold text-ground">New</span> : null}
         </span>
         {label}
       </button>
@@ -64,7 +67,7 @@ export default function SideBar({ places, last, at }: {
     >
       {places.map(item)}
       <div className="flex-1" data-tauri-drag-region />
-      {item(last)}
+      {last.map(item)}
     </nav>
   );
 }

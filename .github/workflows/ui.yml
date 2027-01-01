@@ -30,21 +30,46 @@ concurrency:
   group: ui-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 # The npm workspace: the React package and the desktop shell's TypeScript. The
 # Tauri build itself is the release script's job, not CI's.
 jobs:
   ui:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
 
-      - uses: actions/setup-node@v4
-        with:
+      - id: node
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: 22
           cache: npm
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
 
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
 
       - run: npm run typecheck --workspace packages/ui
       - run: npm test --workspace packages/ui

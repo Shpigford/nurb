@@ -1,4 +1,4 @@
-import type { Feature, Measurement, Selected } from "@nurb/ui"
+import { sizeIn, type Feature, type Measurement, type Selected } from "@nurb/ui"
 
 type Vec3 = [number, number, number]
 
@@ -51,9 +51,9 @@ const NAMES: Record<Feature["kind"], string> = {
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What a feature is and the one number it has, such as "hole, 5.2 mm across". */
-function described({ kind, across, length }: Feature): string {
-  if (across !== undefined) return `${NAMES[kind]}, ${fine(across)} mm across`
-  return length !== undefined ? `${NAMES[kind]}, ${fine(length)} mm long` : NAMES[kind]
+function described({ kind, across, length }: Feature, unit?: "in"): string {
+  if (across !== undefined) return `${NAMES[kind]}, ${sizeIn(across, unit, 2)} across`
+  return length !== undefined ? `${NAMES[kind]}, ${sizeIn(length, unit, 2)} long` : NAMES[kind]
 }
 
 export interface MeasureReadout {
@@ -64,16 +64,16 @@ export interface MeasureReadout {
 }
 
 /** A measurement in words. `where` says what became of the pieces: "pulled apart", or "at 90°". */
-export function measureReadout({ first, second, gap, centers, spots, moved }: Measurement, where?: string): MeasureReadout {
-  if (!second || !gap) return { main: capital(described(first)), more: [] }
+export function measureReadout({ first, second, gap, centers, spots, moved }: Measurement, where?: string, unit?: "in"): MeasureReadout {
+  if (!second || !gap) return { main: capital(described(first, unit)), more: [] }
   const plain = (kind: Feature["kind"]) => kind === "spot" || kind === "corner"
   // The same face twice, or two spots: only the spots are left to measure between.
   const between = (plain(first.kind) && plain(second.kind)) || gap.mm === spots
   const touching = gap.mm < 0.005 && !between
-  const main = touching ? "These touch" : `${between ? "Distance" : "Gap"} ${gap.about ? "about " : ""}${gap.about ? mm(gap.mm) : fine(gap.mm)} mm`
+  const main = touching ? "These touch" : `${between ? "Distance" : "Gap"} ${gap.about ? "about " : ""}${sizeIn(gap.mm, unit, gap.about ? 1 : 2)}`
   const more = []
-  if (centers !== undefined && centers > 0.005) more.push(`Centers ${fine(centers)} mm apart`)
-  if (!between && spots !== undefined && centers === undefined) more.push(`${mm(spots)} mm between the spots you clicked`)
+  if (centers !== undefined && centers > 0.005) more.push(`Centers ${sizeIn(centers, unit, 2)} apart`)
+  if (!between && spots !== undefined && centers === undefined) more.push(`${sizeIn(spots, unit)} between the spots you clicked`)
   if (moved) more.push(where ? `With the pieces ${where}` : "The pieces are not where they were built")
   return { main, more }
 }

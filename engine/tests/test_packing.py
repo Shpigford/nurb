@@ -1,18 +1,22 @@
 """A design packed as a published project, what the person is shown of it first, and the way to the pretend site and back."""
 
+import base64
 import contextlib
+import dataclasses
 import io
 import json
 import pathlib
 import re
 import threading
+import types
 
+import numpy as np
 import people_site
 import pytest
 from PIL import Image
 from test_sync import both_ways, computers, folder, pair  # noqa: F401  -- two computers with one library
 
-from nurb import db, engine_run, owned, packing, published, share, starters
+from nurb import db, document, engine_run, owned, packing, project_files, published, published_plan, share, starters
 from nurb import folder as importing
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
@@ -99,6 +103,52 @@ def test_a_stool_has_its_pieces_and_what_to_buy(conn):
     assert {"cut-list", "steps", "shopping", "3mf", "stl"} <= kinds
 
 
+def test_leather_is_published_with_its_pattern_and_opens_again(conn):
+    owned.add(tools=[{"name": "Glowforge Pro"}, {"name": "Cricut Maker 3"}])
+    source = (ENGINE / "examples/leather/parts/knife_sheath.py").read_text(encoding="utf-8")
+    out, told = packed(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Sheath"), "knife_sheath", source)), {**SAID, "title": "Knife sheath"})
+    said, design = published.read(out.raw).said, json.loads(out.files["design.json"])
+    assert design["format"] == share.LEATHER and told["lost"] == []
+    pieces = {piece["name"]: piece for piece in said["pieces"]}
+    assert pieces.keys() == {"Sheath", "Welt"} and all(piece["how"] == "leather" and piece["thick"] and len(piece["size"]) == 2 for piece in pieces.values())
+    # Flat, and not as wide as it is once it's folded.
+    assert max(pieces["Sheath"]["size"]) == pytest.approx(126, abs=0.1) and min(pieces["Sheath"]["size"]) > 2 * 39
+    made = {(one["kind"], one.get("paper"), tuple(one.get("for", ()))) for one in said["files"]}
+    both = ("Sheath", "Welt")
+    assert {("true-size", "letter", both), ("true-size", "a4", both), ("dxf", None, ("Sheath",)), ("dxf", None, ("Welt",))} <= made
+    assert {path.split("-")[0] for path in out.files if path.endswith(".svg")} == {"files/laser"}, "the leather is too thick for the Cricut, and nothing is missing without it"
+    # The steps are for somebody with a knife and a printer, whoever published it, and nobody is told to have a laser.
+    plan = json.loads(out.files["plan.json"])
+    assert "cuts" not in plan, "the page takes the pieces from the list"
+    first = plan["steps"][0]
+    assert first["title"] == "Cut out the sheath and the welt with the paper pattern" and first["say"].endswith("With a laser, use the laser file, smooth side down, and skip the next step.")
+    assert [row["name"] for row in plan["need"]] == ["Sharp knife", "Cutting mat", "Metal ruler", "Awl or stitching chisels", "Mallet", "Board to hit on", "Fine sandpaper", "Edge slicker or smooth wooden dowel"]
+    assert plan["steps"][1]["title"].startswith("Make the holes") and "laser" not in json.dumps(plan["steps"][1:]) and "laser" not in json.dumps([plan["need"], said.get("tools")]).lower()
+    project, name = share.land(conn, published.whole(out.files))
+    again, run = built(conn, db.parts_of(conn, project)[0]["id"])
+    assert name == "knife_sheath" and json.loads(run["stats"])["bbox"] == said["size_mm"]
+
+
+def test_thin_leather_gets_a_file_for_a_cutting_machine_too(conn):
+    owned.add(tools=[{"name": "Cricut Maker 3"}])
+    source = (ENGINE / "examples/leather/parts/key_fob.py").read_text(encoding="utf-8")
+    design = project_files.read(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Fob"), "key_fob", source)))
+    files, lost = project_files.make(design)
+    (cut,) = [one for one in files if one.kind == "svg"]
+    assert lost == [] and cut.note.startswith("It has no stitching holes: punch those through the paper pattern.")
+    # Without a laser file, nothing online speaks of a laser.
+    assert "laser" not in json.dumps([step["text"] + step.get("more", "") for step in project_files.for_anybody(design).steps() if step["heading"].isdigit()])
+
+
+def test_a_large_design_with_leather_keeps_its_own_number(monkeypatch):
+    monkeypatch.setattr(packing, "BESIDE", 10)
+    stl = np.random.default_rng(1).bytes(2000)
+    whole = {"format": share.LEATHER, "files": [{"path": "objects/phone.stl", "content": base64.b64encode(stl).decode()}]}
+    monkeypatch.setattr(published, "DESIGN", 500)
+    data, entries = packing._beside(whole)
+    assert json.loads(data)["format"] == share.LEATHER and [entry["path"] for entry, _ in entries] == ["design/1.stl.gz"]
+
+
 def test_a_missing_machine_is_said_with_the_way_to_pick_it(conn):
     source = starters.source("pencil_cup")
     _, told = packed(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Cup"), "pencil_cup", source)))
@@ -122,6 +172,8 @@ def test_a_design_that_can_not_come_along_whole_goes_as_its_shape(conn):
     source = 'import importlib\n\nfrom nurb import *\n\n\n@part\ndef coat_hook():\n    importlib.import_module("math")\n    return Box(24, 8, 70)\n'
     out, told = packed(conn, *hook(conn, source))
     assert told["asks"] == [], "a shape needs no question, whatever made it"
+    # The person hears what it means, and nurb's agent which piece of code it is about.
+    assert "importlib" not in told["fixed"] and "not change it" in told["fixed"] and "importlib.import_module('math')" in told["help"]
     assert told["fixed"] and published.read(out.raw).said["kind"] == "fixed" and "importlib" not in out.files["design.json"].decode()
     share.land(conn, json.loads(out.files["design.json"]))
 
@@ -348,3 +400,164 @@ def test_an_old_link_goes_along(conn, site):
     part, _ = hook(conn)
     told = packing.project_of(conn, Line(site, "laptop"), HOST, part["id"], {"id": "oldLink234", "token": "secret"})
     assert site.projects[told["id"]]["old_link"] == "oldLink234"
+
+
+def test_a_design_that_is_too_big_says_how_big_and_what_takes_the_most(conn, monkeypatch):
+    monkeypatch.setattr(published, "DESIGN", published.MB)
+    monkeypatch.setattr(published, "MESHES_OPEN", 2 * published.MB)
+    part, run = hook(conn)
+    real = share.bundle
+    big = [("objects/mini-pc.stl", 4 * published.MB), ("small.csv", 100)]
+    monkeypatch.setattr(share, "bundle", lambda *of: real(*of) | {"files": [{"path": path, "content": "A" * size, "executable": False} for path, size in big]})
+    with pytest.raises(packing.TooBig) as why:
+        packing.gather(conn, part, run)
+    assert str(why.value) == "This design is 3 MB, and nurb.app takes up to 2 MB. The largest thing in it is the file “mini-pc.stl”, with 3 MB."
+    assert "- objects/mini-pc.stl: 3 MB" in why.value.ask
+
+
+def test_the_meshes_of_a_large_design_lie_beside_it_once_and_come_back(conn, monkeypatch):
+    part, run = hook(conn)
+    real, step = share.bundle, b"ISO-10303-21;\n" + b"#1=CARTESIAN_POINT('',(0.,1.,2.));\n" * 9000 + b"END-ISO-10303-21;\n"
+    stl = bytes(80) + (8000).to_bytes(4, "little") + bytes(range(250)) * 1600
+    inside = {"objects/pc.stl": stl, "objects/pc_two.STL": stl, "meshes/switch.step": step, "small.csv": b"1,2"}
+    files = [{"path": path, "content": base64.b64encode(data).decode(), "executable": False} for path, data in inside.items()]
+    monkeypatch.setattr(share, "bundle", lambda *of: real(*of) | {"files": files})
+    small, _ = packed(conn, part, run)
+    assert not [path for path in small.files if path.startswith("design/")] and json.loads(small.files["design.json"])["format"] == 1, "as before, for every nurb"
+    monkeypatch.setattr(published, "DESIGN", 100_000)
+    out, told = packed(conn, part, run)
+    assert [path for path in out.files if path.startswith("design/")] == ["design/1.stl.gz", "design/2.step.gz"] and told["asks"] == []
+    design = json.loads(out.files["design.json"])
+    assert design["format"] == share.LARGE and design["files"][1] == {"path": "objects/pc_two.STL", "executable": False, "file": "design/1.stl.gz", "bytes": len(stl)}
+    # Whoever opens it has the very files.
+    project, _ = share.land(conn, published.whole(out.files))
+    assert {row["path"]: row["content"] for row in db.project_files_of(conn, project)} == inside
+    # One that is missing, another one than it says, and one that would fill the memory.
+    for path, data, code in (("design/2.step.gz", None, "design"), ("design/1.stl.gz", published.packed(stl[:-50]), "type"), ("design/2.step.gz", published.packed(step + b" "), "design")):
+        with pytest.raises(published.Refused) as why:
+            published.look("mesh", path, data) if data else None
+            published.whole({name: data if name == path else was for name, was in out.files.items() if name != path or data})
+        assert why.value.code == code
+    monkeypatch.setattr(published, "MESH_OPEN", 1000)
+    with pytest.raises(published.Refused, match="too big"):
+        published.unpacked("design/1.stl.gz", out.files["design/1.stl.gz"])
+
+
+BESIDE = {
+    # what the design shows: (its line, whether the page draws it)
+    "a plain solid": ("show_with(tray, ball)", True),
+    "one with a color": ("show_with(tray, add_color(ball, '#336699'))", True),
+    "a scan": ("show_with(tray, scanned('mug'))", False),
+    "a plain obstacle": ("[tray, obstacle(ball, 'Mug')]", True),
+    "an obstacle with a color": ("[tray, obstacle(add_color(ball, '#336699'), 'Mug')]", True),
+    "a wall": ("[tray, obstacle(add_color(ball, '#336699'), 'Your wall')]", False),
+    "a scan read as a mesh": ("show_with(tray, load_mesh('objects/mug.stl', units='mm'))", False),
+}
+
+
+@pytest.mark.parametrize("line, drawn", BESIDE.values(), ids=BESIDE)
+def test_the_3d_view_holds_what_the_page_draws_and_nothing_else(conn, line, drawn):
+    import trimesh
+
+    project = db.create_project(conn, "Tray")
+    db.set_project_file(conn, project, "objects/mug.stl", trimesh.creation.icosphere(2, 10).export(file_type="stl"))
+    db.set_project_file(conn, project, "references/mug.jpg", b"\xff\xd8a photo of the mug")
+    kind = "assembly" if line.startswith("[") else "part"
+    source = f"from nurb import *\n@{kind}\ndef tray():\n    tray = Box(60, 40, 6)\n    ball = Pos(0, 0, 40) * Sphere(10)\n    return {line}\n"
+    part, run = built(conn, db.create_part(conn, project, "tray", source))
+    out, _ = packed(conn, part, run)
+    whole, view = (trimesh.load(io.BytesIO(glb), file_type="glb") for glb in (run["glb"], out.files["view.glb"]))
+    beside = lambda scene: {name for name in scene.geometry if name.startswith("context")}  # noqa: E731
+    assert beside(whole) and bool(beside(view)) == drawn
+    assert view.bounds[1][2] == pytest.approx(50 if drawn else 3, abs=0.2)
+    assert all(view.geometry[name].metadata["look"]["color"] in ("#336699", "#a8b2c0") for name in beside(view))
+    # The thing itself is exactly as it was.
+    for name in set(view.geometry) & set(whole.geometry):
+        assert np.array_equal(view.geometry[name].triangles, whole.geometry[name].triangles)
+    assert not any(b"a photo of the mug" in data or "references" in path for path, data in out.files.items())
+
+
+def test_a_view_of_a_million_triangles_gets_lighter_and_looks_the_same():
+    import trimesh
+
+    from nurb import light_view, raster
+
+    ball = trimesh.creation.icosphere(subdivisions=7, radius=20)
+    glb = trimesh.Scene(ball).export(file_type="glb")
+    light = light_view.lighter(glb, len(glb) // 8)
+    assert len(light) < len(glb) // 8 and light_view.lighter(glb, len(glb)) is glb
+    published.look("view", "view.glb", light)
+    one, two = (np.asarray(Image.open(io.BytesIO(raster.render(data, 300, 300, view="iso"))).convert("RGB")).astype(int) for data in (glb, light))
+    assert np.abs(one - two).mean() < 3
+
+
+def test_a_file_that_broke_off_is_sent_again_until_nobody_waits(monkeypatch):
+    monkeypatch.setattr(packing, "PAUSE", 0)
+    data = {"a": b"one", "b": b"three"}
+    names, tries, told = {published.fingerprint(one): one for one in data.values()}, [], []
+
+    def ask(method, path, body, key):
+        if method == "GET":
+            return 200, {"waiting": {"version": 1, "state": "draft", "missing": [published.fingerprint(b"three")]}}
+        tries.append(path)
+        told.append(packing.private_line._asking.far)
+        if len(tries) < 4:
+            raise OSError("asleep")
+        return 200, {}
+
+    send = lambda stop: packing.send(ask, packing.Packed(b"", data), "p", 1, stop)  # noqa: E731
+    send(threading.Event())
+    assert len(tries) == 4 and len(set(tries)) == 1 and names
+    assert (told[0]["before"], told[0]["all"]) == (3, 8), "what was there before counts too"
+    tries.clear()
+    stop = threading.Event()
+    stop.set()
+    send(stop)
+    assert not tries
+    monkeypatch.setattr(packing, "TRIES", 3)
+    with pytest.raises(OSError):
+        send(threading.Event())
+
+
+def test_what_is_worth_most_goes_first_and_what_has_no_room_is_said_once(conn, monkeypatch):
+    part, run = hook(conn)
+    real = packing._side_by_side
+
+    def many(design, glb):
+        picture, page, (made, lost) = real(design, glb)
+        piece = next(one for one in made if one.kind == "stl")
+        again = [dataclasses.replace(piece, path=f"files/key-{n}.stl", label=f"Key {n}") for n in range(20)]
+        steps = dataclasses.replace(piece, path="files/building-steps.pdf", kind="steps", label="Building steps", data=PDF)
+        return picture, page, ([*made, *again, steps], lost)
+
+    PDF = document.pdf([Image.new("RGB", document.PAGE, "white")])
+    monkeypatch.setattr(packing, "_side_by_side", many)
+    monkeypatch.setattr(published, "MOST", 20)
+    _, told = packed(conn, part, run)
+    kinds = [one["kind"] for one in told["files"]]
+    assert "steps" in kinds and "3mf" in kinds and 0 < kinds.count("stl") < 21
+    (lost,) = told["lost"]
+    assert lost["what"] == f"{21 - kinds.count('stl')} of the pieces by themselves" and lost["why"].endswith("All of them are in the print files.")
+
+
+def test_steps_that_cannot_go_along_are_named_the_way_the_page_looks_for_them(monkeypatch):
+    # PublishScreen.tsx finds "Building steps" by this name, and says why at the button.
+    file = project_files.File("files/building-steps.pdf", "steps", "Building steps", "", b"", {})
+    assert packing._bare([(file, 48 * published.MB)], True) == [("Building steps", "It’s 48 MB, and nurb.app takes files of up to 40 MB.")]
+    lost, step = [], {"heading": "1", "text": "Put it on. " * 400, "pictures": [(b"", "iso", "")], "hardware": []}
+    project_files._steps(types.SimpleNamespace(steps=lambda: [step], title="Tower"), None, lost.append)
+    assert lost == ["One of its steps can’t be drawn on a page."]
+
+
+def test_a_page_without_room_loses_dark_pictures_first_and_never_a_step(monkeypatch):
+    step = lambda n: {"title": f"{n}", "picture": f"step-{n}"}  # noqa: E731
+    plan = lambda: {"prints": {"rows": [{"name": "a", "count": 1, "picture": "print-1"}, {"name": "b", "count": 1, "picture": "print-2"}]}, "steps": [step(1), step(2)], "pictures": {name: {"size": [1, 1], "dark": True} for name in ("step-1", "step-2", "print-1", "print-2")}}  # noqa: E731
+    pictures = {f"{name}{end}": b"x" for name in plan()["pictures"] for end in ("", "-dark")}
+    monkeypatch.setattr(published_plan, "PICTURES", 8)
+    assert packing._with_room(plan(), pictures) == (plan(), 0)
+    monkeypatch.setattr(published_plan, "PICTURES", 4)
+    light, bare = packing._with_room(plan(), pictures)
+    assert bare == 0 and len(light["pictures"]) == 4 and not any("dark" in one for one in light["pictures"].values())
+    monkeypatch.setattr(published_plan, "PICTURES", 1)
+    less, bare = packing._with_room(plan(), pictures)
+    assert bare == 3 and set(less["pictures"]) == {"step-1"} and [one["title"] for one in less["steps"]] == ["1", "2"]

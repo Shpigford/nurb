@@ -546,3 +546,21 @@ def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
 
     monkeypatch.setattr(weeks.subprocess, "Popen", start)
     assert pump(ran("pump.value = True\ntime.sleep(5)\npump.value = False"))["longest"] == pytest.approx(5, abs=0.01)
+
+
+def test_the_time_a_program_computes_is_counted_in_fine_steps_and_without_its_waits():
+    """In steps of 16 ms, as Windows counts by default, two of them were too much for code that is fine."""
+    from nurb import week_run
+
+    clock, steps = week_run._fine(), []
+    began, end = clock(), time.perf_counter() + 0.05
+    last = began
+    while time.perf_counter() < end:
+        now = clock()
+        if now > last:
+            steps.append(now - last)
+        last = now
+    assert steps and sorted(steps)[len(steps) // 2] < 0.001 and last - began < 0.06
+    before = clock()
+    time.sleep(0.1)
+    assert clock() - before < 0.01

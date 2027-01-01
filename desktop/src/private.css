@@ -29,6 +29,9 @@ input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 
 .show:hover { color: var(--color-ink); }
 .hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; min-height: 16px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--color-ink-soft); }
 .wrong .hint { color: var(--color-fail); }
+.far { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); font-variant-numeric: tabular-nums; }
+.bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--color-raised); }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); transition: width 0.5s linear; }
 .problem { color: var(--color-fail); text-wrap: pretty; }
 .link { cursor: default; color: var(--color-ink); text-decoration: underline; text-underline-offset: 3px; }
 .tick { flex: none; color: var(--color-pass); }
@@ -38,13 +41,20 @@ input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 
 .digits > .here { border-color: var(--color-accent) !important; box-shadow: 0 0 0 1px var(--color-accent); }
 .digits.wrong > span { border-color: var(--color-fail); }
 .digits input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px; }
-legend { margin-bottom: 7px; font-weight: 600; line-height: 20px; }
+fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 fieldset label { position: relative; font-weight: 400; }
 fieldset input { position: absolute; inset: 0; height: 100%; opacity: 0; }
-fieldset span { display: grid; place-items: center; height: 36px; border: 1px solid var(--color-panel-edge); border-radius: 4px; }
+fieldset label span { display: grid; place-items: center; height: 38px; border: 1px solid var(--color-panel-edge); border-radius: 4px; font-size: 14px; font-weight: 400; }
 fieldset :checked + span { border-color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-ink); font-weight: 500; }
 fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+textarea { display: block; width: 100%; height: 72px; margin-top: 6px; padding: 8px 11px; resize: none; border: 1px solid var(--color-panel-edge); border-radius: 3px; background: var(--color-ground); color: var(--color-ink); font: 400 14px/21px var(--font-sans); }
+textarea:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
+.photo { display: flex; align-items: center; gap: 12px; }
+.photo img { width: 64px; height: 48px; border-radius: 4px; object-fit: cover; }
+.photo .plain { height: 34px; padding: 0 14px; border: 1px solid var(--color-line); border-radius: 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.photo .hint { margin: 0; }
+.photo .bad { color: var(--color-fail); }
+[hidden] { display: none !important; }
 .card { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 6px; background: var(--color-stage); }
 .card svg { flex: none; border-radius: 6px; background: var(--color-ground); }
 .card div { min-width: 0; }
@@ -52,7 +62,10 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .card b { font-size: 16px; line-height: 24px; }
 .card i { font-style: normal; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); }
 .of { padding: 10px 14px 10px 8px; }
-.of img { flex: none; width: 120px; height: 72px; object-fit: contain; }
+.of > img { flex: none; width: 120px; height: 72px; object-fit: contain; }
+.card .face { flex: none; border-radius: 6px; object-fit: cover; }
+.card i > :is(img, svg) { display: inline-block; margin-right: 7px; border-radius: 3px; vertical-align: -5px; }
+.who i { white-space: normal; }
 .card.gone { display: none; }
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
 .ideas:empty { display: none; }
@@ -62,7 +75,7 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .account h1 { line-height: 26px; }
 .account .lines { gap: 9px; }
 .account label { font-weight: 600; line-height: 20px; }
-.account fieldset label { font-weight: 400; }
+.account .row { font-weight: 400; }
 .account .hint { font-size: 13px; line-height: 19px; color: var(--color-muted); }
 .account .wrong .hint { color: var(--color-fail); }
 .account .after { font-size: 13px; line-height: 19px; color: var(--color-muted); }
@@ -77,3 +90,14 @@ footer .plain:hover { border-color: var(--color-panel-edge); }
 button:disabled { background: var(--color-raised); color: var(--color-muted); }
 @keyframes wave { 0%, 100% { opacity: 0.28; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) { .moves path { animation: wave 1.5s ease-in-out infinite; } }
+.row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--color-line-soft); font-weight: 400; }
+.row + .row { margin-top: -16px; }
+.row input { flex: none; width: 16px; height: 16px; accent-color: var(--color-ink); }
+.row > span:not(.counts) { flex: 1; min-width: 0; }
+.row b, .row i { display: block; overflow-wrap: anywhere; }
+.row i { font-style: normal; font-size: 13px; line-height: 19px; color: var(--color-ink-soft); }
+.counts { flex: none; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.counts s { text-decoration: none; }
+.counts b { display: inline; }
+select { height: 32px; padding: 0 8px; border: 1px solid var(--color-panel-edge); border-radius: 3px; background: var(--color-ground); color: var(--color-ink); font: 400 13px/18px var(--font-sans); }
+select:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }

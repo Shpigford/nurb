@@ -55,16 +55,16 @@ def _colors(colored, assembly):
                    "color, and tell me how many filaments it needs."}
 
 
-def journey(circuit, printed):
+def journey(circuit, printed, messages=None):
     """How far somebody is with a thing with electronics, or None for every other design: what still has to be fixed
-    first, in words for them, and whether its print file was made already."""
+    first, in words for them, and whether its print file was made already. `messages` is the step that has it message a phone, where that fits."""
     if not circuit:
         return None
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     # The moment a pump starts is fine as it is, and what no maker publishes nobody can fix: the page says what to check
     # before buying. With anything else open, nobody should order parts yet.
     wrong = [f["plain"] for f in circuit["findings"] if f["rule"] != "peak" and not f.get("fact")]
-    return {"wrong": wrong, "waits": bool(circuit.get("looking")) or any(week["state"] == "running" for week in weeks), "printed": printed}
+    return {"wrong": wrong, "waits": bool(circuit.get("looking")) or any(week["state"] == "running" for week in weeks), "printed": printed, "messages": messages}
 
 
 def _on_the_way(part, wired, inside):
@@ -76,7 +76,7 @@ def _on_the_way(part, wired, inside):
         return [{"id": "fits", "label": FITS, "say": FITS}] if inside else []
     steps = [{"id": "get_parts", "label": "Get the parts", "way": True}, {"id": "print_file", "label": "Print it", "way": True, **({"done": True} if wired["printed"] else {})},
              {"id": "assemble", "label": "Put it together", "way": True}]
-    return [*steps, *([{"id": "fits", "label": FITS, "say": FITS}] if inside else [])]
+    return [*steps, *([wired["messages"]] if wired["messages"] else []), *([{"id": "fits", "label": FITS, "say": FITS}] if inside else [])]
 
 
 def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False, wired=None, answers=None):

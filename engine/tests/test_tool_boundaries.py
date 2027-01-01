@@ -222,3 +222,14 @@ def test_source_paging_bounds_same_named_root_and_parts_modules(conn):
         (db.PARTS_MODULE_KIND, "P"),
     ]
     assert {part["next_source_offset"] for part in parts} == {1}
+
+
+def test_a_picture_too_big_to_send_leaves_the_words(monkeypatch):
+    """The picture of a plate with a hundred magnets was over the limit by itself, and an agent read "{}" for its build."""
+    monkeypatch.setattr(mcp_server, "MCP_MAX_CHARS", 1000)
+    picture = mcp_server.types.ImageContent(type="image", data="x" * 2000, mime_type="image/png")
+
+    result = mcp_server._ok({"passed": True}, recovery="build it again", image=picture)
+
+    assert [one.type for one in result.content] == ["text"]
+    assert json.loads(result.content[0].text) == {"passed": True}

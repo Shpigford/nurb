@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 from . import checks, inventory, machines
+from .platform_support import patiently
 
 
 def _config():
@@ -21,6 +22,30 @@ def _known(key):
             f"no printer profile called {key!r}. Pick one of: {', '.join(have)}"
         )
     return have
+
+
+FILLER = re.compile(r"\b(my|an?|the|old|new|own|3d|printer|drucker|with|ams|lite|combo|lab)\b")
+
+
+def printer_called(said):
+    """The profile of the printer that somebody means with "Ender 3", "my Bambu A1" or "Bambu Lab X1 Carbon", or None when
+    nurb has no such model or more than one could be meant."""
+    plain = lambda text: re.sub(r"[^a-z0-9]", "", FILLER.sub(" ", re.sub(r"[_-]", " ", str(text).lower())))  # noqa: E731
+    wanted, found = plain(said), set()
+    for key, model in checks.profiles().items():
+        label, brand = model.get("label", key), model.get("brand", "")
+        first, *more = label.split(" / ")  # "Creality Ender-3 S1 / S1 Pro" is two
+        names = [key, label, first, *(f"{first.rsplit(' ', len(one.split()) - 1 or 1)[0]} {one}" for one in more), *([model["slicer"]] if model.get("slicer") else [])]
+        maker = plain(brand)
+        if wanted and any(wanted in (name, name.removeprefix(maker)) for name in map(plain, names)):
+            found.add(key)
+    return found.pop() if len(found) == 1 else None
+
+
+def take_over(profile):
+    """The printer somebody named is theirs from now on, unless it is on their list already."""
+    if profile not in workshop_printers():
+        add_workshop_printer(profile)
 
 
 def default_printer():
@@ -158,7 +183,7 @@ def _toml_value(value):
 def _write_toml_tables(target, tables):
     """Atomically write `{table_key: {field: value}}` as TOML tables, or remove if empty."""
     if not tables:
-        target.unlink(missing_ok=True)
+        patiently(lambda: target.unlink(missing_ok=True))
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     chunks = []
@@ -176,7 +201,7 @@ def _write_toml_tables(target, tables):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as sink:
             sink.write(text)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         pathlib.Path(scratch).unlink(missing_ok=True)
         raise
@@ -444,8 +469,6 @@ def _hardware_file():
 
 def saved_hardware():
     """The saved hardware, each with its generated name, as Settings and the agent see it."""
-    from .holes import hardware_name
-
     out = []
     file = _hardware_file()
     for raw in checks._read_toml(file, str(file)).get("hardware") or []:
@@ -453,6 +476,8 @@ def saved_hardware():
             item = _clean(raw)
         except (ValueError, TypeError, AttributeError):
             continue  # a hand-edited line that no longer reads is skipped, not fatal
+        from .holes import hardware_name  # brings the CAD kernel, and every project's page asks here
+
         out.append({**item, "name": hardware_name(item), "count": 0})
     return out
 
@@ -580,8 +605,15 @@ def review_hardware(rows, have):
 
 def import_hardware(rows, *, save=False):
     """Preview a scan or add the selected sizes. Never replace measured hardware."""
+    from . import on_hand
+
     have = saved_hardware()
     result = review_hardware(rows, have)
+    if on_hand.connected():  # only what nurb cuts by stays in its own list
+        elsewhere = [item for item in result["additions"] if item["kind"] not in on_hand.CUT_BY]
+        result["additions"] = [item for item in result["additions"] if item["kind"] in on_hand.CUT_BY]
+        if elsewhere:
+            result["says"] = f"nurb read {len(elsewhere)} {'size' if len(elsewhere) == 1 else 'sizes'}. Your parts are in {on_hand.NAME}, so add {'it' if len(elsewhere) == 1 else 'them'} there."
     if save and result["additions"]:
         have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + result["additions"]])
     return {"hardware": have, **result}

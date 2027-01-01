@@ -20,7 +20,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use crate::agents;
-use crate::engine_files::{patiently, FileFault};
+use crate::engine_files::{clear, FileFault};
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 
 #[cfg(windows)]
@@ -40,7 +40,8 @@ const TRANSLATED_TIMEOUT: Duration = Duration::from_secs(300);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
 // Import `nurb` before `build123d` so its Windows font guard runs before
 // build123d 0.11.1 scans the system font folders at import time.
-const WARMUP_IMPORT: &str = "import nurb, build123d, nurb.serve";
+// `nurb.vocabulary` is what brings the kernel: `nurb.serve` starts without it.
+const WARMUP_IMPORT: &str = "import nurb.vocabulary, build123d, nurb.serve";
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Published SHASUMS256 entries for the pinned Node archives.
@@ -241,7 +242,7 @@ fn parts_ok(paths: &Paths, res: &Resources, stamp: &Stamp) -> bool {
 /// The slow proof, for when the engine has already failed or setup is deciding
 /// what to redo: damage inside the venv only shows up as a failed import.
 fn parts_import(paths: &Paths, res: &Resources, stamp: &Stamp) -> bool {
-    stamp_matches(res, stamp) && venv_runs(paths, "import nurb.serve")
+    stamp_matches(res, stamp) && venv_runs(paths, "import nurb.vocabulary, nurb.serve")
 }
 
 /// Whether the environment holds what this app wants apart from nurb itself.
@@ -574,6 +575,21 @@ pub async fn provision_status(app: tauri::AppHandle) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Start the engine as the app opens, when what it needs is installed. It takes the longest of all, and used to wait for
+/// the window's page and for every program that `provision_status` tries first. The page asks for it later and gets
+/// this one. When it does not start, that same question tries again and says why.
+pub fn start_engine_early(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let launcher = app.state::<Launcher>().inner().clone();
+        let Some(paths) = launcher.paths() else { return };
+        let Ok(res) = resources(&app) else { return };
+        if parts_ok(paths, &res, &read_stamp(paths)) {
+            let _ = app.state::<crate::supervisor::Supervisor>().ensure();
+        }
+    });
+}
+
 /// Whether somebody is about to set up the Intel nurb on a Mac with an Apple chip. One that was
 /// set up before goes on, because its next update brings the right build.
 #[tauri::command]
@@ -708,6 +724,9 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         .env("UV_CACHE_DIR", paths.uv_cache())
         .env("UV_NO_CONFIG", "1")
         .env("UV_NO_PROGRESS", "1")
+        // Either one forbids the download that this is for. An index or a mirror of a company stays.
+        .env_remove("UV_OFFLINE")
+        .env_remove("UV_PYTHON_DOWNLOADS")
         // uv's defaults (30 s per read, 3 retries) fail a first launch on a slow
         // or congested connection, mid-download of ~500 MB (#503).
         .env("UV_HTTP_TIMEOUT", "120")
@@ -753,7 +772,7 @@ fn provision_parts(
     stage(channel, "python");
     if for_other_mac(&paths.venv_python()) && paths.python_dir().exists() {
         // uv would find that one and could take it again.
-        patiently(|| std::fs::remove_dir_all(paths.python_dir()))
+        clear(&paths.python_dir())
             .map_err(|e| format!("could not clear the old Python: {e}"))?;
     }
     let mut install = uv(paths)?;
@@ -786,7 +805,7 @@ fn clear_env(paths: &Paths, stamp: &mut Stamp) -> Result<(), String> {
     stamp.wheel.clear();
     write_stamp(paths, stamp)?;
     if paths.venv().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.venv()))
+        clear(&paths.venv())
             .map_err(|e| format!("could not clear the old environment: {e}"))?;
     }
     Ok(())
@@ -828,7 +847,7 @@ fn warmup(
     let mut warmup = paths.python_command();
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
-    // `nurb.serve` is what the engine runs, so it is what this proves.
+    // `nurb.serve` is what the engine runs and `nurb.vocabulary` what a design does, so they are what this proves.
     // On Windows it also takes seconds to let a walled build read all of this, so that is done here too.
     let walls = if cfg!(windows) { "; from nurb import appcontainer; appcontainer.prepare()" } else { "" };
     warmup.args(["-c", &format!("{WARMUP_IMPORT}{walls}")]);
@@ -866,7 +885,7 @@ fn provision_chat(
         return Err("the chat runtime download did not match its checksum".into());
     }
     if paths.node_dir().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.node_dir()))
+        clear(&paths.node_dir())
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
@@ -881,7 +900,7 @@ fn provision_chat(
     let _ = std::fs::remove_file(&tarball);
 
     if paths.adapters().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.adapters()))
+        clear(&paths.adapters())
             .map_err(|e| format!("could not clear the old agents: {e}"))?;
     }
     std::fs::create_dir_all(paths.adapters())
@@ -948,7 +967,7 @@ fn run_step(
         let _ = channel.send(ProvisionEvent::Detail { line: line.into() });
     }
     let forward = say.is_none();
-    let tail = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    let tail = Arc::new(Mutex::new(Tail::default()));
     let readers = [
         child.stdout.take().map(|out| {
             stream_lines(
@@ -979,14 +998,46 @@ fn run_step(
         Err("app is shutting down".into())
     } else {
         let tail = tail.lock().unwrap();
-        let lines: Vec<&str> = tail.iter().map(|l| l.trim()).collect();
-        Err(failure_message(what, &lines.join(" / ")))
+        let lines: Vec<&str> = tail.last.iter().map(|l| l.trim()).collect();
+        Err(failure_message(what, &lines.join(" / "), tail.cause.as_deref()))
     }
 }
 
+/// What a step said last, and its own word for why it failed, which npm says long before its last line.
+#[derive(Default)]
+struct Tail {
+    last: VecDeque<String>,
+    cause: Option<String>,
+}
+
+/// "ECONNRESET" from npm, "curl 35" from curl, and "disk full" from all of them. Never anything else of what they said,
+/// because this goes in a report.
+fn cause(line: &str) -> Option<String> {
+    let full = ["ENOSPC", "No space left", "os error 28)", "os error 112)", "not enough space on the disk"];
+    if full.iter().any(|sign| line.contains(sign)) {
+        return Some("disk full".into());
+    }
+    let word = |text: &str, end: char| text.split(end).next().map(str::trim).filter(|w| !w.is_empty() && w.len() < 40).map(str::to_owned);
+    if let Some(code) = line.trim().strip_prefix("npm error code ") {
+        return word(code, ' ').filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    }
+    let code = word(line.trim().strip_prefix("curl: (")?, ')')?;
+    code.parse::<u32>().is_ok().then(|| format!("curl {code}"))
+}
+
+/// The causes that are the connection's, and pass when it is back.
+const CONNECTION: &[&str] = &[
+    "ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "EHOSTUNREACH", "ERR_SOCKET_TIMEOUT",
+    // No address, no connection, HTTP/2 broken, cut short, timed out, no secure connection, nothing came, sending and receiving failed.
+    "curl 5", "curl 6", "curl 7", "curl 16", "curl 18", "curl 28", "curl 35", "curl 52", "curl 55", "curl 56", "curl 92",
+];
+
 /// A download that dropped is the common first-launch failure, and the tool's
 /// own error chain does not tell a hobbyist that retrying is the fix.
-fn failure_message(what: &str, output: &str) -> String {
+fn failure_message(what: &str, output: &str, cause: Option<&str>) -> String {
+    if cause == Some("disk full") {
+        return format!("This computer is full, so nurb could not finish {what}. Make some room, then Try again. ({output})");
+    }
     // Only the last four lines survive, so match the causes deep in the chain.
     let network = [
         "Failed to fetch",
@@ -998,18 +1049,20 @@ fn failure_message(what: &str, output: &str) -> String {
         "Could not resolve host",
     ]
     .iter()
-    .any(|sign| output.contains(sign));
+    .any(|sign| output.contains(sign))
+        || cause.is_some_and(|cause| CONNECTION.contains(&cause));
     if network {
         format!("Could not reach the internet for {what}. Check your connection, then Try again. ({output})")
     } else {
-        format!("{what} failed: {output}")
+        let cause = cause.map(|cause| format!(" ({cause})")).unwrap_or_default();
+        format!("{what} failed{cause}: {output}")
     }
 }
 
 fn stream_lines(
     reader: Box<dyn std::io::Read + Send>,
     channel: Channel<ProvisionEvent>,
-    tail: Arc<Mutex<VecDeque<String>>>,
+    tail: Arc<Mutex<Tail>>,
     forward: bool,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
@@ -1021,10 +1074,15 @@ fn stream_lines(
                 continue;
             }
             let mut tail = tail.lock().unwrap();
-            if tail.len() >= 4 {
-                tail.pop_front();
+            if tail.last.len() >= 4 {
+                tail.last.pop_front();
             }
-            tail.push_back(line.clone());
+            tail.last.push_back(line.clone());
+            // The first one is the reason, and what follows comes from it. A full disk explains all the others.
+            match cause(&line) {
+                Some(found) if tail.cause.is_none() || found == "disk full" => tail.cause = Some(found),
+                _ => {}
+            }
             drop(tail);
             if forward {
                 let _ = channel.send(ProvisionEvent::Detail { line });
@@ -1096,7 +1154,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
+        cause, chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
         for_other_mac, install_nurb, occt_version, other_chip, parts_import, parts_ok, pick_wheel, probe_version, read_stamp, uv,
         wheel_version, write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID,
         PYTHON_VERSION, WARMUP_IMPORT,
@@ -1122,17 +1180,33 @@ mod tests {
     #[test]
     fn a_dropped_download_says_to_try_again() {
         let output = "  Caused by: Failed to fetch: `https://pypi.org/simple/starlette/` /   Caused by: operation timed out";
-        let message = failure_message("the CAD engine download", output);
+        let message = failure_message("the CAD engine download", output, None);
         assert!(message.starts_with(
             "Could not reach the internet for the CAD engine download. Check your connection, then Try again."
         ));
         assert!(message.contains("operation timed out"));
         let offline = "  Caused by: client error (Connect) /   Caused by: dns error /   Caused by: failed to lookup address information";
-        assert!(failure_message("the Python download", offline).contains("Try again"));
+        assert!(failure_message("the Python download", offline, None).contains("Try again"));
         assert_eq!(
-            failure_message("the nurb install", "no such file"),
+            failure_message("the nurb install", "no such file", None),
             "the nurb install failed: no such file"
         );
+    }
+
+    /// npm says why it stopped some twenty lines before its last one, and those last ones name only a log file.
+    #[test]
+    fn a_step_says_why_it_stopped() {
+        assert_eq!(cause("npm error code ECONNRESET").as_deref(), Some("ECONNRESET"));
+        assert_eq!(cause("curl: (7) Failed to connect to 127.0.0.1 port 9").as_deref(), Some("curl 7"));
+        assert_eq!(cause("npm error path /Users/ada/x"), None);
+        assert_eq!(cause("npm error code /Users/ada/x"), None);
+        let last = "npm error A complete log of this run can be found in: x";
+        for connection in ["ECONNRESET", "curl 7"] {
+            assert!(failure_message("the agent install", last, Some(connection)).starts_with("Could not reach the internet for the agent install."));
+        }
+        assert!(failure_message("the agent install", last, Some("EACCES")).starts_with("the agent install failed (EACCES): npm error"));
+        let full = cause("npm error ENOSPC: no space left on device, write");
+        assert!(failure_message("the agent install", last, full.as_deref()).starts_with("This computer is full"));
     }
 
     #[test]
@@ -1315,6 +1389,7 @@ mod tests {
         std::fs::create_dir_all(site.join("nurb")).unwrap();
         std::fs::write(site.join("nurb/__init__.py"), init).unwrap();
         std::fs::write(site.join("nurb/serve.py"), "").unwrap();
+        std::fs::write(site.join("nurb/vocabulary.py"), "").unwrap();
         site
     }
 
@@ -1381,6 +1456,7 @@ info = "{name}-{version}.dist-info"
 with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr("{name}/__init__.py", {body:?})
     z.writestr("{name}/serve.py", "")
+    z.writestr("{name}/vocabulary.py", "")
     z.writestr(info + "/METADATA", "Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
     z.writestr(info + "/WHEEL", "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
     z.writestr(info + "/RECORD", "")

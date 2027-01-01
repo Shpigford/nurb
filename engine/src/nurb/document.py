@@ -6,12 +6,13 @@ agent's; the layout is fixed, so every page of a set reads the same. Pillow lays
 page out and writes the PDF itself, so this adds no dependency.
 """
 
+import functools
 import io
 import math
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import letterhead, raster
+from . import drawers, letterhead, raster
 
 # US Letter, landscape, at 150 dpi: big enough to print, small enough to send.
 DPI = 150
@@ -158,7 +159,7 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
         elif hasattr(glb, "drawn"):
             picture = glb.drawn(cell_w, cell_h - label_h)
         else:
-            draw_glb = raster.frame if not isinstance(glb, tuple) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
+            draw_glb = functools.partial(drawers.call, "frame") if not isinstance(glb, tuple) else lambda pair, *rest: drawers.call("pointed_out", *pair, *rest)
             picture = draw_glb(glb, view, cell_w, cell_h - label_h)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
@@ -181,7 +182,7 @@ def _hardware_box(items, across):
     draw.rounded_rectangle((0, 0, box.width - 1, box.height - 1), radius=14, outline=RULE, width=2)
     for i, ((glb, _, _), lines) in enumerate(zip(items, labels)):
         x, y = (i % columns) * cell_w, (i // columns) * cell_h + pad
-        picture = raster.frame(glb, None, cell_w - 2 * pad, picture_h, shadow=None)
+        picture = drawers.call("frame", glb, None, cell_w - 2 * pad, picture_h, shadow=None)
         box.paste(Image.fromarray(raster._flatten(picture)), (x + pad, y))
         for n, line in enumerate(lines):
             _put(draw, x + (cell_w - _long(draw, line, font)) / 2, y + picture_h + 8 + n * step + font.getmetrics()[0], line, font)
@@ -216,11 +217,34 @@ def _cut(draw, text, font, width):
     return text.rstrip() + "…"
 
 
-def pdf(images):
-    """The pages as one PDF, with the mark on each a link."""
-    out = io.BytesIO()
-    images[0].save(out, "PDF", resolution=DPI, save_all=True, append_images=images[1:])
-    return letterhead.linked(out.getvalue(), *(at * 72 / DPI for at in CORNER))
+# More pages than this are packed tighter. nurb.app takes a file of up to 40 MB and a design of up to 500 steps, which leaves
+# 80 KB for a page. Every page keeps its 150 dots per inch, and on paper the two look the same.
+LONG, QUALITY, TIGHTER = 100, 75, 35
+
+
+def pdf(images, count=None):
+    """The pages as one PDF, with the mark on each a link. `count` says how many come, when `images` makes them one by one: a page
+    takes 6 MB until it is packed, so hundreds of them at once are too much for a small computer."""
+    import pypdfium2
+
+    quality = TIGHTER if (count or len(images)) > LONG else QUALITY
+    corner = [at * 72 / DPI for at in CORNER]
+    with pypdfium2.PdfDocument.new() as doc:
+        for image in images:
+            packed = io.BytesIO()
+            image.save(packed, "JPEG", quality=quality, optimize=True)
+            picture = pypdfium2.PdfImage.new(doc)
+            picture.load_jpeg(packed, inline=True)
+            size = [side * 72 / DPI for side in image.size]
+            picture.set_matrix(pypdfium2.PdfMatrix().scale(*size))
+            page = doc.new_page(*size)
+            page.insert_obj(picture)
+            page.gen_content()
+            letterhead.link(page, *corner)
+            page.close()
+        out = io.BytesIO()
+        doc.save(out)
+        return out.getvalue()
 
 
 def png(image):

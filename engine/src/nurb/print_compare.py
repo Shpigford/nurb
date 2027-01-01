@@ -8,7 +8,7 @@ import pathlib
 import re
 import tempfile
 
-from . import checks, db, fit_tests, machines, requirements
+from . import checks, db, fit_rooms, fit_tests, machines, requirements
 
 
 def printed(conn, project_id):
@@ -30,7 +30,7 @@ def snapshot(conn, part, fmt, values):
         name = None
     return dict(id=db.new_id(), format=fmt, revision_id=part["current_revision_id"],
                 overrides=values, machine=machine, printer_name=name or key,
-                inputs=requirements.input_digest(conn, part))
+                inputs=requirements.input_digest(conn, part), **fit_rooms.printed(conn, part))
 
 
 def remember(conn, part_id, record, data):
@@ -46,6 +46,9 @@ def remember(conn, part_id, record, data):
                      (record["id"], part_id, record["revision_id"], inputs, json.dumps(metadata), data))
         conn.execute("DELETE FROM print_exports WHERE rowid IN (SELECT rowid FROM print_exports "
                      "WHERE part_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 10)", (part_id,))
+    if metadata.get("room_steps"):
+        # From now on the page asks which of its numbers fits.
+        db.changed("part", part_id, part["project_id"])
 
 
 def downloads(conn, part):
@@ -144,8 +147,12 @@ def message(row):
 
 
 def download_mesh(geometry, fmt):
-    from . import scan
+    from . import attached, scan
 
+    if fmt == "step":
+        import trimesh
+
+        return trimesh.Trimesh(*attached.read("mesh", geometry, "download.step"), process=False)
     with tempfile.TemporaryDirectory() as folder:
         path = pathlib.Path(folder) / ("download." + fmt)
         path.write_bytes(geometry)

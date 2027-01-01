@@ -1,11 +1,11 @@
 # bin_small_parts
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 65.00 x 75.48 x 60.00 mm, 51232.5 mm3, 1 solid, 52 faces
+Size: 65.00 x 76.20 x 60.00 mm, 51692.5 mm3, 1 solid, 52 faces
 Projection: 65.0mm over a 60.0mm back, ratio 1.08 against a 2.5 limit
 Checks: clean
-Variant bin_small_parts_2x: 65.00 x 50.32 x 60.00 mm, 39218.9 mm3, 1 solid, 43 faces, 0 under 1.0mm2, clean
-Variant bin_small_parts_4x: 65.00 x 100.64 x 60.00 mm, 63246.0 mm3, 1 solid, 61 faces, 0 under 1.0mm2, clean
+Variant bin_small_parts_2x: 65.00 x 50.80 x 60.00 mm, 39525.6 mm3, 1 solid, 43 faces, 0 under 1.0mm2, clean
+Variant bin_small_parts_4x: 65.00 x 101.60 x 60.00 mm, 63859.4 mm3, 1 solid, 61 faces, 0 under 1.0mm2, clean
 <!-- /AUTO -->
 
 Ported from Fusion `Bin - Small Parts - 3x` v27.
@@ -70,7 +70,7 @@ is the smallest common Akro-Mils footprint.
   inner wall is none of those three.
 - **The polish runs in two chamfer calls, and it has to.** See Don't for the rule. The
   wrap around the ramp's front corner cannot be cut on a clean body at any length.
-- Verified: channel floors at x=-4.2 with y-centers exactly 0, 25.16 and 50.32, every
+- Verified: channel floors at x=-4.2 with y-centers exactly 0, 25.4 and 50.8, every
   floor the full 21.06mm span. Flexes 3 -> 4 -> 2 -> 3 with the sliver baseline
   unchanged, and builds at 1 through 6 brackets.
 
@@ -139,6 +139,8 @@ bracket_count = 4
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. Bounding box matches the Fusion v27 exactly
   (75.48 x 60 x 65mm) and the 0-sliver baseline reproduces with the same 9 cosmetic
   edges. Two things changed. The 9 bevels are now two `chamfer` calls instead of

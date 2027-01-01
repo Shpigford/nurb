@@ -3,6 +3,7 @@
 import io
 import json
 import pathlib
+import sys
 import time
 
 import pytest
@@ -249,6 +250,27 @@ def test_going_back_to_a_project_keeps_its_worker_warm(conn, monkeypatch, tmp_pa
     engine_run._stop_all()
 
 
+def test_opening_a_second_project_has_a_worker_ready_for_it(conn, monkeypatch, tmp_path):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(engine_run.crew, "memory", lambda: (64, 32))
+    engine_run._stop_all()
+    a, b = _sized(conn, "A"), _sized(conn, "B")
+    of = lambda part: conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]  # noqa: E731
+    pa = _change(conn, a, 11)
+    engine_run.warm(of(a))
+    assert engine_run._WORKER.process.pid == pa  # its own is there already
+    engine_run.warm(of(b))
+    ready = engine_run._WORKER.process.pid
+    engine_run.warm(of(b))
+    assert ready != pa and _change(conn, b, 12) == ready
+    assert _change(conn, a, 13) == pa  # and the first project kept its own
+    # Without the memory for another, nothing is got ready.
+    monkeypatch.setattr(engine_run.crew, "memory", lambda: (8, 1))
+    engine_run.warm(of(_sized(conn, "C")))
+    assert engine_run._WORKER.process.pid == pa
+    engine_run._stop_all()
+
+
 def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     engine_run._stop_all()
@@ -417,3 +439,49 @@ def test_opening_a_model_warms_once_and_never_waits_for_a_build(monkeypatch):
     engine_run.warm()
     engine_run.warm()
     assert started == [True]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there that most accounts don't have")
+def test_a_settings_folder_that_is_a_link_builds(conn, monkeypatch, tmp_path):
+    """People who keep their settings in a repository have ~/.config as a link, and no design of theirs built on a Mac."""
+    (tmp_path / "dotfiles").mkdir()
+    (tmp_path / "config").symlink_to(tmp_path / "dotfiles")
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "config" / "nurb"))
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", CUBE)
+    run_id, result = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok", result["error"]
+
+
+@pytest.fixture
+def waiting(conn, monkeypatch, tmp_path):
+    """A design whose build has to wait, and `meanwhile`, which does something to it before its turn."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    project_id = db.create_project(conn, "p")
+    part, built = db.create_part(conn, project_id, "cube", CUBE), engine_run._build_project
+
+    def meanwhile(act):
+        def later(*args, **kwargs):
+            monkeypatch.setattr(engine_run, "_build_project", built)
+            act()
+            return built(*args, **kwargs)
+
+        monkeypatch.setattr(engine_run, "_build_project", later)
+        return part
+
+    return meanwhile
+
+
+def test_a_design_named_while_its_build_waited_is_built(conn, waiting):
+    part = waiting(lambda: conn.execute("UPDATE parts SET name = 'brick'"))
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"
+
+
+def test_a_design_moved_while_its_build_waited_is_no_failed_build(conn, waiting):
+    other = db.create_project(conn, "other", folder=True)
+    part = waiting(lambda: db.move_part(conn, conn.execute("SELECT id FROM parts").fetchone()["id"], other))
+    with pytest.raises(engine_run.Unwanted, match="moved"):
+        engine_run.run_build(conn, part)
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"

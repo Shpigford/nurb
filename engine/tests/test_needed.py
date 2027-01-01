@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from nurb import db, electronics, known_parts, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -92,6 +92,15 @@ def test_a_face_that_covers_its_own_pins_is_said(conn, basil):
     assert any("in the same place" in one for one in said["faces_to_fix"])
 
 
+def test_a_resistor_has_the_stripes_of_its_ohms():
+    """It was drawn as loose wires, and nobody found theirs in the drawer by that."""
+    black, brown, red, orange, yellow, _, _, violet, *_ = needed.STRIPES
+    assert needed.stripes("330 ohm resistor") == (orange, orange, brown) and needed.stripes("Resistor, 4.7 kΩ") == (yellow, violet, red)
+    assert needed.stripes("Resistor 10k ohm") == (brown, black, orange) and needed.stripes("Kit resistors") == ()
+    for name in ("330 ohm resistor", "Kit resistors"):
+        assert needed.picture({"name": name, "note": "", "where": "get", "drawing": "wires"}).startswith(b"\x89PNG")
+
+
 def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
     tool = next(t for t in mcp_server.TOOLS if t.name == needed.TOOL)
     assert set(tool.input_schema["properties"]["things"]["items"]["properties"]["drawing"]["enum"]) == set(needed.DRAWINGS)
@@ -166,12 +175,29 @@ def test_one_thing_under_two_names_is_still_one():
     assert needed.changes(first, rows("6 AA batteries, alkaline"))["different"] == ["8 AA batteries, alkaline: the design takes 6, not 8"]
 
 
+def test_what_they_said_they_have_is_not_on_the_list_to_buy():
+    """Somebody who started from their own Uno was told to buy one, under the name the design has for it."""
+    first = [{"name": "Arduino Uno", "note": "Yours", "where": "have", "known": "uno"}, {"name": "Soil moisture sensor", "note": "", "where": "get", "known": "soil"}]
+    rows = [{"how": "bought", "name": electronics.known(one).record["name"], "count": 1} for one in ("uno", "soil")] + [{"how": "bought", "name": "Double-sided tape", "count": 2}]
+    assert [row.get("have") for row in needed.theirs(first, rows)] == [True, None, None]
+
+
 def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
     call(conn, "show_things_needed", project_id=basil, things=[thing("Double-sided tape")])
     monkeypatch.setattr(mcp_server.circuit, "of_part", lambda *_: {"findings": []})
     monkeypatch.setattr(mcp_server.circuit, "brief", lambda *_: {"findings": []})
     said = mcp_server._wiring(conn, db.draft_of(conn, basil), {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
     assert said["list_changed"]["only_on_the_first_list"] == ["Double-sided tape"] and "plainly" in said["list_changed"]["note"]
+
+
+def test_the_rows_of_sockets_a_board_needs_are_never_not_needed():
+    """"10 rows of 20 sockets" of the first list are the "Female header, 1 × 20" of the design. nurb said that they had no
+    place in it, the agent declared them not needed any more, and the page repeated it beside the list that has them."""
+    names = [footprints.SOCKETS, "Pin header, 1 × 40, 2.54 mm", "Circuit board, 60 × 47 mm"]
+    for one in ("10 rows of 20 sockets", "2 rows of 20 sockets", "1 strip of 40 pins"):
+        assert any(needed._alike({"name": one, "note": ""}, name) for name in names)
+    left = [{"name": "10 rows of 20 sockets", "why": "In the board."}, {"name": "Kit buzzer, 12 mm", "why": "The light is enough."}]
+    assert needed.not_needed({"left_out": left}, names) == left[1:]
 
 
 def test_nothing_is_said_when_the_design_keeps_to_the_list_or_has_none():
@@ -260,7 +286,7 @@ def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     rows, _ = needed.checked([{**thing("Qwiic to female sockets CAB-17261")}, {**thing("Pico terminal board, Adafruit 5907")}, thing("USB-A phone charger", "house")], [], False, [])
     assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
     names = ("Raspberry Pi Pico H", "Raspberry Pi Pico WH", "2 STEMMA QT cables", "Small 4-pin cable", "Screw board for the Pico", "Qwiic cable to sockets", "Adafruit SCD-41 CO₂ sensor", "Shoelaces")
-    assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico", "cable", "cable", None, None, "co2", None]
+    assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico_w", "cable", "cable", None, None, "co2", None]
     assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]
 
 

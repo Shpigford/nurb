@@ -65,7 +65,8 @@ fn windows_library_startup() {
         let status = child.status().unwrap();
         assert!(status.success());
         assert!(root.join("Roaming/nurb/nurb.db").is_file());
-        fs::remove_dir_all(root).unwrap();
+        // What the engine had started may hold a file for a moment after it ended. Anything that stays longer is a real fault.
+        patiently(|| fs::remove_dir_all(&root)).unwrap();
     }
 }
 

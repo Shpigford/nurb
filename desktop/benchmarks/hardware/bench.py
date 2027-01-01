@@ -86,6 +86,8 @@ def run(cases, args):
         (out / "pending.jsonl").write_text("".join(json.dumps(row) + "\n" for row in pending), encoding="utf-8")
         env = dict(os.environ, NURB_BENCH_DIR=str(out), NURB_BENCH_AGENT=args.agent, NURB_BENCH_JOBS=str(args.jobs),
                    NURB_HOME=str(out / "home"), NURB_DESKTOP_DATA=str(out / "data"), XDG_CONFIG_HOME=str(out / "config"))
+        # Compiled in this computer's queue. The scans themselves mostly wait for an agent, so they don't hold a place in it.
+        subprocess.run([ROOT / "scripts/queue.sh", "build", "cargo", "test", "--lib", "--no-run"], cwd=RUST, env=env, check=True)
         subprocess.run(["cargo", "test", "--lib", "hardware::benchmark::live", "--", "--ignored", "--nocapture"],
                        cwd=RUST, env=env, check=True)
     return predictions

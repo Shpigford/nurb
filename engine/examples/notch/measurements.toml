@@ -10,9 +10,9 @@
 # part pays it every time, which is why `measured()` raises instead of defaulting.
 
 [bracket_pitch]
-value = 25.16
+value = 25.4
 unit = "mm"
-how = "on-center spacing across a run of Wall Control brackets, measured on the wall"
+how = "the slots in a Wall Control panel are 1 in on center. Measure across slots and not across hung brackets, which have play and read short"
 
 [bracket_height]
 value = 25.0

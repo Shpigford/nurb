@@ -82,6 +82,43 @@ def _windows(pid, level):
         kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
+_held = []
+
+
+def cores(many):
+    """Let this process, and the library that cuts solids in it, have so many cores at most. It would take all there are."""
+    try:
+        if sys.platform == "linux":
+            some = sorted(_held or os.sched_getaffinity(0))
+            _held[:] = some
+            for thread in os.listdir("/proc/self/task"):
+                with contextlib.suppress(OSError):  # it just ended
+                    os.sched_setaffinity(int(thread), some[:many])
+        elif sys.platform == "win32":
+            kernel = ctypes.WinDLL("kernel32")
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetProcessAffinityMask(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.c_size_t((1 << min(many, os.cpu_count() or 1)) - 1))
+        else:
+            _held[:] = [_limit(many, _held)]
+    except (AttributeError, OSError):
+        pass  # it only goes before nobody then
+
+
+def _limit(many, before):
+    """A Mac pins nothing to a core, and there the library has its own switch: oneTBB's `global_control`, whose first kind is
+    how many threads there may be at once."""
+    import manifold3d
+
+    class Control(ctypes.Structure):
+        _fields_ = [("value", ctypes.c_size_t), ("reserved", ctypes.c_ssize_t), ("kind", ctypes.c_int)]
+
+    library, control = ctypes.CDLL(manifold3d.__file__), Control(many, 0, 0)
+    for old in before:
+        library._ZN3tbb6detail2r17destroyERNS0_2d114global_controlE(ctypes.byref(old))
+    library._ZN3tbb6detail2r16createERNS0_2d114global_controlE(ctypes.byref(control))
+    return control
+
+
 def quiet(process, on):
     """Let a process have only what nobody else wants of this computer, or make it an ordinary one again. Not on Linux,
     where an ordinary user can lower a process and never raise it again: the worker would stay slow for whoever asks next."""

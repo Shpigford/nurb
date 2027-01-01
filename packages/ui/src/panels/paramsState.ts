@@ -54,7 +54,7 @@ export function typedNumber(text: string) {
 const INCH = 25.4
 
 /** The mm in a size as somebody writes it: "28-9/16", "1 1/2 in", "0.72" or "18 mm". A number alone is in `unit`. */
-function heardMm(text: string, unit: "in" | "mm"): number {
+export function heardMm(text: string, unit: "in" | "mm"): number {
   const [, minus, number, said] = /^\s*(-?)\s*(.*?)\s*(mm|inches|inch|in|"|″|”)?\s*$/i.exec(text) ?? []
   const [, whole, over, under] = /^(?:(\d+)[-\s]+)?(\d+)\s*\/\s*(\d+)$/.exec(number ?? "") ?? []
   const size = under ? Number(whole ?? 0) + Number(over) / Number(under) : /^[\d.,]+$/.test(number ?? "") ? typedNumber(number!) : NaN

@@ -10,10 +10,10 @@ Bearings are sold by a number that fixes their size: a 608 is 8mm bore, 22mm acr
 "M3" pin is an ordinary screw doing the same job.
 """
 
-from build123d import Circle, Cylinder, Location, Pos
+from build123d import Circle, Cylinder, Pos
 
 from .checks import WARN, Finding, inside
-from .holes import FASTENERS, HARDWARE, LEAD, _SEATED, _bore, _local_up, _once, _stepped
+from .holes import FASTENERS, HARDWARE, LEAD, _SEATED, _bore, _local_up, _once, _stepped, _placed
 
 # Deep groove ball bearings, (bore, outside, width) in mm, ISO 15. The 608 is the skateboard one.
 BALL = {
@@ -89,8 +89,7 @@ def bearing(at, size, through=None, slack=None):
     and a shoulder still bears on the outer one. From the bed side that shoulder is
     bridged like a counterbore. One running sideways past 16mm gets a low roof.
     """
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "bearing()")
     kind, key, (bore, outside, width) = _table(size)
     if slack is None:
         slack = FITS["press"] if kind == "ball" else LINEAR_SLACK
@@ -140,8 +139,7 @@ def pin(at, size, length, fit="press", depth=None, record=True):
     one and moving in the other, so cut the second hole with `record=False` and the
     pin is counted once. One running sideways past 16mm gets a low roof.
     """
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "pin()")
     if fit not in FITS:
         raise ValueError(f"pin() has no fit {fit!r}. Pick \"press\" where it is held or \"moving\" where it turns.")
     text = str(size).strip().upper()

@@ -199,6 +199,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
             }
             Some(out) = answered.recv() => line.out(out),
             () = phones.stirred() => line.changed(),
+            () = phones.placed() => line.places(),
             () = phones.alerted() => line.alerts(now()),
             () = phones.things.moved() => Vec::new(),
             _ = lists.changed() => {

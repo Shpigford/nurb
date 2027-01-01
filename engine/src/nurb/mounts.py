@@ -14,9 +14,9 @@ sizes here are a common small, medium and large, and a size can be written as me
 the strip cannot be pulled out to take the part down.
 """
 
-from build123d import Align, Box, Cone, Cylinder, Location, Plane, Polygon, Pos, Rot, extrude
+from build123d import Align, Box, Cone, Cylinder, Plane, Polygon, Pos, Rot, extrude
 
-from .holes import HARDWARE, LEAD, _bore, _local_up
+from .holes import HARDWARE, LEAD, _bore, _local_up, _placed
 
 _SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
 
@@ -26,6 +26,9 @@ WALL_SCREWS = {
     "#8": dict(mm="4", shank=4.2, head=8.2, head_height=3.0),
     "#10": dict(mm="5", shank=4.8, head=9.5, head_height=3.4),
 }
+# (in inches as shops write it, in mm there, the length in mm that shops with metric screws have in its place)
+LENGTHS = (("1/2", 12.7, 12), ("5/8", 15.9, 16), ("3/4", 19.1, 20), ("1", 25.4, 25), ("1-1/4", 31.8, 30), ("1-1/2", 38.1, 40), ("1-3/4", 44.5, 45), ("2", 50.8, 50), ("2-1/2", 63.5, 60), ("3", 76.2, 75), ("4", 101.6, 100))
+INTO = {"wall": 30.0, "wood": 20.0}  # mm of the screw that go into it: as deep as a usual wall plug, or into solid wood
 _METRIC = {v["mm"]: k for k, v in WALL_SCREWS.items()}
 
 # Around a head that slides in a keyhole, and around a shank in a hole or slot.
@@ -56,9 +59,31 @@ def wall_screw(size):
     )
 
 
-def wall_screw_name(size):
-    """What a wall screw is called in a list, like "#8 (4 mm) wall screw"."""
-    return f"{size} ({WALL_SCREWS[size]['mm']} mm) wall screw"
+def wall_screw_name(size, length):
+    """What a wall screw is called in a list, like "#8 × 1-3/4 in (4 × 45 mm) wall screw"."""
+    mm = WALL_SCREWS[size]["mm"]
+    inches = next((inch for inch, _, metric in LENGTHS if metric == length), None)
+    return f"{size} × {inches} in ({mm} × {length:g} mm) wall screw" if inches else f"{size} ({mm} × {length:g} mm) wall screw"
+
+
+def _long(through, into, length):
+    """How long the screw is that goes `through` mm of the part and what stands in front of the wall, then into it: the one
+    somebody asked for, or the shortest a shop has that holds."""
+    into = into or "wall"
+    if into not in INTO:
+        raise ValueError(f'into is "wall" or "wood", not {into!r}')
+    if length is None:
+        return next((metric for _, inch, metric in LENGTHS if min(inch, metric) >= through + INTO[into] - 2), LENGTHS[-1][2])
+    if length < through + 8:
+        raise ValueError(f"a {length:g}mm screw leaves {max(length - through, 0):g}mm in the {into}, which holds nothing: make it {through + 8:g}mm or longer")
+    return min((metric for _, _, metric in LENGTHS), key=lambda metric: abs(metric - length)) if any(abs(metric - length) <= 1 or abs(inch - length) <= 1 for _, inch, metric in LENGTHS) else float(length)
+
+
+def plugs(placed):
+    """[the row for the list] of the wall plugs that the screws in `placed` take, one for each size. In wood they take none."""
+    sizes = [spec["size"] for spec, _ in placed if spec["kind"] == "wall_screw" and spec["into"] != "wood"]
+    return [{"kind": "wall_plug", "size": size, "name": f"Wall plug for a {size} ({WALL_SCREWS[size]['mm']} mm) screw", "count": sizes.count(size),
+             "note": "For drywall, brick or concrete: buy the kind for your wall. Its package says which drill bit. Where the screw meets solid wood you need none."} for size in dict.fromkeys(sizes)]
 
 
 def _record(spec, at):
@@ -67,11 +92,7 @@ def _record(spec, at):
         placed.append((spec, at))
 
 
-def _place(at):
-    return at if isinstance(at, Location) else Pos(*at)
-
-
-def keyhole(at, screw="#8", lip=2.0, head=None):
+def keyhole(at, screw="#8", lip=2.0, head=None, into=None, length=None):
     """Cut a keyhole the part hangs on a screw by, and record the screw.
 
     `at` is the keyhole's round entry on the back face, the face against the wall, and
@@ -82,9 +103,10 @@ def keyhole(at, screw="#8", lip=2.0, head=None):
 
     The slot is the shank's width through a `lip` (2mm) of plastic, and behind it a
     channel the head's width that the head slides up. The part needs `lip` plus the head
-    plus 2.2mm of plastic there. `head` overrides the screw head's diameter in mm.
+    plus 2.2mm of plastic there. `head` overrides the screw head's diameter in mm. `into` and
+    `length` are as for wall_screw_hole.
     """
-    at = _place(at)
+    at = _placed(at, "keyhole()")
     size = wall_screw(screw)
     t = WALL_SCREWS[size]
     head = t["head"] if head is None else float(head)
@@ -101,19 +123,25 @@ def keyhole(at, screw="#8", lip=2.0, head=None):
     run = Pos(0, travel / 2, lip) * Box(wide, travel, channel, align=_SEATED)
     run += Pos(0, travel, lip) * Cylinder(wide / 2, channel, align=_SEATED)
     # The screw rests at the top of the slot, which is where it is drawn and measured.
-    _record(dict(kind="wall_screw", size=size, seat="keyhole", lip=float(lip), head_dia=head, channel=channel), at * Pos(0, travel, 0))
+    _record(dict(kind="wall_screw", size=size, seat="keyhole", lip=float(lip), head_dia=head, channel=channel, into=into, length=_long(lip + 0.5, into, length)), at * Pos(0, travel, 0))
     return at * (entry + neck + run)
 
 
-def wall_screw_hole(at, screw="#8", depth=10.0):
+def wall_screw_hole(at, screw="#8", depth=10.0, into=None, length=None):
     """Cut a countersunk hole for a wall screw, and record the screw.
 
     The mounting tab's version of fasten(kind="countersink"), for the wood screw that
     goes into the wall rather than a metric screw. `at` is the mouth, where the head goes
     in, and which way the hole runs, `Pos(x, y, top) * Rot(180, 0, 0)` for a top face.
     `depth` reaches through the tab. A hole that runs sideways past 16mm gets a low roof.
+
+    `into` is what the screw holds in. "wall" is drywall, brick or concrete and puts a wall
+    plug for each screw on the list and into the steps. Say "wood" for a wooden wall, a stud, a
+    desk or a cabinet, which take none. Without a word the steps say what to do in either.
+    nurb picks a length that shops have. Give `length` in mm where it may not come through,
+    like 20 for a 10mm tab under a cabinet bottom of 18mm.
     """
-    at = _place(at)
+    at = _placed(at, "wall_screw_hole()")
     size = wall_screw(screw)
     t = WALL_SCREWS[size]
     mouth, shaft = t["head"] + 0.4, t["shank"] + SHANK_SLACK
@@ -125,11 +153,11 @@ def wall_screw_hole(at, screw="#8", depth=10.0):
     else:
         bore = Pos(0, 0, -LEAD) * Cylinder(shaft / 2, depth + LEAD, align=_SEATED)
     cutter = Pos(0, 0, -LEAD) * Cylinder(mouth / 2, LEAD, align=_SEATED) + Cone(mouth / 2, shaft / 2, cone, align=_SEATED) + bore
-    _record(dict(kind="wall_screw", size=size, seat="countersink", depth=float(depth)), at)
+    _record(dict(kind="wall_screw", size=size, seat="countersink", depth=float(depth), into=into, length=_long(float(depth), into, length)), at)
     return at * cutter
 
 
-def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#8"):
+def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#8", into=None):
     """One half of a French cleat, the 45 degree pair a heavy part hangs on.
 
     The wall side screws to the wall with its bevel facing up and in; the part side is
@@ -141,7 +169,7 @@ def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#
     Returned as it hangs: `length` along x, centred; the wall is the plane y=0 and +y
     comes away from it, so the part's back sits at y=`depth`; z is up, from 0 to
     `height` (3 x depth). `screws` countersunk holes cross the wall side for `screw`, and
-    are recorded; the part side has none.
+    are recorded; the part side has none. `into` is as for wall_screw_hole.
 
     The wall side's screws are recorded where they are cut, so turn the cleat last: return
     `Rot(90, 0, 0) * french_cleat(...)` as the part, and join nothing to it after the turn.
@@ -170,7 +198,7 @@ def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#
         span = length - 40.0
         for i in range(screws):
             x = 0.0 if screws == 1 else -span / 2 + span * i / (screws - 1)
-            cleat -= wall_screw_hole(Pos(x, depth, z) * Rot(90, 0, 0), screw, depth=depth)
+            cleat -= wall_screw_hole(Pos(x, depth, z) * Rot(90, 0, 0), screw, depth=depth, into=into)
     return cleat
 
 
@@ -204,7 +232,7 @@ def _strip_key(size):
 
 
 def _strip(at, size, style, depth):
-    at = _place(at)
+    at = _placed(at, "_strip()")
     key = _strip_key(size)
     length, width = strip_size(key)
     _record(dict(kind="strip", size=key, style=style, depth=float(depth)), at)
@@ -259,7 +287,7 @@ def mount_solid(spec):
 
 
 def mount_name(spec):
-    return strip_name(spec["size"]) if spec["kind"] == "strip" else wall_screw_name(spec["size"])
+    return strip_name(spec["size"]) if spec["kind"] == "strip" else wall_screw_name(spec["size"], spec["length"])
 
 
 def mount_note(placed):

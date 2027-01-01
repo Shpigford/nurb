@@ -7,7 +7,7 @@ the tool's own files and a stale copy would teach the wrong rules after an upgra
 import pathlib
 import re
 
-from . import __version__
+from . import __version__, systems
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
@@ -22,6 +22,8 @@ TOPICS = pathlib.Path(__file__).with_name("topics")
 PARTS = "electronics-parts"
 # One of CircuitPython's drivers to a page, or the ones that some words can mean: "electronics-drivers/bme280".
 DRIVERS = "electronics-drivers"
+# Nobody is told of these while `systems.OPEN` is closed.
+FOR_SYSTEMS = ("around-something",)
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -122,19 +124,22 @@ def _split_sections(text):
 
 
 def _now(text):
-    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then."""
-    from . import going_online
+    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then.
+    [systems] and [no systems] are the same for `systems.OPEN`."""
+    from . import going_online, systems
 
-    mine, other = ("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]")
-    return "".join(line.removeprefix(mine) for line in text.splitlines(keepends=True) if not line.startswith(other))
+    mine, other = zip(("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]"), ("[systems]", "[no systems]") if systems.OPEN else ("[no systems]", "[systems]"))
+    return "".join(line.removeprefix(mine[0]).removeprefix(mine[1]) for line in text.splitlines(keepends=True) if not line.startswith(other))
 
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import board_arduino, going_online, own_board
+    from . import board_arduino, going_online, own_board, systems
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
+        if path.stem in ("systems", "own-system", "ways-to-hold", "from-parts") and not systems.OPEN:
+            continue
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
         if path.stem == "electronics-arduino" and not board_arduino.OPEN or path.stem == "own-board" and not own_board.OPEN:
@@ -143,6 +148,12 @@ def _heads():
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found
+
+
+def page(*slugs):
+    """The text of these topics, for a tool that hands them over with its answer."""
+    heads = _heads()
+    return "\n\n".join(heads[slug][1] for slug in slugs if slug in heads)
 
 
 def _names(field):
@@ -154,6 +165,7 @@ def topics():
     return {
         slug: (_names(fields["functions"]), fields["covers"], body)
         for slug, (fields, body) in _heads().items()
+        if systems.OPEN or slug not in FOR_SYSTEMS
     }
 
 
@@ -222,7 +234,7 @@ def _parts_text(names):
 
     known = parts()
     # A cable or a charger is on the page of what it belongs to.
-    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}")' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
+    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}"' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
     wanted = list(dict.fromkeys(on(name.strip()) for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
@@ -278,6 +290,35 @@ def topic_text(slug):
         body += "\n\n```python\n" + starters.source("grip_lid") + "```"
     return "\n\n".join(
         [f"# nurb {__version__} guide: {slug}", body, "\n".join(api.topic_rows(functions)).strip("\n")]
+    )
+
+
+# ChatGPT's own program (Codex) cuts what a script prints at 10,000 tokens (40,000 letters), and its models keep only the beginning and the end of an
+# answer they find long. So it gets the guide in parts that come whole, and each says first what it is.
+PART = 33_000
+
+
+def parts_of(text):
+    """The guide in parts of at most PART letters, cut at its headings."""
+    out = [""]
+    for section in re.split(r"(?m)^(?=#{1,3} [A-Za-z])", text):
+        if out[-1] and len(out[-1]) + len(section) > PART:
+            out.append("")
+        out[-1] += section
+    return out
+
+
+def part(number):
+    """One of them, with what to do with it at both ends."""
+    every = parts_of(text())
+    if not 1 <= number <= len(every):
+        raise LookupError(f"The guide has {len(every)} parts.")
+    body, more = every[number - 1].strip(), number < len(every)
+    then = f"call read_guide with part={number + 1} before you design" if more else "that is all of it"
+    return (
+        f"READ ALL OF THIS: part {number} of {len(every)} of nurb's guide, {len(body):,} letters. Each of its rules decides whether the design works, and nothing repeats them later. "
+        f"Print it whole, text(all of it) in a script of its own, never its beginning and end or a search in it. It fits in one answer. Then {then}.\n\n{body}\n\n"
+        f"End of part {number} of {len(every)}. If you printed less than all of it, print the rest now. Then {then}."
     )
 
 

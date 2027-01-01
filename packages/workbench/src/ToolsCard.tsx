@@ -3,10 +3,10 @@ import clsx from "clsx"
 import { Button, Icon, PRINTER, toolUnits, type CommonTool, type ToolsAnswer, type ToolsAsk } from "@nurb/ui"
 import type { Owned } from "./api"
 import ModelPicker from "./ModelPicker"
-import { field, link, Reach, Tick } from "./ToolFields"
+import { Bit, field, link, Reach, Tick } from "./ToolFields"
 import ToolPicture from "./ToolPicture"
 import { drawingOf, tapes } from "./toolKinds"
-import { NONE, NOT_LISTED, parts, rowsOf, type Draft } from "./toolsDraft"
+import { chose, NONE, NOT_LISTED, parts, rowsOf, type Draft } from "./toolsDraft"
 
 export type AskedTools = ToolsAsk & { id: string }
 
@@ -86,7 +86,7 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
   const tape = tapes(ask.offered)
   const typed = more ? draft.other : ""
   const count = draft.ticked.length + parts(typed).length
-  const machines = tools.filter((tool) => tool.models && draft.ticked.includes(tool.name))
+  const machines = tools.filter((tool) => (tool.models || tool.usual_bit) && draft.ticked.includes(tool.name))
   const alone = tools.length % 2 === 0
   const busy = sending || wait
 
@@ -110,7 +110,7 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     // A new list, so nothing in it had another name before.
-    const { rows, other } = rowsOf({ ...draft, other: typed }, { common: tools.filter((tool) => tool.name !== PRINTER), tools: [], unit: owned?.unit })
+    const { rows, other } = rowsOf({ ...draft, other: typed, more }, { common: tools.filter((tool) => tool.name !== PRINTER), tools: [], unit: owned?.unit })
     const printer = draft.ticked.includes(PRINTER) ? draft.choices[PRINTER]?.model : ""
     void answer({ tools: rows, other, shown_in: units, ...(printer && printer !== NOT_LISTED ? { printer } : {}) })
   }
@@ -143,14 +143,14 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
       </div>
       {machines.map((tool, at) => {
         const choice = draft.choices[tool.name] ?? NONE
-        const choose = (next: typeof choice) => change({ choices: { ...draft.choices, [tool.name]: next } })
+        const choose = (next: typeof choice) => change(chose(draft, tools, tool.name, next))
         return (
           <div key={tool.name} className={clsx("flex flex-col gap-[7px] px-3.5 pt-2.5 pb-[11px]", (more || at < machines.length - 1) && "border-b border-line-soft")}>
             <div className="flex min-h-[18px] items-center justify-between gap-3">
               <span className="text-[13px] leading-[18px] font-medium text-ink">{tool.name}</span>
-              <span className="flex min-w-0 items-center gap-2"><Reach tool={tool} choice={choice} units={units} onChange={choose} words={false} /></span>
+              <span className="flex min-w-0 items-center gap-2">{tool.models ? <Reach tool={tool} choice={choice} units={units} onChange={choose} words={false} /> : <Bit tool={tool} choice={choice} units={units} onChange={choose} />}</span>
             </div>
-            <ModelPicker wide label={tool.name} models={tool.models!} value={choice.model} onChange={(model) => choose({ model, size: choice.typing ? ["", ""] : choice.size })} />
+            {tool.models ? <ModelPicker wide label={tool.name} models={tool.models} value={choice.model} onChange={(model) => choose({ model, size: choice.typing ? ["", ""] : choice.size })} /> : null}
           </div>
         )
       })}

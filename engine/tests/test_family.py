@@ -132,7 +132,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
     refused = client.post(url, json=dict(file="system", name="CLEARANCE", value=2))
     assert refused.status_code == 409
     assert "Raise it above" in refused.json()["error"]
-    assert refused.json()["blocker"]["part"] == "Bin small parts"
+    assert refused.json()["blocker"]["part"] == "Small parts bin"
     assert refused.json()["blocker"]["reason"].startswith("Item depth 6.0 leaves no material")
     assert "Raise it above" not in refused.json()["blocker"]["reason"]
     response = client.post(url, json=dict(file="system", name="SIDE_CLEARANCE", value=0.28))
@@ -140,7 +140,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
     undo = response.json()["undo"]
     assert undo["count"] == 2
     system = next(f for f in response.json()["files"] if f["name"] == "system")
-    assert [s["name"] for s in system["settings"]] == ["TOP_MARGIN", "CLEARANCE", "SIDE_CLEARANCE"]
+    assert [s["name"] for s in system["settings"]] == ["TOP_MARGIN", "CLEARANCE", "SIDE_CLEARANCE", "BRACKET_PLAY"]
     for width in (21.12, 21.06):
         if width == 21.06:
             assert client.post(url, json={"undo": undo["id"]}).status_code == 200
@@ -149,7 +149,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
             if part["kind"] != "part" or part["id"] == other:
                 continue
             shape, _, _ = builder.build(path / "parts" / f"{part['name']}.py")
-            assert floors(shape) == [(0, width), (25.16, width), (50.32, width)]
+            assert floors(shape) == [(0, width), (25.4, width), (50.8, width)]
             run = db.latest_run(conn, part["id"])
             assert json.loads(run["stats"])["volume"] == pytest.approx(shape.volume, abs=1)
     assert len(db.list_revisions(conn, other)) == 1

@@ -1,4 +1,4 @@
-import { desktopPlatform, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
+import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { finished, seenNow, type Seen } from "./buildNews";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,9 +11,12 @@ import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cue, duration, ease, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
+import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
 import {
   configure,
   createProject,
+  deleteProject,
+  fetchProject,
   fetchProjects,
   importFolder,
   listParts,
@@ -29,10 +32,11 @@ import {
   type ProjectSummary,
   type SharedPeek,
   type SyncStatus,
-  circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
+import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
+import { useWhole } from "@nurb/workbench/useWhole";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
@@ -41,28 +45,38 @@ import { SPEAKER } from "@nurb/workbench/notes";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
-import { projectChat, turnChat } from "@nurb/workbench/projectChat";
-import { settledIn, useTurn, workingIn, type TurnActivity } from "./turns";
+import { chatBeside, turnChat } from "@nurb/workbench/projectChat";
+import { settledIn, useTurn, workingIn, type TurnActivity, type TurnMessage } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
+import { door as onHandDoor } from "./onHand";
 import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads, showFolder, writeDownload } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
+import { moveDraft, stashDraft, unstashDraft } from "./chatDraft";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
+import { askedFor } from "./askLink";
 import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
+import { useSystemPublishing } from "./useSystemPublishing";
 import Find from "./Find";
-import MyPage, { Face } from "./MyPage";
+import Profile from "./Profile";
+import Face, { OwnFace } from "./Face";
+import { opened, wasOpened } from "./profileWas";
 import { useMine } from "./useMine";
-import { projectBehind, whyNot, type OtherProject } from "./others";
+import { HOLDER, lookAtOther, projectBehind, takeOther, whyNot, type OtherProject } from "./others";
+import { answered } from "./joining";
+import StandsOn from "./StandsOn";
+import SystemsThere from "./SystemsThere";
+import { useJoining } from "./useJoining";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -91,11 +105,14 @@ type AgentStatus = {
   loggedIn: boolean | null;
   account: string | null;
   detail: string | null;
+  warning?: string | null;
   note: string;
   install: string | null;
 };
 
 const PROJECT_KEY = "nurb.project";
+/** How long nobody has to touch this window before a phone may change what it shows. */
+const LEFT_ALONE = 30_000;
 
 // One empty list, so a project still loading does not look like a new transcript on
 // every render.
@@ -155,9 +172,11 @@ function App() {
   // Built with the first visit, and kept from then on.
   const [findShown, setFindShown] = useState(false);
   const [pageShown, setPageShown] = useState(false);
+  const [profileNew, setProfileNew] = useState(() => !wasOpened());
   const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [systems, setSystems] = useState(false);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
   // Until the engine has said what there is, an empty list says nothing about somebody's parts.
   const [libraryKnown, setLibraryKnown] = useState(false);
@@ -175,8 +194,12 @@ function App() {
   const [partName, setPartName] = useState<string | null>(null);
   // The parts open in tabs. The workspace shows the active one; the library is not a tab.
   const [tabs, setTabs] = useState<Tabs>(readTabs);
+  // The open project while it was only begun and has nothing in it, for `joined` to clear away.
+  const begunHere = useRef<string | null>(null);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
+  const { project, missing } = useProject(served ? projectId : null);
+  const { choose, arrive } = useWhole({ projectId, project, open: partName, show: setPartName });
   const [importing, setImporting] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const listSeq = useRef(0);
@@ -215,8 +238,16 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const { marks, face } = useMine(person, libraryKnown, stands);
-  // Whoever closes the site takes Find and My page with it.
+  // The one they use, or else one that is signed in: after the first sign-in the usual one may be another.
+  const signedIn = agentStatuses.filter((status) => status.loggedIn).map((status) => status.id as string);
+  const writes = signedIn.includes(defaultAgent) ? defaultAgent : signedIn[0];
+  const writer = useMemo(() => (agentStatuses.length ? {
+    write: (input: string) => invoke<Record<string, string>>("write_texts", { agent: writes, input }),
+    connect: writes ? undefined : () => setSettingsSection("agents"),
+  } : undefined), [agentStatuses.length, writes]);
+  const publishSystem = useSystemPublishing(person, preview, writer);
+  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, `${JSON.stringify(stands)} ${publishSystem?.stands}`);
+  // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
@@ -227,11 +258,15 @@ function App() {
   const [partChat, setPartChat] = useState<{ project: string; id: string } | null>(null);
   const draftId = partChat?.project === projectId ? partChat.id : null;
   const startingPart = draftId !== null && partName === null;
+  // The conversation somebody is in, by its id. Only they leave it: every way they go to a part clears it.
+  const [talk, setTalk] = useState<string | null>(null);
   // Anywhere else in the project leaves the new part unstarted.
   const showPart = useCallback((name: string | null) => {
+    if (projectIdRef.current) choose(projectIdRef.current, name);
+    if (name !== partName) setTalk(null);
     setPartChat(null);
     setPartName(name);
-  }, []);
+  }, [choose, partName]);
   // The print plate has no part open either, so the way back to Overview is asked for on its own.
   const [overviewKey, setOverviewKey] = useState(0);
   const goOverview = () => {
@@ -242,7 +277,9 @@ function App() {
   const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
   // What a size typed over the part asks of the agent. It goes out as a message at once.
   const [saying, setSaying] = useState<{ projectId: string; id: number; text: string } | null>(null);
-  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
+  // By project, so two that come at once each reach their own box.
+  const [composerSeeds, setComposerSeeds] = useState<Record<string, string>>({});
+  const seedComposer = useCallback((id: string, text: string) => setComposerSeeds((all) => ({ ...all, [id]: text })), []);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
@@ -260,6 +297,11 @@ function App() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  // It comes up by itself in the Library, and elsewhere in the app when asked for: it would lie over a chat.
+  const [updateAsked, setUpdateAsked] = useState(false);
+  // A screen in front of the app offers it only once it is downloaded.
+  const [updateDownloaded, setUpdateDownloaded] = useState(false);
+  const [updateFailed, setUpdateFailed] = useState(false);
   const found = useRef<{ update: Update; ready: Promise<boolean> } | null>(null);
 
   useEffect(() => {
@@ -339,6 +381,7 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    setSystems(!!data.systems);
     if (library) setLibraryKnown(true);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
@@ -411,8 +454,6 @@ function App() {
       activityDone();
     })();
   }, [served, ownEngine, loadProjects, startActivity, activityDone]);
-
-  const { project, missing } = useProject(served ? projectId : null);
 
   // A remembered id whose project is gone clears itself, and the workspace it
   // was showing has nothing left to show.
@@ -513,7 +554,8 @@ function App() {
     setTabs((open) => settleActive(open, tabFor(projectId, partName)));
   }, [screen, projectId, partName, tabFor, projects, allParts]);
 
-  const openPart = useCallback((id: string, name: string | null) => {
+  const showProject = useCallback((id: string, name: string | null) => {
+    setTalk(null);
     setLibraryError(null);
     setTabs((open) => openTab(open, tabFor(id, name)));
     setPartChat(null);
@@ -521,6 +563,28 @@ function App() {
     setPartName(name);
     setScreen("workspace");
   }, []);
+  const openPart = useCallback((id: string, name: string | null) => {
+    choose(id, name);
+    showProject(id, name);
+  }, [choose, showProject]);
+  // Nobody asked for one of its parts, so it opens on the whole thing. `part` is what stands in while there is none.
+  const openProject = useCallback((id: string, part: string | null = null) => {
+    arrive(id);
+    showProject(id, part);
+  }, [arrive, showProject]);
+
+  // Somebody at the bench comes over for a step that takes this computer. Whoever works here at the moment is left alone.
+  const touched = useRef(0);
+  useEffect(() => {
+    const touch = () => { touched.current = Date.now(); };
+    const on = ["pointerdown", "keydown", "wheel"] as const;
+    on.forEach((kind) => window.addEventListener(kind, touch, { capture: true, passive: true }));
+    return () => on.forEach((kind) => window.removeEventListener(kind, touch, { capture: true }));
+  }, []);
+  useComingOver((part, project) => {
+    const it = allParts.find((one) => one.id === part);
+    if (it && Date.now() - touched.current > LEFT_ALONE) openPart(project, it.name);
+  });
 
   useEffect(() => {
     // A remembered id may name a project that is gone, and asking for its folder
@@ -540,34 +604,30 @@ function App() {
     if (!project) return;
     const seen = seenFolder.current;
     seenFolder.current = { id: project.id, folder: project.folder };
-    if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null) return;
+    if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null || project.first_set) return;
     const first = project.messages.find((m) => m.part)?.part ?? project.parts.find((p) => !p.assembly)?.name;
     if (first) setPartName(first);
-  }, [project, partName]);
-
-  // The whole thing appears once its pieces are there. Somebody who watches one of them wants to see that, and not an empty box.
-  const seenWhole = useRef<{ id: string; names: string[] } | null>(null);
-  useEffect(() => {
-    if (!project) return;
-    const whole = project.parts.filter((p) => p.uses?.length && circuitOf(p)).map((p) => p.name);
-    const seen = seenWhole.current;
-    seenWhole.current = { id: project.id, names: whole };
-    if (seen?.id !== project.id || partName === null) return;
-    const mine = project.parts.find((p) => p.name === partName);
-    const next = project.parts.find((p) => whole.includes(p.name) && !seen.names.includes(p.name) && mine && p.uses?.includes(mine.name));
-    if (next) setPartName(next.name);
   }, [project, partName]);
 
   const activeDir = projectId ? dirs[projectId] ?? null : null;
   // The part on screen, the way the workbench picks it when none is named.
   // A folder with no part chosen has the whole folder on screen.
   const stagePart = project?.folder ? partName : partName ?? project?.parts.find((p) => !p.assembly)?.name ?? null;
+  // The one size a thing on the stage still needs is typed there, and its card in the chat stands back.
+  const sizeOnStage = project?.parts.find((p) => p.name === stagePart)?.base?.need?.id ?? null;
+  const answerSize = useRef<AnswerSize | null>(null);
   const conversation = useMemo(() => {
     if (!project || project.id !== projectId) return null;
     if (!project.folder) return { id: null, messages: project.messages };
     if (startingPart) return { id: draftId, messages: NO_MESSAGES };
-    return projectChat(project.id, project.parts, project.messages, partName, draftId);
-  }, [project, projectId, startingPart, draftId, partName]);
+    return chatBeside(project, talk, partName, draftId);
+  }, [project, projectId, startingPart, draftId, partName, talk]);
+  begunHere.current = project && !project.folder && !project.messages.length && !project.parts.some((p) => p.revision_id) ? project.id : null;
+  const talkIs = conversation?.id && project?.parts.some((p) => p.id === conversation.id) ? conversation.id : null;
+  if (partName && conversation?.id && talkIs !== talk) {
+    if (talk && !project?.parts.some((p) => p.id === talk)) moveDraft(talk, conversation.id);
+    setTalk(talkIs);
+  }
   const chatParts = useMemo(
     () =>
       (project?.parts ?? []).map((p) => ({
@@ -587,7 +647,10 @@ function App() {
   // chat's own line and its Queue button.
   const chatIs = conversation?.id ?? null;
   const running = useTurn(projectId, (name, chatId) => {
-    if (startingPart && chatId === chatIs) setPartName(name);
+    if (startingPart && chatId === chatIs && projectId) {
+      choose(projectId, name);
+      setPartName(name);
+    }
   });
   const home = useCallback(
     (chatId: string | null, message: string | null) => (project && project.id === projectId ? turnChat(project, chatId, message) : chatId),
@@ -610,7 +673,8 @@ function App() {
   const conversing = conversation !== null;
   useEffect(() => {
     if (!projectId || !conversing || !turn) return;
-    if (startedAs !== settledAs && settledAs && settledAs !== projectId) void invoke("turn_moved", { projectId, from: startedAs, to: settledAs }).catch(() => {});
+    // The project's own chat is a new place only for one that began before there was a project, like a system that just got its name.
+    if (startedAs !== settledAs && settledAs && (settledAs !== projectId || startedAs === null)) void invoke("turn_moved", { projectId, from: startedAs, to: settledAs }).catch(() => {});
     else if (resting && startedAs !== chatIs) void invoke("turn_focus", { projectId, chatId: chatIs }).catch(() => {});
   }, [projectId, conversing, !turn, startedAs, settledAs, resting, chatIs]);
 
@@ -676,7 +740,11 @@ function App() {
   const [canUpdate, setCanUpdate] = useState(updates && desktopPlatform !== "linux");
   useEffect(() => {
     if (desktopPlatform !== "linux") return;
-    invoke<PlatformCapabilities>("platform_info").then((info) => setCanUpdate(info.selfUpdates)).catch(() => {});
+    invoke<PlatformCapabilities>("platform_info").then((info) => {
+      setCanUpdate(info.selfUpdates);
+      // What the workbench says where it can't save a video.
+      document.documentElement.toggleAttribute("data-videos-need-deb", info.videosNeedDeb === true);
+    }).catch(() => {});
   }, []);
 
   const findUpdate = useCallback(async () => {
@@ -686,6 +754,7 @@ function App() {
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
       setUpdate(next);
+      void found.current.ready.then(setUpdateDownloaded);
     }
     return next;
   }, [canUpdate]);
@@ -705,6 +774,7 @@ function App() {
   const installUpdate = useCallback(async () => {
     if (!found.current || updating) return;
     setUpdating(true);
+    setUpdateFailed(false);
     setError(null);
     try {
       const pending = found.current;
@@ -713,6 +783,7 @@ function App() {
       await invoke("relaunch_app");
     } catch (e) {
       setError(String(e));
+      setUpdateFailed(true);
       setUpdating(false);
     }
   }, [updating]);
@@ -884,6 +955,57 @@ function App() {
     }
   }, [loadProjects, openPart]);
 
+  // Set below, once everything it closes is there.
+  const askNewRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
+  // Public systems to join, while there are systems here and on the site.
+  const joins = systems && person?.systems === true;
+  const [systemStart, setSystemStart] = useState<string | null>(null);
+  const joined = useCallback(
+    async (id: string, begun: string) => {
+      const empty = begunHere.current === begun;
+      await loadProjects();
+      openPart(id, null);
+      setPartChatHidden(false);
+      setShowArchived(false);
+      if (!empty) return;
+      // Asked again right before, because an agent, a phone or a file can have come in meanwhile.
+      const now = await fetchProject(begun).catch(() => null);
+      const waits = unstashDraft(`standalone-${begun}`);
+      if (waits.text.trim() || waits.files.length) return stashDraft(`standalone-${begun}`, waits);
+      if (!now || now.folder || now.messages.length || now.parts.some((part) => !isDraft(part)) || begun in busyRef.current) return;
+      await deleteProject(begun).catch(() => {});
+      await loadProjects();
+    },
+    [loadProjects, openPart],
+  );
+  const joining = useJoining({
+    on: joins,
+    onJoined: joined,
+    onLook: async (part) => {
+      const { id, title, by, tools, picture, photo } = await lookAtOther(part.id);
+      goFindRef.current({ id, title, by, tools, made_with: "", picture, photo });
+    },
+  });
+
+  // Files dropped on the library go to a new part, in the chat that keeps them.
+  const startWith = useCallback(
+    async (message: TurnMessage) => {
+      const { id } = await createProject(undefined, false);
+      try {
+        await invoke("turn_send", { projectId: id, message });
+      } catch (e) {
+        await deleteProject(id).catch(() => {});
+        throw e;
+      }
+      await loadProjects();
+      setPartChatHidden(false);
+      setShowArchived(false);
+      openPart(id, null);
+    },
+    [loadProjects, openPart],
+  );
+
   // The library's agent started a part. It opens at once, unless the person has gone to
   // another part meanwhile: then its tab only joins the others.
   const screenRef = useRef(screen);
@@ -912,18 +1034,17 @@ function App() {
     [loadProjects, openPart],
   );
 
-  // The agent's first write names a draft. Nothing in the shell asked for that
-  // rename, so the conversation and the selection follow it here. A rename the
-  // person makes keeps the draft without source and is handled where it is made.
+  // An agent names a draft with its first write, and can give any part another name later. Nothing in the shell asked
+  // for that, so the selection and the tabs follow it here.
   const partRenamedRef = useRef(partRenamed);
   partRenamedRef.current = partRenamed;
-  const draftNames = useRef(new Map<string, string>());
+  const partNames = useRef(new Map<string, string>());
   useEffect(() => {
-    const before = draftNames.current;
-    draftNames.current = new Map(allParts.filter(isDraft).map((part) => [part.id, part.name]));
+    const before = partNames.current;
+    partNames.current = new Map(allParts.map((part) => [part.id, part.name]));
     for (const part of allParts) {
       const was = before.get(part.id);
-      if (was && was !== part.name && !isDraft(part)) partRenamedRef.current(part.project_id, was, part.name);
+      if (was && was !== part.name) partRenamedRef.current(part.project_id, was, part.name);
     }
   }, [allParts]);
 
@@ -987,14 +1108,14 @@ function App() {
       try {
         const imported = await importFolder(path);
         await loadProjects();
-        openPart(imported.id, null);
+        openProject(imported.id);
       } catch (e) {
         setLibraryError(e instanceof Error ? e.message : String(e));
       } finally {
         setImporting(false);
       }
     },
-    [loadProjects, openPart],
+    [loadProjects, openProject],
   );
 
   const pickAndImport = useCallback(async () => {
@@ -1013,8 +1134,6 @@ function App() {
   // nurb://starter/<name>, takes its turn in the same dialog.
   const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; projects?: boolean; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
-  // Set below, once everything it closes is there.
-  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
   // The project whose code the person said yes to in that dialog.
   const [trusted, setTrusted] = useState<string | null>(null);
   // Set here rather than read off the last render: one link can be announced to two
@@ -1049,25 +1168,26 @@ function App() {
     async (text: string) => {
       const id = await newPart();
       if (!id) return;
+      setSettingsSection(null);
       setProjectPanel(null);
       setPartChatHidden(false);
-      setComposerSeed({ projectId: id, text });
+      seedComposer(id, text);
     },
-    [newPart],
+    [newPart, seedComposer],
   );
+
+  askNewRef.current = askNew;
 
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
+  const lastAsked = useRef({ link: "", at: 0 });
   const askFromLink = useCallback(
     async (link: string) => {
-      // One line: a link must not tuck more of a message below what the box shows.
-      let text: string | undefined;
-      try {
-        text = new URL(link).searchParams.get("text")?.replace(/\s+/g, " ").trim().slice(0, 500);
-      } catch {
-        return;
-      }
-      if (text) await askNew(text);
+      const text = askedFor(link);
+      // A second click on the same button would make a second part.
+      if (!text || (lastAsked.current.link === link && Date.now() - lastAsked.current.at < 10_000)) return;
+      lastAsked.current = { link, at: Date.now() };
+      await askNew(text);
     },
     [askNew],
   );
@@ -1088,12 +1208,12 @@ function App() {
       const opened = await openSharedPart(link, peek.mark, shared.projects);
       if (peek.mark) setTrusted(opened.project_id);
       await loadProjects();
-      openPart(opened.project_id, opened.part);
+      openProject(opened.project_id, opened.part);
       showNextShared();
     } catch (e) {
       setShared((now) => (now?.link === link ? { ...now, busy: false, error: e instanceof Error ? e.message : String(e) } : now));
     }
-  }, [shared, loadProjects, openPart, showNextShared]);
+  }, [shared, loadProjects, openProject, showNextShared]);
 
   // Read when the dialog shows. Opening the part hides the library, which saves them; Cancel leaves them as ticks.
   const tickedRef = useRef<Ticked | null>(null);
@@ -1165,7 +1285,7 @@ function App() {
       }),
       listen<string>("test-open", (event) => {
         const found = projectsRef.current.find((p) => p.name === event.payload);
-        if (found) openPart(found.id, null);
+        if (found) openProject(found.id);
       }),
       listen<string>("test-import", (event) => void runImport(event.payload)),
       listen<string>("test-part", (event) => {
@@ -1201,13 +1321,14 @@ function App() {
       // page must not carry an unhandled rejection for a teardown that worked.
       offs.forEach((off) => off.then((fn) => fn()).catch(() => {}));
     };
-  }, [served, runImport, openPart, createFolder]);
+  }, [served, runImport, openPart, openProject, createFolder]);
 
   // Shows whichever tab the change left active, or the library when none is left.
   const showTabs = (next: Tabs) => {
     setTabs(next);
     const tab = next.active === null ? null : next.open[next.active];
     if (!tab) return setScreen("library");
+    setTalk(null);
     setPartChat(null);
     setProjectId(tab.projectId);
     setPartName(tab.part);
@@ -1239,7 +1360,7 @@ function App() {
       folder: Boolean(folder?.folder),
       label:
         // The same name the header has always shown, so a tab reads as the part.
-        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (libraryKnown ? "New part" : "Loading…"),
+        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (tab.projectId === systemStart ? "New system" : libraryKnown ? "New part" : "Loading…"),
       only:
         folder?.folder && tab.part && part && aloneIn(allParts.filter((p) => p.project_id === tab.projectId), tab.part)
           ? besideProject(part, folder.name)
@@ -1280,6 +1401,8 @@ function App() {
   const goPage = () => {
     leaveOverlays();
     setPageShown(true);
+    opened();
+    setProfileNew(false);
     setScreen("page");
   };
   const goFind = (project?: OtherProject) => {
@@ -1332,6 +1455,7 @@ function App() {
       id: status.id,
       label: AGENT_LABEL[status.id] ?? status.label,
       loggedIn: status.loggedIn,
+      warning: status.warning,
     }));
 
   const addAgent =
@@ -1347,23 +1471,31 @@ function App() {
       <OwnModel onClose={finishOwnModel} />
     ) : null;
 
-  // Sheet 28: the downloaded update, offered over the rail footer. The presence
-  // lives here so the card can leave the way it arrived, wherever it is rendered.
+  // Sheet 28: the downloaded update, over the bottom left corner. Nobody can be anywhere in nurb
+  // without being offered it: in the app the side bar has it too, and a screen in front of the app
+  // shows this card, or a button where something stopped.
+  const inFront = gate !== "app" || engineLost;
+  const readyUpdate = updateDownloaded ? { installing: updating, failed: updateFailed, onInstall: () => void installUpdate() } : undefined;
   const updateCard = (
     <AnimatePresence>
-      {update && !updateDismissed ? (
+      {update && (inFront ? updateDownloaded : updateAsked || screen === "library") && !updateDismissed ? (
         <UpdateCard
           version={update.version}
           installing={updating}
-          onLater={() => setUpdateDismissed(true)}
+          onLater={() => {
+            setUpdateDismissed(true);
+            setUpdateAsked(false);
+          }}
           onInstall={() => void installUpdate()}
-          className="absolute bottom-[68px] left-[calc(16px+var(--side-bar))] z-20"
+          className="fixed bottom-7 left-[calc(16px+var(--side-bar,0px))] z-20"
         />
       ) : null}
     </AnimatePresence>
   );
 
   // The same cells head every screen, so switching reads as one bar.
+  // Until something is said in it, a new system stands beside the ones that are there.
+  const begins = systemStart !== null && systemStart === projectId && !conversation?.messages.length;
   const headerTabs = (
     <HeaderTabs
       tabs={tabViews}
@@ -1400,18 +1532,32 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
+                { id: "page", label: "Profile", icon: "user" as const, fresh: profileNew && !(person.email && person.name), picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
-        last={{
-          id: "settings",
-          label: "Settings",
-          icon: "gear",
-          keys: shortcut(","),
-          problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
-          onGo: openSettings,
-        }}
+        last={[
+          ...(update
+            ? [{
+                id: "update",
+                label: "Update",
+                icon: "download" as const,
+                fresh: true,
+                onGo: () => {
+                  setUpdateDismissed(false);
+                  setUpdateAsked(true);
+                },
+              }]
+            : []),
+          {
+            id: "settings",
+            label: "Settings",
+            icon: "gear",
+            keys: shortcut(","),
+            problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
+            onGo: openSettings,
+          },
+        ]}
       />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
@@ -1458,23 +1604,33 @@ function App() {
                 }
               : undefined
           }
-          onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          onPointAt={(text) => projectId && seedComposer(projectId, text)}
           onSay={projectId ? (text) => setSaying({ projectId, id: Date.now(), text }) : undefined}
+          onAnswerSize={projectId ? (ask, size) => answerSize.current ? answerSize.current(ask, size) : Promise.reject(new Error("Open the chat first.")) : undefined}
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
+          onHandDoor={ownEngine ? onHandDoor : undefined}
           onSaveFile={saveToDownloads}
           onKeepFile={writeDownload}
           onChooseExportFolder={chooseExportFolder}
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onShowFolder={ownEngine ? showFolder : undefined}
+          onShareVideo={isMac ? (path) => void invoke("share_video", { path }).catch(() => showFolder(path)) : undefined}
           wifiDoor={wifiDoor}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
+          publishSystem={publishSystem}
+          instead={joining.stage(projectId, conversation?.id, partName) ?? (begins && !project?.folder && !joining.view(projectId, conversation?.id) ? <SystemsThere key={projectId} onMake={async (system) => {
+            const begun = projectId!;
+            const { project_id } = await takeOther(system.id, 0, "make");
+            await joined(project_id, begun);
+            seedComposer(project_id, HOLDER);
+          }} /> : begins && project?.stands_on ? <StandsOn title={project.stands_on} parts={chatParts} /> : undefined)}
           marks={marks}
           dragRegion
           header={{
@@ -1494,6 +1650,8 @@ function App() {
                 path={activeDir}
                 // The project name gives part chats a way to point back to Overview.
                 wholeProject={Boolean(project?.folder)}
+                makesFor={project?.system?.theirs?.title}
+                standsOn={project?.stands_on}
                 subject={
                   project?.folder
                     ? project.name
@@ -1505,20 +1663,33 @@ function App() {
                 defaultAgent={defaultAgent}
                 agents={chatAgents}
                 hidden={!chatVisible}
-                seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
-                onSeed={() => setComposerSeed(null)}
+                seed={(chatVisible && composerSeeds[projectId]) || null}
+                onSeed={() => setComposerSeeds(({ [projectId]: _, ...rest }) => rest)}
                 say={chatVisible && saying?.projectId === projectId ? saying : null}
                 onSaid={() => setSaying(null)}
+                answerSize={answerSize}
+                sizeOnStage={chatVisible ? sizeOnStage : null}
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
                 onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
+                offer={ownEngine && project?.on_hand?.offer === "chat" ? project.on_hand.name : null}
                 parts={chatParts}
                 onStage={stagePart}
                 onOpenPart={showPart}
                 newPart={startingPart}
+                begins={begins}
+                held={joining.view(projectId, conversation.id)}
+                back={joining.back(projectId, conversation.id)}
+                onBack={() => joining.onBack(projectId, conversation.id)}
+                // Only what can be a new part is asked about, and never while somebody talks about one that is there.
+                onHold={joins ? async (message, saw) => {
+                  if (begins && !project?.folder) await answered(projectId, { begins: true }).catch(() => {});
+                  return joining.hold(projectId, partName, message, saw, !begins && (startingPart || !partName || !project?.folder));
+                } : undefined}
                 fromLibrary={fromLibrary}
+                choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints?.ways.length)}
               />
             ) : null
           }
@@ -1534,27 +1705,42 @@ function App() {
             tabs={headerTabs}
             onHome={goHome}
             onNewPart={() => void newPart()}
-            onTaken={async (projectId, part) => {
+            onTaken={async (projectId, part, seed) => {
               await loadProjects();
-              openPart(projectId, part);
+              if (seed === "") {
+                // Nothing to finish: a system of their own begins there, like a new part, so its first choices have a stage.
+                setSystemStart(projectId);
+                await newPart(projectId);
+              } else if (seed) {
+                openPart(projectId, null);
+                setPartChatHidden(false);
+                seedComposer(projectId, seed);
+              } else openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}
+            me={person.email === null ? null : person.name}
+            follows={follows}
+            joins={joins}
+            onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
           />
         </div>
       ) : null}
 
       {pageShown && person ? (
         <div data-screen="page" hidden={screen !== "page"}>
-          <MyPage
+          <Profile
             hidden={screen !== "page"}
             person={person}
             face={face}
+            faceWaits={faceWaits}
             stands={stands}
             parts={allParts}
             tabs={headerTabs}
             onHome={goHome}
             onNewPart={() => void newPart()}
+            onFind={() => goFind()}
+            onFace={lookAtMine}
             onOpen={(part) => openPart(part.project_id, part.name)}
             onPreview={(part) => {
               preview(part.id);
@@ -1570,10 +1756,12 @@ function App() {
           tickedRef={tickedRef}
           marks={marks}
           onFind={person ? goFind : undefined}
-          chat={(onClose, ideas, onSend, seed, onSeed) => served && (
+          chat={(onClose, ideas, onSend, seed, onSeed, onFiles) => served && (
             <LibraryChat
               ideas={ideas}
               onSend={onSend}
+              onFiles={onFiles}
+              onStart={startWith}
               seed={seed}
               onSeed={onSeed}
               hidden={screen !== "library"}
@@ -1584,6 +1772,10 @@ function App() {
               onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
+              held={joining.view(LIBRARY, null)}
+              onHold={joins ? (message, saw) => joining.hold(LIBRARY, null, message, saw) : undefined}
+              back={joining.back(LIBRARY, null)}
+              onBack={() => joining.onBack(LIBRARY, null)}
             />
           )}
           projects={projects}
@@ -1595,17 +1787,18 @@ function App() {
           onQueryChange={setLibraryQuery}
           showArchived={showArchived}
           findKey={findKey}
-          updateReady={Boolean(update)}
-          updateCard={updateCard}
-          onShowUpdate={() => setUpdateDismissed(false)}
           importing={importing}
           error={libraryError ?? error}
           onSelectAll={() => setShowArchived(false)}
           onSelectArchived={() => setShowArchived(true)}
-          onOpenPart={openPart}
+          onOpenPart={(id, name) => (name ? openPart(id, name) : openProject(id))}
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}
+          onNewSystem={systems ? (ask) => {
+            if (!joins) return ask("I want my own system for ");
+            void newPart().then((id) => id && setSystemStart(id));
+          } : undefined}
           onAddToProject={(part) => {
             setMoveError(null);
             setPicking(part);
@@ -1632,7 +1825,7 @@ function App() {
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
               if (part) setPartChatHidden(false);
-              setComposerSeed({ projectId: projectPanel.id, text });
+              seedComposer(projectPanel.id, text);
               setProjectPanel(null);
               openPart(projectPanel.id, part);
             }}
@@ -1710,6 +1903,7 @@ function App() {
       ) : null}
 
       {addAgent}
+      {inFront ? null : updateCard}
 
       {/* Work the window should mention, over everything and out of the way. */}
       <LiveActivity
@@ -1723,42 +1917,47 @@ function App() {
   // The next screen is there at once and fades in. It never waits for the last one to fade
   // out: a window nobody can see gets no animation frames, so that fade would never end.
   return (
-    <motion.div
-      key={gate}
-      initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
-    >
-      {gate === "setup" ? (
-        <Setup
-          repair={repair}
-          onDone={() => setReady(true)}
-          picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
-        />
-      ) : gate === "connect" ? (
-        <ConnectAI
-          statuses={agentStatuses}
-          pending={picked}
-          onSignIn={signInAgent}
-          onRefresh={refreshAgents}
-          onConnected={(id) => {
-            if (id) chooseAgent(id);
-            setConnected(true);
-          }}
-        />
-      ) : gate === "engine" ? (
-        <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
-      ) : (
-        <>
-          <div className="contents" inert={engineLost}>{app}</div>
-          {engineLost ? (
-            <div className="fixed inset-0 z-50">
-              <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
-            </div>
-          ) : null}
-        </>
-      )}
-    </motion.div>
+    <OwnFace.Provider value={face}>
+      <motion.div
+        key={gate}
+        initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
+      >
+        {gate === "setup" ? (
+          <Setup
+            repair={repair}
+            onDone={() => setReady(true)}
+            update={readyUpdate}
+            updateCard={updateCard}
+            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+          />
+        ) : gate === "connect" ? (
+          <ConnectAI
+            updateCard={updateCard}
+            statuses={agentStatuses}
+            pending={picked}
+            onSignIn={signInAgent}
+            onRefresh={refreshAgents}
+            onConnected={(id) => {
+              if (id) chooseAgent(id);
+              setConnected(true);
+            }}
+          />
+        ) : gate === "engine" ? (
+          <EngineStarting error={serveError} log={serveLog} update={readyUpdate} updateCard={updateCard} onRetry={() => void startServe(true)} />
+        ) : (
+          <>
+            <div className="contents" inert={engineLost}>{app}</div>
+            {engineLost ? (
+              <div className="fixed inset-0 z-50">
+                <EngineStarting error={serveError} update={readyUpdate} updateCard={updateCard} onRetry={() => void startServe(true)} />
+              </div>
+            ) : null}
+          </>
+        )}
+      </motion.div>
+    </OwnFace.Provider>
   );
 }
 

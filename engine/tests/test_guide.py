@@ -71,7 +71,7 @@ def test_nothing_ships_undocumented():
 
 def test_the_vocabulary_points_at_the_topic_first():
     report = "\n".join(api.report())
-    assert 'read_guide(topic="magnets"): magnet' in report
+    assert 'read_guide(topic="<name>")' in report and "\n  magnets: magnet" in report
     assert "magnet(at" not in report
     assert "magnet(at" in guide.topic_text("magnets")
 
@@ -159,3 +159,24 @@ def test_a_refusal_comes_before_every_call_for_a_sketch():
     acp = (pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp.rs").read_text(encoding="utf-8")
     first = next(line for line in acp.splitlines() if "const FIRST_WORD" in line)
     assert 0 <= first.index("baby's bed") < first.index("call sketch_part")
+
+
+def test_the_buttons_an_agent_sends_somebody_to_are_there():
+    """Two people looked for a "camera menu". A button that is renamed or gone has to change in the topic too."""
+    root = pathlib.Path(guide.__file__).parents[3]
+    pages = " ".join(p.read_text(encoding="utf-8") for folder in ("packages/ui/src", "packages/workbench/src", "desktop/src") for p in (root / folder).rglob("*.ts*") if ".test." not in p.name)
+    said = re.findall(r"\*\*([^*]+)\*\*", (guide.TOPICS / "in-the-app.md").read_text(encoding="utf-8"))
+    names = {name for name in said if len(name) < 20}
+    assert {"Assemble", "Home", "Add a printer"} <= names
+    # The cube writes its sides in capitals by its style.
+    assert [name for name in sorted(names) if not re.search(rf"[\">`]{re.escape(name.capitalize() if name.isupper() else name)}[\"<`.… ]", pages)] == []
+
+
+
+def test_chatgpts_own_program_gets_the_guide_in_parts_that_come_whole():
+    """It cuts an answer at 40,000 letters. Inside the app the guide has an entry of its own there, and everybody else gets it in one."""
+    parts = guide.parts_of(guide.text())
+    assert "".join(parts) == guide.text() and len(parts) == 2
+    for n in (1, 2):
+        assert len(guide.part(n)) < 39000 and parts[n - 1].strip() in guide.part(n)
+    assert "part=2" in guide.part(1)[:600] and "part=2" in guide.part(1)[-200:] and "part=" not in guide.part(2)[:600]

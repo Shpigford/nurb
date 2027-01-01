@@ -3,9 +3,13 @@
   "private": true,
   "scripts": {
     "check:fast": "sh scripts/check.sh fast",
+    "check:changed": "python3 scripts/changed.py",
     "check": "sh scripts/check.sh full",
     "dev": "sh scripts/serve.sh",
-    "stop": "python3 scripts/stop.py"
+    "stop": "python3 scripts/stop.py",
+    "land": "python3 -u scripts/land.py",
+    "py": "python3 scripts/run_py.py",
+    "look": "engine/.venv/bin/python scripts/look.py"
   },
   "workspaces": [
     "desktop",

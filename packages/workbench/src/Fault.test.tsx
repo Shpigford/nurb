@@ -52,12 +52,13 @@ it("feels a sensor by itself once the cable is back, and never sends anybody to 
   results = [{ test: "feel", why: "zero", says: "I read 0 V." }, { test: "feel", why: null, says: "I read 0.2 V.", volts: { low: 0.2, middle: 0.2, high: 0.2 } }, { test: "feel", why: null, says: "I read 1.4 V.", volts: { low: 1.4, middle: 1.4, high: 1.4 } }]
   const { rerender, unmount } = render(page("running", [4]))
   await says("Looking for the fault")
-  expect(asked).toEqual(["look 4"])
+  await waitFor(() => expect(asked).toEqual(["look 4"]))
   rerender(page("no_board", [4]))
   await says("Plug the cable in again. nurb feels by itself.")
   rerender(page("running", [4]))
   await says("Still nothing. So look here next.")
-  expect(asked).toEqual(["look 4", "test", "look 2,3"])
+  // The words are there a moment before its picture is asked for.
+  await waitFor(() => expect(asked).toEqual(["look 4", "test", "look 2,3"]))
   rerender(page("no_board", [4]))
   rerender(page("running", [4]))
   await says("Still nothing.")

@@ -9,6 +9,8 @@ import re
 import secrets
 import ssl
 
+from . import only_a_test
+
 PORT = 8883
 STALE = 45
 STATES = {
@@ -126,6 +128,7 @@ async def _ping(writer):
 
 
 async def reports(config):
+    only_a_test.printer(config["host"])
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.maximum_version = ssl.TLSVersion.TLSv1_2
     tls.check_hostname = False

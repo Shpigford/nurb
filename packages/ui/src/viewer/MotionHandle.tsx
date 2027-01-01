@@ -1,4 +1,5 @@
 import { useRef, useState, type Ref } from "react"
+import { useSizeSaid } from "../unit"
 import { motionUnit, nearestFrame, slides, type MotionTrack } from "./assemblyMotion"
 
 /** Where one motion's handle and its number stand on screen. */
@@ -35,6 +36,7 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
     else if (ref) ref.current = els.current
   }
   const slide = slides(track)
+  const said = useSizeSaid()
   const unit = motionUnit(track)
   const moved = track.positions[frame] !== track.at
   const at = Number(track.positions[frame].toFixed(unit === "mm" ? 1 : 0))
@@ -94,7 +96,7 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
         className="mono-value pointer-events-none absolute top-0 left-0 z-30 rounded-[4px] border border-ink bg-ground px-2 py-1 text-ink"
         style={{ visibility: "hidden" }}
       >
-        {at}{unit === "mm" ? " mm" : "°"}
+        {unit === "mm" ? said(at) : `${at}°`}
       </div>
     </>
   )

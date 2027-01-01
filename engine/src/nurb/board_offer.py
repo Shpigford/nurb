@@ -1,11 +1,11 @@
-"""The one time nurb offers a circuit board of their own by itself: somebody who solders makes several of something with loose
-wires. It is said once in a project, with what it costs, how long it takes and how much there is to solder, and with two
-answers of the same weight. Whoever asks for one gets it anyway.
+"""The one time nurb offers a circuit board of their own by itself: somebody makes several of something with wires. It is
+said once in a project, with what it costs, how long it takes and how much there is to solder, and with two answers of the
+same weight. Whoever asks for one gets it anyway, and whoever doesn't want to solder is never asked.
 """
 
 import json
 
-from . import board_makers, db, footprints, own_board, owned, plate
+from . import board_makers, board_traces, db, footprints, known_parts, own_board, owned, plate
 
 SEVERAL = 2
 SIZE = (60, 46)  # mm: with two or three things on it
@@ -13,18 +13,19 @@ SHOW, KEEP = "Show me with a circuit board of its own.", "Keep the wires."
 
 
 def _plugs(record):
-    """(the Pico, how many pins each thing has that could plug into a board), or None without a Pico."""
+    """How many wires each thing has that is wired to the Pico, or None when no board would do: without a Pico, with one that
+    sits in a ready-made board, or with more current than a board carries."""
     hub = next((d for d, it in record["devices"].items() if it.get("runs") in footprints.MODULES), None)
-    if hub is None or "own_board" in record:
+    if hub is None or "own_board" in record or sum(it.get("takes", 0) for device in record["devices"].values() for it in device["pins"].values() if it["does"] == "need") > board_traces.CARRIES:
         return None
     out = {}
     for join in record["joins"]:
         for a, b in join["pairs"]:
-            for (d, p), (other, _) in ((a, b), (b, a)):
-                name = record["devices"][d]["name"]
-                if other == hub and (name in footprints.BLOCKS or name in footprints.CABLES):
+            for (d, p), (other, there) in ((a, b), (b, a)):
+                if other == hub and there in known_parts.USED:
                     out.setdefault(d, set()).add(p)
-    return hub, [len(pins) for pins in out.values()]
+    wires = [len(pins) for pins in out.values()]
+    return None if max(wires, default=0) > 20 else wires
 
 
 def due(conn, project_id):
@@ -37,13 +38,13 @@ def due(conn, project_id):
         run = db.latest_ok_run(conn, row["id"]) if many >= SEVERAL else None
         record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
         found = _plugs(record) if record else None
-        if not found or not found[1] or not owned.solders(owned.read(), db.said_in(conn, project_id)):
+        if not found or not owned.solders(db.said_in(conn, project_id)):
             continue
-        wires, joints = sum(found[1]), 40 + sum(found[1])
+        joints = 40 + sum(found)
         price = next((about for maker in board_makers.table()["makers"] if (about := board_makers.about(maker, SIZE, many))), None)
         cost = f"about ${round(price[1])} for the boards, for somebody in the US, and no price for anybody else, " if price else ""
         return {"part": row["id"], "part_name": row["name"], "many": many, "say": (
-            f"Offer them a circuit board of its own now, once, as the last short paragraph of your answer: for {many}, a board each could be worth it, {len(found[1])} {'plug' if len(found[1]) == 1 else 'plugs'} instead of {wires} loose wires. "
+            f"Offer them a circuit board of its own now, once, as the last short paragraph of your answer: for {many}, a board each could be worth it, with a place for {'the one thing' if len(found) == 1 else f'each of the {len(found)} things'} on the Pico and every wire's name printed beside its hole. "
             f"Say what it takes: {cost}one to three weeks of waiting for the mail, and {joints} joints to solder for each. Don't push, and ask nothing: two buttons with their answers stand under it. "
             f'When they want it, read_guide(topic="own-board"). After "Keep the wires" never bring it up again.')}
     return None

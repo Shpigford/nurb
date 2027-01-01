@@ -345,9 +345,12 @@ class Scene:
                 c.line(line, COPPER[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
-        if self.socketed(wire) and place.kind(pin) == "post":
+        if (self.socketed(wire) or place.sunk(pin)) and place.kind(pin) == "post":
             (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
             self._socket(c, view, (x + ox * out, y + oy * out), (ox, oy), place.height(pin), halo, 3.0)
+        start, pin = self.map.places[wire.tail[0]], wire.tail[1]
+        if start.sunk(pin):
+            self._socket(c, view, start.pin(pin), start.leaves(pin), start.height(pin), halo, 3.0)
 
     def socketed(self, wire):
         """Does this wire end in a little socket of its own, for one pin?"""
@@ -791,7 +794,7 @@ def loose(map_, steps, width, height, dark=False):
     c.line(ring(*at, r), look["ink"], 2.2)
     kind = place.kind(pin)
     high, turn = _seen(place, pin)
-    for spot, slack, words in zip(spots, (0.0, 3.4), wiring_words.good_and_loose(kind)):
+    for spot, slack, words in zip(spots, (0.0, 3.4), wiring_words.good_and_loose("sunk" if place.sunk(pin) else kind)):
         scene.slack = slack
         near = View(R / (ACROSS[kind] + 1), (*_spot(map_, wire, True), place.height(pin) if high < 90 else 0), spot, high, turn - place.turn)
         with c.inside(ring(*spot, R)):
@@ -1122,7 +1125,7 @@ def _stacking(c, map_, scene, over, under):
             for item in place.face.items:
                 scene._item(c, view, place, item)
         a.base = rest + lift
-        for pin in pins:
+        for pin in pins if map_.fits(step) else ():
             (u, v), (x, y) = a.pin(pin[over]), b.pin(pin[under])
             c.line(poly([view.at(x, y, b.base + b.face.thick + 4), view.at(u, v, a.base)], False), scene.look["ink"], 1.4, 0.7, dash=(5, 4))
         for item in a.face.items:
@@ -1259,10 +1262,12 @@ def _arrow(c, pts, look, R):
 # ---------------------------------------------------------------- what somebody has to know first
 
 PIN = 6.0, 2.54, 14.0  # mm: how far a pin stands out of its black strip, how far apart two are, how long the socket is
+HOLES = 8.5  # mm: how high the row of sockets of an Uno stands on its board
 
 
-def first_pin(colors, board, width, height, dark=False):
-    """A pin and what goes onto it, seen from the side: apart, halfway and all the way on."""
+def first_pin(colors, board, width, height, dark=False, sunk=False):
+    """A pin and what goes onto it, seen from the side: apart, halfway and all the way on. With `sunk` the board has the
+    holes, and the wire has the pin."""
     c, look = Canvas(width, height), DARK if dark else LIGHT
     long, pitch, sockets = PIN
     many = len(colors)
@@ -1270,7 +1275,7 @@ def first_pin(colors, board, width, height, dark=False):
     k = min((width - 72) / (3 * wide_ + 8), (height - 74) / 44, 15)
     ground = (height + 35.7 * k - 32) / 2  # the top of the board, with all of it in the middle
     pcb, black, rim = BOARDS[board][0], *(("#2f3742", "#7a8592") if dark else ("#15181c", "#59626d"))
-    for n, (gap, words) in enumerate(((9.5, "Apart"), (3.4, "Halfway: metal shows"), (0.0, "All the way on"))):
+    for n, (gap, words) in enumerate(((9.5, "Apart"), (3.4, "Halfway: metal shows"), (0.0, "All the way in" if sunk else "All the way on"))):
         middle = width / 2 + (n - 1) * (wide_ + 4) * k
         at = lambda x, y: (middle + x * k, ground - y * k)  # noqa: E731, B023
 
@@ -1281,11 +1286,16 @@ def first_pin(colors, board, width, height, dark=False):
 
         pins = [(i - (max(3, many) - 1) / 2) * pitch for i in range(max(3, many))]
         mine = pins[(len(pins) - many) // 2:][:many]
-        for x in pins:
+        for x in () if sunk else pins:
             block(x - 0.45, pitch, 0.9, long, GOLD, mix(GOLD, "#000000", 0.35), 0.2)
         block(-wide_ / 2, -1.8, wide_, 1.8, pcb, mix(pcb, "#ffffff" if dark else "#000000", 0.3), 0.3)
-        block(pins[0] - pitch / 2, 0, len(pins) * pitch, pitch, black, rim, 0.2)
-        low = pitch + (long + gap if n == 0 else gap)
+        tall = HOLES if sunk else pitch
+        low = tall + (long + gap if n == 0 else gap)
+        for x in mine if sunk else ():
+            block(x - 0.45, low - long, 0.9, long, GOLD, mix(GOLD, "#000000", 0.35), 0.2)
+        block(pins[0] - pitch / 2, 0, len(pins) * pitch, tall, black, rim, 0.2)
+        for x in pins if sunk else ():
+            block(x - 0.75, tall - 1.1, 1.5, 1.1, "#000000", rim, 0.1)
         for x, color in zip(mine, colors):
             core, edge = wire_colors(color)
             edge = look["wire"] if dark and color == "black" else edge
@@ -1297,14 +1307,17 @@ def first_pin(colors, board, width, height, dark=False):
             block(x - 0.5, low + sockets * 0.55, 1.0, 2.6, rim, rim, 0.1)
         if n == 0:
             for x in mine:
-                c.line(poly([at(x, pitch + long + 0.8), at(x, low - 0.6)], False), look["ink"], 1.4, 0.7, dash=(5, 4))
+                c.line(poly([at(x, tall + (0.8 if sunk else long + 0.8)), at(x, low - (long + 0.6 if sunk else 0.6))], False), look["ink"], 1.4, 0.7, dash=(5, 4))
             side = mine[-1] + pitch * 1.5
             _arrow(c, [at(side, low + 7), at(side, low - 0.5)], look, 134)
             # Names beside the two things, so that nobody has to guess which is which.
             x, y = at(mine[0] - pitch / 2 - 1, low + sockets / 2)
-            c.text(x, y + 4, "Socket" if many == 1 else "Plug", 13, look["ink"], anchor="right")
-            x, y = at(pins[0] - 1.0, pitch + long / 2)
+            c.text(x, y + 4, "Black end" if sunk else "Socket" if many == 1 else "Plug", 13, look["ink"], anchor="right")
+            x, y = at(mine[0] - 1.0, low - long / 2) if sunk else at(pins[0] - 1.0, pitch + long / 2)
             c.text(x, y + 4, "Pin", 13, look["ink"], anchor="right")
+            if sunk:
+                x, y = at(pins[0] - pitch / 2 - 1, tall / 2)
+                c.text(x, y + 4, "Holes", 13, look["ink"], anchor="right")
         a, b = at(0, -1.8)
         # Two of these side by side run into each other in a narrow picture, so a long one takes two lines there.
         for line, said in enumerate(words.replace(": ", ":\n").split("\n") if wide(words, 13) > (wide_ + 4) * k - 10 else [words]):

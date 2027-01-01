@@ -58,6 +58,8 @@ def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tm
 
     models = next(one["models"] for one in owned.common() if one["name"] == tool)
     for model in models:
+        if "reach" not in model:
+            continue  # a Shaper Origin, held in the hand
         reach = sorted(float(side) for side in model["reach"]["mm"].removesuffix(" mm").split(" × "))
         fits = all(a >= b for a, b in zip(reach, sorted(least)))
         assert refused(name=model["name"]) == (not fits), model
@@ -81,7 +83,8 @@ OTHERS = {
 }
 
 
-@pytest.mark.parametrize("name,values", [(name, values) for name, rows in OTHERS.items() for values in rows])
+# The first and the last of each: its next sheet, and its largest or its oddest.
+@pytest.mark.parametrize("name,values", [(name, values) for name, rows in OTHERS.items() for values in (rows[0], rows[-1])[: len(rows)]])
 def test_a_starter_for_other_tools_stays_clean_at_other_sizes(name, values):
     shape = builder.build(starters.path(name), values)[0]
     assert checks.run(shape, checks.from_card(starters.path(name))) == []

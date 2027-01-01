@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import type { LibraryPart } from "./api"
 import type { Publication, SiteProject } from "./publishing"
-import { buildSaid, couldPublish, goesOnPage, lineOf, madeLine, madeSaid, markOf, printedLately, projectMark, type Build, type Made, type OwnProject } from "./mine"
+import { buildSaid, couldPublish, goesOnPage, lineOf, madeLine, madeSaid, markOf, midSentence, pageHas, printedLately, projectMark, realSaid, type Build, type Made, type OwnProject } from "./mine"
 
 const assertSame = (is: unknown, wanted: unknown) => expect(is).toEqual(wanted)
 const at = (project: Partial<SiteProject>, changed = false): Publication => ({ project: { id: "a", address: null, state: "public", shown: true, latest: 1, waiting: null, ...project }, changed })
@@ -28,7 +28,7 @@ test("a project's card says how much of it others can see", () => {
   assertSame(projectMark([lamp, hook], {}), undefined)
 })
 
-test("My page says since when", () => {
+test("Profile says since when", () => {
   const one = (more: object) => ({ ...at({}), part: null, title: "Tea chest", picture: null, photo: false, on: "2026-11-18", ...more }) as OwnProject
   assertSame(lineOf(one({})), "Public since November 18")
   assertSame(lineOf(one({ changed: true })), "Public, older version")
@@ -55,19 +55,27 @@ test("what they built themselves says whose it is, and what others can see of it
 })
 
 test("only a finished design of their own is offered for the page, the last built first", () => {
-  const part = (id: string, day: string, more: object = {}) => ({ id, name: id, project_id: `p-${id}`, build: { status: "ok", started_at: day, finished_at: day }, ...more }) as unknown as LibraryPart
-  const parts = [part("old", "2026-10-01"), part("theirs", "2026-12-20", { opened: true }), part("piece", "2026-12-20", { assembly: "x" }), part("away", "2026-12-20", { archived: true }), part("draft", "2026-12-20", { source: null }), part("broken", "2026-12-20", { build: { status: "ok", passed: false, started_at: "2026-12-20", finished_at: "2026-12-20" } }), part("new", "2026-12-01"), part("beside", "2026-11-30", { project_id: "p-new" }), part("b", "2026-11-01"), part("c", "2026-10-20")]
-  assertSame(couldPublish(parts).map(({ id }) => id), ["new", "b", "c"])
+  const part = (id: string, day: string, more: object = {}) => ({ id, name: id, project_id: `p-${id}`, project_name: "new", build: { status: "ok", started_at: day, finished_at: day }, ...more }) as unknown as LibraryPart
+  const parts = [part("old", "2026-10-01"), part("theirs", "2026-12-20", { opened: true }), part("piece", "2026-12-20", { assembly: "x" }), part("away", "2026-12-20", { archived: true }), part("draft", "2026-12-20", { source: null }), part("broken", "2026-12-20", { build: { status: "ok", passed: false, started_at: "2026-12-20", finished_at: "2026-12-20" } }), part("new", "2026-12-01"), part("beside", "2026-12-02", { project_id: "p-new" }), part("b", "2026-11-01"), part("c", "2026-10-20")]
+  assertSame(couldPublish(parts).map(({ id }) => id), ["new", "b", "c", "old"])
 })
 
 test("what they made for real comes first, and says so", () => {
   const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString()
-  const part = (id: string, more: object) => ({ id, name: id, project_id: id, build: { status: "ok", started_at: day(1), finished_at: day(1) }, ...more }) as unknown as LibraryPart
+  const part = (id: string, more: object) => ({ id, name: id, project_id: id, project_name: id, build: { status: "ok", started_at: day(1), finished_at: day(1) }, ...more }) as unknown as LibraryPart
   const bench = part("bench", { finished: { steps: { count: 4, on: day(9) } } })
   const bowl = part("bowl", { finished: { printed: day(2) } })
   assertSame(couldPublish([part("a", {}), bench, bowl]).map(({ id }) => id), ["bowl", "bench", "a"])
   assertSame([bench, bowl, part("a", {})].map(madeLine), ["All 4 steps done", "Printed 2d ago", "Built 1d ago"])
   assertSame([printedLately(day(2)), printedLately(day(8)), printedLately(undefined)], [true, false, false])
+})
+
+test("an empty profile says of the design what is true of it", () => {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 1000).toISOString()
+  assertSame(["Hall bench", "LED lamp"].map(midSentence), ["hall bench", "LED lamp"])
+  assertSame([realSaid({}), realSaid({ finished: { steps: { count: 4, on: ago(1) } } }), realSaid({ finished: { steps: { count: 4, on: ago(9) }, printed: ago(3) } })], ["", "You finished its last step yesterday. ", "You printed it 3 days ago. "])
+  const has = (stats: object) => pageHas({ build: { stats } } as never)
+  assertSame([has({}), has({ assembles: true }), has({ assembles: true, making: { rows: [{ how: "sheet" }] } })], [", with the files", ", with the steps and the files", ", with the cut list, the steps and the files"])
 })
 
 test("the question names only what would be on the page", () => {

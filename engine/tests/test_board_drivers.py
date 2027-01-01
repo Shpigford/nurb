@@ -77,7 +77,7 @@ def test_the_check_looks_into_a_driver():
     assert rules("import adafruit_bme280, neopixel\n") == []
     assert rules("import adafruit_bme999\n")[0][0] == "not_on_board"
     assert "acts_as_keyboard" in [rule for rule, _ in rules("from adafruit_hid.keyboard import Keyboard\n")]
-    assert "no_wifi" in [rule for rule, _ in rules("import adafruit_portalbase\n")], "it goes online by itself"
+    assert "own_network" in [rule for rule, _ in rules("import adafruit_portalbase\n")], "it goes online by itself"
     (rule, plain), = rules("import adafruit_ili9341\n", next(kind for kind, known in BOARDS.items() if "displayio" not in known["modules"] and "busdisplay" not in known["modules"]))
     assert rule == "not_on_board" and "needs" in plain
 
@@ -110,7 +110,8 @@ def test_drivers_go_first_stay_for_the_next_version_and_go_with_the_last(tmp_pat
     assert go(CODE, None, 4) == [ONE, first] and not (tmp_path / "kept4").exists()
 
 
-def test_the_power_gone_at_any_moment_never_leaves_a_program_without_its_drivers(tmp_path):
+def test_the_power_gone_at_any_moment_never_leaves_a_program_without_its_drivers(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     lib = {"adafruit_bme280/__init__.py": b"", "adafruit_bme280/basic.mpy": b"basic" * 300}
     name = f"nurb_lib_{board_copy.revision(lib)}"
     for cut in range(1, 99):

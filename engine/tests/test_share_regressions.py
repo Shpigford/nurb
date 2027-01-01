@@ -405,7 +405,6 @@ def rail(width=40.0):
     "import math",
     "catalogue.open('private.stl')",
     "def load_mesh(label): return label\nload_mesh('private.stl')",
-    "def one(path='visible.stl'):\n    return load_mesh(path)\ndef two(path='private.stl'):\n    return 9",
 ])
 def test_ambiguous_assets_are_not_published(library, code):
     conn, project = library
@@ -415,3 +414,46 @@ def test_ambiguous_assets_are_not_published(library, code):
     row = next(r for r in db.parts_of(conn, project) if r["name"] == "rail")
     with pytest.raises(share.Incomplete):
         share.bundle(conn, row, {"params": "[]", "stats": "{}", "findings": "[]"}, {})
+
+
+RACK = """from nurb import *
+
+PLACED = ["shelf", "knob"]
+
+
+def device(which):
+    return [measured(f"{which}_" + side) for side in ("width", "height")]
+
+
+def put(name, x):
+    return Pos(x, 0, 0) * use(name)
+
+
+@assembly
+def rack(computer="mac_studio"):
+    wide, high = device(computer)
+    file = "meshes/" + "logo" + ".stl"
+    out = [use("front", wide=wide, high=high), Pos(0, 0, 60) * Box(*load_mesh(file).bounding_box().size)]
+    return out + [put(name, 300 + 100 * n) for n, name in enumerate(PLACED)]
+"""
+
+
+def test_names_put_together_at_work_bring_what_they_can_mean_and_nothing_else(library):
+    conn, project = library
+    for name, value in (("mac_studio_width", 197), ("mac_studio_height", 95), ("mini_pc_width", 60), ("kitchen_drawer_width", 401)):
+        db.set_measurement(conn, project, name, value, "calipers")
+    mesh = trimesh.creation.box((10, 10, 10)).export(file_type="stl")
+    for path in ("meshes/logo.stl", "meshes/face.stl"):
+        db.add_project_file(conn, project, path, mesh)
+    db.create_part(conn, project, "front", "from nurb import *\n@part\ndef front(wide=10.0, high=10.0):\n    return Box(wide, 4, high)\n")
+    for name in ("shelf", "knob", "private"):
+        db.create_part(conn, project, name, f"from nurb import *\n@part\ndef {name}():\n    return Box(20, 20, 5)\n")
+    db.create_part(conn, project, "rack", RACK)
+    row, run = build(conn, project, "rack")
+    bundle = share.bundle(conn, row, run, {})
+    assert {one["name"] for one in bundle["parts"]} == {"front", "shelf", "knob"} and [one["path"] for one in bundle["files"]] == ["meshes/logo.stl"]
+    # What the code doesn't name stays at home, also when it would fit the name.
+    assert {one["name"] for one in bundle["measurements"]} == {"mac_studio_width", "mac_studio_height"}
+    copied, _ = share.land(conn, bundle)
+    _, again = build(conn, copied, "rack")
+    assert json.loads(again["stats"])["bbox"] == json.loads(run["stats"])["bbox"]

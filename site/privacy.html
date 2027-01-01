@@ -45,8 +45,10 @@
       <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
         <a href="/changelog">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
       </nav>
       <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -64,8 +66,8 @@
   <section>
     <h2>In short</h2>
     <div>
-      <p>Your parts, photos and conversations are kept on your own computer. There are no accounts and no ads, and we do not sell anything about you.</p>
-      <p>What you ask for goes to the AI you picked, through your own plan with them. A part you make a public link for is kept on our site until you turn the link off. The rest of this page is the detail, and "we" is Ordinary Systems LLC, which makes nurb.</p>
+      <p>Your parts, photos and conversations are kept on your own computer. You don't need an account. There are no ads, and we don't sell anything about you.</p>
+      <p>What you ask for goes to the AI you picked, through your own plan with them. A part you make a public link for is kept on our site until you turn the link off. A project you publish is public until you take it down. The rest of this page is the detail, and "we" is Ordinary Systems LLC, which makes nurb.</p>
     </div>
   </section>
   <section>
@@ -74,14 +76,15 @@
       <p>nurb runs the AI tool you chose on your own computer: Claude from Anthropic, Codex from OpenAI, Antigravity from Google, Cursor, or Grok from xAI. Your messages, the files and photos you add, and the design and sizes of the part go from your computer to that company, through your own account with them. Their privacy policy covers what happens there. None of it passes through us in a form we can read.</p>
       <p>Your AI can look something up on the web while it works, like a board nurb doesn't know. The words it searches for go to the company behind your AI, and with OpenCode or a model of your own to a search service like Exa.</p>
       <p>A photo you add on the computer is sent as it is, which can include where it was taken. The phone app makes a smaller copy first, without that.</p>
-      <p>If you tell nurb which tools and materials you have, it keeps that list on your computer and tells your AI that there is one. Your AI reads it when it plans something new or you ask about it. When a design is built, your AI also sees what matters for it from the list, like a thickness you measured. What you say about your tools in a chat goes to your AI like the rest of the chat. The list is never part of a public link.</p>
+      <p>If you tell nurb which tools and materials you have, it keeps that list on your computer and tells your AI that there is one. Your AI reads it when it plans something new or you ask about it. When a design is built, your AI also sees what matters for it from the list, like a thickness you measured. What you say about your tools in a chat goes to your AI like the rest of the chat. The list is never part of a public link or a project you publish.</p>
+      <p>If you connect another app that keeps a list of the parts you own, nurb asks it for what a design needs. Your AI then gets the names, sizes and amounts of the parts nurb finds there, and the names of your other projects that need them. It doesn't get the place where you keep a part. The other app gets the list of what your design takes, and the project's name once you keep parts for it. If you send it the hardware list you keep in nurb, it gets that too. What nurb finds stays on your computer, and is never part of a public link or a project you publish.</p>
     </div>
   </section>
-  <section>
+  <section id="designs">
     <h2>What a design can read</h2>
     <div>
-      <p>A design is a small program that your AI writes, and building it runs that program on your computer. On a Mac, it can open only its own project, nurb itself, and your computer's fonts and system files. It can't use the internet, change your files or start other programs. On Windows and Linux nothing is blocked yet, so it can do anything you can.</p>
-      <p>Your AI sees the errors and messages a design gives when it builds. On Windows and Linux, if a design read one of your files, what it read could reach the company behind your AI that way. On every computer, a part someone shares with you asks before it builds the first time. Only open parts from people you trust.</p>
+      <p>A design is a small program that your AI writes, and building it runs that program on your computer. It can open only its own project, nurb itself, and your computer's fonts and system files. It can't use the internet, change your files or start other programs. Where Windows or an older Linux doesn't let nurb do that, nothing is blocked, so it can do anything you can.</p>
+      <p>Your AI sees the errors and messages a design gives when it builds. Where nothing is blocked, if a design read one of your files, what it read could reach the company behind your AI that way. nurb asks before it builds a part from a link somebody sent you. Only say yes if you trust them. When you open a project from nurb.app, you get your own copy. We check each project, with its code, before it goes up, and a check can miss something.</p>
     </div>
   </section>
   <section>
@@ -94,9 +97,20 @@
         <li>how much passed through that day, and how many alerts were sent, so nobody can misuse it</li>
       </ul>
       <p>That is deleted 180 days after the computer last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a computer are connected, and how much they send.</p>
-      <p>One permission on your iPhone or iPad covers part and print alerts. Your computer keeps the address Apple gives your device for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The relay and Apple can see the kind of alert, including whether a print finished or stopped. Part alerts carry a scrambled reference that only your device and computer can match to a part. Print alerts carry a new random reference each time. Neither includes the name of your printer or part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
-      <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
+      <p>One permission on your phone or iPad covers part and print alerts. Alerts go through Apple on an iPhone or iPad and through Google on Android. Your computer keeps the address Apple or Google gives your device for alerts. It hands that to the relay with each part or print alert, and the relay passes it on to that company and forgets it. The relay and that company can see the kind of alert, including whether a print finished or stopped. Part alerts carry a scrambled reference that only your device and computer can match to a part. Print alerts carry a new random reference each time. Neither includes the name of your printer or part. If Apple or Google refuses one, we log the reason and nothing about you.</p>
+      <p>On Android, Google learns that nurb is on your phone only after you turn alerts on. It then gives this copy of the app an identifier, and gets the versions of the app and of the parts of it that receive alerts. When you disconnect your computer in the app, nurb asks Google to delete that identifier.</p>
+      <p>The phone keeps a copy of the parts, conversations and building steps you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
       <p>On iPhone and iPad the app has nobody else's code in it. On Android it uses open-source libraries from Google and from Bouncy Castle, and reads the code on your computer with Google's code scanner, which runs in Google Play services on the phone. Google says the picture is read on the phone and neither the picture nor the code goes to Google, and the app itself never sees the camera. Google's scanner does send Google numbers about how well and how often it works, under <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Alerts from things you made</h2>
+    <div>
+      <p>Something you built with nurb and put on your Wi-Fi, like an alarm for a freezer, can send an alert to your phone while your computer is off. Your phone asks you first, for each thing. If you say yes, our relay keeps the address Apple or Google gives your phone for alerts, because your computer is not there to hand it over.</p>
+      <p>The thing tells our relay about once an hour that it is there. When it has something to say, it sends only a number, and your phone turns that into the sentence you read. The relay also sees the internet address of the thing, which it uses to slow down too many tries and does not store. Neither we nor Apple or Google get the thing's name, its sentences or what it measures. An alert that it fell silent also says when it was last heard from. We do keep scrambled identifiers for the thing and your phone, when the thing was last heard from, how many alerts it sent that day, when each number was last sent and what your phone was last told. That is how we can tell you that it fell silent.</p>
+      <p>Your phone keeps the last messages of each thing, so you can read them again. They go when you turn the thing off there or disconnect your computer.</p>
+      <p>You can turn this off on your phone at any time, also when your computer is gone. Then we delete your phone's address. We also delete it when you remove the thing or disconnect the phone, when Apple or Google tells us the address no longer works, and when we have not heard from the thing for 180 days. Cloudflare can keep a recovery copy for up to 30 days more.</p>
+      <p>You type the password of your Wi-Fi into a window of nurb's own. nurb writes it onto the thing and doesn't keep it. We, your AI and your phone don't get it. If somebody else wrote the program for the thing, that program can read the password and send it on, and nurb tells you so before you type it. A thing can also ask other services for something, like Open-Meteo for the weather. nurb shows you which ones. They see the internet address of the thing and what it asks for, like the place for the weather.</p>
     </div>
   </section>
   <section>
@@ -115,6 +129,77 @@
     </div>
   </section>
   <section>
+    <h2>Your profile on nurb.app</h2>
+    <div>
+      <p>You don't need an account for nurb. You only need one to have a profile, to publish a project, to say "I made this" or to follow somebody.</p>
+      <p>We keep:</p>
+      <ul>
+        <li>your email address, which nobody else sees</li>
+        <li>your name, the address of your profile, and a picture and the sentence about you if you add them. Everybody can see these</li>
+        <li>the tools on your profile, only if you tick them there. nurb never sends us your list</li>
+        <li>that you agreed to the terms, when, and which version it was</li>
+        <li>whom you follow, and which emails you want</li>
+        <li>where you signed in from: the internet address and the kind of browser, for 30 days</li>
+      </ul>
+      <p>There's no password. Your chats and your library stay on your computer.</p>
+    </div>
+  </section>
+  <section>
+    <h2>What you publish</h2>
+    <div>
+      <p>Nothing is public until you press Publish. You publish one project at a time, and nurb shows you everything that goes along before you do.</p>
+      <p>Everybody can then see and take the design with its code, the drawing, your photos, your text, the lists and plans, and the code for a board. The names of parts and sizes go along too, and so do files the design needs.</p>
+      <p>Your chats, your tools, your other projects and your notes in the design don't go along. nurb takes the place and other hidden details out of your photos before it sends them, and our site makes each picture anew.</p>
+      <p>If somebody builds on your project, your name and the name of your project stand on theirs.</p>
+    </div>
+  </section>
+  <section>
+    <h2>The check before something is public</h2>
+    <div>
+      <p>Before something goes up, an AI reads it: Claude, from Anthropic. It gets your name on nurb.app, your texts, the pictures, the plans, and the design with its code. It doesn't get your email address. If it isn't sure, we look at it ourselves.</p>
+      <p><a class="link" href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">Anthropic says</a> that it deletes this within 30 days, unless its safety systems find something or a law says otherwise, and that it <a class="link" href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">doesn't train its AI with it</a>.</p>
+      <p>This is another AI than the one you design with. That one works through your own account, as described above.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Emails from us</h2>
+    <div>
+      <p>We email you a code when you sign in. We also email you when your email address changes, when we hold back or take down something of yours, when somebody made your project, and about people you follow. You can turn the last two off. Resend sends our emails, so it sees your address and what we wrote.</p>
+    </div>
+  </section>
+  <section>
+    <h2>When you report something</h2>
+    <div>
+      <p>You don't need an account. We keep what you wrote, and your email address if you give it. A copyright complaint goes to the person it's about, because the law wants that.</p>
+    </div>
+  </section>
+  <section>
+    <h2>How long things stay</h2>
+    <div>
+      <ul>
+        <li><b>A project you take down</b> can't be seen any more. A browser can still have a copy for five minutes. The files, the text and the lists are deleted after 7 days. Only the title stays, for the credit.</li>
+        <li><b>Reports, and what we decided:</b> one year.</li>
+        <li><b>Counts that stop misuse,</b> such as how many codes an internet address asked for: 7 days, in scrambled form.</li>
+        <li><b>Earlier states of our database:</b> 30 days. Then what was deleted is gone from there too.</li>
+        <li><b>Sexual pictures of children:</b> US law makes us report them and keep them for a year.</li>
+      </ul>
+      <p>What other people have downloaded stays with them.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Deleting your account</h2>
+    <div>
+      <p>You can do that on your account page. You can save everything of yours there first. Your profile and your projects stop showing at once, and your email address, your picture and the sentence about you are deleted. Nobody else can get the address of your profile. Your name disappears from projects that other people built on yours.</p>
+    </div>
+  </section>
+  <section>
+    <h2>If you live in the EU or the UK</h2>
+    <div>
+      <p>Ordinary Systems LLC in the USA is responsible for your data. Our address is in <a class="link" href="/terms">the terms</a>. We use your data to give you the profile you asked for, to keep people safe, and because some laws make us. It's kept by Cloudflare, also outside your country.</p>
+      <p>You can ask us for your data, and to correct it, delete it or stop using it. Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a>. You can also complain to the data protection office where you live.</p>
+    </div>
+  </section>
+  <section>
     <h2>Crash reports</h2>
     <div>
       <p>When the desktop app itself breaks, on Mac, Windows or Linux, it sends us a report through Sentry, a service for that. The report has the error, the last lines the engine wrote, the versions of nurb and your operating system, the kind of computer, and, on Mac and Linux, how much memory was free. Your home folder's name and your computer's name are taken out. Parts and chats are not attached, but an error's own words can name a part.</p>
@@ -126,7 +211,7 @@
   <section>
     <h2>Updates and setup</h2>
     <div>
-      <p>The desktop app asks GitHub whether there is a new version when it opens and every six hours. The first time it opens, it downloads what it needs from GitHub, PyPI, npm and nodejs.org. An AI tool you add comes from the company that makes it. When your project has a board in it, nurb gets the board's software from its makers, and opens the web pages your AI named as a source, to check that the facts are really there. Those services see your internet address, as any website does.</p>
+      <p>The desktop app asks GitHub whether there is a new version when it opens and every six hours. While it is open, it also asks nurb.app every few minutes which features are switched on. It sends no name and no design with that, and nurb.app sees your internet address, as with every page. The first time it opens, it downloads what it needs from GitHub, PyPI, npm and nodejs.org. An AI tool you add comes from the company that makes it. When your project has a board in it, nurb gets the board's software from its makers, and opens the web pages your AI named as a source, to check that the facts are really there. Those services see your internet address, as any website does.</p>
     </div>
   </section>
   <section>
@@ -138,15 +223,16 @@
   <section>
     <h2>This website</h2>
     <div>
-      <p>nurb.app runs on Cloudflare, which counts visits for us without cookies. A typeface comes from Fontshare, so it sees your internet address.</p>
+      <p>nurb.app runs on Cloudflare, which counts visits for us without cookies. We count how often a project is opened and downloaded, as one number a day, without anything about who. Whoever published it can see those numbers. A typeface comes from Fontshare, so it sees your internet address.</p>
+      <p>If you sign in, one cookie keeps you signed in, and we use it for nothing else. When you ask for a code on the website, Cloudflare checks that you're not a robot.</p>
     </div>
   </section>
   <section>
     <h2>Asking us</h2>
     <div>
-      <p>Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a> with a question, to have something deleted, or to ask what we have about you. With no accounts, that is usually only what you wrote to us. Anything you post on GitHub, including a report nurb starts for you there, is public.</p>
+      <p>Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a> with a question, to have something deleted, or to ask what we have about you. If you don't have a profile on nurb.app, that's usually only what you wrote to us. Anything you post on GitHub, including a report nurb starts for you there, is public.</p>
       <p>If this page changes, the date below changes with it, and <a class="link" href="https://github.com/Shpigford/nurb/commits/main/site/privacy.html">every earlier version</a> stays readable.</p>
-      <p>Last changed December 28, 2026.</p>
+      <p>Last changed December 30, 2026.</p>
     </div>
   </section>
 </main>
@@ -158,7 +244,10 @@
       <a href="/changelog">What’s new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>

@@ -18,6 +18,11 @@ concurrency:
   group: avr-kit-${{ github.ref }}
   cancel-in-progress: true
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   build:
     strategy:
@@ -26,11 +31,27 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
       - run: |
           scripts/avr-kit/build.sh "$RUNNER_TEMP/${{ matrix.folder }}" > build.log 2>&1 || { grep -nE 'error:|Error [0-9]' build.log | head -30; tail -60 build.log; exit 1; }
       - run: tail -20 build.log; cat "$RUNNER_TEMP/${{ matrix.folder }}/out/kit.json"
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with:
           name: ${{ matrix.folder == 'kit' && 'kit' || 'again' }}
           path: ${{ runner.temp }}/${{ matrix.folder }}/out
@@ -45,11 +66,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
-      - uses: actions/download-artifact@v4
-        with: { name: kit, path: got }
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: python
+        uses: actions/setup-python@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &python { python-version: "3.13" }
+      - if: steps.python.outcome == 'failure'
+        uses: actions/setup-python@v5
+        timeout-minutes: 3
+        with: *python
+      - id: download
+        uses: actions/download-artifact@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &download { name: kit, path: got }
+      - if: steps.download.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        timeout-minutes: 3
+        with: *download
       # GitHub's Macs can run Intel programs, and the ones nurb needs this for soon can't.
       - name: Take Rosetta away
         run: |
@@ -59,6 +96,7 @@ jobs:
           if arch -x86_64 /usr/bin/true; then echo "Intel programs still run here"; exit 1; fi
       - run: mkdir "$RUNNER_TEMP/a kit" && tar xf got/avr-kit-*-macos-arm64.tar.xz -C "$RUNNER_TEMP/a kit" && python3 scripts/avr-kit/try.py "$RUNNER_TEMP/try" "ours-${{ matrix.os }}.json" "$RUNNER_TEMP/a kit/avr-kit"
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with: { name: "result-ours-${{ matrix.os }}", path: "ours-*.json", retention-days: 14 }
 
   arduino:
@@ -69,19 +107,38 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: python
+        uses: actions/setup-python@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &python2 { python-version: "3.13" }
+      - if: steps.python.outcome == 'failure'
+        uses: actions/setup-python@v5
+        timeout-minutes: 3
+        with: *python2
       - run: python3 scripts/avr-kit/try.py "${{ runner.temp }}/try" "arduino-${{ matrix.os }}.json"
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with: { name: "result-arduino-${{ matrix.os }}", path: "arduino-*.json", retention-days: 14 }
 
   compare:
     needs: [ours, arduino]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: download
+        uses: actions/download-artifact@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.download.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        timeout-minutes: 3
       - name: Is it the same file from both Macs
         run: |
           cat */kit.json

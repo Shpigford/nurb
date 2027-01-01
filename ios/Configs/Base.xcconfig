@@ -19,10 +19,20 @@ NURB_BUNDLE_ID = app.nurb.ios
 // The folder the app and its share extension both reach.
 NURB_APP_GROUP = group.$(NURB_BUNDLE_ID)
 
-MARKETING_VERSION = 1.8.0
+MARKETING_VERSION = 1.10.0
 CURRENT_PROJECT_VERSION = 1
 
 // xcconfig reads // as a comment, so the empty $() keeps it out of the URL.
 NURB_RELAY_URL = wss:/$()/relay.nurb.app
+
+// Messages from things somebody made: their screens, and the extension that puts the words into an alert. Empty leaves
+// all of it out of the app, and THINGS puts it in. Before a release with it: `/release-ios`, "Messages from things".
+NURB_THINGS = THINGS
+NURB_LEFT_OUT_ = Notify.appex NotificationService.swift Things.swift ThingBook.swift ThingScreens.swift ThingTests.swift
+NURB_LEFT_OUT_THINGS =
+EXCLUDED_SOURCE_FILE_NAMES = $(NURB_LEFT_OUT_$(NURB_THINGS))
+// An extension that isn't in the app needs no signing, and Apple needn't know it.
+NURB_SIGNS_NOTIFY_ = NO
+NURB_SIGNS_NOTIFY_THINGS = YES
 
 #include? "Signing.local.xcconfig"

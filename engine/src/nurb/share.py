@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import db, fit_tests, making, programs, sandbox, share_dependencies
+from . import db, fit_tests, making, programs, sandbox, share_dependencies, systems
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -31,6 +31,17 @@ FORMAT = 1
 MIXED = 2
 # A design with electronics, and the programs its boards run. A nurb from before them says to update.
 WIRED = 3
+# One whose meshes lie in files beside it (see `published.whole`). Only a published project has those, never a link.
+LARGE = 4
+# One with leather, whatever else is in it. A nurb from before it has none of these words. A published one can have meshes
+# beside it too.
+LEATHER = 5
+# One that says how it goes together with others (`systems.py`), whatever else is in it. A nurb from before has no such words.
+# A published one can have meshes beside it too.
+FITTED = 6
+NEWEST = FITTED
+WITH_MESHES = (LARGE, LEATHER, FITTED)  # what can have files beside it
+LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
@@ -57,7 +68,9 @@ NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share t
 
 
 class Incomplete(ValueError):
-    """An editable copy would be missing a dependency."""
+    """An editable copy would be missing a dependency. `what` names it, as it stands in the code."""
+
+    what = None
 
 
 def fixed_source(name):
@@ -107,9 +120,17 @@ def bundle(conn, part, run, values):
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])
-    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source)
+    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source, stats.get("_measurements_read") or ())
     if issues:
-        raise Incomplete(f"Cannot include {issues[0]}.")
+        why = Incomplete(f"Cannot include {issues[0]}.")
+        why.what = list(dict.fromkeys(issues))
+        raise why
+    if systems.OPEN and systems.files_with({m["name"]: m["source"] for m in modules}):
+        from . import fit_versions, system_desk
+
+        # Somebody else's file has their numbers, whatever the parts here were built with last.
+        now = {} if system_desk.other(conn, part["project_id"]) else fit_versions.now(conn, part["project_id"])
+        modules = [m | {"source": fit_versions.numbered(m["source"], now)} if not m["name"].startswith("base_") else m for m in modules]
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
@@ -117,7 +138,7 @@ def bundle(conn, part, run, values):
     # Only what this design runs on its boards. wiring.py stays: it is written again from the wires.
     carried = list(dict.fromkeys(name for one in sources for name in programs.needed(one, code)))
     return {
-        "format": WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
+        "format": FITTED if any(map(systems.used_in, sources)) else LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
         **({"making": ways} if ways else {}),
@@ -158,6 +179,21 @@ def _has_electronics(source):
     )
 
 
+def wired(shared):
+    """Has this design electronics? Its format says so only as long as nothing else in it asks for a newer one."""
+    return any(_has_electronics(one["source"]) for one in (shared, *(shared.get("modules") or ()), *(shared.get("parts") or ())))
+
+
+def _has_leather(source):
+    """Does this source call nurb's own words for leather? Not a function of its own by such a name."""
+    if "leather" not in source:
+        return False
+    tree = list(ast.walk(ast.parse(source)))
+    own = {n.name for n in tree if isinstance(n, ast.FunctionDef)}
+    own |= {a.asname or a.name for n in tree if isinstance(n, ast.ImportFrom) and n.module != "nurb" for a in n.names}
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in LEATHER_WORDS - own for n in tree)
+
+
 def picture(glb):
     """The link preview: the part on the stage color, wide like every link card."""
     from PIL import Image
@@ -180,11 +216,16 @@ def cutout(glb):
     """The thing by itself, for a page with a ground of its own, light or dark: nothing behind it and nothing under it,
     seen as every other, and cropped to it. A shown thing whose color the design gives belongs to it, like the pot of a plant
     that is watered. A plain one is only there to check against, and a desk or a wall is where it goes."""
-    from . import raster
+    from . import in_use, raster
     from .instructions import PLACES
 
+    used = in_use.told(glb)
+
     def drawn(side):
-        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=lambda name: not PLACES.search(name))
+        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=True if used else lambda name: not PLACES.search(name))
+        if used:  # its picture ends where `in_use` says, also where something is cut off and fades
+            wide, tall = raster.framed_in(used, side, side)
+            return shot[max(0, int(side / 2 - tall)) : int(math.ceil(side / 2 + tall)) + 1, max(0, int(side / 2 - wide)) : int(math.ceil(side / 2 + wide)) + 1]
         rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
         return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
 
@@ -273,7 +314,10 @@ def peek(link, projects=False):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link, projects)
-    if shared.get("format") not in (FORMAT, MIXED, WIRED):
+    beside = any(isinstance(one, dict) and "file" in one for one in shared.get("files") or ())
+    if shared.get("format") == LARGE or shared.get("format") in WITH_MESHES and beside:
+        raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
+    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER, FITTED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
@@ -291,7 +335,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -345,7 +389,7 @@ def checked(shared):
     files = []
     paths = set()
     for entry in shared.get("files") or []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), str):
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), (str, bytes)):
             raise strange
         try:
             path = relative_file(entry["path"])
@@ -363,7 +407,7 @@ def checked(shared):
         ):
             raise strange
         try:
-            content = base64.b64decode(entry["content"], validate=True)
+            content = entry["content"] if isinstance(entry["content"], bytes) else base64.b64decode(entry["content"], validate=True)
         except ValueError:
             raise strange from None
         paths.add(path)
@@ -389,9 +433,9 @@ def host():
     return urllib.parse.urlsplit(HOST).netloc.lower()
 
 
-def land(conn, shared, origin=None):
+def land(conn, shared, origin=None, origins=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
-    `db.add_origin`). Returns (project id, part name)."""
+    `db.add_origin`), and `origins` the same for parts of it that are from somewhere else, by their names. Returns (project id, part name)."""
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -415,7 +459,7 @@ def land(conn, shared, origin=None):
             )
         source = {"title": shared.get("title") or name, **(origin or {})}
         for entry in [*parts, shared]:
-            db.add_origin(conn, _add_part(conn, project_id, entry), source)
+            db.add_origin(conn, _add_part(conn, project_id, entry), {**source, **(origins or {}).get(entry["name"], {})})
     return project_id, name
 
 

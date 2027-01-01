@@ -90,7 +90,7 @@ function Layout({ plan, at, plain, picked, onPick }: { plan: SheetPlan; at: numb
     <div ref={room} className="flex min-h-0 w-full flex-1 flex-col items-center">
       <div className="shrink-0" style={{ marginTop: down }}>
         {width ? (
-          <div role="img" aria-label={`Sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)}, ${p.size}`).join("; ")}${left ? `. ${left}` : ""}`}
+          <div role="img" aria-label={`${sheet.thing === "board" ? "Board" : "Sheet"} ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)}, ${p.size}`).join("; ")}${left ? `. ${left}` : ""}`}
             className="relative box-content bg-ground" style={{ width, height: across * scale, border: `1px solid ${WOOD.rim}` }} onPointerLeave={() => onPick(null)}>
             {drawn.map((p, i) => {
               const on = picked === p.letter
@@ -198,7 +198,7 @@ function Material({ sizes, stock, saw, quiet, refused, busy, stale, children, on
       ) : question === "thickness" ? (
         <div className="pt-1 pb-2">
           <Ask title="How thick is it really?" controls={<Answer label="Thickness" unit={unit} busy={busy} autoFocus={again} className="w-[98px]" onSize={thickness} onEscape={() => measureAgain(false)} />}>
-            {/ply/i.test(material) ? "Plywood is thinner than its name, and these" : "Sheets are often thinner than their name, and these"} pieces are sized for {drawn}. Measure yours before you cut.
+            {stock.thing === "board" ? "Boards are thinner than their name, and these" : /ply/i.test(material) ? "Plywood is thinner than its name, and these" : "Sheets are often thinner than their name, and these"} pieces are sized for {drawn}. Measure yours before you cut.
           </Ask>
         </div>
       ) : (
@@ -210,7 +210,7 @@ function Material({ sizes, stock, saw, quiet, refused, busy, stale, children, on
             : measured === null ? <Warning className="pt-0.5 pb-1.5">Measure yours before you cut.</Warning> : null}
         </>
       )}
-      <Row label={stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>
+      <Row label={stock.thing === "board" ? "Board length" : stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label={stock.thing === "board" ? "Board" : "Sheet"} value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>
       {question === "blade" ? (
         <div className="pt-2">
           <Ask title="How wide does your blade cut?" controls={
@@ -238,7 +238,7 @@ function steps(sheet: SheetPlan["sheets"][number], unit: string): [string, React
     ...(sheet.across.length === 1 ? [["Cut across", <>{far(sheet.across[0])} from the left end</>] as [string, ReactNode]] : []),
     ...(sheet.across.length > 1 ? [["Cut across", sheet.across.map((size, i) => <span key={i} className="block">{i + 1}: {far(size)} from {i ? `cut ${i}` : "the left end"}</span>)] as [string, ReactNode]] : []),
     ...(sheet.rips ? [["Rip to width", "along the grain"] as [string, ReactNode]] : []),
-    ...(sheet.lengths ? [["Cut to length", sheet.trims.length ? "each piece" : "each piece, last"] as [string, ReactNode]] : []),
+    ...(sheet.lengths ? [["Cut to length", sheet.trims.length || sheet.thing === "board" ? "each piece" : "each piece, last"] as [string, ReactNode]] : []),
     ...(sheet.trims.length ? [["Trim to width", `${and(sheet.trims)}, last`] as [string, ReactNode]] : []),
   ]
 }
@@ -271,7 +271,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   // The material on the sheet that is showing. With no sheet to show, all of them.
   const stocks = (sizes?.stocks ?? []).filter((stock) => !sheet || same(stock, sheet))
   const elsewhere = plan?.stocks.filter((stock) => !stocks.includes(stock) && (stock.differs || stock.measured === null)).map((stock) => (
-    <Warning key={`${stock.material} ${stock.thick}`} className="pt-[9px]">Look at sheet {plan.sheets.find((one) => same(stock, one))!.number} before you cut. {stock.differs ? `Your ${stock.material} isn’t as thick as the design.` : `Nobody has measured the ${stock.material}.`}</Warning>
+    <Warning key={`${stock.material} ${stock.thick}`} className="pt-[9px]">Look at {stock.thing ?? "sheet"} {plan.sheets.find((one) => same(stock, one))!.number} before you cut. {stock.differs ? `Your ${stock.material} isn’t as thick as the design.` : `Nobody has measured the ${stock.material}.`}</Warning>
   ))
   const order = sheet ? steps(sheet, plan!.unit) : []
   // Last of the questions, when everything else is known.
@@ -282,7 +282,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   const elsewhereOf = (letter: string) => {
     if (!several || sheet!.pieces.some((p) => p.letter === letter)) return null
     const on = plan!.sheets.find((one) => one.pieces.some((p) => p.letter === letter))
-    return on ? `sheet ${on.number}` : null
+    return on ? `${on.thing ?? "sheet"} ${on.number}` : null
   }
 
   const download = async () => {
@@ -378,12 +378,12 @@ export default function SheetView({ ref, part, making, values, building, sheets,
         )) : null}
         {order.length && !failed ? (
           <section aria-label="At the saw" className={section}>
-            <h2 className={clsx(heading, "pb-[5px]")}>At the saw{several ? `, for sheet ${sheet!.number}` : ""}</h2>
+            <h2 className={clsx(heading, "pb-[5px]")}>At the saw{several ? `, for ${sheet!.thing ?? "sheet"} ${sheet!.number}` : ""}</h2>
             <Steps rows={order} />
             {elsewhere}
           </section>
         ) : null}
-        <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
+        <AlsoNeeded part={part} making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
       </MakeAside>
     </>
   )

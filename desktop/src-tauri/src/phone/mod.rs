@@ -182,8 +182,12 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
                     continue;
                 };
                 let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
-                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says.
-                moved |= event["kind"] != "progress" && event["kind"] != "board";
+                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says,
+                // or a step of putting a part together, which the phones hear by itself.
+                moved |= event["kind"] != "progress" && event["kind"] != "board" && event["kind"] != "place";
+                if event["kind"] == "place" {
+                    phones.place(&event["id"], &event["place"]);
+                }
                 if let Some(name) = event["print_alert"].as_str() {
                     let finished = event["status"]["state"] == "finished";
                     if !using_remote(&desk.app) {
@@ -268,7 +272,7 @@ impl Desk for AppDesk {
         use tauri_plugin_opener::OpenerExt;
         let app = self.app.clone();
         Box::pin(async move {
-            let folder = app.path().download_dir().map_err(|error| trouble("not_saved", &error.to_string()))?;
+            let folder = crate::downloads::folder(&app).map_err(|error| trouble("not_saved", &error))?;
             let path = download(&folder, &name, &file).map_err(|error| trouble("not_saved", &format!("Your computer could not save the file: {error}")))?;
             let path = path.to_string_lossy().into_owned();
             // Where a script has to see what would open, without a slicer coming up.
@@ -441,7 +445,7 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
     if using_remote(&app) { return Err("Open the exported 3MF from Downloads in your local slicer.".into()); }
     #[cfg(not(target_os = "linux"))]
     use tauri_plugin_opener::OpenerExt;
-    let folder = app.path().download_dir().map_err(|error| error.to_string())?;
+    let folder = crate::downloads::folder(&app)?;
     let file = slicer_export(&folder, Path::new(&path))?;
     let serve = serve(&app).await.ok_or("nurb is still starting on your computer.")?;
     let (status, bytes) = tokio::time::timeout(Duration::from_secs(15), ask(serve.port, "GET", "/api/printers", None))

@@ -13,6 +13,7 @@ mod background;
 mod claude;
 mod crash;
 pub mod dialogs;
+mod downloads;
 mod dictation;
 #[cfg(windows)]
 mod credentials;
@@ -30,10 +31,15 @@ mod kept;
 mod linux;
 mod login;
 mod naming;
+mod on_hand;
 mod export_settings;
+mod texts;
 mod hardware;
 mod gemini;
 mod own_model;
+mod parts_off;
+#[cfg(debug_assertions)]
+mod page_folder;
 mod people;
 mod phone;
 mod prefs;
@@ -42,6 +48,7 @@ mod private_window;
 mod process;
 mod provision;
 mod sessions;
+mod share_menu;
 mod spacemouse;
 mod supervisor;
 mod turns;
@@ -53,7 +60,7 @@ use std::path::PathBuf;
 use supervisor::{ServeInfo, Supervisor};
 use tauri::{AppHandle, Manager, RunEvent, State};
 
-pub use process::managed_child;
+pub use process::{clean_environment, managed_child};
 
 /// Whether this is the Intel build on a Mac with an Apple chip, which macOS translates as it runs.
 pub(crate) fn translated() -> bool {
@@ -70,6 +77,13 @@ pub(crate) fn translated() -> bool {
     false
 }
 
+fn videos_need_the_deb() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::videos_need_the_deb();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 #[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
@@ -79,6 +93,8 @@ fn platform_info() -> serde_json::Value {
         // On Linux only the AppImage can replace itself; a .deb is updated by
         // downloading the next one.
         "selfUpdates": !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some(),
+        // An AppImage can't use video plugins that are newer than its own web view.
+        "videosNeedDeb": videos_need_the_deb(),
         // An Intel nurb asks for the next Intel nurb by itself. On an Apple chip that would
         // go on until macOS no longer runs either, so there it asks for the other one.
         "updateTarget": translated().then_some("darwin-aarch64"),
@@ -342,7 +358,7 @@ fn test_hook(app: AppHandle) {
                     // Opens the first screen of signing in, as the button in Settings does.
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let opened = people::people_sign_in(app.clone(), app.state()).await;
+                        let opened = people::people_sign_in(app.clone(), app.state(), Some(true)).await;
                         diagnostic!("[people] {opened:?}");
                     });
                     Ok(())
@@ -565,15 +581,22 @@ fn own_identity(identifier: &str) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
     #[cfg(debug_assertions)]
-    if let Err(why) = own_identity(&context.config().identifier) {
-        eprintln!("{why}");
-        std::process::exit(1);
+    {
+        if let Err(why) = own_identity(&context.config().identifier) {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
+        page_folder::serve(&mut context);
     }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
-    linux::use_system_look();
+    {
+        linux::use_system_look();
+        linux::use_system_videos();
+    }
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
@@ -591,6 +614,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
         .manage(acp::Chats::new())
+        .manage(acp::Described::default())
         .manage(claude::Drivers::new())
         .manage(agents::Logins::new())
         .manage(provision::Provisioner::new())
@@ -626,6 +650,7 @@ pub fn run() {
             app.manage(launcher);
             app.manage(private_window::Private::default());
             app.manage(people::Door::at(&dir, &app.package_info().version.to_string()));
+            on_hand::begin(app.handle(), &dir);
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -634,6 +659,7 @@ pub fn run() {
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             phone::start_remote(app.handle(), &dir)?;
+            provision::start_engine_early(app.handle());
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             spacemouse::start(app.handle());
@@ -708,7 +734,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
+            texts::write_texts,
             hardware::scan_hardware,
+            downloads::downloads_folder,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,
@@ -722,6 +750,7 @@ pub fn run() {
             private_window::private_shows,
             private_window::private_high,
             private_window::private_press,
+            private_window::private_far,
             private_window::private_check,
             private_window::private_link,
             private_window::private_leave,
@@ -730,12 +759,23 @@ pub fn run() {
             private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
+            people::people_follow,
+            people::people_say,
+            people::people_picture,
             people::people_sign_out,
             people::people_now,
+            people::people_add,
             people::people_ask,
+            on_hand::on_hand_connect,
+            on_hand::on_hand_disconnect,
+            parts_off::on_hand_keep,
+            parts_off::on_hand_take_off,
+            parts_off::on_hand_undo,
+            parts_off::on_hand_bring,
             serve_info,
             serve_log,
             phone::open_in_slicer,
+            share_menu::share_video,
             project_dir,
             library_chat,
             take_v1_folders,

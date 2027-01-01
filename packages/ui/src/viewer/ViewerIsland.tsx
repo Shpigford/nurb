@@ -33,7 +33,7 @@ import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from ".
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
-import { words } from "../format"
+import { partWords } from "../partNames"
 import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
@@ -46,6 +46,11 @@ import {
   ISO,
   SEATED,
   visibleFrom,
+  aroundMade,
+  lookingFrom,
+  standUp,
+  turnOf,
+  type Stands,
   isScene,
   sharpEdgeMark,
   glowMesh,
@@ -139,6 +144,8 @@ export interface ViewerIslandProps {
   gridfinity?: boolean
   /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
   targetUrl?: string | null
+  /** Shows the design the way it is used, standing or hanging, where its GLB says how. */
+  inUse?: boolean
   targetOffset?: Vec3
   holes?: HoleControl[]
   activeSize?: string
@@ -396,6 +403,8 @@ interface Holder {
   /** The shadow no longer matches what stands on the bed. */
   shade: boolean
   root: Group
+  /** How the design on screen stands in use, or null for one that stays as it is drawn. */
+  stands: Stands | null
   rims: Group
   marks: Group
   /** What was measured and picked, which stays up while pieces are apart or a cut is open. */
@@ -540,6 +549,8 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
     disposeGroup(h.plate)
     h.plate = null
   }
+  // Under what hangs on a wall there is no table.
+  if (h.stands?.patch?.on === "wall") return void (h.plateSize = null)
   const open = h.floorGrid && h.openFloor && (h.part || h.sketch) ? floorReach(h) : null
   const size = h.floorGrid && open === null ? bed ?? fittedBed(h) : null
   h.plateSize = size
@@ -804,8 +815,8 @@ function frameWhole(h: Holder): void {
 /** All of it, from the side it is best seen from. */
 function frameHome(h: Holder): void {
   if (!h.controls) return
-  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, SEATED))
-  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, ISO) : undefined)
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, lookingFrom(SEATED, h.stands)))
+  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, lookingFrom(ISO, h.stands)) : undefined)
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
@@ -816,6 +827,7 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   unease(h)
   if (h.explode) explodePieces(h.part, 0)
   h.box = plateGroup(h.part, placed(h))
+  if (h.stands) h.box = aroundMade(h.part, h.box)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
@@ -1530,6 +1542,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       cut,
       shade: true,
       root,
+      stands: null,
       rims: new Group(),
       marks,
       ruler,
@@ -1637,7 +1650,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
       if (h.shade) {
         h.shade = false
-        studio.cast(h.renderer, standing(h))
+        studio.cast(h.renderer, standing(h), h.stands?.patch?.on !== "wall")
       }
       h.renderer.render(scene, view)
       const chosen = latest.current.piece
@@ -1958,6 +1971,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           return
         }
         const part = buildPartGroup(gltf.scene, h.plane, palette)
+        const was = h.stands
+        h.stands = (latest.current.inUse && (gltf.asset?.extras?.stands as Stands)) || null
+        if (h.stands) {
+          standUp(part, h.stands)
+          h.root.quaternion.copy(turnOf(h.stands))
+        } else if (was) h.root.quaternion.setFromUnitVectors(new Vector3(...(latest.current.up ?? [0, 0, 1])).normalize(), new Vector3(0, 0, 1))
+        h.root.updateMatrixWorld(true)
         h.loaded = generation
         h.loadedUrl = glbUrl ?? undefined
         if (!part.children.length) {
@@ -2537,7 +2557,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = words(part) + note
+      tag.textContent = partWords(part) + note
       // Near the right or bottom edge it stops short of it, so the name is never cut off.
       const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
       const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)

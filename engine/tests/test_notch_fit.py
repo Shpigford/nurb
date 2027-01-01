@@ -7,8 +7,8 @@ reason; this file is that line, run.
 
 The numbers here are deliberately literals and not imports from `examples/notch/system`.
 A fit test that reads the same constant the part built from agrees with the part however
-wrong the constant is. These three came off a bracket and out of the shipped Fusion
-ChannelTool, and they are what the wall actually is.
+wrong the constant is. The pitch is the panel's own slot spacing, and the other two came
+out of the shipped Fusion ChannelTool.
 """
 
 import pathlib
@@ -19,33 +19,34 @@ from nurb import builder, checks
 
 PARTS = pathlib.Path(__file__).parents[1] / "examples" / "notch" / "parts"
 
-PITCH = 25.16  # on-center spacing across a run of Wall Control brackets
+PITCH = 25.4  # the slots in a Wall Control panel are 1 in on center
 FLOOR_X = -4.2  # bracket plate thickness 4.0 plus 0.2 depth clearance
 SPAN = 21.06  # pocket width 20.56 plus 0.25 side clearance either side
 EPS = 1e-3
 
 
-# What Fusion measured, off the catalog cards, as (width, height, projection). These are
+# What Fusion measured, off the catalog cards, as (width, height, projection), with every
+# width that follows the bracket run at today's pitch. These are
 # the closest thing to the STLs themselves: the exports live in the Fusion project and
 # not in this repo, so the recorded bounding box is the dimension check. The cards round
 # to a tenth, which is why the tolerance is 0.05 and not something tighter.
 FUSION = {
-    "hook_scissors": (25.16, 30.0, 34.0),
-    "hook_utility": (25.16, 30.0, 31.0),
-    "hook_utility_long": (25.16, 35.0, 51.0),
-    "shelf_gridfinity": (100.6, 42.0, 94.0),
-    "shelf_gridfinity_2x1": (100.6, 35.0, 52.0),
-    "shelf_gridfinity_3x2": (151.0, 42.0, 94.0),
-    "shelf_basic": (100.6, 45.0, 106.0),
-    "holder_pliers": (151.0, 30.0, 30.0),
-    "holder_tall_tools": (125.8, 55.0, 27.0),
-    "holder_calipers": (50.3, 30.0, 20.0),
+    "hook_scissors": (25.4, 30.0, 34.0),
+    "hook_utility": (25.4, 30.0, 31.0),
+    "hook_utility_long": (25.4, 35.0, 51.0),
+    "shelf_gridfinity": (101.6, 42.0, 94.0),
+    "shelf_gridfinity_2x1": (101.6, 35.0, 52.0),
+    "shelf_gridfinity_3x2": (152.4, 42.0, 94.0),
+    "shelf_basic": (101.6, 45.0, 106.0),
+    "holder_pliers": (152.4, 30.0, 30.0),
+    "holder_tall_tools": (127.0, 55.0, 27.0),
+    "holder_calipers": (50.8, 30.0, 20.0),
     "holder_bambu_scraper": (50.0, 32.0, 18.5),
-    "holder_needle_files": (50.3, 28.0, 20.5),
-    "holder_filament_spool": (50.3, 65.0, 160.0),
-    "mount_tape_measure": (50.3, 28.0, 14.0),
-    "mount_akrobin_rail": (226.4, 55.0, 8.75),
-    "bin_small_parts": (75.5, 60.0, 65.0),
+    "holder_needle_files": (50.8, 28.0, 20.5),
+    "holder_filament_spool": (50.8, 65.0, 160.0),
+    "mount_tape_measure": (50.8, 28.0, 14.0),
+    "mount_akrobin_rail": (228.6, 55.0, 8.75),
+    "bin_small_parts": (76.2, 60.0, 65.0),
 }
 
 
@@ -179,6 +180,6 @@ def test_the_fit_check_catches_a_pitch_error():
         return body - (Part() + [Pos(0, k * pitch, 0) * one for k in range(4)])
 
     assert misfits(slab(PITCH), 4) == []
-    wrong = misfits(slab(25.06), 4)
+    wrong = misfits(slab(25.3), 4)
     assert wrong, "a 0.1mm per interval pitch error went unnoticed"
-    assert "expected 25.16" in wrong[0]
+    assert "expected 25.4" in wrong[0]

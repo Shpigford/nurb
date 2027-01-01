@@ -1,0 +1,134 @@
+"""What two pieces of a finished design are to each other: which way one is in the other's, how far apart they are, and what stands in
+front of a screw. It takes most of the time that the steps of a large design take.
+
+`instructions.once` keeps these answers on disk, over an update of nurb too, for as long as this file and `zbuffer` stay as they are
+(`kept_answers.code`). So everything an answer depends on is in these two or in what it is asked with, and nothing else of nurb's is used
+here but `progress`, which only says how far it is.
+"""
+
+import numpy as np
+
+from . import progress
+from .zbuffer import _rasterize
+
+TOUCH = 1.0  # mm. Closer than this two pieces touch: a drawn screw has its clearance hole around it
+GRID = 400  # pixels across the assembly, for seeing what is in the way
+DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
+_closed = {}  # pieces as solids, for `_gap`
+
+
+def _span(meshes):
+    # A wire that still has to be laid is in the middle of everything, and laying it takes seconds.
+    bounds = np.array([mesh.bounds for _, mesh in meshes if not mesh.metadata.get("lies")] or [mesh.bounds for _, mesh in meshes])
+    return bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)
+
+
+def _extent(there):
+    """(first row, last row + 1, first column, last column + 1) of what is true."""
+    rows, cols = np.flatnonzero(there.any(axis=1)), np.flatnonzero(there.any(axis=0))
+    return (rows[0], rows[-1] + 1, cols[0], cols[-1] + 1) if len(rows) else (0, 0, 0, 0)
+
+
+def _seen_along(meshes, axis, side, over, middle, scale):
+    """(lowest, highest) in each pixel along an axis, with where that is, how much, and its two ends: what `_catch` compares."""
+    meshes = [m for _, m in meshes]
+    verts = np.concatenate([m.vertices for m in meshes]) - middle
+    faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
+    pts = np.stack([verts @ side, verts @ over], axis=1) * scale + GRID / 2
+    depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
+    top = _rasterize(pts, depth, faces, every, GRID, GRID)[0]
+    bottom = -_rasterize(pts, -depth, faces, every, GRID, GRID)[0]
+    there = np.isfinite(top)
+    a, b, c, d = where = _extent(there)
+    cut = slice(max(a - 1, 0), b + 1), slice(max(c - 1, 0), d + 1)  # only where it is: hundreds of pieces have to fit in memory
+    return bottom[cut].copy(), top[cut].copy(), where, max(int(there.sum()), 1), bottom.min(), top.max()
+
+
+def _catch(p, q):
+    """How much of the smaller outline catches when p moves along the axis both were seen along."""
+    (bottom, _, (a, b, c, d), mine, lowest, _), (_, top, (e, f, g, h), its, _, highest) = p, q
+    # Only where both of them are, with a pixel of room for the test below.
+    rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
+    if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest >= highest - 0.3:
+        return 0.0
+    cut = lambda grid, r, c: grid[rows.start - max(r - 1, 0) : rows.stop - max(r - 1, 0), cols.start - max(c - 1, 0) : cols.stop - max(c - 1, 0)]  # noqa: E731
+    hit = cut(bottom, a, c) < cut(top, e, g) - 0.3
+    core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
+    smaller = min(mine, its)
+    return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
+
+
+def _met(blocks, axes):
+    """`instructions._in_the_way` as rows of numbers: which way, p, q and how much. What isn't there is zero."""
+    ids = list(blocks)
+    low, high = _span([m for b in blocks.values() for m in b["meshes"]])
+    scale = GRID / max(float(np.linalg.norm(high - low)), 1e-6)
+    middle = (low + high) / 2
+    out = []
+    for n, axis in enumerate(axes):
+        side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
+        side = side / np.linalg.norm(side)
+        over = np.cross(axis, side)
+        seen = {}
+        for k, i in enumerate(ids, 1):
+            progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
+            seen[i] = _seen_along(blocks[i]["meshes"], axis, side, over, middle, scale)
+        up = [(p, q, share) for p, one in enumerate(ids) for q, other in enumerate(ids) if p != q and (share := _catch(seen[one], seen[other]))]
+        out += [(2 * n, p, q, share) for p, q, share in up] + [(2 * n + 1, q, p, share) for p, q, share in up]
+    return np.array(out, dtype=float).reshape(-1, 4)
+
+
+def _gap(one, other):
+    import manifold3d
+    import trimesh
+
+    (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
+    if (alow > bhigh + TOUCH * 2).any() or (blow > ahigh + TOUCH * 2).any():
+        return TOUCH * 2
+    made = []
+    for meshes in (one, other):
+        key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
+        if key not in _closed:  # each piece is held against many others
+            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+            whole.merge_vertices(digits_vertex=3)
+            if len(_closed) > 1000:
+                _closed.clear()
+            _closed[key] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
+        made.append(_closed[key])
+    return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
+
+
+def _stands_before(way, mouth, meshes, head, near=None):
+    """Does any of these stand over a screw that goes in at `mouth`, this way? In the way of a screwdriver, or of all of `head`, its own meshes. With
+    `near`, only what is this close to it in mm."""
+    out, (thin, long) = -way, DRIVER
+    long = near or long
+    if head:
+        off = np.concatenate([mesh.vertices for _, mesh in head]) - mouth
+        thin = float(np.linalg.norm(off - np.outer(off @ out, out), axis=1).max())
+    side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
+    side = side / np.linalg.norm(side)
+    over, turns = np.cross(out, side), np.arange(8) * np.pi / 4
+    # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
+    lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
+    for _, mesh in meshes:
+        tri = np.asarray(mesh.triangles) - mouth
+        flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
+        near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)
+        for (a, b, c), depth in zip(flat[near], far[near]):
+            (bx, by), (cx, cy), (x, y) = b - a, c - a, (lines - a).T
+            whole = bx * cy - by * cx
+            if abs(whole) < 1e-9:
+                continue
+            v, w = (x * cy - y * cx) / whole, (y * bx - x * by) / whole
+            at = depth[0] + v * (depth[1] - depth[0]) + w * (depth[2] - depth[0])
+            if ((v >= 0) & (w >= 0) & (v + w <= 1) & (at > 0.5) & (at < long)).any():
+                return True
+    return False
+
+
+def _volume(meshes):
+    """What it takes up, and the middle of that."""
+    each = [(abs(float(mesh.volume)), mesh.center_mass) for _, mesh in meshes]
+    whole = sum(volume for volume, _ in each)
+    return (whole, sum(volume * np.array(middle) for volume, middle in each) / whole) if whole > 1e-6 else (0.0, np.mean(_span(meshes), axis=0))

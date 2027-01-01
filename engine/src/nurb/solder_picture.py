@@ -352,14 +352,23 @@ def compare(width, height, dark=False):
 # ---------------------------------------------------------------- two loose wires
 
 
-def join(colors, width, height, dark=False):
-    """Two bare ends become one wire, for one pair of them or two: the tube goes on first."""
+def join(colors, width, height, dark=False, onto=None, pin=False):
+    """Two bare ends become one wire, for one pair of them or two: the tube goes on first. With `onto` all of them meet at one short wire of that color.
+    With `pin` the wire they are joined to ends in the metal pin of a jumper wire."""
     look = DARK if dark else LIGHT
     tube, rim = "#23282f", "#97a3b1" if dark else "#000000"
 
     def draw(c, n, w, h):
         k, q = min(h / 150, w / 235) * 0.8, w / 2
-        joint, e = q * 0.42, 30 * k
+        joint, e = q * (0.1 if pin else 0.42), 30 * k
+        far_end = q - 44 * k if pin else q + 30
+
+        def tip(high):
+            if pin:
+                c.fill(box(q - 24 * k, high - 3 * k, 20 * k, 6 * k, 1 * k), "#e6cf97")
+                c.line(box(q - 24 * k, high - 3 * k, 20 * k, 6 * k, 1 * k), "#7c6a38", 1)
+                c.fill(box(q - 56 * k, high - 11 * k, 32 * k, 22 * k, 2 * k), "#15181c")
+                c.line(box(q - 56 * k, high - 11 * k, 32 * k, 22 * k, 2 * k), rim if dark else "#59626d", 1.2)
 
         def line(a, b, color, high):
             core, edge = wire_colors(color)
@@ -381,23 +390,44 @@ def join(colors, width, height, dark=False):
             c.line(box(a, high - thick / 2, b - a, thick, 3 * k), rim, 1.5)
             c.line(poly([(a + 6 * k, high - thick * 0.24), (b - 6 * k, high - thick * 0.24)], False), "#6f7b88", 2.4 * k)
 
+        if onto:
+            joint, y = -q * 0.05, h / 2
+            rows = [y + (i - (len(colors) - 1) / 2) * 30 * k for i in range(len(colors))]
+
+            back = (joint + 52 * k, joint + 112 * k)
+            line(joint + (44 * k if n == 0 else e if n < 3 else 0), far_end, onto, y)
+            tip(y)
+            if n == 0:
+                bare(joint + 12 * k, joint + 46 * k, y)
+            for i, high in enumerate(rows):
+                core, edge = wire_colors(colors[i])
+                edge = look["wire"] if dark and colors[i] == "black" else edge
+                stop = joint - (62 if n == 0 else 30 if n < 3 else 10) * k
+                for ink, thick in ((edge, 15 * k + max(1.0, 1.9 * k)), (core, 15 * k)):
+                    c.line(shape(f"M{-q - 20} {high}L{stop - 60 * k} {high}C{stop - 25 * k} {high} {stop - 25 * k} {y + (high - y) * 0.35} {stop} {y + (high - y) * 0.35}"), ink, thick)
+                if n == 0:
+                    bare(stop, stop + 34 * k, y + (high - y) * 0.35)
+            if n in (1, 2):
+                twist(y, False)
+            sleeve(*(back if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 22) * k, y)
         far = -q + 14 * k, -q + 84 * k
-        for i, color in enumerate(colors):
+        for i, color in enumerate(() if onto else colors):
             y = h / 2 + (i - (len(colors) - 1) / 2) * 60 * h / 150
             if n == 0:
                 bare(joint - 46 * k, joint - 20 * k, y)
                 line(-q - 20, joint - 44 * k, color, y)
                 bare(joint + 20 * k, joint + 46 * k, y)
-                line(joint + 44 * k, q + 30, color, y)
+                line(joint + 44 * k, far_end, color, y)
             elif n < 3:
                 twist(y, n == 2 and i < len(colors) - 1)
                 line(-q - 20, joint - e, color, y)
-                line(joint + e, q + 30, color, y)
+                line(joint + e, far_end, color, y)
             else:
-                line(-q - 20, q + 30, color, y)
+                line(-q - 20, far_end, color, y)
+            tip(y)
             sleeve(*(far if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 19) * k, y)
         if n == 2:
-            y = h / 2 + (len(colors) - 1) / 2 * 60 * h / 150
+            y = h / 2 + (0 if onto else (len(colors) - 1) / 2 * 60 * h / 150)
             way = shape(f"M{joint + 6 * k} {y - 4 * k}C{joint + 14 * k} {y - 31 * k} {joint + 34 * k} {y - 57 * k} {joint + 40 * k} {min(-10, y - 147 * k)}")
             c.line(way, TIN_EDGE, 6.4 * k)
             c.line(way, TIN, 4.4 * k)
@@ -407,9 +437,9 @@ def join(colors, width, height, dark=False):
                 c.line(tip, STEEL_EDGE, 1.4 * k)
                 c.fill(box(-17 * k, -190 * k, 34 * k, 140 * k, 4 * k), GRIP)
 
-    tubes = "Tubes" if len(colors) > 1 else "Tube"
-    joints = "joints" if len(colors) > 1 else "joint"
-    return _panels(width, height, (f"1. {tubes} on first, far from the ends", "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
+    many = len(colors) > 1 and not onto
+    tubes, joints = ("Tubes", "joints") if many else ("Tube", "joint")
+    return _panels(width, height, (f"1. Tube on the {'jumper' if pin else 'short'} wire first" if onto else f"1. {tubes} on first, far from the ends", "2. Twist all of them together" if onto else "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
 
 
 # ---------------------------------------------------------------- the wires on the table
@@ -509,9 +539,10 @@ def _lens(c, look, at, R, color, draw, dark):
     c.line(ring(*at, R), "#7c8798" if dark else look["ink"], 2)
 
 
-def turn(map_, batch, before, width, height, dark=False):
+def turn(map_, batch, before, width, height, dark=False, alone=False):
     """The boards from the side with the names, and beside them turned over with the ends that get a joint now. `batch` are
-    the numbers of those wires in `map_`, and `before` the ends that are soldered already."""
+    the numbers of those wires in `map_`, and `before` the ends that are soldered already. `alone` leaves out the side with
+    the names, so that a phone has the other one twice as large."""
     c, scene = Canvas(width, height), Scene(map_, max(batch), dark)
     every = list(itertools.chain(*map_.wires.values()))
     scene.now, scene.done, scene.later, scene.cords, scene.strength = [], [w for w in every if w.n <= max(batch)], [], [], 1.0
@@ -526,6 +557,9 @@ def turn(map_, batch, before, width, height, dark=False):
     k = min(page / (x1 - x0), high / (y1 - y0), 8.0)
     page = min(page, max((x1 - x0) * k, 150.0))  # the two lie at the fold, however wide the room is
     away = (gap + page) / 2
+    if alone:
+        high = height - 2 * R - 34 - 12
+        k, away = min((width - 24) / (x1 - x0), high / (y1 - y0), 8.0), 0
     middle, y = ((x0 + x1) / 2, (y0 + y1) / 2), 6 + high / 2  # in the middle of its room, which a narrow page has more of than it needs
     front, over = View(k, middle, (width / 2 - away, y)), _Mirrored(k, middle, (width / 2 + away, y))
     mine = groups(map_, ends)
@@ -536,17 +570,19 @@ def turn(map_, batch, before, width, height, dark=False):
     spots = [over.at(*map_.places[d].pin(p)) for d, p in shown]
     at = tuple(sum(v) / len(spots) for v in zip(*spots))
     c.fill(poly(_hull([*flattened(ring(*at, 4 * k)), *flattened(ring(*big, R))])), look["ink"], look["cone"])
-    scene.draw(c, front)
+    if not alone:
+        scene.draw(c, front)
     back(c, over, scene, soldered=before, waiting=ends)
     for group in mine:
         mark(c, over, map_, group, look)
-    fold, below = width / 2, y + (y1 - y0) * k / 2
-    lift = y - (y1 - y0) * k / 2 - 6
-    c.line(poly([(fold, lift + 36), (fold, below)], False), look["soft"], 1.5, 0.35, dash=(3, 5))
-    r = min(gap, 46.0)
-    _arrow(c, [(fold + r * (2 * t - 1), lift + 28 - 20 * math.sin(math.pi * (0.12 + 0.76 * t))) for t in (i / 14 for i in range(15))], look, 112)
-    for x, said in zip((width / 2 - away, width / 2 + away), sides):
-        c.text(x, below + 20, said, min(13.0, page / wide(said, 13) * 13), look["ink"])
+    if not alone:
+        fold, below = width / 2, y + (y1 - y0) * k / 2
+        lift = y - (y1 - y0) * k / 2 - 6
+        c.line(poly([(fold, lift + 36), (fold, below)], False), look["soft"], 1.5, 0.35, dash=(3, 5))
+        r = min(gap, 46.0)
+        _arrow(c, [(fold + r * (2 * t - 1), lift + 28 - 20 * math.sin(math.pi * (0.12 + 0.76 * t))) for t in (i / 14 for i in range(15))], look, 112)
+        for x, said in zip((width / 2 - away, width / 2 + away), sides):
+            c.text(x, below + 20, said, min(13.0, page / wide(said, 13) * 13), look["ink"])
     color, many = _color(map_, shown[0][0]), min(4, len(shown))
 
     def busy():
@@ -606,4 +642,43 @@ def loose(map_, numbers, width, height, dark=False):
 
         _lens(c, look, at, R, _color(map_, ends[0][0]), inner, dark)
         c.text(at[0], at[1] + R + 21, said, min(13.0, (2 * R + 24) / wide(said, 13) * 13), look["ink"])
+    return c
+
+
+def led(kind, legs, width, height, dark=False):
+    """Which leg of an LED is which, and what goes on it: `legs` is [(the color of its wire, where that goes)] for the long
+    one and the short one, and `kind` (the color it shines in, the name of its resistor or None)."""
+    from . import needed
+
+    c, look = Canvas(width, height), DARK if dark else LIGHT
+    shines, resistor = kind
+    k = min(width / 330, height / 300)
+    x0, y0 = width / 2, height / 2 - 150 * k
+    long, short, at = x0 - 14 * k, x0 + 14 * k, y0 + 84 * k
+    core = {"red": "#e0382b", "green": "#3c9a4e", "yellow": "#f0cf2f", "blue": "#2f6fd0", "orange": "#ee8a1d", "white": "#f4f4f0"}.get(shines, "#e0382b")
+    lead, rim = "#8f98a3", look["ink"]
+    c.fill(shape(f"M{x0 - 26 * k} {y0 + 70 * k}V{y0 + 34 * k}C{x0 - 26 * k} {y0} {x0 + 26 * k} {y0} {x0 + 26 * k} {y0 + 34 * k}V{y0 + 70 * k}Z"), core)
+    c.fill(box(x0 - 32 * k, y0 + 68 * k, 58 * k, 14 * k, 2 * k), core)  # its rim is flat on the side of the short leg
+    c.line(poly([(x0 + 26 * k, y0 + 66 * k), (x0 + 26 * k, y0 + 84 * k)], False), rim, 2.4)
+    ends = at + (92 if resistor else 60) * k, at + 44 * k
+    for x, end in zip((long, short), ends):
+        c.line(poly([(x, at), (x, end)], False), lead, 4.4 * k)
+    if resistor:
+        a, b = at + 34 * k, at + 78 * k
+        c.fill(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#dcc59a")
+        c.line(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#a88f5f", 1)
+        for n, color in enumerate((*needed.stripes(resistor), "#c39a3a")):
+            c.fill(box(long - 9 * k, a + (7 + 8 * n + 4 * (n == 3)) * k, 18 * k, 4 * k), color)
+    foot = y0 + 262 * k
+    for x, end, (color, _), out in zip((long, short), ends, legs, (-1, 1)):
+        ink, edge = wire_colors(color)
+        edge = look["wire"] if dark and color == "black" else edge
+        way = shape(f"M{x} {end}C{x} {end + 40 * k} {x + out * 34 * k} {foot - 50 * k} {x + out * 34 * k} {foot}")
+        c.line(way, edge, 11 * k)
+        c.line(way, ink, 8.6 * k)
+    size = max(11.0, min(14.0, 13 * k))
+    for x, y, words, side in ((long - 18 * k, at + 14 * k, "Long leg: plus", "right"), (long - 18 * k, at + 60 * k, resistor and resistor[:1].upper() + resistor[1:], "right"), (short + 18 * k, at + 14 * k, "Short leg, at the flat side", "left"),
+                              (long - 34 * k, foot + 20 * k, f"to {legs[0][1]}", "middle"), (short + 34 * k, foot + 20 * k, f"to {legs[1][1]}", "middle")):
+        if words:
+            c.text(x, y, words, size, look["ink"], anchor=side)
     return c

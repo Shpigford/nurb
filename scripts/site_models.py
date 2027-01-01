@@ -3,11 +3,16 @@
     cd engine && uv run python ../scripts/site_models.py lamp lamp.glb ../site/models/lamp.model
     cd engine && uv run python ../scripts/site_models.py whale whale.glb ../site/models/whale.model
     cd engine && uv run python ../scripts/site_models.py turntable lamp.glb ../site/models/desk-lamp.model
+    cd engine && uv run python ../scripts/site_models.py tiles tiles.glb ../site/models/tiles.model
 
 The GLBs are what a build of the two designs exports. The camera, the tones and the strokes are the ones
 `nurb.raster` drew their still pictures with, so a drawing can start to move without a jump. The camera
 never turns, so a face or an edge that can never be seen is left out. A turntable is the exception: somebody
 can turn that design, so all of it goes in. It is framed put together, and `reach` is the box around each piece, to keep it all in view while it turns.
+
+`tiles.glb` is the set of tiles nurb publishes, put together on a desk: a node for each color of each thing, "color-1f8f80-0@120".
+A tile is 1000 and up, its column in the hundreds and its row in the tens, and what stands on them is 100 and up in tens, in the
+order in which it comes.
 
 The file, gzipped because the host only squeezes text: a uint32 with the length of the JSON that follows, the JSON, then vertices (x, y, z, piece as
 int16), triangles (uint16 or uint32) and edges (two ends and the piece as int16, the normals of the two
@@ -25,11 +30,18 @@ import manifold3d
 import numpy as np
 import trimesh
 
-VIEW = np.array([0.6, -1.0, 0.42])
-VIEW /= np.linalg.norm(VIEW)
-RIGHT = np.cross((0, 0, 1), VIEW)
-RIGHT /= np.linalg.norm(RIGHT)
-UP = np.cross(VIEW, RIGHT)
+from nurb import raster
+
+
+def look(view):
+    """(where the camera is, right, up)."""
+    view = np.array(view) / np.linalg.norm(view)
+    right = np.cross((0, 0, 1), view)
+    right /= np.linalg.norm(right)
+    return view, right, np.cross(view, right)
+
+
+VIEW, RIGHT, UP = look([0.6, -1.0, 0.42])
 STEEL = (88, 92, 100)
 
 
@@ -52,6 +64,15 @@ WHALE = {**{n: "shaft 0 1" for n in ("steel", 10, 11, 12, 13, 14, 15, 17)}, 16: 
          43: "swim", 45: "swim", 25: "rise 0", 31: "rise 1", 37: "rise 2", 29: "rock 0", 35: "rock 1", 41: "rock 2"}
 
 
+def tile_comes(k):
+    """(how far it is from its place at first, when it sets off): the tiles close up, then each thing drops onto them."""
+    if k >= 1000:
+        return ((k // 100 % 10 - 2.5) * 8, (k // 10 % 10 - 1.5) * 8, 0), 0
+    n = k // 10 % 10
+    # The headphone stand is somebody else's in the text beside it, so it comes last, after a moment.
+    return (0, 0, 420), 0.2 + 0.085 * n + (0.09 if n == 5 else 0)
+
+
 def pieces(which, path, cable=False):
     scene = trimesh.load(path, file_type="glb")
     for node in scene.graph.nodes_geometry:
@@ -68,6 +89,9 @@ def pieces(which, path, cable=False):
         k = int(number[1]) if number else "steel"
         light = STEEL if k == "steel" else tuple(int(node[6 + i : 8 + i], 16) for i in (0, 2, 4))
         dark = light
+        if which == "tiles":
+            yield k, mesh, light, (0x39, 0x43, 0x4F) if k >= 1000 else tuple(int(c) for c in raster._lifted(np.array([light], dtype=float), raster.PAGE[True])[0])
+            continue
         if which == "lamp" and k == "steel":
             light, dark = (0x59, 0x61, 0x6D), (0x8B, 0x95, 0xA4)
         elif which == "lamp" and light == (0x20, 0x21, 0x24):
@@ -79,6 +103,13 @@ def pieces(which, path, cable=False):
 
 def stroke(tone, dark):
     return tuple(int(c * (0.5 if sum(tone) / 3 > 75 or not dark else 1.5)) for c in tone)
+
+
+def lines_of(which, light, dark, k):
+    if which != "tiles":
+        return {"edge": stroke(light, False), "darkEdge": stroke(dark, True)}
+    # A dark thing on a dark page is lighter there, and its line goes by the color it really has, as in the still picture.
+    return {"edge": raster._line_of(np.array(light), raster.PAGE[False]), "darkEdge": raster._line_of(np.array(dark if k >= 1000 else light), raster.PAGE[True])}
 
 
 def lighter(mesh, error):
@@ -114,6 +145,9 @@ def joined(meshes):
 
 
 def pack(which, source, out):
+    global VIEW, RIGHT, UP
+    if which == "tiles":
+        VIEW, RIGHT, UP = look([0.62, -1.0, 0.62])
     turntable, which = which == "turntable", "lamp" if which == "turntable" else which
     rows, points, faces, lines, normals = [], [], [], [], []
     count = 0
@@ -124,10 +158,13 @@ def pack(which, source, out):
     drawn = dict(zip(still, joined([every[i][1] for i in still]))) if still else {}
     for index, (k, mesh, light, dark) in enumerate(every):
         way = lamp_apart(k) if which == "lamp" else (0, 0, 0)
-        moves = WHALE.get(k, "") if which == "whale" else "cable" if k == "cable" else ""
-        turns = turntable or moves.startswith(("shaft", "rock"))
+        if which == "tiles":
+            way, moves = tile_comes(k)
+        if which != "tiles":
+            moves = WHALE.get(k, "") if which == "whale" else "cable" if k == "cable" else ""
+        turns = turntable or str(moves).startswith(("shaft", "rock"))
         corners.append(mesh.vertices + way)
-        less = lighter(mesh, 0.15 if which == "lamp" else 0.8 if k == 45 else 0.4)
+        less = lighter(mesh, 0.15 if which in ("lamp", "tiles") else 0.8 if k == 45 else 0.4)
         # The whale itself is sculpted, so its creases are no lines.
         ends, sides = (drawn[index], np.zeros((len(drawn[index]), 2, 3))) if index in drawn else edges(less, turns, creases=k != 45)
         shown = less.faces if turns else less.faces[less.face_normals @ VIEW > 1e-6]
@@ -137,15 +174,16 @@ def pack(which, source, out):
         count += len(used)
         lines.append(np.column_stack([ends.reshape(-1, 6), np.full(len(ends), index)]))
         normals.append(sides.reshape(-1, 6))
-        rows.append({"light": light, "dark": dark, "edge": stroke(light, False), "darkEdge": stroke(dark, True), "apart": way, "moves": moves})
+        rows.append({"light": light, "dark": dark, **lines_of(which, light, dark, k), "apart": way, "moves": moves})
     apart = np.vstack(corners)
-    every = np.vstack([mesh.vertices for _, mesh, *_ in every]) if turntable else apart
-    x, y, z = every @ RIGHT, every @ UP, every @ VIEW
+    # The lamp is framed apart. The set of tiles is framed as it stands, and its things come in from outside the frame.
+    every = np.vstack([mesh.vertices for _, mesh, *_ in every]) if turntable or which == "tiles" else apart
+    x, y, z = every @ RIGHT, every @ UP, apart @ VIEW if which == "tiles" else every @ VIEW
     # The still pictures were 1656 pixels in their longer direction, with a pixel of stroke around them.
     line = max(np.ptp(x), np.ptp(y)) / 1656
     step = 0.05
     head = {"right": RIGHT.tolist(), "up": UP.tolist(), "view": VIEW.tolist(), "step": step, "stroke": 1.5 * line, "pieces": rows,
-            "box": [x.min() - line, y.min() - line, x.max() + line, y.max() + line], "deep": [z.min() - 60, z.max() + 60]}
+            "box": [x.min() - line, y.min() - line, x.max() + line, y.max() + line], "deep": [min(z.min(), (every @ VIEW).min()) - 60, max(z.max(), (every @ VIEW).max()) + 60]}
     if turntable:
         # It turns about the middle of its own footprint, so it stays in the frame all the way around.
         middle = (every.min(axis=0) + every.max(axis=0)) / 2

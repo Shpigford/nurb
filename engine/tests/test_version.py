@@ -1,23 +1,13 @@
 """One release version, spelled two ways, agreed on by everything that ships."""
 
 import pathlib
-import re
+import runpy
 
 import pytest
 
 
-def semver_of(pep440: str) -> str:
-    """PyPI speaks PEP 440 and npm speaks semver, so one release version has two
-    spellings: `1.0.0a1` and `1.0.0-alpha.1`. This is the only place that mapping
-    is written down, so tauri.conf.json and packages/ui/package.json cannot drift
-    into their own private conventions."""
-    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:(a|b|rc)(\d+))?", pep440)
-    assert match, f"not a version this release process can spell: {pep440}"
-    release, kind, number = match.groups()
-    if not kind:
-        return release
-    label = {"a": "alpha", "b": "beta", "rc": "rc"}[kind]
-    return f"{release}-{label}.{number}"
+# npm's spelling of a PEP 440 version, `1.0.0-alpha.1` for `1.0.0a1`, is written down only there.
+semver_of = runpy.run_path(str(pathlib.Path(__file__).parents[2] / "scripts" / "release_version.py"))["semver"]
 
 
 def _package_version() -> str:

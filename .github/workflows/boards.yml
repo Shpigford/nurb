@@ -34,6 +34,7 @@ on:
       - "engine/tests/online_on_a_board.py"
       - "engine/tests/test_ready_online.py"
       - ".github/workflows/boards.yml"
+      - ".github/scripts/apt.sh"
   pull_request:
     types: [opened, reopened, synchronize, labeled, closed]
     paths: *paths
@@ -48,6 +49,11 @@ concurrency:
   group: boards-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   plants:
     if: github.event.action != 'closed'
@@ -58,13 +64,37 @@ jobs:
       VERSION: 11.0.1
       COMMIT: 228e03512682270807d8d6384144f4b55b30454d
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
 
       - uses: actions/cache@v4
+        timeout-minutes: 3
+        continue-on-error: true  # without it everything is compiled, which only takes longer
         id: interpreter
         with:
           path: circuitpython-bin
@@ -74,8 +104,7 @@ jobs:
       - name: Build CircuitPython's interpreter
         if: steps.interpreter.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libffi-dev gettext
+          .github/scripts/apt.sh build-essential pkg-config libffi-dev gettext
           git clone -q --depth 1 --branch "$VERSION" https://github.com/adafruit/circuitpython "$RUNNER_TEMP/cp"
           cd "$RUNNER_TEMP/cp"
           test "$(git rev-parse HEAD)" = "$COMMIT"
@@ -88,7 +117,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/circuitpython-bin"
           cp ports/unix/build-coverage/micropython "$GITHUB_WORKSPACE/circuitpython-bin/"
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_ready_online.py tests/test_board_serial.py tests/test_board_drivers.py
@@ -103,15 +132,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps: &arduino
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv2
           enable-cache: true
-      - run: uv sync --locked --all-extras --dev
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv2
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
-      - uses: actions/setup-node@v4
-        with:
+      - id: node
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: 24.19.0 # the app's
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
       - run: uv run pytest -q tests/test_board_arduino.py tests/test_week_uno.py
         working-directory: engine
         env:

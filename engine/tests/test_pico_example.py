@@ -13,6 +13,7 @@ from test_weeks import job
 
 from nurb import circuit, db, engine_run, folder, programs, quotes, weeks
 
+pytestmark = pytest.mark.xdist_group("pico_example")  # one process, because `built` takes long to make
 ROOT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "pico_plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (ROOT / "code").glob("*.py")}
 

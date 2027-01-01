@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nurb: describe it, make it with the tools you have</title>
-<meta name="description" content="nurb is a free app for Mac, Windows and Linux. Say what you want to make, and nurb designs it with an AI like ChatGPT, for the tools you own. You get the cut list, the files and the steps.">
+<meta name="description" content="nurb is a free app. Say what you want to make, and it designs it with an AI like ChatGPT, for the tools you own. Make one thing, or your own system of parts that all fit together.">
 <meta property="og:title" content="nurb: describe it, make it with the tools you have">
 <meta property="og:description" content="A free app that designs what you describe, for the tools you own. You get the cut list, the files and the steps.">
 <meta property="og:url" content="https://nurb.app/">
@@ -24,7 +24,7 @@
 </script>
 <script src="site.js" defer></script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"nurb","url":"https://nurb.app/","description":"Say what you want to make. nurb and the AI you already use design it for the tools you own, then give you the cut list, the files and the steps.","applicationCategory":"DesignApplication","operatingSystem":"macOS, Windows 10, Windows 11, Linux","image":"https://nurb.app/og.png","downloadUrl":"https://nurb.app/#start","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Ordinary Systems LLC"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"nurb","url":"https://nurb.app/","description":"Say what you want to make. nurb and the AI you already use design it for the tools you own, then give you the cut list, the files and the steps. You can also make what other people have designed, and share your own.","applicationCategory":"DesignApplication","operatingSystem":"macOS, Windows 10, Windows 11, Linux","image":"https://nurb.app/og.png","downloadUrl":"https://nurb.app/#start","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Ordinary Systems LLC"}}
 </script>
 <style>
   /* Every length in the two drawings is a pixel of the 1440 design, and shrinks with the window. */
@@ -40,6 +40,9 @@
   .scene h1 { font-size: calc(72 * var(--u)); line-height: calc(74 * var(--u)); white-space: nowrap; }
   .scene .lead { width: calc(490 * var(--u)); min-width: 380px; padding-top: 26px; font-size: 20px; line-height: 30px; }
   .scene .big-btn { margin-top: 32px; }
+  .scene .too { padding-top: 16px; font-size: 17px; line-height: 25px; color: var(--ink); text-wrap: pretty; }
+  .scene .too a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .scene .too a:hover { text-decoration-color: var(--accent); }
   .apart { position: absolute; left: calc(706 * var(--u)); top: calc(78 * var(--u)); width: calc(560 * var(--u)); aspect-ratio: 1340 / 1658; }
   .apart img, .apart canvas { display: block; width: 100%; height: 100%; }
   .lines { position: absolute; left: 0; top: 0; width: 100%; height: calc(828 * var(--u)); pointer-events: none; }
@@ -66,9 +69,52 @@
   .things img { display: block; height: auto; }
   .things figcaption { line-height: 21px; }
   .things figcaption b { font-size: 16px; line-height: 22px; }
+  .things .both { display: flex; gap: 16px; }
   #whale { position: relative; }
   .crank { position: absolute; width: 44px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .crank:active { cursor: grabbing; }
+  /* The shade is the lamp's switch. Its light falls behind the shade and onto what stands under it. */
+  .bulb { position: absolute; z-index: 1; left: 59.7%; top: 21%; width: 40.3%; height: 43%; padding: 0; border: 0; border-radius: 30% 30% 12% 12%; background: none; cursor: pointer; }
+  .glow { position: absolute; left: 38%; top: 57%; width: 83.7%; height: 60%; opacity: 0; pointer-events: none; transition: opacity .18s; clip-path: polygon(27% 0, 73% 0, 100% 84%, 88% 94%, 50% 100%, 12% 94%, 0 84%); background: linear-gradient(rgba(255, 210, 94, .85), rgba(255, 210, 94, .28) 70%, rgba(255, 210, 94, .12)); }
+  .bulb[aria-pressed="true"] ~ .glow { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
+
+  /* ---- a system of your own ---- */
+  .own { position: relative; display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 32px; padding: 40px; border-radius: 12px; background: var(--stage); }
+  .own .say { display: flex; flex-direction: column; justify-content: center; gap: 28px; min-width: 0; }
+  .ways { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .ways li { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 108px; padding: 12px 16px 12px 12px; border: 1px solid var(--panel-edge); border-radius: 6px; background: var(--ground); font-size: 15px; line-height: 21px; color: var(--ink-soft); }
+  .ways li.yes { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .ways b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+  .ways img { display: block; width: 100%; height: auto; }
+  .own .ask-ways { margin-bottom: 12px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); }
+  .own .set { position: relative; align-self: center; }
+  .own { overflow: hidden; }
+  #tiles { position: relative; }
+  .own .joins { transition: opacity .3s; }
+  .own .set picture img { display: block; width: 100%; height: auto; }
+  .own .joins { position: absolute; right: 0; bottom: 0; width: 184px; font-size: 15px; line-height: 21px; color: var(--on-stage-muted); }
+  .own .joins b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+  .own .joins::before { content: ""; position: absolute; left: 20px; bottom: calc(100% + 6px); width: 1px; height: 78px; background: var(--ink); }
+  .own .joins::after { content: ""; position: absolute; left: 17px; bottom: calc(100% + 82px); width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+  .around { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 640px); align-items: center; gap: 64px; padding-top: 32px; }
+  .around .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+  .sec .around h3 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.025em; }
+  .around p { max-width: 480px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  .around .said { max-width: 420px; margin-top: 8px; font-size: 18px; color: var(--ink); }
+  .around .pic { padding: 36px 40px; border-radius: 12px; }
+  .around .pic img { width: 100%; }
+  @media (max-width: 1180px) { .own { grid-template-columns: 300px minmax(0, 1fr); padding: 28px; } .ways li { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; } .own .joins { position: static; margin: 16px 0 0 auto; } .own .joins::before, .own .joins::after { display: none; } .around { gap: 40px; } }
+  @media (max-width: 900px) {
+    .own { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 20px 16px 24px; }
+    .own .say { gap: 20px; }
+    .own .said { align-self: flex-start; }
+    .ways li { min-height: 88px; }
+    .own .joins { width: auto; margin: 16px 0 0; }
+    .around { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 24px; }
+    .sec .around h3 { font-size: 26px; line-height: 31px; }
+    .around .pic { padding: 20px 16px; }
+  }
 
   /* ---- yours to change ---- */
   .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
@@ -146,6 +192,24 @@
 
   /* ---- get it ---- */
   .stage-flat { background: var(--stage); }
+  /* Tiles like the ones on the page they lead to. */
+  .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 32px; list-style: none; }
+  .others li { position: relative; }
+  .others .pic { aspect-ratio: 4 / 3; border: 1px solid var(--panel-edge); background: var(--ground); overflow: hidden; }
+  .others .pic img { width: 74%; height: 76%; object-fit: contain; }
+  .others .photo { border: 0; }
+  .others .photo img { width: 100%; height: 100%; object-fit: cover; }
+  .others h3 { margin-top: 14px; overflow-wrap: anywhere; }
+  .others a::after { content: ""; position: absolute; inset: 0; }
+  .others li:hover .pic { border-color: var(--ink); }
+  .others li:hover a { text-decoration: underline; text-underline-offset: 4px; }
+  .others a:focus-visible { outline: 0; }
+  .others li:has(a:focus-visible) .pic { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .others p { font-size: 15px; line-height: 22px; color: var(--muted); overflow-wrap: anywhere; }
+  #others h2 { text-wrap: balance; }
+  #others .btn { align-self: flex-start; }
+  /* On its own ground, so what follows starts a little lower than after a white section. */
+  #others:not([hidden]) + .sec.on { padding-top: 120px; }
   .sec.start h2 { font-size: 72px; line-height: 76px; letter-spacing: -.035em; }
   .start .lead { padding-top: 14px; }
   .platforms { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
@@ -173,7 +237,7 @@
     #whale .cast { position: relative; left: 0; top: 0; width: 100%; }
     .things figcaption { --y: 826; white-space: nowrap; }
     .all .planters { --x: 62; --y: 362; --w: 352; }
-    .all .planters figcaption { --x: 64; --y: 304; }
+    .all .planters figcaption { --x: 64; --y: 282; }
     .all .bench { --x: 52; --y: 552; --w: 372; }
     .all .bench figcaption, .saw .bench figcaption { --x: 64; }
     .all .desk .cast { --x: 446; --y: 596; --w: 600; }
@@ -195,7 +259,7 @@
     .print .stand { --x: 640; --y: 566; --w: 230; }
     .print .chain { --x: 1100; --y: 697; --w: 230; }
     .things figure figcaption { --y: 826; }
-    .all .planters figcaption { --y: 304; }
+    .all .planters figcaption { --y: 282; }
   }
   @media (min-width: 1181px) and (prefers-color-scheme: dark) {
     .room { background: linear-gradient(to top, #202935 calc(270 * var(--u)), var(--ground) 0); }
@@ -260,6 +324,12 @@
     .sec.start h2 { font-size: 60px; line-height: 64px; }
   }
   @media (max-width: 900px) {
+    .others { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; }
+    .others h3 { margin-top: 10px; font-size: 16px; line-height: 22px; }
+    .others p { font-size: 14px; line-height: 20px; }
+    /* Three stay side by side, and stand below each other on a phone, so there's never a place left over. */
+    .others:not(:has(li:nth-child(4))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #others:not([hidden]) + .sec.on { padding-top: 72px; }
     .doing { grid-template: none / minmax(0, 1fr); gap: 16px; } .doing figure { min-height: 0; padding: 20px; } .doing .basil { grid-row: auto; }
     .app { display: none; }
     .yours { display: grid; gap: 12px; }
@@ -288,6 +358,7 @@
   }
   @media (max-width: 700px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 36px; } #tools h2 { max-width: 260px; } }
   @media (max-width: 600px) {
+    .others:not(:has(li:nth-child(4))) { grid-template-columns: minmax(0, 1fr); }
     .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
     .steps li { flex-direction: row; align-items: center; gap: 16px; }
     .steps li > div { flex: none; width: 120px; height: 120px; }
@@ -310,8 +381,10 @@
       <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
         <a href="/changelog">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
       </nav>
       <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -331,6 +404,7 @@
       <p class="also on-desk on-win">Also for <a href="#start">Mac</a> and <a href="/linux">Linux</a>.</p>
       <p class="also on-desk on-linux">Also for <a href="#start">Mac</a> and <a href="/windows">Windows</a>.</p>
       <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Your <a href="/ios">iPhone</a> can connect to it.</span></p>
+      <p class="too">You can also make <a href="#systems">your own system of parts</a>, or <a href="/projects">what others have designed</a>.</p>
     </div>
     <div class="apart" id="lamp">
       <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" fetchpriority="high" alt="A desk lamp pulled apart: birch arms and a round birch base, an orange cone for a shade, black knobs and bolts, and a steel disc"></picture>
@@ -360,27 +434,67 @@
     <label for="room-print"><span class="long">Just a 3D printer</span><span class="short">3D printer</span></label>
   </div>
   <div class="things all">
-    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>Made with just a 3D printer</figcaption></figure>
-    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>Made with a saw and a drill</figcaption></figure>
-    <figure class="desk"><div><span class="cast" style="--r:1.065"><img class="shade" src="pictures/shade/lamp.webp" width="475" height="171" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture></span><span class="cast" style="--r:3.213"><img class="shade" src="pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></span></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser and 3D printer</figcaption></figure>
-    <figure class="whale"><div id="whale"><span class="cast" style="--r:1.146"><img class="shade" src="pictures/shade/whale.webp" width="475" height="220" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></span></div><figcaption><b>Whale</b>Laser and 3D printer. Just for fun.</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>Made with just a 3D printer<a class="plans" href="/plans/herb-planters">Get the plans</a></figcaption></figure>
+    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>Made with a saw and a drill<a class="plans" href="/plans/hall-bench">Get the plans</a></figcaption></figure>
+    <figure class="desk"><div><span class="cast" style="--r:1.065"><img class="shade" src="pictures/shade/lamp.webp" width="475" height="171" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture></span><span class="cast" style="--r:3.213"><img class="shade" src="pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></span></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser and 3D printer<span class="both"><a class="plans" href="/plans/desk-shelf">Plans for the shelf</a><a class="plans" href="/plans/desk-lamp">Plans for the lamp</a></span></figcaption></figure>
+    <figure class="whale"><div id="whale"><span class="cast" style="--r:1.146"><img class="shade" src="pictures/shade/whale.webp" width="475" height="220" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></span></div><figcaption><b>Whale</b>Laser and 3D printer. Just for fun.<a class="plans" href="/plans/whale">Get the plans</a></figcaption></figure>
     <figure class="arcade"><span class="cast" style="--r:0.923"><img class="shade" src="pictures/shade/arcade.webp" width="475" height="219" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt="A two-player arcade cabinet called Night Shift"></picture></span><figcaption><b>Two-player arcade</b>CNC, laser, Cricut, 3D printer</figcaption></figure>
   </div>
   <div class="things saw">
-    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws</figcaption></figure>
-    <figure class="planter"><span class="cast" style="--r:1.521"><img class="shade" src="pictures/shade/thing-planter.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture></span><figcaption><b>Planter</b>For flowers along the house</figcaption></figure>
-    <figure class="tote"><span class="cast" style="--r:1.293"><img class="shade" src="pictures/shade/thing-tool-tote.webp" width="475" height="217" loading="lazy" alt=""><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture></span><figcaption><b>Tool tote</b>Carries your tools to the job</figcaption></figure>
-    <figure class="stool"><span class="cast" style="--r:1.346"><img class="shade" src="pictures/shade/thing-step-stool.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture></span><figcaption><b>Step stool</b>Reaches the top shelf</figcaption></figure>
+    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws<a class="plans" href="/plans/hall-bench">Get the plans</a></figcaption></figure>
+    <figure class="planter"><span class="cast" style="--r:1.521"><img class="shade" src="pictures/shade/thing-planter.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture></span><figcaption><b>Planter</b>For flowers along the house<a class="plans" href="/plans/planter">Get the plans</a></figcaption></figure>
+    <figure class="tote"><span class="cast" style="--r:1.293"><img class="shade" src="pictures/shade/thing-tool-tote.webp" width="475" height="217" loading="lazy" alt=""><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture></span><figcaption><b>Tool tote</b>Carries your tools to the job<a class="plans" href="/plans/tool-tote">Get the plans</a></figcaption></figure>
+    <figure class="stool"><span class="cast" style="--r:1.346"><img class="shade" src="pictures/shade/thing-step-stool.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture></span><figcaption><b>Step stool</b>Reaches the top shelf<a class="plans" href="/plans/step-stool">Get the plans</a></figcaption></figure>
   </div>
   <div class="things print">
-    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>14 printed pieces for the wall</figcaption></figure>
-    <figure class="sign"><span class="cast" style="--r:3.254"><img class="shade" src="pictures/shade/thing-name-sign.webp" width="475" height="209" loading="lazy" alt=""><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture></span><figcaption><b>Name sign</b>Any name, any colors</figcaption></figure>
-    <figure class="stand"><span class="cast" style="--r:1.025"><img class="shade" src="pictures/shade/thing-phone-stand.webp" width="475" height="230" loading="lazy" alt=""><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture></span><figcaption><b>Phone stand</b>Made to your phone’s size</figcaption></figure>
-    <figure class="chain"><span class="cast" style="--r:2.481"><img class="shade" src="pictures/shade/thing-cable-chain.webp" width="475" height="228" loading="lazy" alt=""><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture></span><figcaption><b>Cable chain</b>Its links come out joined</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>14 printed pieces for the wall<a class="plans" href="/plans/herb-planters">Get the plans</a></figcaption></figure>
+    <figure class="sign"><span class="cast" style="--r:3.254"><img class="shade" src="pictures/shade/thing-name-sign.webp" width="475" height="209" loading="lazy" alt=""><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture></span><figcaption><b>Name sign</b>Any name, any colors<a class="plans" href="/plans/name-sign">Get the plans</a></figcaption></figure>
+    <figure class="stand"><span class="cast" style="--r:1.025"><img class="shade" src="pictures/shade/thing-phone-stand.webp" width="475" height="230" loading="lazy" alt=""><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture></span><figcaption><b>Phone stand</b>Made to your phone’s size<a class="plans" href="/plans/phone-stand">Get the plans</a></figcaption></figure>
+    <figure class="chain"><span class="cast" style="--r:2.481"><img class="shade" src="pictures/shade/thing-cable-chain.webp" width="475" height="228" loading="lazy" alt=""><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture></span><figcaption><b>Cable chain</b>Its links come out joined<a class="plans" href="/plans/cable-chain">Get the plans</a></figcaption></figure>
   </div>
 </section>
 
-<section class="wrap sec" id="how">
+<section class="wrap sec" id="systems">
+  <div class="head">
+    <h2>Make your own system of parts that fit together.</h2>
+    <p class="lead">Say what it’s for. nurb shows you a few ways the parts can hold together, and you pick one. Every part you ask for after that is made to fit, and nurb checks that it does.</p>
+  </div>
+  <div class="own">
+    <div class="say">
+      <p class="said">“I want my own system of tiles for my desk.”</p>
+      <div>
+        <p class="ask-ways">How should the tiles join together?</p>
+        <ul class="ways">
+          <li class="yes"><img src="pictures/system-way-1.webp" width="312" height="145" loading="lazy" alt=""><span><b>Puzzle edges</b>Drop in from above. Lift one straight up to move it.</span></li>
+          <li><img src="pictures/system-way-2.webp" width="312" height="171" loading="lazy" alt=""><span><b>Bridge keys</b>Small keys join flat edges.</span></li>
+          <li><img src="pictures/system-way-3.webp" width="312" height="168" loading="lazy" alt=""><span><b>Side snap</b>Clicks together from the side.</span></li>
+        </ul>
+      </div>
+      <a class="plans" href="/plans/desk-tiles">Get the plans for these tiles</a>
+    </div>
+    <div class="set">
+      <div id="tiles"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-desk-dark-small.webp 960w, pictures/system-desk-dark.webp 1803w" sizes="(max-width: 900px) calc(100vw - 72px), (max-width: 1180px) calc(100vw - 490px), 828px"><img src="pictures/system-desk.webp" srcset="pictures/system-desk-small.webp 960w, pictures/system-desk.webp 1803w" sizes="(max-width: 900px) calc(100vw - 72px), (max-width: 1180px) calc(100vw - 490px), 828px" width="1803" height="1289" loading="lazy" alt="Gray tiles with small square pegs, locked into each other. On them stand a pen cup, a small dish, a tray with yellow notes, a phone on its stand, a cable holder and headphones on their stand"></picture></div>
+      <p class="joins"><b>Others can add parts</b>Like this headphone stand.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div><h3>Ask for the next part</h3><p>“Now a holder for my cables.” nurb designs it for your system and checks that it goes on.</p></div>
+    <div><h3>Print one small test</h3><p>It tries a few gaps, each with a number. Say which one fits best, and all your parts follow.</p></div>
+    <div><h3>Share it</h3><p>Publish your system on nurb.app. Others can print it, and put parts of their own on its page.</p><a class="go" href="/projects?systems">See systems people share</a></div>
+  </div>
+  <div class="around">
+    <div class="copy">
+      <h3>Or build it around something you own.</h3>
+      <p>A pegboard, a rail, a drawer. Say what it is or send a photo, and nurb asks for the sizes it needs. Then all your holders go on the same way.</p>
+      <p class="said">“I want my own system of holders for the pegboard in my garage.”</p>
+      <a class="plans" href="/plans/pegboard-holders">Get the plans for these holders</a>
+      <p>Already have Gridfinity in a drawer? <a class="go" href="/plans/gridfinity">Make parts that fit it</a>.</p>
+    </div>
+    <div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-wall-dark-small.webp 720w, pictures/system-wall-dark.webp 1443w" sizes="(max-width: 900px) calc(100vw - 72px), 560px"><img src="pictures/system-wall.webp" srcset="pictures/system-wall-small.webp 720w, pictures/system-wall.webp 1443w" sizes="(max-width: 900px) calc(100vw - 72px), 560px" width="1443" height="1096" loading="lazy" alt="A pegboard with a hammer, two pliers, three screwdrivers and six hex keys, each in a holder that hangs in the holes and is held by white pins and locking keys"></picture></div>
+  </div>
+</section>
+
+<section class="wrap sec on" id="how">
   <div class="head">
     <h2>Change anything by asking.</h2>
     <p class="lead">You see your design in 3D. Tell nurb what should be different, and watch it change. You don’t have to learn any design software.</p>
@@ -422,15 +536,26 @@
   </ol>
 </section>
 
+<section class="stage-flat" id="others" hidden>
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Make something others have designed.</h2>
+      <p class="lead">People share what they designed in nurb, and the plans to make it. Build it as it is, or open it in nurb and change it. It’s free, and you don’t need an account.</p>
+    </div>
+    <ul class="others"></ul>
+    <a class="btn ink big-btn" href="/projects">Find something to make</a>
+  </div>
+</section>
+
 <section class="wrap sec on does" id="electronics">
   <div class="head">
     <h2>nurb designs electronics too.</h2>
-    <p class="lead">It lists the parts to buy, designs the case, shows you where each wire goes, writes the code and puts it on the gadget for you. You don’t need a soldering iron: the wires plug in. Here are three examples.</p>
+    <p class="lead">It lists the parts to buy, designs the case, shows you where each wire goes, writes the code and puts it on the gadget for you. You solder the wires, and nurb shows you each joint. Would you rather not? Ask for a breadboard. Here are three examples.</p>
   </div>
   <div class="doing">
-    <figure class="basil"><span class="cast" style="--r:1.018"><img class="shade" src="pictures/shade/basil-left.webp" width="475" height="236" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-left-dark.webp"><img src="pictures/basil-left.webp" width="1441" height="1416" loading="lazy" alt="A basil in a pot, a glass of water with a tube in it, and a yellow box with a green lid and a smile"></picture></span><figcaption><b>Basil waterer</b>Feels when the soil is dry and waters the plant.</figcaption></figure>
-    <figure><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt="A yellow box with a smile and a red flag that says UP!"></picture></span><figcaption><b>Desk buddy</b>Waves a flag when you’ve been sitting too long.</figcaption></figure>
-    <figure><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt="A brown box with dog ears and a small screen that says 14 barks in 3 of 9 hours"></picture></span><figcaption><b>Bark counter</b>Counts how often your dog barks while you’re out.</figcaption></figure>
+    <figure class="basil"><span class="cast" style="--r:1.018"><img class="shade" src="pictures/shade/basil-left.webp" width="475" height="236" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-left-dark.webp"><img src="pictures/basil-left.webp" width="1441" height="1416" loading="lazy" alt="A basil in a pot, a glass of water with a tube in it, and a yellow box with a green lid and a smile"></picture></span><figcaption><b>Basil waterer</b>Feels when the soil is dry and waters the plant.<a class="plans" href="/plans/basil-waterer">Get the plans</a></figcaption></figure>
+    <figure><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt="A yellow box with a smile and a red flag that says UP!"></picture></span><figcaption><b>Desk buddy</b>Waves a flag when you’ve been sitting too long.<a class="plans" href="/plans/desk-buddy">Get the plans</a></figcaption></figure>
+    <figure><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt="A brown box with dog ears and a small screen that says 14 barks in 3 of 9 hours"></picture></span><figcaption><b>Bark counter</b>Counts how often your dog barks while you’re out.<a class="plans" href="/plans/bark-counter">Get the plans</a></figcaption></figure>
   </div>
   <a class="go" href="/electronics">See how nurb helps with electronics</a>
 </section>
@@ -459,7 +584,7 @@
   </div>
   <div>
     <h2>Your designs stay on your computer.</h2>
-    <p>nurb saves them there, and you don’t need a nurb account. The AI you picked sees what you write and the design you’re working on.</p>
+    <p>nurb saves them there, and you don’t need a nurb account. Nothing is public until you publish it. The AI you picked sees what you write and the design you’re working on.</p>
     <p>You can save every design as a file for other programs and machines: PDF, SVG, DXF, 3MF, STL or STEP.</p>
   </div>
 </section>
@@ -515,23 +640,38 @@
       <a href="/changelog">What’s new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
 </footer>
 
 <script type="module">
-  // The two drawings that move wait until the page is done and they come into view. Without them,
+  // Other people's projects, once the page itself is there.
+  const others = () => import('/others.js').then(({ fill }) => fill(document.getElementById('others'))).catch(() => {});
+  if (document.readyState === 'complete') others(); else addEventListener('load', others);
+
+  // The lamp can be switched on.
+  const lamp = document.querySelector('.all .desk .cast');
+  const bulb = Object.assign(document.createElement('button'), { type: 'button', className: 'bulb', title: 'Switch the lamp on or off' });
+  bulb.setAttribute('aria-label', 'Desk lamp');
+  bulb.setAttribute('aria-pressed', 'false');
+  bulb.addEventListener('click', () => bulb.setAttribute('aria-pressed', bulb.getAttribute('aria-pressed') === 'false'));
+  lamp.querySelector('picture').before(bulb, Object.assign(document.createElement('span'), { className: 'glow' }));
+
+  // The three drawings that move wait until the page is done and they come into view. Without them,
   // with reduced motion or to save data, the pictures stay as they are and nothing is missing.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
-    const near = (id, start) => new IntersectionObserver((seen, watch) => {
+    const near = (id, start, room = 200) => new IntersectionObserver((seen, watch) => {
       if (!seen.some((one) => one.isIntersecting)) return;
       watch.disconnect();
       const box = document.getElementById(id);
       import('/motion.js').then((motion) => motion[start](box)).catch(() => {});
-    }, { rootMargin: '200px' }).observe(document.getElementById(id));
-    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); };
+    }, { rootMargin: `${room}px` }).observe(document.getElementById(id));
+    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); near('tiles', 'tiles', 900); };
     if (document.readyState === 'complete') begin(); else addEventListener('load', begin);
   }
 </script>

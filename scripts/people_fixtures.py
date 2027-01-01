@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup tiles gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import queued
 import shutil
 import sys
 import tempfile
@@ -184,7 +185,7 @@ def build(name, source, *, helpers=(), programs=(), kind="part"):
     conn = db.connect()
     project = db.create_project(conn, name, folder=bool(helpers))
     for file, text in helpers:
-        db.create_part(conn, project, file, text, kind=db.PARTS_MODULE_KIND if file[0] == "_" else "part")
+        db.create_part(conn, project, file, text, kind=db.PARTS_MODULE_KIND if file[0] == "_" else "module" if file == "system" else "part")
     for file, text in programs:
         db.create_part(conn, project, file, text, kind=db.CODE_KIND)
     part = db.create_part(conn, project, name, source)
@@ -214,7 +215,7 @@ def save(name, title, built, said, files, design=None, plan=False):
     if plan:
         from nurb import project_files
 
-        page, pictures = project_files.as_page(project_files.read(conn, part, run))
+        page, pictures = project_files.as_page(project_files.for_anybody(project_files.read(conn, part, run)))
         if name == "gadget":  # what a longer plan has
             page["chapters"] = [{"title": "The wires", "from": 1}, {"title": "The code", "from": 7}, {"title": "Put it together", "from": 8}]
             page["steps"][6]["notes"] = [{"title": "What if no drive shows up?", "text": "Then the board has no CircuitPython yet. Put it on first, and try again."}]
@@ -223,8 +224,10 @@ def save(name, title, built, said, files, design=None, plan=False):
         files.append(({"path": "plan.json", "kind": "plan"}, json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()))
         files += [({"path": f"steps/{one}.png", "kind": "step"}, data) for one, data in pictures.items()]
     said = {"title": title, "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": False, "size_mm": size, "app": "1.49.0", **said}
-    raw = published.write(said, files)
     to = OUT / name
+    # The videos come from nurb's page, which has the only encoder.
+    files += [({"path": path, "kind": "film"}, (to / path).read_bytes()) for path in ("film.mp4", "film-dark.mp4") if (to / path).exists()]
+    raw = published.write(said, files)
     shutil.rmtree(to, ignore_errors=True)
     for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
         (to / path).parent.mkdir(parents=True, exist_ok=True)
@@ -323,8 +326,73 @@ def plate():
     ])
 
 
+def sheath():
+    """Leather, with every file nurb makes for it."""
+    from nurb import owned, project_files
+
+    built = build("knife_sheath", (ROOT / "engine/examples/leather/parts/knife_sheath.py").read_text(encoding="utf-8"))
+    owned.add(tools=[{"name": "Glowforge Pro"}])
+    design = project_files.for_anybody(project_files.read(*built[:3]))
+    files = [one for one in project_files.make(design)[0] if one.kind in ("true-size", "dxf", "svg", "steps")]
+    pieces = [{"name": row["name"], "how": "leather", "count": len(row["pieces"]), "material": row["material"], "size": [round(v, 1) for v in row["size"]], "thick": round(row["thick"], 2)} for row in design.plans["leather"]["rows"]]
+    save("sheath", "Knife sheath", built, {"pieces": pieces}, [({"path": one.path, "kind": one.kind, "label": one.label, "note": one.note, **one.about}, one.data) for one in files], plan=True)
+
+
+def cup():
+    """A part of a system, which says where it goes on. An older nurb has no words for that."""
+    cobble = ROOT / "engine/examples/cobble"
+    built = build("pen_cup", (cobble / "parts/pen_cup.py").read_text(encoding="utf-8"), helpers=[("system", (cobble / "system.py").read_text(encoding="utf-8"))])
+    save("cup", "Pen cup", built, {"tools": ["3D printer"], "pieces": [{"name": "Pen cup", "how": "print", "count": 1, "size": [38, 38, 95]}]}, [])
+
+
+def tiles():
+    """A system: what somebody needs first in it, with pictures of its own and no plan. Its parts are projects of their own, like `cup`."""
+    from PIL import Image
+
+    from nurb import db, engine_run, share
+
+    cobble = ROOT / "engine/examples/cobble"
+    read = lambda name: (cobble / name).read_text(encoding="utf-8")  # noqa: E731
+    built = build("tile", read("parts/tile.py"), helpers=[("system", read("system.py")), ("fit_test", read("parts/fit_test.py"))])
+    conn, tile, run, _, _ = built
+    test = next(row for row in db.parts_of(conn, tile["project_id"]) if row["name"] == "fit_test")
+    tested, told = engine_run.run_build(conn, test["id"])
+    if told["error"]:
+        raise SystemExit(told["error"])
+    tested = conn.execute("SELECT * FROM build_runs WHERE id = ?", (tested,)).fetchone()
+    design = share.bundle(conn, tile, run, {})
+    design["parts"].append({key: test[key] for key in ("name", "title", "source", "card_md")})
+    files, pictures = [], []
+    for name, row, glb in (("fit-test", test, tested["glb"]), ("tile", tile, run["glb"])):
+        files.append(({"path": f"files/{name}.3mf", "kind": "3mf"}, engine_run.export_geometry(engine_run.part_identity(conn, row["id"]), "3mf")[0]))
+        shot = Image.open(io.BytesIO(share.cutout(glb)))
+        shot.thumbnail((480, 360))
+        out = io.BytesIO()
+        shot.save(out, "PNG", optimize=True)
+        pictures.append(({"path": f"steps/{name}.png", "kind": "step"}, out.getvalue()))
+    said = {
+        "about": "Tiles that lock together on your desk, and things that stand on them.", "tools": ["3D printer"], "pieces": [{"name": "Tile", "how": "print", "count": 1, "size": [84, 84, 8]}],
+        "system": {
+            "whole": "desk",
+            "first": [
+                {"name": "The test print", "say": "Keep the number that holds without force.", "file": "files/fit-test.3mf", "picture": "fit-test", "test": True},
+                {"name": "The tile", "say": "Each one is 80 × 80 mm.", "count": 6, "file": "files/tile.3mf", "sizes": [{"name": "80 × 80 mm", "file": "files/tile.3mf"}], "picture": "tile"},
+                {"name": "A mat for under the tiles", "say": "You buy this one.", "link": "https://shop.example.com/mat"},
+            ],
+            "facts": [{"name": "Grid", "say": "80 mm tiles, a hole every 20 mm"}],
+            "invented": {"by": "Ada Hoyt", "link": "https://video.example.com/watch?v=1", "label": "The video", "license": "Cobble has the MIT license, © 2023 Ada Hoyt"},
+            "wishes": [{"name": "A headphone stand", "say": "Tall enough that the cable hangs free."}, {"name": "A place for a watch"}],
+            "fits": {"edge": 1, "foot": 1},
+        },
+    }
+    save("tiles", "Cobble", built, said, [*files, *pictures], design)
+
+
 def gadget():
-    from nurb import circuit, programs, project_files, published
+    from nurb import board_files, circuit, programs, project_files, published
+
+    sys.path.insert(0, str(ROOT / "engine" / "tests"))
+    from test_own_board import record
 
     ready = ROOT / "engine/src/nurb/ready"
     code = [("room_air", ROOM_AIR), ("air", (ready / "air/air.py").read_text(encoding="utf-8")), ("chain", (ready / "shared/chain.py").read_text(encoding="utf-8")), ("words", (ready / "shared/words.py").read_text(encoding="utf-8"))]
@@ -339,12 +407,37 @@ def gadget():
     }
     # The programs as they are in the design, without their comments. The wiring says itself who wrote it.
     save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files] + [
-        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n")
+        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n"),
+        ({"path": "files/circuit-board.zip", "kind": "board", "label": "Circuit board", "note": "60 × 46 mm, 2 layers, 1.6 mm thick.", "unit": "mm"}, board_files.saved(record(size=(60, 46)), "Room air", 1)),
     ], plan=True)
 
 
-PROJECTS = {"bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
+def large():
+    """The hook with two meshes beside its design, as a design too large to have them inside is sent. One has two names."""
+    import json
+
+    from nurb import published, share
+
+    hook = OUT / "hook"
+    listed, mesh = json.loads((hook / "list.json").read_text(encoding="utf-8")), (hook / "files/coat-hook.stl").read_bytes()
+    step = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"
+    beside = {"design/1.stl.gz": mesh, "design/2.step.gz": step}
+    names = {"objects/coat_hook.stl": "design/1.stl.gz", "objects/the_same.stl": "design/1.stl.gz", "objects/coat_hook.step": "design/2.step.gz"}
+    design = json.loads((hook / "design.json").read_text(encoding="utf-8")) | {"format": share.LARGE}
+    design["files"] = [{"path": path, "executable": False, "file": file, "bytes": len(beside[file])} for path, file in names.items()]
+    files = [({"path": "design.json", "kind": "design"}, json.dumps(design, ensure_ascii=False).encode())]
+    files += [({"path": path, "kind": kind}, (hook / path).read_bytes()) for path, kind in (("view.glb", "view"), ("picture.png", "picture"), ("social.png", "social"))]
+    files += [({"path": path, "kind": "mesh"}, published.packed(data)) for path, data in beside.items()]
+    raw = published.write({key: listed[key] for key in ("license", "from", "kind", "built", "size_mm", "app", "tools", "pieces", "buy")} | {"title": "Coat hook with its meshes"}, files)
+    for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
+        out = OUT / "large" / path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+
+
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "tiles": tiles, "gadget": gadget}
 
 
 if __name__ == "__main__":
+    queued.again()
     main()

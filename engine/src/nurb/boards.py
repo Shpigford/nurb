@@ -17,9 +17,9 @@ Raspberry Pi 4's Z labels), and read off the part elsewhere. The openings in POR
 sized with room to spare, so a millimetre either way does not matter.
 """
 
-from build123d import Align, Box, Cylinder, Location, Pos, RectangleRounded, Rot, extrude
+from build123d import Align, Box, Cylinder, Pos, RectangleRounded, Rot, extrude
 
-from .holes import FASTENERS, HARDWARE, LEAD, PILOT_HOLES, STOCK_LENGTHS, _bore, _local_up, fasten, insert_stock, insert_wall
+from .holes import FASTENERS, HARDWARE, LEAD, PILOT_HOLES, STOCK_LENGTHS, _bore, _local_up, fasten, insert_stock, insert_wall, _placed
 
 _SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
 
@@ -167,8 +167,7 @@ def port_cutout(kind, at, depth=10.0, size=None):
     turn laying the opening's width flat. The opening's width lies along the cutter's own x. `kind` is one of PORTS, sized for a common cable's plug;
     pass `size=(width, height)` to fit the plug in hand. A round one sideways gets a 45
     degree roof so it prints without support. Returns the placed cutter to subtract."""
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "port_cutout()")
     if size is None:
         if kind not in PORTS:
             raise ValueError(f"port_cutout() has no kind {kind!r}. Pick one of: {', '.join(PORTS)}, or pass size=(width, height).")
@@ -241,8 +240,7 @@ def mount_board(body, board, at=(0, 0, 0), standoff=6.0, kind="insert", ports=Tr
         raise ValueError(f'mount_board() has no kind {kind!r}. Pick "insert" or "self-tap".')
     if standoff <= 0:
         raise ValueError(f"standoff must be positive, got {standoff:g}")
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "mount_board()")
     length, width = b["size"]
     corner = at * Pos(-length / 2, -width / 2, 0)
     frame = corner * Pos(0, 0, standoff)
@@ -330,7 +328,7 @@ def board_solid(spec):
     length, width = b["size"]
     plate = Pos(length / 2, width / 2, 0) * extrude(RectangleRounded(length, width, b["corner"]) if b["corner"] else _rect(length, width), b["thick"])
     for x, y in b["holes"]:
-        plate = plate - Pos(x, y, 0) * Cylinder(FASTENERS[b["screw"]]["clearance"] / 2 - 0.3, b["thick"], align=_SEATED)
+        plate = plate - Pos(x, y, 0) * Cylinder(FASTENERS[b["screw"]]["clearance"] / 2 - 0.1, b["thick"], align=_SEATED)
     for _, kind, edge, along, high in b["ports"]:
         (x, y), _ = _edge(b, edge, along)
         w, h = (PORTS[kind] * 2)[:2]

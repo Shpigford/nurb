@@ -5,9 +5,11 @@ covers: every design with a board, a sensor or a motor: what is soldered, how a 
 
 **Everything with electronics is planned soldered.** Whoever builds such things has an iron. Never ask about one, never put one on a list or among their tools, and give no reasons for it. A soldered thing is smaller, cheaper and stays together.
 
-**Their word wins, for the whole project:** they don't want to solder, they ask for a breadboard, or they clearly only want to try something out. Then `read_guide(topic="electronics-parts/no_solder")`, and none of what follows. A design that has plugs or a breadboard because they wanted it keeps that with every later change, until they say otherwise. After "no soldering, please" `ask_tools` says so too.
+**Their word wins, for the whole project:** they don't want to solder, they ask for a breadboard, or they clearly only want to try something out. **"Do I have to solder?" and "I've only done it twice" are no no.** Answer with how many joints it is and that the steps show each one, "Three joints, and the steps show each of them", and go on. Don't offer a way around it. Then `read_guide(topic="electronics-parts/no_solder")`, and none of what follows. A design that has plugs or a breadboard because they wanted it keeps that with every later change, until they say otherwise. After "no soldering, please" `ask_tools` says so too.
 
-**What still plugs in, in a soldered design:** the USB cable, a part whose plug is its only way in, the screen, which needs its window free, a sensor in the soil at its own end, and batteries that get changed. A board they own with pins or black sockets already on it, an Uno, a Nano, a Pico H, keeps them, and its wires plug on. Never solder a battery itself.
+**Several of the same, or "without all the wires":** a circuit board of their own can take their place, `read_guide(topic="own-board")`.
+
+**What still plugs in, in a soldered design:** the USB cable, a part whose plug is its only way in, the screen, which needs its window free, a sensor in the soil at its own end, and batteries that get changed. A board they own with pins on it, a Nano or a Pico H, keeps them, and its wires plug on. **An Uno has black sockets, and that makes nothing "solder-free":** the parts come with `soldered=True`, a pin is soldered to each of their wires, and only that pin pushes in: `read_guide(topic="electronics-parts/uno")`. Never solder a battery itself.
 
 **Work out how flat it gets before you say what it will look like.** Before the first answer and the first sketch, add up its depth:
 
@@ -35,7 +37,7 @@ PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=Tr
 - On the first list a Pico without pins is `"known": "pico_bare"`. The others keep their names.
 - A pin with `end="hole"` is always soldered. Two bare ends, or a bare end and a metal pin, need `solder=True`: twisted together without solder they come apart, and nurb refuses them.
 - Only a `"hole"`, a `"bare"` end and a `"pin"` take solder. A socket or a spring terminal would melt.
-- One hole takes one wire. Several to GND go to several GND holes. **When two things need `VSYS`, or two need `3V3` and can't follow each other on the small plug,** take the screw board from `no_solder` for this design, because a screw holds two, and say so in half a sentence.
+- One hole takes one wire. **When several things need the same one,** `VSYS`, `3V3` or a GND that has run out, write each wire to it all the same, up to four: nurb has them soldered to one short wire under a tube, with a step, a picture and what it takes on the list. Never a second board for it. What they draw together still has to be within what that pin gives.
 - Everything else is checked as always: the volts, the current, shorts, a motor's driver. A wire from the roll is 22 AWG and carries 3000 mA.
 - **Put the wires in the order hands can do them:** first the board that lies deepest or has the least room, power last. Every joint has to be made before the board is screwed down, or its lower side is out of reach.
 
@@ -46,7 +48,7 @@ nurb puts these on the list itself: the wire by color with its length, measured 
 ### In the case
 
 - Each wire goes in from the side with the printed names and is soldered on the other. The solder points stand 2 mm out there: leave 3 mm free, with posts or a ledge under its corners or its edges, and nothing under its holes.
-- On the side with the names a wire leaves its hole upright and bends over: 5 mm.
+- On the side with the names a wire leaves its hole upright and bends over: 5 mm, and 8 mm where several meet at one hole.
 - `true_shape()` of a soldered part has its solder points, 2 mm under Z 0, so nothing may be in their place. nurb warns with `no_room` when less than 5 mm is free over a hole with a wire in it.
 - **A Pico lies with its chips down,** `front="+Z"`, as its names are below. Its USB port and chips are then below, with the solder points: leave 3.5 mm there. The middle of the port is at Z -1.3 of its shape, 24 mm from the middle of the board, and that is where the wall needs its opening.
 - The USB port still needs its opening, and the board its seat.

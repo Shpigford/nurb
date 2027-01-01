@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Icon, countName, typedNumber, words, type HandSpot, type Params } from "@nurb/ui"
+import { Button, Icon, countName, heardMm, inches, partInside, sizeIn, typedNumber, unitOf, useSizeSaid, useUnit, words, type HandSpot, type Params } from "@nurb/ui"
 import { callOffParams, changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
 import { facingWords } from "./spot"
 
@@ -24,10 +24,10 @@ const START = { round: 1, hole: 4 } as const
 const said = (error: unknown) => (error instanceof Error ? error.message : "nurb could not do that.")
 
 /** What the chat is asked when a change can't be made by hand, with the spot already described. */
-export function handRequest({ spot, piece }: HandClick, size?: number): string {
+export function handRequest({ spot, piece }: HandClick, size?: number, unit?: "in"): string {
   const [x, y, z] = spot.at.map((v) => Math.round(v * 10) / 10)
-  const of = piece ? ` of the ${piece.replace(/_/g, " ")}` : ""
-  const mm = size ? `, ${size} mm ${spot.kind === "round" ? "radius" : "across"}` : ""
+  const of = piece ? ` of the ${partInside(piece)}` : ""
+  const mm = size ? `, ${sizeIn(size, unit, 3)} ${spot.kind === "round" ? "radius" : "across"}` : ""
   // In an assembly the click is where the piece stands, not in its own coordinates.
   const where = `${piece ? "in the assembly " : ""}${x}, ${y}, ${z} mm, on ${facingWords(spot.normal)}`
   return spot.kind === "round" ? `Round the edge${of} at ${where}${mm}.` : `Add a hole${of} at ${where}${mm}.`
@@ -190,14 +190,18 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
   onAsk?: (text: string) => void
 }) {
   const { kind } = edit.click.spot
-  const [text, setText] = useState(String(edit.step === "asked" ? edit.size : ""))
+  const unit = useUnit()
+  const said = useSizeSaid()
+  const shown = (size: number) => (unit ? inches(size, true) : String(size))
+  const read = (text: string) => (unit ? +heardMm(text, unit).toFixed(6) : typedNumber(text))
+  const [text, setText] = useState(edit.step === "asked" ? shown(edit.size) : "")
   const typed = useRef(false)
   const box = useRef<HTMLInputElement>(null)
   const size = edit.step === "asked" ? edit.size : undefined
   // The first size is worked out while the card is open, and never replaces one being typed.
   useEffect(() => {
     if (typed.current || size === undefined) return
-    setText(String(size))
+    setText(shown(size))
     // Still selected, so typing replaces it.
     const frame = requestAnimationFrame(() => document.activeElement === box.current && box.current?.select())
     return () => cancelAnimationFrame(frame)
@@ -210,7 +214,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
         <p className="px-3.5 pt-3 pb-3.5 text-[13px] leading-[19px] text-ink-soft">{whole(edit.why)}</p>
         <div className="flex gap-2 px-3 pb-3">
           {onAsk ? (
-            <Button variant="ink" size="md" className="flex-1" title="Writes the request in the chat for you to send" onClick={() => onAsk(handRequest(edit.click, edit.size))}>
+            <Button variant="ink" size="md" className="flex-1" title="Writes the request in the chat for you to send" onClick={() => onAsk(handRequest(edit.click, edit.size, unit))}>
               Ask in the chat
             </Button>
           ) : null}
@@ -228,7 +232,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
       <div role="status">
         <div className="flex min-h-10 items-center gap-1 py-1.5 pr-1.5 pl-3.5">
           <span className="text-label min-w-0 flex-1 font-semibold text-ink">
-            {edit.was !== undefined ? `${kind === "round" ? "Radius" : "Diameter"} ${edit.was} to ${edit.size} mm` : kind === "round" ? `Rounded at ${edit.size} mm` : `${edit.size} mm hole added`}
+            {edit.was !== undefined ? `${kind === "round" ? "Radius" : "Diameter"} ${shown(edit.was)} to ${said(edit.size)}` : kind === "round" ? `Rounded at ${said(edit.size)}` : `${said(edit.size)} hole added`}
           </span>
           <Button variant={bad ? "ink" : "outline"} disabled={edit.step === "undoing"} onClick={onUndo}>{edit.step === "undoing" ? "Undoing…" : "Undo"}</Button>
           <button type="button" aria-label="Close" title="Close" onClick={onClose} className="flex size-7 shrink-0 items-center justify-center rounded-[4px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
@@ -244,7 +248,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
           </div>
         ) : later.length ? (
           <p className="border-t border-line-soft px-3.5 pt-2.5 pb-3 text-[13px] leading-[19px] text-ink-soft">
-            Fine at this size. At {words(later[0].param)} {later[0].value} it would have a problem: {later[0].message}
+            Fine at this size. At {words(later[0].param)} {unitOf({ name: later[0].param, kind: "float", default: later[0].value }) === "mm" ? said(later[0].value) : later[0].value} it would have a problem: {later[0].message}
           </p>
         ) : null}
       </div>
@@ -253,7 +257,8 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
 
   const { plan, stay, tooBig, was } = edit
   const saving = edit.step === "saving"
-  const number = typedNumber(text)
+  // Untouched, it is the size itself and not the inches it reads as.
+  const number = text === shown(edit.size) ? edit.size : read(text)
   const good = Number.isFinite(number) && number > 0
   const ready = !!plan && good && plan.asks.every((ask) => stay[ask.param]) && !saving && !tooBig && number !== was
   return (
@@ -282,12 +287,12 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
             onChange={(e) => {
               typed.current = true
               setText(e.target.value)
-              const next = typedNumber(e.target.value)
+              const next = read(e.target.value)
               if (Number.isFinite(next) && next > 0) onSize(next)
             }}
             className="mono-value min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-ink outline-none"
           />
-          <span aria-hidden="true" className="mono-value font-normal text-muted">mm</span>
+          <span aria-hidden="true" className="mono-value font-normal text-muted">{unit ?? "mm"}</span>
         </span>
       </label>
       {tooBig ? (
@@ -296,7 +301,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
           {onAsk ? (
             <>
               {" "}
-              <button type="button" title="Writes the request in the chat for you to send" onClick={() => onAsk(handRequest(edit.click, edit.size))} className="rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
+              <button type="button" title="Writes the request in the chat for you to send" onClick={() => onAsk(handRequest(edit.click, edit.size, unit))} className="rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
                 Ask in the chat
               </button>
             </>

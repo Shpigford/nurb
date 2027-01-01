@@ -8,6 +8,13 @@ set -euo pipefail
 # and the wheel it provisions always carry the same number. Run this after the
 # version bump is merged; it tags the commit it built from.
 #
+# That one commit is pinned as it starts, so main can move on while this runs. When
+# main has moved before a rerun, NURB_RELEASE_COMMIT=<commit> says which one it was.
+#
+# On a computer with a queue (scripts/queue.sh), only compiling takes a place in it. Run this
+# script itself outside the queue: it waits for Apple, for GitHub and perhaps for a
+# person, and everybody else's builds would wait with it.
+#
 # Credentials come from desktop/.env (see .env.example): a Developer ID
 # certificate in the login keychain, an App Store Connect API key for
 # notarization, the updater signing key from `tauri signer generate`, and the
@@ -35,6 +42,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$SCRIPT_DIR/.."
+QUEUE="$SCRIPT_DIR/../../scripts/queue.sh"
 cd "$DESKTOP"
 
 if [ -f .env ]; then
@@ -75,6 +83,10 @@ if ! shlock -p "$$" -f "$RELEASE_LOCK"; then
 fi
 ARTIFACTS=""
 cleanup() {
+  # Only what still runs: the number of one that ended long ago may be somebody else's process by now.
+  local running
+  running=$(jobs -pr)
+  [ -z "$running" ] || kill $running 2>/dev/null || true
   [ -z "$ARTIFACTS" ] || rm -rf "$ARTIFACTS"
   rm -f "$RELEASE_LOCK"
 }
@@ -103,12 +115,22 @@ APPIMAGE=nurb-linux-x86_64.AppImage
 DEB=nurb-linux-amd64.deb
 FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$RUNTIME" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
 
-# The tag goes on HEAD and the build reads the working tree, so both must be main.
+# The build reads the working tree, so it must be the pinned commit, and that one must be on main.
 git fetch -q origin main
-if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+COMMIT="$(git rev-parse --verify "${NURB_RELEASE_COMMIT:-origin/main}^{commit}")"
+pinned() { [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ]; }
+if ! pinned || ! git merge-base --is-ancestor "$COMMIT" origin/main; then
   echo "❌ Release from a clean checkout of origin/main; this one is dirty or on another commit."
+  echo "   To go on with a release that main has moved past, check its commit out and set NURB_RELEASE_COMMIT to it."
   exit 1
 fi
+# Somebody can pull or edit in this checkout while the release waits for its turn or for Apple.
+still_pinned() {
+  pinned && return 0
+  echo "❌ This checkout is no longer at $COMMIT, or has changes. Nothing was published."
+  echo "   Put it back and run: NURB_RELEASE_COMMIT=$COMMIT scripts/release.sh"
+  exit 1
+}
 
 if [ "$VERSION" != "$EXPECTED_VERSION" ]; then
   echo "❌ tauri.conf.json says $VERSION but pyproject.toml says $PYVERSION ($EXPECTED_VERSION in SemVer)."
@@ -153,6 +175,33 @@ release_state() {
   esac
   echo "❌ Cannot read the $TAG release." >&2
   return 1
+}
+
+# Waits for a run on GitHub and says whether it passed. GitHub's machines hang now and then, and then nobody has to look: a run
+# with a step that takes over 15 minutes (the slowest needs 11) is cancelled, and a cancelled one starts again, twice at most.
+finished() {
+  local run=$1 again=0 waited=0 state
+  while true; do
+    state=$(gh run view "$run" --repo "$REPO" --json status,conclusion,jobs -q 'if .status == "completed" then .conclusion
+      elif any(.jobs[].steps[]?; .status == "in_progress" and now - (.startedAt | fromdate) > 900) then "stuck"
+      elif any(.jobs[]; .status == "in_progress") then "going" else "waiting" end' 2>/dev/null) || state=going
+    [ "$state" = waiting ] && waited=$((waited + 1)) || waited=0
+    [ "$waited" != 30 ] || echo "⏳ Waiting for one of GitHub's machines for 15 minutes: https://github.com/$REPO/actions/runs/$run"
+    case "$state" in
+      success) return 0 ;;
+      going | waiting) ;;
+      stuck)
+        echo "⏱  A step stands still, so this run is cancelled: https://github.com/$REPO/actions/runs/$run"
+        gh run cancel "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      cancelled)
+        [ "$again" -lt 2 ] || return 1
+        again=$((again + 1))
+        echo "↻ Starting it again: https://github.com/$REPO/actions/runs/$run"
+        gh run rerun "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      *) return 1 ;;
+    esac
+    sleep 30
+  done
 }
 
 artifacts_complete() {
@@ -204,13 +253,13 @@ upload_feed() {
 
 publish_tag() {
   if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-    if [ "$(git rev-list -n 1 "$TAG")" != "$(git rev-parse HEAD)" ]; then
+    if [ "$(git rev-list -n 1 "$TAG")" != "$COMMIT" ]; then
       echo "❌ $TAG points at a different commit; refusing to move a release tag."
       exit 1
     fi
   else
     echo "🏷  Tagging $TAG..."
-    git tag -a "$TAG" -m "nurb $VERSION"
+    git tag -a "$TAG" -m "nurb $VERSION" "$COMMIT"
   fi
   git push origin "refs/tags/$TAG"
 }
@@ -277,7 +326,7 @@ if [ "$RELEASE_STATE" = draft ]; then
   echo "↻ Resuming the draft $TAG release."
 fi
 
-COMMIT="$(git rev-parse HEAD)"
+echo "📌 Releasing $COMMIT, wherever main goes from here."
 # Found now, so a missing Windows or Linux build stops the release before the long Mac one.
 WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
   --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
@@ -291,6 +340,10 @@ if [ -z "$LINUX_RUN" ]; then
   echo "❌ No Linux build ran for $COMMIT. Start one with: gh workflow run linux.yml --ref main"
   exit 1
 fi
+# Watched from here on, so one that hangs has started again long before the Mac build is done.
+finished "$WINDOWS_RUN" & WINDOWS_DONE=$!
+finished "$LINUX_RUN" & LINUX_DONE=$!
+echo "👀 Watching the Windows and Linux builds. To stop a release, stop this script first, because it starts a cancelled run again."
 
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"
@@ -298,7 +351,7 @@ ARTIFACTS="$(mktemp -d)"
 # Git ignores the built page the engine serves in a browser, so the one in this checkout is
 # from whenever somebody last built it, and the wheel takes it as it is. The Windows and Linux
 # builds make their own.
-(cd .. && npm ci && npm run build --workspace packages/workbench)
+(cd .. && "$QUEUE" release sh -c 'npm ci && npm run build --workspace packages/workbench')
 
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   arch="${target%%-*}"
@@ -331,7 +384,12 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
     # A cross-target build needs its Rust standard library even when the host is
     # Apple silicon. Xcode supplies the macOS SDK and linker for both slices.
     rustup target add "$target"
-    npm run tauri build -- --target "$target"
+    still_pinned
+    "$QUEUE" release npm run tauri build -- --no-bundle --target "$target"
+    # Signs, waits for Apple and packages, all in one command of Tauri's. That takes seconds of
+    # work and up to an hour of waiting, so it stays out of the queue.
+    npm run tauri bundle -- --target "$target"
+    still_pinned
     { echo "$VERSION $COMMIT"; shasum -a 256 "$TARGZ" "$TARGZ.sig"; } > "$STAMP"
   fi
 
@@ -402,7 +460,7 @@ if [ -z "$INTEL_RUN" ]; then
 fi
 
 echo "🪟 Fetching the Windows installer from its build..."
-if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$WINDOWS_DONE"; then
   echo "❌ The Windows build failed: https://github.com/$REPO/actions/runs/$WINDOWS_RUN"
   exit 1
 fi
@@ -419,7 +477,7 @@ mv "${INSTALLERS[0]}" "$ARTIFACTS/$WINDOWS"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$WINDOWS"
 
 echo "🐧 Fetching the Linux AppImage and .deb from their build..."
-if ! gh run watch "$LINUX_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$LINUX_DONE"; then
   echo "❌ The Linux build failed: https://github.com/$REPO/actions/runs/$LINUX_RUN"
   exit 1
 fi
@@ -436,7 +494,7 @@ mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
 
 echo "🧩 Waiting for the first part from the Intel app..."
-if ! gh run watch "$INTEL_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! finished "$INTEL_RUN"; then
   echo "❌ The Intel app could not make a first part: https://github.com/$REPO/actions/runs/$INTEL_RUN"
   exit 1
 fi

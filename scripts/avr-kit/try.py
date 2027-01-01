@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Builds programs for the Uno, Nano, Mega and Leonardo with arduino-cli, and writes down what came out.
-    try.py <empty folder> <result.json> [our kit]     without a kit: with Arduino's own tools"""
+    try.py <empty folder> <result.json> [our kit]     without a kit: with Arduino's own tools
+    Started again with the same folder and kit, it carries on where it stopped."""
 import concurrent.futures, hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys, tarfile, time, urllib.request, zipfile
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1])); import queued; queued.again()
 here, work, result = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 kit = pathlib.Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
 CLI, CORE = "1.6.1", "1.8.8"
@@ -28,20 +30,22 @@ packages = work / "data/packages"; avr = packages / "arduino/hardware/avr" / COR
 if kit:  # our programs where Arduino's would be, and nothing of theirs left that needs an Intel Mac
     for tool in ("avr-gcc", "avrdude"):
         at = next((tools / tool).iterdir()); shutil.rmtree(at); shutil.copytree(kit, at, symlinks=True)
-    shutil.rmtree(tools / "arduinoOTA")
+    shutil.rmtree(tools / "arduinoOTA", ignore_errors=True)
     intel = [str(p.relative_to(packages)) for p in packages.rglob("*") if p.is_file() and not p.is_symlink() and p.open("rb").read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xce\xfa\xed\xfe") and "arm64" not in go("lipo", "-archs", p).stdout]
     print("programs without an Apple chip version:", intel or "none")
 sketches = {p.name: p for p in (here / "programs").iterdir()}
 sketches |= {f"{p.parents[2].name}/{p.stem}": p.parent for p in (avr / "libraries").glob("*/examples/**/*.ino") if len(p.relative_to(avr).parts) == 5}
 def build(job):
-    board, sketch = job; out = work / "out" / board / sketch.replace("/", "-"); t = time.time()
+    board, sketch = job; out = work / "out" / board / sketch.replace("/", "-"); t = time.time(); kept = out.with_suffix(".json")
+    if kept.is_file(): return f"{board} {sketch}", json.loads(kept.read_text())
     r = go(cli, "compile", "-b", f"arduino:avr:{board}", "--output-dir", out, sketches[sketch], ok=False)
     found = list(out.glob("*.ino.hex"))
     if r.returncode or not found: return f"{board} {sketch}", {"failed": re.sub(r"\S*[/\\](?=[^/\\]+$)", "", next((l for l in r.stderr.splitlines() if "error" in l.lower()), "?"))[:160]}
-    return f"{board} {sketch}", {"sha256": hashlib.sha256(found[0].read_bytes().replace(b"\r\n", b"\n")).hexdigest(), "bytes": int(re.search(r"uses (\d+) bytes", r.stdout)[1]), "seconds": round(time.time() - t, 1)}
+    said = {"sha256": hashlib.sha256(found[0].read_bytes().replace(b"\r\n", b"\n")).hexdigest(), "bytes": int(re.search(r"uses (\d+) bytes", r.stdout)[1]), "seconds": round(time.time() - t, 1)}
+    kept.write_text(json.dumps(said)); return f"{board} {sketch}", said
 first = dict([build((b, "week")) for b in BOARDS]); print("first builds:", {k: v.get("seconds") for k, v in first.items()})
 jobs = [(b, s) for b in BOARDS for s in sorted(sketches) if s != "week"]
-with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count() or 2))) as pool: done = first | dict(pool.map(build, jobs))
+with concurrent.futures.ThreadPoolExecutor(queued.workers()) as pool: done = first | dict(pool.map(build, jobs))
 result.write_text(json.dumps({"by": f"{'our kit' if kit else 'Arduino'} on {system} {machine}", "built": done}, indent=1))
 print(len(done), "programs,", sum("failed" in v for v in done.values()), "refused by the compiler (libraries that fit only other boards)")
 for k, v in done.items():

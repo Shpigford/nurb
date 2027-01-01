@@ -309,3 +309,45 @@ def test_a_broken_windows_font_is_skipped_not_fatal(tmp_path, monkeypatch, name,
         assert FontManager().register_font(str(bundled))
     finally:
         FontManager.register_font = present
+
+
+def windows_says(monkeypatch, *errors):
+    """This computer is Windows, and says no this often before it lets `act` through."""
+    left = list(errors)
+    monkeypatch.setattr(platform_support, "os", SimpleNamespace(name="nt", rmdir=os.rmdir, mkdir=os.mkdir))
+
+    def act():
+        if left:
+            raise left.pop(0)
+        return "done"
+
+    return act, left
+
+
+def full():
+    """What Windows says of a folder while somebody still has a file open that was deleted in it."""
+    exc = OSError(41, "The directory is not empty")
+    exc.winerror = 145
+    return exc
+
+
+def test_what_windows_says_no_to_is_tried_again_and_other_trouble_is_not(monkeypatch):
+    act, left = windows_says(monkeypatch, PermissionError(13, "in use"), full(), PermissionError(13, "in use"))
+    assert platform_support.patiently(act, 10) == "done" and not left
+    act, left = windows_says(monkeypatch, OSError(28, "No space left"), PermissionError(13, "in use"))
+    with pytest.raises(OSError, match="No space left"):
+        platform_support.patiently(act, 10)
+    assert len(left) == 1
+    act, _ = windows_says(monkeypatch, *[PermissionError(13, "in use")] * 1000)
+    with pytest.raises(platform_support.HeldOpen):
+        platform_support.patiently(act, 0.1)
+
+
+def test_a_temporary_folder_that_is_held_open_costs_nobody_their_result(monkeypatch, tmp_path, capsys):
+    real = platform_support.patiently
+    monkeypatch.setattr(platform_support, "patiently", lambda act: real(act, 0.1))
+    windows_says(monkeypatch)
+    monkeypatch.setattr(platform_support.tempfile.TemporaryDirectory, "cleanup", lambda self: (_ for _ in ()).throw(PermissionError(13, "in use")))
+    with platform_support.temporary_folder(tmp_path) as folder:
+        assert pathlib.Path(folder).parent == tmp_path
+    assert "another program uses it" in capsys.readouterr().err

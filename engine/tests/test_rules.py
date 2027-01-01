@@ -891,10 +891,11 @@ def test_a_message_that_is_already_plain_needs_no_twin():
 
 def test_reused_wall_rays_match_independent_queries_across_a_hole():
     from build123d import TOLERANCE, Vector
+    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
     from nurb import checks
 
     part = Box(30, 30, 10) - Cylinder(5, 12)
-    rays = checks.BRepIntCurveSurface_Inter()
+    rays = BRepIntCurveSurface_Inter()
     rays.Load(part.wrapped, TOLERANCE)
     with checks.shared_spans():
         solid = part.solids()[0]

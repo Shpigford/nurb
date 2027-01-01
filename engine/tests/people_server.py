@@ -52,7 +52,7 @@ class Accounts(Site):
         email = self.tokens.get(token)
         match method, path:
             case "GET", "/hello":
-                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None}
+                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None, "systems": True}
             case "GET", "/projects":
                 return 200, self.newest(query.get("next"))
             case "POST", "/sign-in/code":
@@ -75,7 +75,7 @@ class Accounts(Site):
                 if user["name"]:
                     self.sessions[new] = user["name"]
                 return 200, {"session": new, "name": user["name"]}
-        if not path.startswith(("/sign-out", "/names/", "/me")):
+        if not path.startswith(("/sign-out", "/names/", "/me", "/people/")):
             return None
         if not email:
             no(401, "signed_out", error="You're signed out.")
@@ -87,6 +87,14 @@ class Accounts(Site):
             return 200, {"ok": True}
         if method == "GET" and path.startswith("/names/"):
             return 200, self._name(path.removeprefix("/names/"), query.get("shown", ""))
+        if (one := re.fullmatch(r"/people/([a-z0-9-]+)/follow", path)) and method in ("PUT", "DELETE"):
+            if not user["name"]:
+                no(403, "no_name", error="Please pick a name first.")
+            if one[1] not in self.people:
+                no(404, "unknown", error="There's no such person.")
+            others = [name for name in user.get("follows", ()) if name != one[1]]
+            user["follows"] = [*others, one[1]] if method == "PUT" else others
+            return 200, {"name": one[1], "following": method == "PUT"}
         if path == "/me/picture" and method in ("PUT", "DELETE"):
             if not user["name"] and method == "PUT":
                 no(403, "no_name", error="Please pick a name first.")
@@ -102,7 +110,7 @@ class Accounts(Site):
             del self.users[email]
             self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
             return 200, {}
-        return 200, {"email": email, "email_change": None, **user, **self.picture_of(user["name"])}
+        return 200, {"email": email, "email_change": None, "follows": [], **user, "one_press": self._knows_the_page(user["name"]), **self.picture_of(user["name"])}
 
     def newest(self, before):
         """The projects others can see, newest first, a page at a time, as the real one lists them."""
@@ -169,7 +177,12 @@ class Accounts(Site):
         slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
         shown = next((user["shown"] for user in self.users.values() if user["name"] == project["by"]), "")
         days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
-        return {**said, **({"by": {"name": project["by"], "shown": shown}} if "by" in said else {}), **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{project['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+        return {**said, **({"by": {"name": project["by"], "shown": shown, "picture": self.picture_of(project["by"])["picture"]}} if "by" in said else {}), **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{project['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+
+    def give_photo(self, who, photo):
+        """Somebody's photo beside their name, which everybody can see."""
+        self.photos[f"f/{who}"] = photo
+        self.people[who]["pictures"].append({"state": "public", "reason": None, "address": f"http://127.0.0.1:{self.port}/b/f/{who}"})
 
     def look_alone(self):
         """What the machine's look would come to."""
@@ -209,13 +222,12 @@ class Accounts(Site):
                 no(422, "name", error="We hold this name.", state="held", write_to=known["write_to"])
             if not user["name"] and body.get("agree") is not True:
                 no(422, "agree", error="Please agree to the rules first.")
-            if not user["name"] and body.get("is_16") is not True:
-                no(422, "is_16", error="Please answer: Are you 16 or older?")
             if known["state"] == "taken":
                 no(409, "name_taken", error="Somebody has this name.", free=known["free"])
             user["name"] = name
             self.person(name, *(t for t, whose in self.tokens.items() if whose == email))
         user["shown"] = body.get("shown", user["shown"])
+        user["about"] = body.get("about", user.get("about", ""))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -288,6 +300,8 @@ if __name__ == "__main__":
         bench, box, hook = (Handler.site.put_up(folder, "maya", "Maya Okafor", clear=True, **more) for folder, more in (("bench", {}), ("box", {"title": "Tea chest"}), ("hook", {"title": "Bag hooks"})))
         Handler.site.users["maya@example.com"]["about"] = "I make things for our small apartment, mostly from one sheet of plywood."
         photo = (FIXTURES / "bench" / "photos" / "1.jpg").read_bytes()
+        for who in ("maya", "sam"):  # and nobody else has one
+            Handler.site.give_photo(who, photo)
         Handler.site.say_built("sam", box, "worked", "The second drawer sticks a little.")
         Handler.site.say_built("tom", hook, "didnt", "It broke at the bend.")
         Handler.site.say_built("ruth", bench, "changed", "One shelf instead of two, so the boots fit.", photo)

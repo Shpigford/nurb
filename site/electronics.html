@@ -87,6 +87,19 @@
   .drink blockquote { padding-top: 26px; font-size: 26px; line-height: 34px; font-weight: 600; color: #fff; }
   .drink picture { flex: 0 1 640px; } .drink img { width: 100%; height: auto; }
 
+  /* What a phone shows when the gadget has something to say. */
+  .tells { flex-direction: row; align-items: center; justify-content: space-between; gap: 56px; }
+  .tells .copy { flex: 0 1 560px; }
+  .tells .needs { padding-top: 18px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .lock { flex: 0 1 420px; height: 440px; overflow: hidden; }
+  .lock > div { height: 620px; padding: 52px 14px 0; border: 11px solid #12161e; border-radius: 62px; background: #24405c; color: #fff; text-align: center; }
+  @media (prefers-color-scheme: dark) { .lock > div { border-color: #3a4452; } }
+  .lock .day { font-size: 18px; line-height: 24px; }
+  .lock .hour { font-size: 84px; line-height: 88px; font-weight: 500; }
+  .lock .heard { display: flex; align-items: flex-start; gap: 14px; margin-top: 44px; padding: 16px; border-radius: 24px; background: #f2f7fb; color: #12161e; text-align: left; font-size: 17px; line-height: 24px; }
+  .lock .heard img { flex: none; width: 46px; height: 46px; padding: 8px; border-radius: 11px; background: #fff; }
+  .lock .heard b { display: block; }
+
   .wishes { list-style: none; display: grid; grid-template-columns: repeat(30, 1fr); gap: 56px 0; }
   .wishes li { grid-column: span 6; padding-right: 28px; }
   .wishes .l { grid-column: span 10; }
@@ -120,6 +133,7 @@
     .chap .head { align-items: flex-start; margin-bottom: 24px; }
     .drink .wrap { flex-direction: column; align-items: stretch; padding-top: 56px; padding-bottom: 48px; } .drink .wrap > div::before { left: 4px; width: 4px; }
     .drink .wrap > div, .drink picture { flex: none; } .drink .wrap > div { padding-left: 32px; } .drink h2 { font-size: 36px; line-height: 40px; } .drink blockquote { font-size: 22px; line-height: 30px; }
+    .tells { flex-direction: column; align-items: stretch; gap: 32px; } .tells .copy, .lock { flex: none; } .lock { width: 100%; max-width: 360px; height: 360px; margin: 0 auto; }
     .wishes { gap: 36px 0; } .wishes li { grid-column: span 15; padding-right: 16px; } .wishes .l { grid-column: 1 / -1; } .wishes li:last-child { grid-column: 1 / -1; }
     .wishes .thing { height: 130px; margin-bottom: 16px; --h: 115px; } .wishes .thing > picture img { max-height: 125px; } .wishes .l .thing { height: 220px; --h: 200px; } .wishes h3 { font-size: 16px; line-height: 22px; } .wishes .l h3 { font-size: 21px; line-height: 28px; } .wishes p { font-size: 15px; line-height: 22px; }
     .need { flex-direction: column; gap: 20px; } .need h2 { font-size: 34px; line-height: 38px; } .need dl { flex: none; } .need dl > div { grid-template-columns: 1fr; gap: 4px; padding: 16px 0; }
@@ -142,8 +156,10 @@
       <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
         <a href="/changelog">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
       </nav>
       <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -158,7 +174,7 @@
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Felectronics">Send the link to my computer</a></div>
-      <p class="price">You don’t need a soldering iron: the wires plug in. You do need a 3D printer for the case. It works with a free ChatGPT account.</p>
+      <p class="price">You solder the wires, and nurb shows you each joint. If you’d rather not, ask for a breadboard. You need a 3D printer for the case. It works with a free ChatGPT account.</p>
     </div>
     <div class="big"><span class="cast" style="--r:0.827"><img class="shade" src="pictures/shade/basil.webp" width="475" height="276" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-dark.webp"><img src="pictures/basil.webp" width="1430" height="1730" fetchpriority="high" alt="A basil in a sage green pot. Beside it a yellow box with a green lid and a smile, and a tube that brings water from a drinking glass"></picture></span></div>
   </section>
@@ -172,11 +188,11 @@
       <p class="lead">You get a list of every part, with pictures and about what they cost together. Then you order them yourself.</p>
       <div class="talk">
         <p>For example:</p>
-        <p class="me">I want my basil to water itself.</p>
-        <p><b>nurb</b>When the soil gets dry, a small pump brings water from a glass to the pot. The parts cost about $24 before shipping.</p>
+        <p class="me">I’d like a night light for the hallway that comes on when somebody walks past in the dark.</p>
+        <p><b>nurb</b>It glows warm when someone walks past, then fades out after 30 seconds. The parts cost about $36 before shipping, plus wire and solder.</p>
       </div>
     </div>
-    <div class="shot"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-parts-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-parts-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-parts-dark.webp"><img src="shots/basil-parts.webp" width="1396" height="730" loading="lazy" alt="The things to have at hand in nurb, each with its picture: a Raspberry Pi Pico H, a motor driver, a soil sensor, a small pump, a cable for the driver, a USB charger with its cable and three jumper wires"></picture></div>
+    <div class="shot"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-parts-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-parts-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-parts-dark.webp"><img src="shots/light-parts.webp" width="1396" height="1020" loading="lazy" alt="The things to have at hand in nurb, each with its picture: a Raspberry Pi Pico without pins, a motion sensor, a light sensor, a stick with ten lights, screws, mounting strips, a USB charger, two small cables and wire in four colors"></picture></div>
   </section>
 
   <section class="chap face">
@@ -184,17 +200,17 @@
     <div class="head"><h2>nurb designs a case for it.</h2><p class="lead">The case is made to hold your parts, and it can look the way you like. You print it on your 3D printer.</p></div>
     <div class="three">
       <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-sketch-dark.webp"><img src="shots/basil-sketch.webp" width="1240" height="960" loading="lazy" alt="A rough sketch in nurb: pot, glass and a box, with a label on it that says Smile"></picture></div><figcaption><span class="me">“Can the box have a face?”</span></figcaption></figure>
-      <figure><div class="shot plain"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt="The finished box: yellow, a green lid, two eyes and a smile"></picture></span></div><figcaption>The finished case for the basil waterer, with a face.</figcaption></figure>
-      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-inside-dark.webp"><img src="shots/basil-inside.webp" width="1560" height="1230" loading="lazy" alt="The same box, see-through, with both boards and all wires in it. Labels say 35 mm in front of the Pico, for the sockets on its pins, and 0.3 mm on each side, room for the Pico to slide in"></picture></div><figcaption>You can look inside before you print, to see that everything fits.</figcaption></figure>
+      <figure><div class="shot plain"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt="The finished box: yellow, a green lid, two eyes and a smile"></picture></span></div><figcaption>The finished case for the basil waterer, with a face. <a class="plans" href="/plans/basil-waterer">Get the plans</a></figcaption></figure>
+      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/light-inside-dark.webp"><img src="shots/light-inside.webp" width="1560" height="1202" loading="lazy" alt="A flat night light, see-through, with its four boards and all wires in it. Labels say how much room there is, like 13 mm in front of the Pico for its soldered wires"></picture></div><figcaption>You can look inside before you print, to see that everything fits. This one is a night light.</figcaption></figure>
     </div>
   </section>
 
   <section class="chap wires" id="wires">
     <i class="plug" aria-hidden="true"></i>
-    <div class="head"><h2>nurb shows you where every wire goes.</h2><p class="lead">You connect one wire at a time, and each one has its own picture. Then you plug the gadget into your computer, and nurb tests the sensors, so you know their wires are right.</p></div>
+    <div class="head"><h2>nurb shows you where every wire goes.</h2><p class="lead">You solder one part at a time, and each step has its own picture. It shows you what a good joint looks like, too.</p></div>
     <div class="two">
-      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-wire-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-wire-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-wire-dark.webp"><img src="shots/basil-wire.webp" width="1396" height="1476" loading="lazy" alt="Step 8 of 29 in nurb, for the basil waterer: the blue wire of the soil sensor goes onto the pin marked GP26, with a close-up of both ends"></picture></div>
-      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-feels-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-feels-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-feels-dark.webp"><img src="shots/basil-feels.webp" width="1396" height="1476" loading="lazy" alt="Step 10 of 29: the sensor hangs beside a glass of water. nurb says: It feels water. All three wires are right"></picture></div>
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-wire-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-wire-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-wire-dark.webp"><img src="shots/light-wire.webp" width="1396" height="1476" loading="lazy" alt="Step 2 in nurb, for the night light: the red and the black wire go from the Pico to the motion sensor, with a close-up of both ends"></picture></div>
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-solder-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-solder-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-solder-dark.webp"><img src="shots/light-solder.webp" width="1396" height="1476" loading="lazy" alt="Step 5: turn both boards over and solder the 4 wires. A close-up shows the iron on the ring and the wire, and beside it four good joints, each a small shiny hill"></picture></div>
     </div>
   </section>
 
@@ -204,7 +220,7 @@
       <p class="lead">The code runs on a small board inside your gadget. Plug the board into your computer, press one button, and nurb puts the code on it. If you want something changed later, just ask.</p>
       <p class="lead">nurb works with the Raspberry Pi Pico and the Adafruit CLUE, two small boards for beginners. The one you need is on your list. Already have another small board? Say what’s printed on it. nurb knows hundreds of them, and looks up the ones it doesn’t.</p>
     </div>
-    <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-code-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-code-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-code-dark.webp"><img src="shots/basil-code.webp" width="1396" height="1476" loading="lazy" alt="Step 14 of 29: a Pico on a USB cable to a laptop. The Pico is here. There’s nothing to install. The button says Put it on the board"></picture></div>
+    <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-code-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-code-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-code-dark.webp"><img src="shots/light-code.webp" width="1396" height="1476" loading="lazy" alt="Step 8: put the code on the board. A Pico beside a laptop, and a dashed line for the cable. Plug the Pico into this computer, nurb sees it by itself"></picture></div>
   </section>
 </div>
 
@@ -220,17 +236,30 @@
   </div>
 </section>
 
+<section class="wrap sec tells" id="messages">
+  <div class="copy">
+    <h2>Your gadget can message your phone.</h2>
+    <p class="lead">The freezer gets warm, and your phone says so. Your computer can be off. Your phone asks you first.</p>
+    <p class="needs">It takes a board with Wi-Fi, which nurb puts on your list, and the nurb app on your iPhone.</p>
+  </div>
+  <div class="lock" role="img" aria-label="A phone’s lock screen with a message from the freezer alarm: The freezer is getting warm."><div aria-hidden="true">
+    <p class="day">Friday, January 15</p>
+    <p class="hour">6:04</p>
+    <div class="heard"><img src="/vendor/brand/favicon.svg" alt=""><p><b>Freezer alarm</b>The freezer is getting warm.</p></div>
+  </div></div>
+</section>
+
 <section class="wrap sec" id="more">
   <div class="head"><h2>More gadgets nurb has designed.</h2><p class="lead">Each one started with a sentence like these.</p></div>
   <ul class="wishes">
-    <li class="l"><div class="thing"><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt=""></picture></span></div><h3>“I always sit too long at my desk.”</h3><p>A desk buddy that waves a flag after 45 minutes.</p></li>
-    <li class="l"><div class="thing"><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt=""></picture></span></div><h3>“The neighbors say my dog barks all day. I don’t believe them.”</h3><p>A counter that shows you in the evening how often the dog barked.</p></li>
-    <li class="l"><div class="thing"><span class="cast" style="--r:0.503"><img class="shade" src="pictures/shade/cookie-fox.webp" width="475" height="252" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/cookie-fox-dark.webp"><img src="pictures/cookie-fox.webp" width="472" height="938" loading="lazy" alt=""></picture></span></div><h3>“My daughter wants an alarm for her cookie jar.”</h3><p>A fox that beeps when somebody takes the lid off.</p></li>
-    <li><div class="thing"><span class="cast" style="--r:1.337"><img class="shade" src="pictures/shade/washer-beeper.webp" width="475" height="254" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/washer-beeper-dark.webp"><img src="pictures/washer-beeper.webp" width="722" height="540" loading="lazy" alt=""></picture></span></div><h3>“I never notice when the washing machine is done.”</h3><p>A box that beeps when the shaking stops.</p></li>
-    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/fish-tank-dark.webp"><img src="pictures/fish-tank.webp" width="792" height="636" loading="lazy" alt=""></picture></div><h3>“Somebody has to feed the fish while we’re away.”</h3><p>A feeder that drops one portion a day.</p></li>
-    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/night-light-wall-dark.webp"><img src="pictures/night-light-wall.webp" width="652" height="722" loading="lazy" alt=""></picture></div><h3>“A night light, but only when somebody walks by.”</h3><p>A light that notices people, and only comes on in the dark.</p></li>
-    <li><div class="thing"><span class="cast" style="--r:0.680"><img class="shade" src="pictures/shade/freezer-alarm.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/freezer-alarm-dark.webp"><img src="pictures/freezer-alarm.webp" width="442" height="650" loading="lazy" alt=""></picture></span></div><h3>“Our freezer failed last summer.”</h3><p>An alarm that beeps when the freezer gets too warm.</p></li>
-    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mailbox-light-dark.webp"><img src="pictures/mailbox-light.webp" width="866" height="413" loading="lazy" alt=""></picture></div><h3>“I want to know in the kitchen that the mail is here.”</h3><p>A light in the kitchen, connected to the mailbox by a cable.</p></li>
+    <li class="l"><div class="thing"><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt=""></picture></span></div><h3>“I always sit too long at my desk.”</h3><p>A desk buddy that waves a flag after 45 minutes.</p><a class="plans" href="/plans/desk-buddy">Get the plans</a></li>
+    <li class="l"><div class="thing"><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt=""></picture></span></div><h3>“The neighbors say my dog barks all day. I don’t believe them.”</h3><p>A counter that shows you in the evening how often the dog barked.</p><a class="plans" href="/plans/bark-counter">Get the plans</a></li>
+    <li class="l"><div class="thing"><span class="cast" style="--r:0.503"><img class="shade" src="pictures/shade/cookie-fox.webp" width="475" height="252" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/cookie-fox-dark.webp"><img src="pictures/cookie-fox.webp" width="472" height="938" loading="lazy" alt=""></picture></span></div><h3>“My daughter wants an alarm for her cookie jar.”</h3><p>A fox that beeps when somebody takes the lid off.</p><a class="plans" href="/plans/cookie-fox">Get the plans</a></li>
+    <li><div class="thing"><span class="cast" style="--r:0.897"><img class="shade" src="pictures/shade/tiny-washer.webp" width="475" height="174" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tiny-washer-dark.webp"><img src="pictures/tiny-washer.webp" width="560" height="624" loading="lazy" alt=""></picture></span></div><h3>“I never notice when the washing machine is done.”</h3><p>A tiny washing machine that messages your phone when the shaking stops.</p><a class="plans" href="/plans/washer-beeper">Get the plans</a></li>
+    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/fish-tank-dark.webp"><img src="pictures/fish-tank.webp" width="792" height="636" loading="lazy" alt=""></picture></div><h3>“Somebody has to feed the fish while we’re away.”</h3><p>A feeder that drops one portion a day.</p><a class="plans" href="/plans/fish-feeder">Get the plans</a></li>
+    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/night-light-wall-dark.webp"><img src="pictures/night-light-wall.webp" width="652" height="722" loading="lazy" alt=""></picture></div><h3>“A night light, but only when somebody walks by.”</h3><p>A light that notices people, and only comes on in the dark.</p><a class="plans" href="/plans/hallway-night-light">Get the plans</a></li>
+    <li><div class="thing"><span class="cast" style="--r:0.782"><img class="shade" src="pictures/shade/freezer-penguin.webp" width="475" height="172" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/freezer-penguin-dark.webp"><img src="pictures/freezer-penguin.webp" width="560" height="716" loading="lazy" alt=""></picture></span></div><h3>“Our freezer failed last summer.”</h3><p>A penguin that beeps and messages your phone when it gets too warm.</p><a class="plans" href="/plans/freezer-alarm">Get the plans</a></li>
+    <li><div class="thing"><span class="cast" style="--r:0.929"><img class="shade" src="pictures/shade/kitchen-mailbox.webp" width="475" height="174" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/kitchen-mailbox-dark.webp"><img src="pictures/kitchen-mailbox.webp" width="640" height="689" loading="lazy" alt=""></picture></span></div><h3>“I want to know in the kitchen that the mail is here.”</h3><p>A little mailbox that lights up, on a cable from the real one.</p><a class="plans" href="/plans/mailbox-light">Get the plans</a></li>
   </ul>
 </section>
 
@@ -253,7 +282,10 @@
       <a href="/changelog">What’s new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>

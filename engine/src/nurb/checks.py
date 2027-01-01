@@ -16,20 +16,9 @@ import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
-from build123d import TOLERANCE, Axis, CenterOf, Compound, Face, GeomType, Plane, Vector
-from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from nanocct.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
-from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
-from nanocct.BRepGProp import BRepGProp_Face
-from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from nanocct.BRepTools import BRepTools
-from nanocct.Geom import Geom_Line
-from nanocct.GeomAdaptor import GeomAdaptor_Curve
-from nanocct.Standard import Standard_ConstructionError
-from nanocct.TopAbs import TopAbs, TopAbs_IN
-from nanocct.gp import gp_Pnt, gp_Vec
 
 from . import making, progress
+from .platform_support import patiently
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -62,6 +51,7 @@ LABELS = {
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
     "words_turned": "words turned",
+    "hardware_shown": "no step for it",
     "object": "cuts into it",
     "opening": "pocket fit",
     "in_place": "pieces fuse",
@@ -71,28 +61,45 @@ LABELS = {
     "motion": "jams or rubs",
     "pieces_overlap": "pieces collide",
     "plug_blocked": "plug blocked",
+    "cable_blocked": "cable blocked",
+    "not_printed": "won't print",
+    "not_shown": "isn't shown",
     "how_made": "how it is made",
+    "no_way_in": "no way in",
+    "hangs_in_air": "hangs in air",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
     "cnc_flat": "no router file",
     "laser_flat": "no laser file",
     "cutter_flat": "no cut file",
+    "leather_edge": "hole near edge",
+    "leather_holes": "stitch holes",
+    "leather_fold": "tight fold",
+    "leather_hardware": "wrong length",
+    "leather_forming": "puckers",
+    "leather_plain": "not leather",
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
+    "panel_thickness": "thickness off",
+    "screw_hole": "no screw hole",
     "screw_hold": "screw misses",
     "screw_through": "screw too long",
     "screw_bite": "short screw",
     "screw_side": "splits a side",
     "screw_split": "wood may split",
     "screw_hidden": "screw covered",
+    "screw_reach": "screw blocked",
     "screw_size": "screw size",
     "screws_meet": "screws collide",
     "hole_edge": "hole near edge",
     "tipping": "may tip over",
     "standing": "tips over",
+    "held": "not held",
+    "dead_space": "empty space",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
+    "hole_moved": "screw is off",
     "nut_slot": "nut access",
     "zip_tie_wall": "tie tears out",
     # Covers both of the rule's states: a board the part runs into, and a port facing wall.
@@ -105,6 +112,7 @@ LABELS = {
     "spring_strain": "spring strain",
     "spring_layers": "spring layers",
     "skadis_print": "pegboard hooks",
+    "skadis_seat": "pegboard clips",
     "bearing_wall": "bearing wall",
     "nfc_metal": "tag near metal",
     "bulb_clearance": "bulb too close",
@@ -112,6 +120,12 @@ LABELS = {
     "sealed_cavity": "sealed pocket",
     "orientation": "turn it over",
     "near_color": "same color",
+    "fit_blocked": "doesn't go on",
+    "fit_off_step": "off its step",
+    "fit_loose": "sits loose",
+    "fit_height": "uneven height",
+    "fit_crowds": "too wide",
+    "fit_unclear": "fit not clear",
 }
 
 
@@ -142,6 +156,7 @@ class Finding:
     value: float | None = None
     where: tuple | None = None
     plain: str | None = None
+    for_person: bool = False  # an agent isn't told: another finding says it to them already
 
     @property
     def label(self):
@@ -193,20 +208,28 @@ RULES = {}
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
-WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
+WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_thickness", "panel_overlap", "panels_meet", "panel_loose", "screw_hole", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_reach", "screw_size", "screws_meet", "hole_edge", "tipping")
+LEATHER = ("leather_edge", "leather_holes", "leather_fold", "leather_hardware", "leather_forming", "leather_plain")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
     "words_turned",  # Words that stand on their head or are mirrored in the finished thing: `reading`.
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
+    "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
+    "not_printed",  # A printed part that an assembly changed past recognition: `changed`.
+    "not_shown",  # What show_with() asked for in an assembly that only a part can do: `assembly._returned`.
+    "no_way_in",  # Pieces that can't be put together in any order: `buildable`.
+    "hangs_in_air",  # A piece of an assembly that touches nothing.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
+    *LEATHER,
     "in_place",
     "living_hinge",
     "screw_fit",
     "insert_wall",
+    "hole_moved",
     "nut_slot",
     "zip_tie_wall",
     "board",
@@ -218,11 +241,20 @@ ACROSS = (
     "spring_strain",
     "spring_layers",
     "skadis_print",
+    "skadis_seat",
     "bearing_wall",
     "nfc_metal",
     "bulb_clearance",
     "vase",
     "standing",  # Whether the finished thing stays up where it stands: `standing`.
+    "held",  # Whether a board, a battery or a phone stays in its place: `held`.
+    "dead_space",  # A case much larger than what is in it: `held.roomy`.
+    "fit_blocked",  # Whether a part of a system goes on where it says, all of them in `goes_on`.
+    "fit_off_step",
+    "fit_loose",
+    "fit_height",
+    "fit_crowds",
+    "fit_unclear",
     "near_color",  # A color against the ones the project's other parts use.
 )
 
@@ -241,7 +273,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume", "object", "sealed_cavity")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object", "hardware_shown", "sealed_cavity")
 
 
 # What holds for a piece that is not printed.
@@ -271,7 +303,8 @@ def judged(shape, *, cosmetic=False):
 
 def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     with shared_spans():
-        return _run(shape, ctx, only, stop, triangles=triangles)
+        found = _run(shape, ctx, only, stop, triangles=triangles)
+        return _with_fits(shape, found, only)
 
 
 def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
@@ -281,7 +314,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         return inplace.judge(shape, ctx or Context(), only)
     if (rules := beyond_print(shape)) is not None:
         found = [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
-        return found + _wood(shape, only)
+        return found + _wood(shape, only) + _leather(shape, only)
     if isinstance(shape, meshpart.Mesh):
         solid = None
         if getattr(shape, "_nurb_hardware", None) is not None:
@@ -312,6 +345,13 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             from .holes import screw_findings
 
             found = [*found, *screw_findings(placed_hardware(shape))]
+        if not only or "hardware_shown" in only:
+            from .holes import shown_findings
+
+            placed = [one for one in (*(h.solid for h in scene.hinges), *scene.statics) if getattr(making.of(one), "how", None) != "bought"]
+            found.extend(shown_findings(placed, scene.obstacles, (ctx or Context()).accepted.get("hardware_shown", 0)))
+        if not only or "not_shown" in only:
+            found.extend(Finding("not_shown", WARN, said, plain=plain) for said, plain in scene.unshown)
         found.extend(_pieces_print(scene, only))
         if not only or "text" in only:
             found.extend(_small_letters(scene))
@@ -319,9 +359,14 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             from .reading import findings as words_turned
 
             found.extend(words_turned(scene, (ctx or Context()).accepted.get("words_turned", 0)))
-        if not only or {"how_made", "glue"} & set(only):
+        if not only or {"not_printed", "how_made", "glue"} & set(only):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
+        found.extend(_leather(shape, only))
+        if not only or {"no_way_in", "hangs_in_air"} & set(only):
+            from .buildable import findings as buildable
+
+            found.extend(f for f in buildable(shape, stop) if not only or f.rule in only)
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
@@ -348,7 +393,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         for name in whole:
             if not only or name in only:
                 found.extend(RULES[name](shape, ctx))
-        per_body = [r for r in (only or RULES) if r not in whole and r not in ("in_place", "motion")]
+        per_body = [r for r in (only or RULES) if r not in whole and r not in ("in_place", "motion") and not (r in TCLIP and _tclip(shape))]
         if per_body:
             for i, f in checked_bodies(shape, lambda body: run(body, ctx, per_body, stop)):
                 found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
@@ -417,6 +462,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             spec = sum(1 for f in cosmetic.faces() if f.area < ctx.sliver_area and inside(f.center(), zones))
             accepted = {**ctx.accepted, "sliver": ctx.accepted.get("sliver", 0) + spec}
             found = [f for f in found if f.rule != "sliver"] + sliver(cosmetic, replace(ctx, accepted=accepted))
+    if _tclip(shape):
+        found = [f for f in found if f.rule not in TCLIP]
     if any(f.rule == "bed_bevel" for f in found) and getattr(shape, "_nurb_hardware", None) is not None:
         from .builder import placed_hardware
         from .holes import at_insert_mouth
@@ -427,6 +474,15 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
 
 
+def _leather(shape, only):
+    """What goes wrong in leather, in a design that has some."""
+    if only and not set(only) & set(LEATHER):
+        return []
+    from . import hides
+
+    return hides.findings(shape, only)
+
+
 def _wood(shape, only):
     """What is wrong for a saw and a drill, in a design with a piece cut from sheet."""
     from . import cutter_read, wood
@@ -434,9 +490,10 @@ def _wood(shape, only):
     return [f for f in (*cutter_read.findings(shape), *wood.findings(shape)) if not only or f.rule in only] if not only or set(only) & set(WOOD) else []
 
 
-# What an assembly repeats about each part it prints: whether that part needs support
-# where it lies. Each part's own build has the rest of its findings.
-PRINTS = ("overhang", "floating", "stability", "orientation")
+# What an assembly repeats about each part it prints: whether it fits the bed, because one that
+# doesn't keeps the whole set off the plate, and whether it needs support where it lies. Each part's own build has
+# the rest of its findings.
+PRINTS = ("build_volume", "overhang", "floating", "stability", "orientation")
 
 
 def jams(tracks):
@@ -492,7 +549,7 @@ def _pieces_print(scene, only):
     """
     rules = [r for r in PRINTS if not only or r in only]
     found = []
-    from .builder import lies, printing
+    from .builder import called, lies, printing
     from .inplace import JUDGED
 
     prints = [i for i, _ in printing(scene)]
@@ -507,9 +564,9 @@ def _pieces_print(scene, only):
         found.extend(f if whole is scene.whole else replace(f, where=None) for f in first.values())
     if not rules:
         return found
-    kinds = {(i.path, i.overrides): i for i in reversed(prints) if i.ctx is None}
+    kinds = {(i.path, i.overrides, i.changed, i.piece): i for i in reversed(prints) if i.ctx is None}
     for n, instance in enumerate(reversed(kinds.values()), 1):
-        name = pathlib.Path(instance.path).stem
+        name = called(instance)
         progress.say("checking", name, n, len(kinds))
         ctx = lies(instance)
         first = {}
@@ -547,6 +604,8 @@ def orientation(shape, blank, ctx, found):
     because those are what a person can picture and an agent can write exactly. Snaps
     and springs settle their own orientation, so a part carrying them is left alone.
     """
+    from build123d import Vector
+
     if tuple(ctx.up) != (0.0, 0.0, 1.0) or getattr(shape, "_nurb_snaps", None) or getattr(shape, "_nurb_springs", None):
         return []
     now = sum(1 for f in found if f.rule in ("overhang", "floating") and f.severity == FAIL)
@@ -638,7 +697,7 @@ def _hardware(shape, only):
     from .bearings import wall_findings
     from .boards import findings as board_findings
     from .builder import placed_hardware
-    from .holes import insert_findings
+    from .holes import insert_findings, place_findings
     from .lamps import bulb_findings
     from .magnets import tag_findings
     from .mounts import findings as mounts
@@ -653,6 +712,8 @@ def _hardware(shape, only):
         found.extend(nut_slots(shape, placed))
     if not only or "insert_wall" in only:
         found.extend(insert_findings(shape, placed))
+    if not only or "hole_moved" in only:
+        found.extend(place_findings(shape, placed))
     if not only or "zip_tie_wall" in only:
         found.extend(tie_findings(shape, placed))
     if not only or "board" in only:
@@ -679,14 +740,47 @@ def _snaps(shape, ctx, only):
     return [f for f in findings(shape, ctx) if not only or f.rule in only]
 
 
+# What a T-clip is excused from: it is a published shape that many people print on its side, with the round ends of its bar
+# and its small ramps, and any change would stop it fitting the board.
+TCLIP = ("bed_bevel", "overhang", "sliver")
+
+
+def _tclip(shape):
+    """Is a T-clip in this?"""
+    return any(spec["kind"] == "clip" for spec in getattr(shape, "_nurb_pegboards", None) or ())
+
+
 def pegboard_findings(shape, only=None):
-    """How the pegboard hooks print, on a solid or a mesh."""
+    """How the pegboard hooks print and whether the clips hold, on a solid or a mesh."""
     from .pegboards import findings, placed
 
     if not placed(shape):
         return []
 
     return [f for f in findings(shape) if not only or f.rule in only]
+
+
+def _with_fits(shape, found, only):
+    """And whether it goes on where it says, for a part of a system."""
+    from . import systems
+
+    records, test = systems.OPEN and systems.placed(shape), (getattr(shape, "_nurb_rooms", None) or ({}, ()))[1]
+    if not systems.OPEN or not (records or test) or any(f.rule in ("solids", "mesh") and f.severity == FAIL for f in found):
+        return found
+    from . import fit_rooms, goes_on
+
+    if only and not set(only) & set(goes_on.RULES):
+        return found
+    try:
+        more, shape._nurb_fit_rows = (fit_rooms.check if test else goes_on.check)(shape, records)
+    except systems.Unreadable as exc:
+        more = [Finding("fit_unclear", FAIL, str(exc), plain="nurb can't tell yet whether this goes on.")]
+    except Exception as exc:  # never keeps anybody from the rest, and never says it fits
+        from . import reports
+
+        reports.report("helper_failed", helper="nurb.goes_on", error=type(exc).__name__)
+        more = [Finding("fit_unclear", WARN, f"the check whether it goes on failed: {type(exc).__name__}: {exc}", plain="nurb couldn't check whether this goes on.")]
+    return sorted([*found, *(f for f in more if not only or f.rule in only)], key=lambda f: (f.severity != FAIL, f.rule))
 
 
 def _springs(shape, ctx, only):
@@ -752,6 +846,10 @@ def is_convex(edge, f1, f2):
     them is where the faces go, not where they face, which is why this uses a
     direction along the face and not the normal.
     """
+    from build123d import GeomType
+    from nanocct.BRepTools import BRepTools
+    from nanocct.TopAbs import TopAbs
+
     tangent = edge.tangent_at(0.5)
     if f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
         # In the face's traversal direction, material lies to the left even
@@ -783,6 +881,8 @@ def concave_edges(shape):
 @rule("sealed_cavity")
 def sealed_cavity(shape, ctx):
     """Each inner shell bounds a sealed void. Open pockets share the outside shell."""
+    from nanocct.BRepClass3d import BRepClass3d
+
     from .magnets import pauses
 
     pockets = []
@@ -842,7 +942,8 @@ def solids(shape, ctx):
             "solids",
             FAIL,
             f"{len(bodies)} separate pieces, not one part: {main.volume:.0f}mm3 "
-            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3",
+            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3. Join them, or when they are meant to be loose, "
+            "like a test print and the piece to try in it, return print_in_place(one, other)",
             plain=f"this came out as {len(bodies)} separate pieces instead of one. "
             "Whatever should join them is touching at a point, or missing",
             value=len(bodies),
@@ -866,6 +967,14 @@ def object_(shape, ctx):
     return interference(shape, shown)
 
 
+@rule("hardware_shown")
+def hardware_shown(shape, ctx):
+    """A bolt that holds the part together, drawn beside it like the phone on a stand: no step puts it in."""
+    from .holes import shown_findings
+
+    return shown_findings([shape], getattr(shape, "_nurb_shown", None) or [], ctx.accepted.get("hardware_shown", 0))
+
+
 @rule("text")
 def text(shape, ctx):
     """Letters too small to print.
@@ -876,6 +985,8 @@ def text(shape, ctx):
     the finding says which, and names the font, since a script's hairlines need far
     larger letters than a block face's.
     """
+    from build123d import Vector
+
     from .text import lettering
 
     lettered = lettering(shape)
@@ -1031,6 +1142,8 @@ def sliver(shape, ctx):
 @rule("build_volume")
 def build_volume(shape, ctx):
     """Does it fit on the printer at all."""
+    from build123d import Vector
+
     size = _box(shape).size
     up = Vector(*ctx.up).normalized()
     if _standing(shape, up) is None:
@@ -1077,6 +1190,8 @@ def _sample_normals(face, grid=5):
 
 
 def _unit_normal(face, point, normal):
+    from build123d import Face, Vector
+
     # At a cone's tip the direction is ambiguous. Keep the kernel's
     # choice of normal at that point.
     if normal.SquareMagnitude() < 1e-20:
@@ -1096,6 +1211,11 @@ def _normals(face, grid):
     Still an approximation on a curved face, bounded by the grid spacing. Planar
     faces, which is nearly all of this library, are exact.
     """
+    from build123d import GeomType
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     if face.geom_type == GeomType.PLANE:
         return [face.normal_at()]
     if grid < 2:
@@ -1214,6 +1334,8 @@ def _measure_span(shape, up):
     Z bounds are then the exact projection rather than the conservative projection of
     the world-axis box.
     """
+    from build123d import Plane, Vector
+
     if max(abs(up.X), abs(up.Y), abs(up.Z)) < 1.0 - 1e-9:
         local = Plane(origin=(0, 0, 0), z_dir=up).to_local_coords(shape)
         box = local.bounding_box()
@@ -1233,6 +1355,8 @@ def _measure_span(shape, up):
 
 def _bed_axes(up):
     """Two perpendicular directions across the build plate."""
+    from build123d import Vector
+
     guide = Vector(1, 0, 0) if abs(up.X) < 0.9 else Vector(0, 1, 0)
     first = up.cross(guide).normalized()
     return first, up.cross(first).normalized()
@@ -1330,6 +1454,8 @@ def _fits_rotated(shape, bed, up=None):
     footprint is the hull of a tessellation rather than of the B-rep's own
     vertices, because a curved outline has vertices only at its seams.
     """
+    from build123d import Vector
+
     from . import builder
 
     verts = builder.to_mesh(shape, 0.1).vertices
@@ -1363,6 +1489,8 @@ def _reach(face, up):
     #295). A strip of width w and length L has area wL and perimeter 2(L + w), which
     solves for w, exactly for a rectangle and for a strip bent any way.
     """
+    from build123d import Vector
+
     across = [
         _span(face, axis)[1] - _span(face, axis)[0]
         for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
@@ -1465,6 +1593,9 @@ def _standing(shape, up):
 
 
 def _inside(solid, point):
+    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
+    from nanocct.TopAbs import TopAbs_IN
+
     # is_inside loads every face for each point. Keep one classifier per oriented
     # solid for the duration of this check pass, including the probes on its skin.
     key = ("classifier", solid.wrapped.Orientation())
@@ -1487,6 +1618,8 @@ def _bridged(solid, face, up, ctx):
     material sits just above the face's top there: a rounded slot's roof runs on into
     its arches, so past the roof's end is air below and the arch above (issue #295).
     """
+    from build123d import Vector
+
     below = face.center() - up * PROBE
     over = up * (_span(face, up)[1] + PROBE - below.dot(up))
     best = None
@@ -1522,6 +1655,8 @@ def overhang(shape, ctx, bed=None, carried=None):
     A piece that prints among others stands on their `bed`, and `carried` says whether what
     is below a face holds it up.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
     solid = shape.solids()[0] if shape.solids() else None
@@ -1596,6 +1731,8 @@ def floating(shape, ctx, bed=None, carried=None):
     all chamfer-band strips is a polish artifact, not a region. `bed` and `carried` are as
     for the overhang rule, `carried` for a point.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
     droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
@@ -1684,6 +1821,8 @@ def hole_ceiling(shape, ctx):
     which steps the transition so each layer bridges only what the one before it laid,
     and whose own stepped stack leaves no pierced ceiling for this rule to find.
     """
+    from build123d import GeomType, Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     solid = shape.solids()[0] if shape.solids() else None
@@ -1739,6 +1878,8 @@ def hole_ceiling(shape, ctx):
 @rule("stability")
 def stability(shape, ctx):
     """Will it stand on the bed, or tip while printing."""
+    from build123d import CenterOf, Vector
+
     up = Vector(*ctx.up).normalized()
     bed, top = _span(shape, up)
     footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
@@ -1871,6 +2012,8 @@ def warp_risk(shape, ctx):
     under a properly ribbed floor are skinny rectangles full of sharp corners, and
     each pulls far too little to peel.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
@@ -1916,6 +2059,7 @@ def _pins(shape, up):
     fillet or a rounded corner never had it. A hole is the same surface with its
     normal pointing inward, so a group with any inward face is not a pin either.
     """
+    from build123d import GeomType, Vector
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     groups = {}
@@ -1984,6 +2128,8 @@ def pin(shape, ctx):
     problem: a stub no taller than twice its diameter has nothing to lever with,
     which is why a chamfered boss or a locating nub never fires this.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     found = []
     for dia, height, top in _pins(shape, up):
@@ -2199,7 +2345,7 @@ def write_top_line(target, key, line):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as sink:
             sink.write(text)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         pathlib.Path(scratch).unlink(missing_ok=True)
         raise
@@ -2502,6 +2648,8 @@ def projection(shape, ctx):
     Public because the card prints this number and the rule judges it. Computing it twice
     would leave a card and a check that agree today and drift later.
     """
+    from build123d import Vector
+
     if ctx.forward is None:
         return None
     low, high = _span(shape, Vector(*ctx.forward).normalized())
@@ -2561,6 +2709,8 @@ def bed_bevel(shape, ctx):
     largest chamfer this doctrine puts anywhere is the 3mm structural relief, and the
     smallest corbel starts with a 4 to 6mm vertical tip.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     if _standing(shape, up) is not None:
@@ -2628,6 +2778,8 @@ def concave_cosmetic(shape, ctx):
     this rule is the backstop for a part that rolls its own selector, and a backstop
     that cries wolf at correct geometry gets switched off.
     """
+    from build123d import GeomType
+
     neighbours = edge_faces(shape)
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
@@ -2679,6 +2831,12 @@ def concave_cosmetic(shape, ctx):
 
 def _probes(face, grid=2):
     """Points across a face with the outward normal at each."""
+    from build123d import GeomType, Vector
+    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     # The centre of a ring, or a grid point inside its hole, is not on the face.
     classifier = BRepClass3d_SolidClassifier(face.wrapped)
     out = []
@@ -2716,6 +2874,9 @@ WALL_EXIT_COSINE = 0.3
 
 def _wall_query(shape):
     """Nearest boundary point inside a probe sphere, or None if it fits."""
+    from build123d import Compound, GeomType, Vector
+    from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
     import numpy as np
     from nanocct.Bnd import Bnd_Box
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
@@ -2805,6 +2966,12 @@ def _sphere_at(nearest, point, outward, chord):
 
 
 def _wall_hits(intersector, axis, reach):
+    from build123d import Vector
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.Geom import Geom_Line
+    from nanocct.GeomAdaptor import GeomAdaptor_Curve
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     # The same OCCT query as find_intersection_points, with one shape load per
     # part. Both consumers take a minimum, so no plane transform or sort per hit.
     line = Geom_Line(axis.wrapped)
@@ -2849,6 +3016,10 @@ def min_wall(shape, ctx, probe_shape=None):
     Probes sample faces, so a pinch nothing lands near is still missed. Treat a clean
     result as "no thin walls found", not as "no thin walls".
     """
+    from build123d import Axis, TOLERANCE
+    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+    from nanocct.Standard import Standard_ConstructionError
+
     if ctx.min_wall <= 0:
         return []
     thinnest, spot = None, None

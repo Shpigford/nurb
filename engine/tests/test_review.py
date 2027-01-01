@@ -100,6 +100,14 @@ def test_unsafe_correction_is_only_a_caveat(conn, options):
     assert len(db.list_revisions(conn, db.parts_of(conn, key[0])[0]["id"])) == 1
 
 
+def test_another_part_made_in_a_parts_own_chat_is_no_change(conn):
+    project = tool(conn, "create_project")["id"]
+    tool(conn, "write_part_source", project_id=project, part_name="bracket", source=SOURCE)
+    turn = db.add_message(conn, project, "user", "Another one, lower", {"agent": "claude"}, part="bracket")
+    result = tool(conn, "write_part_source", project_id=project, part_name="lower", source=SOURCE.replace("bracket", "lower"))
+    assert check(conn, project, turn, "lower", result["review_key"], {})["note"] == ""
+
+
 def test_another_writer_cannot_be_reviewed_as_this_turn(conn):
     key = build(conn)
     tool(conn, "write_part_source", project_id=key[0], part_name="bracket", source=SOURCE.replace("48.0", "49.0"))

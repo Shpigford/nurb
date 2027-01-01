@@ -67,7 +67,7 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
           </>
         ) : (
           <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty text-muted">
-            {talks || board?.state === "starting" ? `The ${name} is waking up. That can take ten seconds.` : !board || board.state === "no_board" ? `It works without a computer. With the ${name} plugged into this one, you also see here what it feels.` : `This project’s code isn’t running on the ${name} right now.`}
+            {talks || board?.state === "starting" ? `The ${name} is waking up. That can take ten seconds.` : !board || board.state === "no_board" || board.state === "which" ? `It works without a computer. With the ${name} plugged into this one, you also see here what it feels.` : `This project’s code isn’t running on the ${name} right now.`}
           </p>
         )}
       </div>

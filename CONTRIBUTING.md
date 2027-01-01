@@ -100,14 +100,18 @@ Run these from the repository root after setup. Conductor is optional.
 | `npm run check:fast -- engine tests/test_api.py` | Run an engine-relative pytest target. | POSIX shell, Node and uv |
 | `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3, uv, Node and the desktop build prerequisites |
 | `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
+| `npm run py -- <script.py>` | Run a Python script of your own with the engine, away from your own settings and library. | Python 3 and uv |
 | `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
 | `sh desktop/scripts/dev.sh` | Build and launch the Mac debug bundle in the foreground. | macOS and the desktop build prerequisites |
+| `sh desktop/scripts/dev.sh --page` | Build only the page and show it in the debug app that is running, without a Rust build. | A running `dev.sh` |
 
 Use Ctrl+C to stop a foreground process on other platforms. On native Windows use the [PowerShell build guide](desktop/WINDOWS.md), workspace commands such as `npm test -w desktop`, and `uv run pytest` from `engine/`.
 
-The root checks and Mac launcher leave worker counts to the tools by default. On shared machines, use `NURB_WORKERS=3 npm run check` to limit frontend tests, Rust builds and tests, and the full pytest run. Set `NURB_PYTEST_WORKERS` separately for memory-heavy engine tests. Existing `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` take precedence. The full check and Mac launcher use an installed `sccache` unless `RUSTC_WRAPPER` is already set.
+The root checks and Mac launcher leave worker counts to the tools by default. On shared machines, use `NURB_WORKERS=3 npm run check` to limit frontend tests, Rust builds and tests, and the full pytest run. Set `NURB_PYTEST_WORKERS` separately for memory-heavy engine tests; `auto` takes as many processes as the computer has free. Existing `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` take precedence. The full check and Mac launcher use an installed `sccache` unless `RUSTC_WRAPPER` is already set.
 
-The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Use scratch paths to keep test projects out of your personal library.
+Scripts that build or test a lot start through `scripts/queue.sh`. If your computer has a queue for heavy jobs, `~/.local/bin/slot` or the program that `NURB_QUEUE` names, they take their turn in it. Without one, which is the normal case, they simply run. `NURB_QUEUE=` with nothing after it leaves the queue out.
+
+The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Both, and `npm run tauri dev`, also keep their settings there, so they don't see your printers, and the first two take a scratch home folder, so no AI is signed in. Add `--own-settings` to use your own (`npm run dev -- --own-settings`); the library stays a scratch one, except with `npm run tauri dev`.
 
 With `CONDUCTOR_PORT` set, the server defaults to that port and both launchers use separate scratch directories under `.context/tmp/dev`. Outside CI, this also defaults the local scripts to three workers and two pytest workers. Explicit settings still win. Direct workspace commands and Cargo retain their own worker defaults.
 
@@ -138,7 +142,7 @@ The parts in `engine/examples/` are the calibration set, asserted against dimens
 
 Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)). See `study/README.md`.
 
-CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on main and on every PR from a fork. A PR from a branch of this repository runs the quick checks, and everything with the label `full-round`. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, while main's version isn't released yet, builds the AppImage and .deb the release ships.
+CI runs the whole pytest suite (`.github/workflows/engine.yml`) on every PR from a fork, on a PR from a branch of this repository with the label `full-round`, and by hand. Other PRs from here and each push to main run the tests of what changed. The package and desktop tests (`.github/workflows/ui.yml`) run on main and on every PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, while main's version isn't released yet, builds the AppImage and .deb the release ships.
 
 ## The desktop app
 
@@ -175,7 +179,7 @@ A geometry trap worth knowing: `BRep_API: command not done` from a chamfer means
 
 A release is one version across the engine and the app:
 
-1. Bump the version in three places, and a test enforces they agree: `uv version X.Y.Z` in `engine/`, `version` in `desktop/src-tauri/tauri.conf.json` as semver, and `version` in `packages/ui/package.json` (plus the exact `@nurb/ui` pins in `desktop/package.json` and `packages/workbench/package.json`).
+1. Bump the version with `python3 scripts/release_version.py X.Y.Z`. It writes the engine's, the app's and `packages/ui`'s version, the exact `@nurb/ui` pins and both lockfiles, and a test enforces that they agree.
 2. Merge to main.
 3. Run `desktop/scripts/release.sh` from a Mac with the Developer ID certificate in the keychain and a `gh` login that can write to this repo. It builds the workbench and the wheel, bundles them into the app, builds, signs and notarizes it for Apple silicon and Intel, tags `vX.Y.Z`, uploads `nurb.dmg`, `nurb-intel.dmg` and the updater archives to that GitHub release, and refreshes `latest.json` on the rolling `desktop-latest` prerelease that installed apps poll for self-updates. It refuses to upload twice for one version.
 

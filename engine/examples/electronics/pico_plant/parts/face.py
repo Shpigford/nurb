@@ -14,28 +14,28 @@ def face(draft=False):
     inner = Pos(0, H / 2, WALL) * extrude(RectangleRounded(W - 2 * WALL, H - 2 * WALL, 12 - WALL), D)
     body = outer - inner
     body += leaf(-28) + leaf(40)
-    # posts for the back's screws, above and below the board
-    for x, y in CORNERS:
-        body += (Pos(x, y, 0) * Cylinder(3.8, D - WALL, align=SEAT)) & outer
-    # the board's four corners rest on these, so the screen stays just behind its window
+    # the board's four corners rest on these, so the screen stays just behind its window, and ribs keep it from sliding
     for side in (-1, 1):
-        for y0, y1 in ((UNDER - 2.5, UNDER + 3.5), (UNDER + BOARD_H - 3.5, UNDER + BOARD_H + 2.5)):
+        for y0, y1 in ((UNDER - 3, UNDER + 1.0), (UNDER + BOARD_H - 3.5, UNDER + BOARD_H + 3)):
             x0, x1 = sorted((side * 24.0, side * (W / 2 - 1)))
             body += block(x0, x1, y0, y1, 0, FRONT) & outer
+            x0, x1 = sorted((side * (BOARD_W / 2 + 0.2), side * (W / 2 - 1)))
+            body += block(x0, x1, y0, y1, 0, FRONT + BOARD_T) & outer
+        x0, x1 = sorted((side * 24.0, side * (W / 2 - 1)))
+        body += block(x0, x1, UNDER - 3, UNDER - 0.2, 0, FRONT + BOARD_T) & outer
+        body += block(x0, x1, UNDER + BOARD_H + 0.2, UNDER + BOARD_H + 3, 0, FRONT + BOARD_T) & outer
+    # the back snaps in here, with solid plastic under its frame, or a pocket stays shut in there
+    body = snap_opening(body, BACK_W, BACK_H, BACK_AT)
+    body += block(-W / 2 + 1, W / 2 - 1, 1, 15.0, 0, D - 10) & outer
+    # two feet at the back, because its cable leaves high up and would tip it over. Between them a coin still gets to the back
+    body += block(-27, -13, 0, 7, D - 4, D + 8) + block(13, 27, 0, 7, D - 4, D + 8)
+    # and the little pot here, in the side that lies on the bed
+    body = snap_opening(body, PINS_W, PINS_H, POT_AT, down=True)
     # the screen, and a fingertip's way to the stick and the buttons
     body -= Pos(0, SCREEN_Y, -1) * extrude(RectangleRounded(24.4, 24.4, 2), 9)
     for x, _ in (STICK, PRESS):
         body -= Pos(x, SCREEN_Y, -1) * Cylinder(4.8, 9, align=SEAT)
-    # behind the little pot: the row of pins, with every name beside it, and the Pico's own button
-    body -= Pos(0, (UNDER + 4.5 + MIDDLE + 13) / 2, -1) * extrude(RectangleRounded(53, MIDDLE + 13 - UNDER - 4.5, 3), 9)
     # the USB plug goes in from the side, also when the box is closed. It is thicker than the port, so its way starts at the port
     body -= block(26, W, MIDDLE - 7, MIDDLE + 7, -1, 11.5)
-    # and the sensor's and the pump's cable come out there
-    for x0, x1 in ((-W, -W / 2 + 4), (W / 2 - 4, W)):
-        body -= block(x0, x1, PINS_Y - 5, PINS_Y + 5, -1, 5)
-    for x, y in CORNERS:
-        body -= Pos(x, y, D - WALL) * Rot(180, 0, 0) * hole("M3", 12, "self-tap")
-    for x, y in BUTTONS:
-        body -= Pos(x, y, 0) * Rot(180, 0, 0) * hole("M3", 10, "self-tap")
     body = add_color(body, YELLOW)
     return add_color(body, GREEN, (leaf(-28) + leaf(40)) - outer)

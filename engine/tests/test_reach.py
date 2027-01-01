@@ -10,10 +10,11 @@ import types
 
 import manifold3d
 import numpy as np
+import once
 import pytest
 import trimesh
 
-from nurb import circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
+from nurb import between, circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 FOUND = {"rule": "screw_shut", "severity": "warn", "where": [], "plain": "No screwdriver gets to the screw at the lid: the box is in the way when it goes in."}
@@ -152,7 +153,7 @@ def test_what_an_agent_hears_meanwhile_promises_no_seconds():
 
 @functools.cache
 def built(folder, name):
-    found = engine_run._build_in_process(ENGINE / folder, name, {}, defer_render=True)
+    found = once.build(ENGINE / folder, name)
     assert found["error"] is None, found["error"]
     return found["glb_bytes"], found["stats"].get("hardware") or [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 
@@ -171,9 +172,9 @@ def cube(at):
 
 
 def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
-    measured, gap = [], instructions._gap
+    measured, gap = [], between._gap
     monkeypatch.setattr(instructions, "_measured", {})
-    monkeypatch.setattr(instructions, "_gap", lambda one, other: measured.append(1) or gap(one, other))
+    monkeypatch.setattr(between, "_gap", lambda one, other: measured.append(1) or gap(one, other))
     near = lambda x: instructions._gap_between(cube((0, 0, 0)), cube((x, 0, 0)))  # noqa: E731
     first = near(10.5)
     assert abs(first - 0.5) < 1e-3 and near(10.5) == first and len(measured) == 1
@@ -183,7 +184,7 @@ def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
 @pytest.mark.parametrize("over", [True, False])
 def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the_shaft(over):
     """A robot's head with its eyes in it. Assemble answered with an error, and the check said nothing."""
-    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "turned", "lookout", {"over": over}, defer_render=True)
+    found = once.build(ENGINE / "tests" / "wired" / "turned", "lookout", {"over": over})
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Lookout", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
@@ -196,7 +197,7 @@ def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the
     if not over:
         at[-2] = unplugged  # the first one is on the table, with the wires
     assert at == sorted(at) and hat > max(*at, unplugged), said
-    assert "Nothing holds the distance sensor in the lookout head: it can slide about or fall out." in [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0]]
+    assert any(one["rule"] == "held" for one in found["findings"]), "nothing holds the screw board in it"
 
 
 def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():

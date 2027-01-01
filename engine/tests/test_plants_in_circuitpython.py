@@ -59,8 +59,9 @@ class Plant(Board):
         [program] = told["programs"]
         signals = program["signals"]
         # The CLUE's buttons are on the board itself, and the Pico's come with its screen.
-        self.right = signals.get("button_a", "board.P11").split(".")[1]
-        self.left = signals.get("stick_press", "board.P5").split(".")[1]
+        turned = "UPSIDE_DOWN = True" in code.get("thirsty", "")  # then its cheeks have changed sides
+        self.right = signals.get("button_a", "board.P5" if turned else "board.P11").split(".")[1]
+        self.left = signals.get("stick_press", "board.P11" if turned else "board.P5").split(".")[1]
         self.lay(home, PLANTS[name], program["code"], code, signals)
 
     def first(self):

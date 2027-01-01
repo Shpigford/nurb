@@ -62,9 +62,9 @@ def test_too_little_room_is_a_warning_with_both_numbers():
     record, glb = box(above=9.0)
     record["rooms"] = inside.measured(record, glb)
     found = [f for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
-    assert found[0]["severity"] == "warn" and "9 mm above Board, and it needs 15" in found[0]["plain"]
+    assert found[0]["severity"] == "warn" and "9 mm above Board, and it needs 15 mm" in found[0]["plain"]
     line = inside.look(record, glb)["lines"][0]
-    assert line["short"] and line["why"] == "It needs 15. For the plug"
+    assert line["short"] and line["why"] == "It needs 15 mm. For the plug"
 
 
 def test_a_design_cannot_say_itself_how_much_room_there_is():
@@ -80,7 +80,7 @@ def test_the_cable_goes_from_its_pin_through_the_hole_and_through_no_wall():
     (cable,) = seen["cables"]
     points = np.array(cable["points"])
     # OUT is 10 from the left and 3 from the bottom of a board that starts 20 left of the middle.
-    assert abs(points[0][0] + 10) < 0.1 and points[0][1] < -4.8
+    assert abs(points[0][0] + 10) < 0.1 and abs(points[0][1] + 4.8) < 0.05  # on the pin itself
     crossing = next(p for p, q in zip(points, points[1:]) if p[1] <= 16 <= q[1] or p[1] > 15)
     assert np.hypot(crossing[0] - 8, crossing[2] - 22) < 4
     assert cable["color"] == "#e0382b"

@@ -319,7 +319,7 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
         "    pause_at(7.45)\n"
         "    return Cylinder(20, 10) - Cylinder(14, 12)\n"
     )
-    monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
+    monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", str(tmp_path / "exe")), None))
     monkeypatch.setattr(slicing, "front_band", lambda machine: 0.0)
     # The serve resolves the printer's profile before handing the kit to the worker.
     monkeypatch.setattr(slicing, "_flatten", lambda path, *a, **k: {})

@@ -44,6 +44,7 @@ import { onPerson, readPerson, type Person } from "./people";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import MaterialsSetting from "./MaterialsSetting";
+import { useOnHandList } from "./OnHandSetting";
 import { Choices, said, Setting, SettingPage, Switch } from "./SettingRows";
 import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
@@ -58,6 +59,7 @@ type SettingsAgent = {
   installed: boolean;
   account: string | null;
   detail: string | null;
+  warning?: string | null;
 };
 
 export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "account" | "general" | "about";
@@ -191,6 +193,7 @@ export default function Settings({
     );
     return () => { live = false; };
   }, [hardwareRevision]);
+  const onHand = useOnHandList();
   const [owned, setOwned] = useState<Owned | null>(null);
   const [ownedError, setOwnedError] = useState("");
   const loadOwned = useCallback(() => {
@@ -215,7 +218,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     tools: owned && workshop ? String(printers.length + owned.tools.length) : undefined,
-    materials: owned && hardware ? String(owned.materials.length + hardware.length) : undefined,
+    materials: owned && hardware ? String(owned.materials.length + (onHand && onHand.state !== "off" ? 0 : hardware.length)) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
@@ -522,6 +525,7 @@ export default function Settings({
                           );
                         })}
                       </div>
+                      {agents.map((agent) => agent.warning ? <p key={agent.id} className="text-[13px] leading-[18px] text-warn">{agent.warning}</p> : null)}
                       <button
                         type="button"
                         className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
@@ -548,6 +552,7 @@ export default function Settings({
                 <MaterialsSetting
                   owned={owned}
                   take={setOwned}
+                  list={onHand}
                   items={hardware}
                   takeHardware={setHardware}
                   atHardware={initialSection === "hardware"}

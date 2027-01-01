@@ -4,7 +4,7 @@ import { Button, toolUnits } from "@nurb/ui";
 import { changeOwned, type Owned, type OwnedMaterial, type OwnedTool } from "@nurb/workbench/api";
 import ModelPicker from "@nurb/workbench/ModelPicker";
 import ToolPicture from "@nurb/workbench/ToolPicture";
-import { drawingOf, inOrder, materialOf, tapes, tileOf } from "@nurb/workbench/toolKinds";
+import { cutsWith, drawingOf, inOrder, materialOf, tapes, tileOf } from "@nurb/workbench/toolKinds";
 import { choiceOf, NOT_LISTED } from "@nurb/workbench/toolsDraft";
 import { Labelled, leaving, line, openAt, said, TextField, type Note } from "./SettingRows";
 
@@ -24,7 +24,7 @@ function facts(row: Row, owned: Owned): Field[] {
   return [
     ...(known?.bit || row.bit ? [{ key: "bit" as const, label: "Bit width", placeholder: "1/4 in", width: SMALL }] : []),
     ...((known ? known.blade : /saw/i.test(row.name)) || row.blade ? [{ key: "blade" as const, label: "Blade width", placeholder: "1/8 in", width: SMALL }] : []),
-    ...(!known?.models && (takes || row.takes) ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : "12 x 24 in", width: SMALL }] : []),
+    ...(!known?.models && !known?.usual_bit && (takes || row.takes) ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : "12 x 24 in", width: SMALL }] : []),
   ];
 }
 
@@ -47,6 +47,7 @@ export function about(row: OwnedTool, owned: Owned): (NonNullable<Note> & { add?
     ].filter(Boolean);
     return reach ? { text: words.join(". ") } : { text: "No model yet", missing: true, add: "Pick your model" };
   }
+  if (tile?.usual_bit) return { text: cutsWith(row.bit ?? tile.usual_bit[toolUnits(owned.unit)]) };
   const fields = facts(row, owned);
   const words = fields.filter(({ key }) => row[key as keyof OwnedTool]).map(({ key, label }) => `${key === "blade" ? "Blade" : label} ${row[key as keyof OwnedTool]}`).join(", ");
   // A saw whose widest cut is known can still have no blade width.

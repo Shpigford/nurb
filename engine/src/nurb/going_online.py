@@ -12,12 +12,11 @@
 """
 
 import ast
-import hashlib
 import re
 
-from . import own_words
+from . import own_pieces, own_words
 
-OPEN = False  # nurb refuses all of this until the app can ask for a password in a window of its own
+OPEN = True  # while it is False, nurb refuses all of this and says nothing about it
 
 PIECE, PRIVATE, LIST = "online", "nurb_private", "nurb_list"
 RELAY = "relay.nurb.app"
@@ -25,9 +24,9 @@ HOST = re.compile(r"(?=.{4,100}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 MOST = 8  # addresses
 SAYS = 20  # sentences, as many as the relay takes
 ASKS, QUESTION = 4, 60  # words of a design's own that a person types, and the letters of the question for one
-# The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
+# The piece as nurb has ever written it, by own_pieces.mark. A project keeps the one it began with, so a mark is never taken away.
 PIECES = frozenset({
-    "4dc8ccc5e7ff419363e6c35fa6aae85bd4d054f8b51f0ea7e91fc7b1967cf913",
+    "79d60bb51062899daf06b632b662dd9012520dc4c3ed73bf8f21a701022c76a8",
 })
 WIFI, THING = ("WIFI_NAME", "WIFI_PASSWORD"), ("THING_KEY", "THING_ROOM")
 NAME = re.compile(r"[A-Z][A-Z0-9_]{1,39}")
@@ -37,7 +36,7 @@ CALLED = 40  # letters, as many as a phone shows
 
 
 def is_piece(name, source):
-    return name == PIECE and hashlib.sha256(source.encode()).hexdigest() in PIECES
+    return name == PIECE and own_pieces.mark(source) in PIECES
 
 
 def hosts(given):

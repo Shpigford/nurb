@@ -40,7 +40,7 @@ def keyhole(front, seat_x, seat_width, throat_width):
     # Counterclockwise, and that is load bearing: a `Polygon` faces whichever way its
     # winding says, and `extrude` follows the face normal. Wound the other way this
     # slot extrudes downward, lands under the part, cuts nothing, and leaves a plain
-    # round hole that still builds and still measures 20.5 x 50.32 x 28.
+    # round hole that still builds and still measures 20.5 x 50.8 x 28.
     half, mouth = throat_width / 2, throat_width / 2 + MOUTH_FLARE
     slot = Polygon(
         (front - OVERSHOOT, -mouth),
@@ -56,6 +56,8 @@ def keyhole(front, seat_x, seat_width, throat_width):
     # The slot's back edge sits inside the circle, so the union is a real overlap and
     # the pocket-to-throat transition comes out as an arc rather than a tangency.
     return Pos(seat_x, 0) * Circle(seat_width / 2) + slot
+
+TITLE = "Needle files holder"
 
 
 @part

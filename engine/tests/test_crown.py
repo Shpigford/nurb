@@ -5,6 +5,7 @@ across a rising and falling roofline, no sliver faces earned, and a doctrine-gra
 refusal, naming its own fix, wherever the geometry makes the bead impossible.
 """
 
+import functools
 import math
 
 from build123d import (
@@ -49,30 +50,23 @@ def sine_roofline(amplitude, wavelength):
     return wall - extrude(Plane.XZ * prof, 60, both=True)
 
 
+@functools.cache
 def wavy_wall():
     """Gentle enough that the roofline barely tilts across the end walls."""
     return sine_roofline(2, 52)
 
 
 def test_crowns_a_wavy_rim_into_one_valid_solid():
+    """The bead rides the roofline and stands its radius prouder. Past the faces only the weld pokes: that is what makes
+    the union land, and it must stay invisible."""
     wall = wavy_wall()
     out = crown(wall)
     assert out.is_valid
     assert out.volume > wall.volume
     assert not [f for f in out.faces() if f.area < 1.0]  # the bead earns no slivers
-
-
-def test_the_bead_rides_the_roofline_and_stands_radius_prouder():
-    wall = wavy_wall()
-    out = crown(wall)
     grew = out.bounding_box().max.Z - wall.bounding_box().max.Z
     assert grew == pytest.approx(T / 2 + WELD, abs=0.05)
 
-
-def test_a_flush_bead_pokes_only_the_weld_past_the_faces():
-    """The interference is what makes the union land; it must stay invisible."""
-    wall = wavy_wall()
-    out = crown(wall)
     assert out.bounding_box().max.X - wall.bounding_box().max.X == pytest.approx(WELD, abs=0.02)
 
 

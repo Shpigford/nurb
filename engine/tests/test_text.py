@@ -2,6 +2,7 @@
 through to the viewer, the checks and the 3MF."""
 
 import io
+import locale
 import pathlib
 import zipfile
 
@@ -19,12 +20,12 @@ def plate():
     return Box(93, 34, 2)
 
 
-def narrowest(path, share=0.05, em=200):
-    """The stroke width all but the thinnest `share` of the ink is at least, per em.
+def thinner(path, em=200):
+    """How much of a font's ink lies in strokes thinner than a width, as a function of that width per em.
 
     A disc of diameter d fits anywhere in a stroke d wide or wider, so the ink no disc
     of radius r can reach (what an opening by that disc takes away) is the ink in strokes
-    under 2r. The answer is the r where that reaches `share` of A-Z, a-z and 0-9. Taking
+    under 2r. A font's stroke is the width where that reaches 5% of A-Z, a-z and 0-9. Taking
     5% rather than the very thinnest lets a pointed tip or a sharp corner go, and keeps
     a script's hairlines, which run the length of every letter.
     """
@@ -47,17 +48,14 @@ def narrowest(path, share=0.05, em=200):
 
     # A disc a pixel across reaches all but the antialiased rim; that is the whole.
     whole = kept(1.0)
-    lo, hi = 1.0, em / 2
-    for _ in range(12):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if 1 - kept(mid) / whole < share else (lo, mid)
-    return 2 * lo / em
+    return lambda width: 1 - kept(width * em / 2) / whole
 
 
 @pytest.mark.parametrize("font", list(FONTS))
 def test_stroke_table_is_what_each_font_draws(font):
     """The text rule's sizes come from this table, so it is measured, not remembered."""
-    assert narrowest(font_file(font)) == pytest.approx(FONTS[font].stroke, abs=0.004)
+    share, stroke = thinner(font_file(font)), FONTS[font].stroke
+    assert share(stroke - 0.004) < 0.05 <= share(stroke + 0.004)
 
 
 @pytest.mark.parametrize("font", list(FONTS))
@@ -238,6 +236,12 @@ def test_the_3mf_puts_the_letters_on_filament_two_in_one_object(tmp_path):
     # A part without text is written exactly as before, with no settings file.
     builder.write_3mf(builder.by_filament([plate()])[0], target)
     assert "Metadata/model_settings.config" not in zipfile.ZipFile(target).namelist()
+
+
+def test_a_3mf_leaves_the_language_of_the_process_alone(tmp_path):
+    before = locale.setlocale(locale.LC_ALL)
+    builder.write_3mf(builder.by_filament([plate()])[0], tmp_path / "plate.3mf")
+    assert locale.setlocale(locale.LC_ALL) == before
 
 
 def test_a_literal_annotation_is_a_choice_and_a_plain_string_is_text():

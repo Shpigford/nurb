@@ -13,17 +13,19 @@ TAILS = 4.0                 # room behind it for the ends of its pins
 UNDER = 14.0                # the board stands this much higher than the desk, out of a puddle
 
 FRONT = WALL + STACK        # from the outside of the face to the front of the board
-W = BOARD_W + 1.2 + 2 * WALL
-H = UNDER + BOARD_H + 9.0
+W, H = 78.0, 128.0          # the board, with the frame round the back that snaps in
 D = FRONT + BOARD_T + TAILS + WALL
 MIDDLE = UNDER + BOARD_H / 2
 SCREEN_Y = MIDDLE + ROW     # the middle of the screen
 PINS_Y = MIDDLE - ROW       # the middle of the row that takes the wires
-CORNERS = [(-25.5, 6.5), (25.5, 6.5), (-25.5, H - 4.6), (25.5, H - 4.6)]
 
-# the little pot in front of the pins
-POT_H, POT_D = 85.0, 14.0
-BUTTONS = CORNERS[:2]       # its two screws go into the posts of the lower ones
+# The back snaps in, and the whole board goes through its opening.
+BACK_W, BACK_H = 60.0, 104.5
+BACK_AT = Pos(0, MIDDLE, D)
+# The little pot in front of the pins snaps in from the front. Nothing on it shows what holds it.
+POT_H, POT_D = 58.0, 14.0
+PINS_W, PINS_H = 53.0, 25.0
+POT_AT = Pos(0, PINS_Y, 0) * Rot(0, 180, 0)
 
 
 # The pieces of the helper are drawn as they print, front down. So x runs from the right to the left of whoever looks at it.

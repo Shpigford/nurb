@@ -16,6 +16,7 @@
     "tsBuildInfoFile": "./node_modules/.cache/typecheck.tsbuildinfo",
     "jsx": "react-jsx",
     "paths": {
+      "@nurb/ui": ["../packages/ui/src/index.ts"],
       "@nurb/workbench/*": ["../packages/workbench/src/*"]
     },
 

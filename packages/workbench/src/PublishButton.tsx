@@ -2,13 +2,15 @@ import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, useBeside, type IconName } from "@nurb/ui"
-import { photoIn, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
+import { leftOut, pageLacks, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
 
 export interface PublishActions {
   /** Opens the publish screen. */
   open: () => void
-  /** The same without one photo, after the version that waits was called off. */
-  openWithout: (photo: number) => Promise<void>
+  /** The same without one photo or the video, after the version that waits was called off. */
+  openWithout: (what: number | "video") => Promise<void>
+  /** Opens the screen with their scan in it, which they left out before. */
+  addScan: () => Promise<void>
   callOff: () => Promise<void>
   takeDown: () => Promise<void>
   copy: (address: string) => Promise<void>
@@ -28,13 +30,17 @@ const quiet = "chrome rounded-[2px] text-[13px] leading-5 text-muted underline u
 
 /** The one button for everything public about a design. What it says is where the design stands, and what it opens says what
  *  comes next. Dark while there is something to do, an outline while there isn't. */
-export default function PublishButton({ publication, failure, here, says, actions }: {
+export default function PublishButton({ publication, failure, here, says, assembles, films = true, actions }: {
   publication: Publication | null
   failure: Failure | null
   /** The publish screen is open, so the button is the place the person is in. */
   here: boolean
   /** What the design is called. */
   says: string
+  /** It is put together out of pieces, as Assemble shows. */
+  assembles: boolean
+  /** There is a film of that, so its page can have a video. */
+  films?: boolean
   actions: PublishActions
 }) {
   const [open, setOpen] = useState(false)
@@ -88,11 +94,12 @@ export default function PublishButton({ publication, failure, here, says, action
   const press = () => (at === "changed" || plain ? actions.open() : setOpen(!open))
   const address = project?.address
   const reason = project?.waiting?.reason ?? project?.refused?.reason ?? project?.reason
-  const photo = photoIn(reason)
+  const part = leftOut(reason)
   const since = project && publicSince(project)
+  const lacks = at === "public" && project && assembles ? pageLacks(project, films) : null
   const callOff = <Button disabled={busy} onClick={() => run(actions.callOff)}>Don’t publish it</Button>
   const write = <Button onClick={leave(() => actions.write(says))}>Write to a person</Button>
-  const without = (label: string, variant: "accent" | "outline") => <Button variant={variant} disabled={busy} onClick={() => run(() => actions.openWithout(photo!), () => setOpen(false))}>{label}</Button>
+  const without = (label: string, variant: "accent" | "outline") => <Button variant={variant} disabled={busy} onClick={() => run(() => actions.openWithout(part!), () => setOpen(false))}>{label}</Button>
   // Nobody is asked to hand around what nurb took away, but a link that is out can always be turned off.
   const link = actions.sendLink && (actions.shared || !["removed", "hidden"].includes(at)) ? <button type="button" className={quiet} onClick={leave(actions.sendLink)}>{actions.shared ? "Your shared link" : "Send a link"}</button> : null
   const up = address ? (
@@ -102,10 +109,12 @@ export default function PublishButton({ publication, failure, here, says, action
         {at === "changed" ? <Button variant="accent" onClick={leave(actions.open)}>See what’s new</Button> : <Button variant="accent" aria-live="polite" onClick={() => run(() => actions.copy(address), () => setCopied(true))}>{copied ? "Copied" : "Copy the address"}</Button>}
         <Button onClick={leave(() => actions.visit(address))}>Open the page</Button>
       </div>
-      <p className="flex gap-3">
+      <p className="flex flex-wrap gap-x-3 gap-y-1">
         {link}
+        {lacks ? <button type="button" className={quiet} onClick={leave(actions.open)}>{lacks}</button> : null}
+        {publication?.left_scan && at === "public" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.addScan, () => setOpen(false))}>Add the scan…</button> : null}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
-        <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
+        <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button>
       </p>
     </>
   ) : null
@@ -113,13 +122,13 @@ export default function PublishButton({ publication, failure, here, says, action
   const card = told === "offline" ? <Card title="Not sent. You’re offline." say="Nothing is public yet. Everything you typed is still here."><div><Button variant="accent" onClick={again}>Try again</Button></div></Card>
     : told === "paused" ? <Card title="Publishing is paused" say="More came in than we can look at right now. Try again tomorrow. What you typed stays here."><div><Button onClick={leave(actions.seen)}>Close</Button></div></Card>
     : at === "checking" ? <Card title="Being checked" say={`A program looks at the page before anybody else does. That usually takes less than a minute. You can close nurb.${project?.shown ? " Until then, everybody sees the old one." : " Nobody else sees it yet."}`}><div>{callOff}</div></Card>
-    : at === "held" ? <Card title="Waiting for a look" say={`${reasonSaid(reason, false) || "The program wasn’t sure."} So a person looks at it. You get an email when it’s up, or if something has to change. ${project?.shown ? "Until then, everybody sees the old one." : "Nobody else sees it yet."}`}><div className="flex gap-2">{photo === null ? null : without("Try without the photo", "outline")}{callOff}</div></Card>
+    : at === "held" ? <Card title="Waiting for a look" say={`${reasonSaid(reason, false) || "The program wasn’t sure."} So a person looks at it. You get an email when it’s up, or if something has to change. ${project?.shown ? "Until then, everybody sees the old one." : "Nobody else sees it yet."}`}><div className="flex gap-2">{part === null ? null : without(`Try without the ${part === "video" ? "video" : "photo"}`, "outline")}{callOff}</div></Card>
     : at === "public" ? <Card title={since ? `Public since ${since}` : "Public"} say="Everybody can see it.">{up}</Card>
     : at === "changed" ? <Card title="Changed since you published" say={since ? `Everybody still sees the one from ${since}.` : "Everybody still sees the old one."}>{up}</Card>
     : at === "down" ? <Card title="You took it down" say="The page is gone. People may still have copies. On this computer nothing has changed."><div><Button onClick={again}>Publish it again</Button></div></Card>
-    : at === "removed" ? <Card title="nurb took it down" say={`${reasonSaid(reason, true)}${photo === null ? "" : " Leave that photo out and you can publish it again."}`}><div className="flex gap-2">{photo === null ? <Button onClick={again}>Publish it again</Button> : without("Publish without it", "accent")}{write}</div></Card>
-    : at === "refused" ? <Card title="It wasn’t published" say={`${reasonSaid(reason, true)}${project?.shown ? " Everybody still sees the old one." : " Nobody else has seen it."}`}><div className="flex gap-2">{photo === null ? <Button variant="accent" onClick={again}>Change it</Button> : without("Publish without it", "accent")}{write}</div></Card>
-    : at === "hidden" ? <Card title="Nobody can see it right now" say={reasonSaid(reason, true) || "nurb is looking at it. It may come back."}><div className="flex gap-2">{write}<button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button></div></Card>
+    : at === "removed" ? <Card title="nurb took it down" say={`${reasonSaid(reason, true)}${part === null ? "" : ` Leave that ${part === "video" ? "video" : "photo"} out and you can publish it again.`}`}><div className="flex gap-2">{part === null ? <Button onClick={again}>Publish it again</Button> : without("Publish without it", "accent")}{write}</div></Card>
+    : at === "refused" ? <Card title="It wasn’t published" say={`${reasonSaid(reason, true)}${project?.shown ? " Everybody still sees the old one." : " Nobody else has seen it."}`}><div className="flex gap-2">{part === null ? <Button variant="accent" onClick={again}>Change it</Button> : without("Publish without it", "accent")}{write}</div></Card>
+    : at === "hidden" ? <Card title="Nobody can see it right now" say={reasonSaid(reason, true) || "nurb is looking at it. It may come back."}><div className="flex gap-2">{write}<button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button></div></Card>
     : (
       <div className="flex flex-col p-1.5">
         {actions.sendLink ? <Item icon="link" title={actions.shared ? "Your shared link" : "Send a link"} say={actions.shared ? "Copy it, update it or turn it off." : "Anybody with the link can open it. No name, no account."} onClick={leave(actions.sendLink)} /> : null}

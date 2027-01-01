@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, owned, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -123,8 +123,8 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     files, lost = project_files.collect(conn, part, run)
     assert "svg" not in {f.kind for f in files} and lost[0][1].endswith(project_files.NOT_PICKED)
     machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
-    have = {**project_files.owned.read(), "tools": [{"name": machine}]}
-    monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
+    have = {**owned.read(), "tools": [{"name": machine}]}
+    monkeypatch.setattr(owned, "read", lambda **_: have)
     files, lost = project_files.collect(conn, part, run)
     (svg,) = [f for f in files if f.kind == "svg"]
     publishable(files)
@@ -206,10 +206,23 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
 
 
+def test_magnets_that_go_in_before_the_wires_have_a_chapter():
+    plan = lambda first: [{"title": "Push 4 magnets into the box"}] * first + [{"title": "Red wire", "chapter": "The wires"}] + [{"title": "Lid", "chapter": "Putting it together"}] + [{"title": "Screw"}] * 10  # noqa: E731
+    assert [one["from"] for one in project_plan._chapters(plan(0))] == [1, 2]
+    assert project_plan._chapters(plan(1)) == [{"title": "First", "from": 1}, {"title": "The wires", "from": 2}, {"title": "Putting it together", "from": 3}]
+
+
+def test_a_step_with_too_many_names_for_a_heading_keeps_its_plan():
+    long = "Put the hanging rail in " + ", ".join(f"the ridge spacer {n}" for n in range(20))
+    title, rest = project_plan._headed(long, "Then add 2 hangers.")
+    assert len(title) <= published_plan.NAMED and title.endswith("…") and rest == f"{long}. Then add 2 hangers."
+    assert project_plan._headed("Add the lid", "Turn it.") == ("Add the lid", "Turn it.")
+
+
 def test_a_step_says_once_where_a_pin_is():
-    assert project_plan._once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
-    assert project_plan._once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
-    assert project_plan._once("Loosen the screw.", "GND") == "Loosen the screw."
+    assert project_plan.once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
+    assert project_plan.once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
+    assert project_plan.once("Loosen the screw.", "GND") == "Loosen the screw."
 
 
 def test_a_page_without_one_of_its_lines_is_no_page():
@@ -219,6 +232,12 @@ def test_a_page_without_one_of_its_lines_is_no_page():
         assert len(pages) == 2
     with pytest.raises(project_files.Refused, match="without “Bolt 7”"):
         project_pages._verify(data, ["Screw 7", "Bolt 7"])
+
+
+def test_a_fraction_in_a_name_is_on_the_page_as_nurb_writes_it():
+    groups = [{"title": "Buy", "rows": [{"count": 58, "name": "#8 × 2½ in flat head wood screw", "note": "", "link": None, "shot": None}]}]
+    with pypdfium2.PdfDocument(project_pages.shopping_pdf(groups, "Bench")) as doc:
+        assert "2-1/2 in" in doc[0].get_textpage().get_text_range()
 
 
 def test_work_inside_of_work_leaves_the_outer_one_heard():

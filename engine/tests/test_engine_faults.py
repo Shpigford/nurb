@@ -287,3 +287,25 @@ def test_a_report_from_inside_the_worker_reaches_the_serves_stderr(conn, capfd):
     assert result["glb_bytes"] and "reports" not in result
     lines = [line for line in capfd.readouterr().err.splitlines() if line.startswith(reports.MARK)]
     assert [json.loads(line.partition(reports.MARK)[2])["tags"] for line in lines] == [{"helper": "nurb.test.probe", "refusal": "worker"}]
+
+
+DIES_IN_POLISH = """import sys
+from nurb import *
+
+
+@part
+def cube(width=10.0):
+    import faulthandler
+    sys.modules["nurb.polish"]._chamfer = faulthandler._sigsegv
+    body = Box(width, 10, 10)
+    return polish(body, body.edges(), True)
+"""
+
+
+def test_a_design_whose_polish_takes_the_kernel_down_is_built_with_its_edges_sharp(conn, capfd):
+    """polish() leaves out an edge that can't be done, and for the person it is the same when the kernel dies on it."""
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", DIES_IN_POLISH)
+    run_id, result = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok", result["error"]
+    assert result["stats"]["volume"] == pytest.approx(1000)
+    assert reports.MARK not in capfd.readouterr().err

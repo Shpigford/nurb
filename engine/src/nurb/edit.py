@@ -199,6 +199,8 @@ def apply_to_source(source, values, *, freeze=False):
     return out, sorted(name for name, _, _ in edits), skipped
 
 
+# A whole number is a count, unless its name is a length's.
+LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius)$")
 # Text on a part is a name, a label, a line or two. A paragraph is not a print.
 TEXT_MAX = 200
 
@@ -268,6 +270,8 @@ def typed_values(params, values, part_name):
             continue
         if kind not in ("int", "float"):
             raise ValueError(f"{name} cannot be changed here")
+        if kind == "int" and LENGTH.search(name) and not isinstance(value, bool):
+            kind = "float" if isinstance(value, float) and not value.is_integer() else kind  # 80 mm, and 3-1/2 in is 88.9
         wants = "a whole number" if kind == "int" else "a number"
         try:
             number = int(value) if kind == "int" else float(value)

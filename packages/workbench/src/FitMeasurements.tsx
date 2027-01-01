@@ -1,4 +1,4 @@
-import { typedNumber, words } from "@nurb/ui"
+import { heardMm, inches, typedNumber, useUnit, words } from "@nurb/ui"
 import { setMeasurement, type Part, type Project, type ProjectMeasurement } from "./api"
 
 export function MeasurementInput({
@@ -9,25 +9,29 @@ export function MeasurementInput({
   onValue: (value: number) => void
 }) {
   const { name, value_mm } = measurement
+  const unit = useUnit()
+  const reads = unit ? inches(value_mm) : String(value_mm)
   return (
     <label className="flex h-7 w-[92px] shrink-0 items-center justify-end gap-1 rounded-[3px] border border-line bg-ground px-2 focus-within:border-accent">
       <input
-        key={value_mm}
-        aria-label={`${name} in millimeters`}
+        key={reads}
+        aria-label={`${name} in ${unit ? "inches" : "millimeters"}`}
         inputMode="decimal"
-        defaultValue={value_mm}
+        defaultValue={reads}
         onBlur={({ currentTarget }) => {
-          const value = typedNumber(currentTarget.value)
-          currentTarget.value = String(value_mm)
+          // Leaving it as it reads changes nothing, because inches can say less than it holds.
+          const text = currentTarget.value.trim()
+          const value = !text || text === reads ? value_mm : unit ? heardMm(text, unit) : typedNumber(text)
+          currentTarget.value = reads
           if (Number.isFinite(value) && value !== value_mm) onValue(value)
         }}
         onKeyDown={({ key, currentTarget }) => {
-          if (key === "Escape") currentTarget.value = String(value_mm)
+          if (key === "Escape") currentTarget.value = reads
           if (key === "Enter" || key === "Escape") currentTarget.blur()
         }}
         className="mono-value w-full min-w-0 bg-transparent text-right text-ink focus:outline-none"
       />
-      <span className="text-caption text-faint">mm</span>
+      <span className="text-caption text-faint">{unit ?? "mm"}</span>
     </label>
   )
 }

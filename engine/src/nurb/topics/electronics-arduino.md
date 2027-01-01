@@ -28,7 +28,7 @@ As with the others: the person presses "Put it on the board" at the step for the
 
 ## In the design
 
-`known("uno")` and `known("nano")`: `read_guide(topic="electronics-parts/uno")`. A signal of 3.3 V counts as on. What it sends to a part for 3.3 V breaks that part.
+`known("uno")` and `known("nano")`: `read_guide(topic="electronics-parts/uno")`. It is soldered like everything else, also for somebody who says that they never did much of it, and `uno` says what that means for its sockets. A signal of 3.3 V counts as on. What it sends to a part for 3.3 V breaks that part.
 
 `runs(uno, "watering", most={"pump": (3, 6)})` as on any board, with `says=`, `numbers=` and `tries=`.
 
@@ -75,3 +75,14 @@ void loop() {
 - `analogWrite` works on 3, 5, 6, 9, 10 and 11. Pins 0 and 1 are the cable, and the light on the board blinks on 13 as it starts: hang nothing there that must not move.
 - A watchdog, `wdt_enable(WDTO_8S)` from `avr/wdt.h`, only on an Uno. Many Nanos never come out of its restart.
 - A name that two things could have, like `HIGH` or `B1`, is Arduino's own. Give yours lowercase names.
+
+**A part from the kit with metal pins on it,** like the distance sensor HC-SR04, has `end="pin"`, never `end="bare"`: it has no wires, and a jumper wire with a socket at one end goes straight onto it, without solder.
+
+**An LED from the kit** has two bare legs, and its resistor goes on the long one. With its ohms in the name like here, nurb has a step with a picture for that and a row for the resistor on the list. With several, each gets the name of its color, or the steps say "the LED" for all of them:
+
+```python
+LED = component("Red LED, 5 mm, with a 330 ohm resistor", pins={"long leg": need(5.0, low=4.5, high=5.5, takes=10, end="bare"), "short leg": back(end="bare")}, sources=[("5 V less 2 V over 330 ohms is 9 mA", "Ohm's law")],
+    face={"name": "Red LED", "size": [8, 8], "color": "red", "corner": 4, "thick": 8, "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 4], "side": "left", "around": "none"}]})
+wire((lamp, "long leg"), (uno, "D7"), "red", signal="lamp")
+wire((lamp, "short leg"), (uno, "GND"), "black")
+```

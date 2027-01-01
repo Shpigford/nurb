@@ -17,6 +17,8 @@ from system import (
 # structural chamfers clear of that edge's own polish band.
 RAMP_GAP = 3.0
 
+TITLE = "Filament spool holder"
+
 
 @part
 def holder_filament_spool(

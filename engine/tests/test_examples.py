@@ -23,7 +23,7 @@ def findings(name, shape=None):
     return checks.run(shape, checks.from_card(PARTS / f"{name}.py"))
 
 
-@pytest.mark.parametrize("name", ["hook_scissors", "shelf_gridfinity", "fit_coupon"])
+@pytest.mark.parametrize("name", ["hook_scissors", "shelf_gridfinity", "fit_test"])
 def test_every_example_is_one_solid_and_reports_clean(name):
     """The credibility bar: nothing fires on a part that has printed fine."""
     shape = build(name)
@@ -33,7 +33,7 @@ def test_every_example_is_one_solid_and_reports_clean(name):
 
 @pytest.mark.parametrize(
     "name,size",
-    [("hook_scissors", (34.0, 25.16, 30.0)), ("shelf_gridfinity", (94.0, 100.64, 42.0))],
+    [("hook_scissors", (34.0, 25.4, 30.0)), ("shelf_gridfinity", (94.0, 101.6, 42.0))],
 )
 def test_bounding_boxes_match_the_fusion_originals(name, size):
     got = build(name).bounding_box().size
@@ -63,7 +63,7 @@ def test_channel_floors_land_on_pitch(name="shelf_gridfinity"):
         for f in shape.faces()
         if abs(f.bounding_box().min.X + 4.2) < 1e-3 and abs(f.bounding_box().max.X + 4.2) < 1e-3
     )
-    assert floors == [round(k * 25.16, 4) for k in range(4)]
+    assert floors == [round(k * 25.4, 4) for k in range(4)]
 
 
 def test_projection_ratio_reproduces_the_number_on_the_card():

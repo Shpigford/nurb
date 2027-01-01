@@ -43,16 +43,19 @@ A project is one design, a part or an assembly, with everything it needs. It has
 | `built` | the person says they have built it |
 | `size_mm` | three numbers, or left out |
 | `tools` | what it takes, up to 30, 60 characters each. A project is found by them. Never what the person owns. With a plan, each is the `name` of something in its `need`. The site may sort only by names it knows |
-| `pieces` | up to 300. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
-| `buy` | up to 300: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
-| `files` | up to 60, and the plan with its pictures, see Files |
+| `pieces` | up to 1,000. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter`, `leather` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
+| `buy` | up to 1,000: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
+| `files` | up to 1,000, and besides those the plan with its pictures and the meshes of a large design, see Files |
+| `for` | what it is a part of, see Systems |
+| `system` | it is a system, see Systems |
+| `needs` | other parts that this one can't be used without, see Systems |
 | `app` | the nurb that made it, as three numbers |
 
 A field that may be left out may also be `null`.
 
 **How to count and compare,** because two languages do it differently:
 
-- The list is JSON in UTF-8, at most 256 KB, without a byte order mark. A TypeScript reader needs `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`. When a key stands there twice, the last one counts.
+- The list is JSON in UTF-8, at most 1 MB, without a byte order mark. A TypeScript reader needs `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`. When a key stands there twice, the last one counts.
 - Numbers are doubles. `NaN`, `Infinity` and a number that is too big for a double, anywhere in the list, make it unreadable (`json`).
 - Whatever is wrong with a list or a file, the answer is one of the reasons below and never a crash.
 - Characters are Unicode code points, so an emoji of two UTF-16 units is one. Nobody trims or normalizes: what is sent is what counts.
@@ -65,26 +68,31 @@ A field that may be left out may also be `null`.
 | Kind | Path | |
 | :-- | :-- | :-- |
 | `design` | `design.json` | needed |
-| `view` | `view.glb` | needed. What the 3D view shows |
+| `mesh` | `design/<n>.<ending>.gz` with `stl`, `step`, `stp`, `obj` or `ply`, and `design/<n>.<ending>` with `3mf` or `glb` | up to 60. The meshes of a large design, see Large designs. `<n>` is 1 to 999 |
+| `view` | `view.glb` | needed. What the 3D view shows and nothing else: the thing, and what is shown with it in a color of its own |
 | `picture` | `picture.png` | needed. What an older nurb shows before opening |
 | `social` | `social.png` | needed. For a link in a message |
 | `photo` | `photos/1.jpg` to `photos/8.jpg` | up to 8 |
+| `film` | `film.mp4` and `film-dark.mp4` | the video of the thing going together, for a light and for a dark page, see The video. The dark one only beside the light one, and both only together with a `plan` that has `steps` |
 | `stl`, `3mf`, `dxf`, `svg` | `files/<name>` with that ending | |
 | `cut-list`, `steps`, `true-size` | `files/<name>.pdf` | |
 | `shopping` | `files/<name>.pdf` or `.txt` | |
 | `wiring` | `files/<name>.pdf` or `.png` | |
+| `board` | `files/<name>.zip` | at most one. What a manufacturer makes the design's circuit board from. Its `note` starts with the size, the layers and the thickness: `60 × 46 mm, 2 layers, 1.6 mm thick.` |
 | `code` | `code/<program>.py` | |
 | `licenses` | `code/LICENSES.txt` | at most one, and only together with `code`. The whole license texts of code somebody else wrote |
 | `plan` | `plan.json` | at most one. How to make it, for the project's page, see The plan |
-| `step` | `steps/<name>.png` | the plan's pictures, up to 250. Only together with a `plan` |
+| `step` | `steps/<name>.png` | the plan's pictures, up to 500, dark ones too. Only together with a `plan`, or in a `system` for what somebody needs first |
 
 `<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
 
-Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (400 characters, what the file assumes), `for` (names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
+Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (400 characters, what the file assumes), `for` (up to 1,000 names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 5 MB for a photo, 256 KB for `plan.json`, 300 KB for a picture of the plan and 20 MB for all of those, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**The way it is used:** from nurb 1.57 on, `view.glb` and `picture.png` show the thing the way it is used, and so does `size_mm`: a wall mount hangs, and the print files still lie. What the design only shows is in `view.glb` as meshes called `context@@<n>`. Each says in its `extras` what it is: `beside` is `thing` or `place`, which is a flat bit of wall or desk with one side, and `look` has its `color`, and with `clear` a `share`, how much of it is seen. One with a color of its own has no `beside` and belongs to the thing. `asset.extras.in_use` says how it is looked at, so the page doesn't work it out again: `from`, the side, `window`, the picture's left, low, right and high edge in mm across and up as seen from there, measured from the origin, and `cut`, those of the four edges, as 0 to 3, at which something is cut off and fades out. The made thing is always whole in it. A scan or a mesh from a file is never drawn in it. The picture of a whole system has them too, each tool in its holder, and there its `size_mm` is that of what gets made. A thing with nothing beside it has `in_use` too when its usual side would only show its back. Without `in_use` it is a project from before, or one whose usual side is the right one, and the page shows it as always.
+
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 15 MB for each video, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -93,13 +101,16 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | | Rule |
 | :-- | :-- |
 | `design.json` | what `share.checked` takes, in a format this nurb knows. `fixed` in it agrees with `kind` in the list. See the next section for what is inside |
+| `mesh` | with `.gz`: it begins with the bytes `1f 8b 08 00 00 00 00 00`, so no name, comment or time is in it, holds one thing and has nothing after it. What is in it follows the rule for that ending inside a design |
 | GLB | version 2 in one piece, a JSON chunk and at most one binary chunk. No `uri` in buffers or images, no `extensionsRequired` |
 | PNG | whole chunks from `IHDR` to `IEND` and nothing after, at most 8,000 pixels a side. No `tEXt`, `zTXt`, `iTXt`, `eXIf` or `tIME` |
 | PNG of the plan | the same, and only the chunks `IHDR`, `PLTE`, `tRNS`, `IDAT` and `IEND` |
 | `plan.json` | what The plan says |
 | JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
+| MP4 | exactly what nurb writes, see The video. Otherwise `film` |
 | STL | binary, and exactly as long as its number of triangles says |
 | 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 1,000 files and 200 MB unpacked. The files stand one right after the other and then the directory, with the same names in both places, no comment and nothing in between. All but the empty file below are clean XML in UTF-8, without a zero byte, DOCTYPE or ENTITY, and all but the models are at most 1 MB. A `.rels` has no `TargetMode` and no `Target` with a colon, so nothing leads out of the file. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
+| ZIP of a `board` | packed as strictly as a 3MF, and exactly these eight files: `board.GTL`, `board.GBL`, `board.GTS`, `board.GBS`, `board.GTO`, `board.GBO`, `board.GKO` and `board.drl`. Each is ASCII with `\n` after every line, and each line is one of those that nurb writes: `GERBER` and `DRILL` in `published.py` are the whole list. The last line is `M02*`, in `board.drl` `M30`. So there is no comment and no name of anybody in it. Otherwise `type` |
 | SVG | only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title` and `desc`. No `style`, no attribute that starts with `on`, no address other than `#…`, no DOCTYPE, CDATA or processing instruction, `xmlns` once, at most 100,000 elements |
 | DXF | text in pairs from `SECTION` to `EOF`. What is drawn is `LINE`, `ARC`, `CIRCLE` and `LWPOLYLINE`. Blocks are empty. A comment (999) is skipped before anything is judged |
 | PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files (`/EF`, `/FS`, `/AF`, `/Filespec`, `/EmbeddedFile`, `/FileAttachment`), no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
@@ -107,16 +118,55 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 
 Each program under `code/` is, letter for letter, the program of that name in the design. There are two exceptions, both written by nurb. What a board starts with, `code/code.py` or `code/code_<board>.py`, is exactly `# Starts <program>.py, which is the program.` and `import <program>`, a line each, and that program is in the design. And what comes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
 
+### The video
+
+nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it plays over the model, once and without a loop, when somebody asks for it. A page without one has no button for it, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
+
+**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 2,700 pictures (3 to 90 seconds), at most 15 MB (15,728,640 bytes), no sound. nurb aims at 1 Mbit a second, which is 4 MB for half a minute and 11 MB for one and a half, because with less the flat ground shows blocks and gets a tint that the page around it doesn't have. Both videos of a project have the same number of pictures.
+
+**How long it is** follows from the steps: each takes as long as somebody needs to see what comes, where it goes and what it is called. Until nurb 1.55 it was 30 seconds and 5 MB at most, and those versions refuse a whole project with a larger video in its list. No version opens a project by its video. So the list that the site hands to apps leaves both videos out when one has more than 5 MB (5,242,880 bytes), and the page plays them all the same.
+
+**What it shows:** the finished thing for about a second, then each step, then the finished thing for about two seconds. A design with colors of its own has them from the first picture to the last, so every moment has the colors of `picture.png`. In one without, what moves is orange and the rest is gray until the end. What the thing is for, like the hammer on its hook, goes on in the last step from nurb 1.57 on: always gray, cut off where it is larger than the picture, and without a word, because it is no piece. The words in it are the project's title and the names of pieces. One from nurb 1.55.0 holds the finished thing for four seconds and ends with "Made with nurb", which stays allowed. The ground is `#E5F0FB` in `film.mp4` and `#141A22` in `film-dark.mp4`, which are the colors that the left side of the page has, and the topmost 32 rows of every picture are nothing but that ground.
+
+**No file has room for anything else.** An ordinary MP4 says when and with what it was made, and an encoder can leave notes between the pictures. So nurb writes the file itself, and whoever checks puts its head together again from five things and compares every byte: the encoder's two sets of parameters (SPS and PPS), the size of each picture, which of them are whole pictures, and where the pictures begin. `film_head` in `published.py` and `head` in `packages/ui/src/viewer/video/mp4.ts` write the same bytes.
+
+- The file is `ftyp`, `moov` and `mdat`, in this order and nothing after. `ftyp` is `isom`, version 0x200, with `isom`, `iso2`, `avc1` and `mp41`.
+- `moov` has `mvhd` and one `trak`, for pictures. The times of making and changing are 0, the language is `und`, the handler has no name, `compressorname` is empty, and every clock runs at 30 a second. There is no `udta`, `meta`, `uuid`, `free`, `edts` or `ctts`.
+- All pictures lie in one chunk, one right after the other and in the order they are shown. The first is a whole one.
+- `avc1` has one `avcC` with one SPS and one PPS, each at most 64 bytes, and `colr` with `nclx`, the colors and the usual range. The profile is Baseline, Main or High, with 4:2:0 and 8 bits. The SPS itself says 720 × 720, whole frames and no scaling lists.
+- **The colors** are 1, 13, 1 or 1, 13, 6: the primaries of sRGB, its curve, and the matrix that the encoder used, BT.709 or BT.601, which is what Windows uses. They stand in `colr` and in the SPS, and both say the same, because Safari goes by one and Chrome by the other. With the curve of a usual video, 1, a browser makes the ground a little lighter than the page around it. No encoder writes this by itself, so the app puts it in.
+- A picture is made of NAL units with their length in four bytes. All of them are slices of kind 1, or all of kind 5 in a whole picture. So no SEI (6), which is where an encoder writes its name and settings, no parameters in between (7, 8), no marks (9) and no filling (12). The app takes them off.
+
+**What the site looks at besides,** because a file can keep to all of this and still show something else:
+
+1. **The ground.** It takes at least 12 moments out of each video: the first picture, the last, and the others at moments it picks anew each time, spread over the whole length. In each, the topmost 32 rows are the ground's color, within 16 of 255 for red, green and blue. An ordinary video fails here, without a look that costs money. It is refused with `film`.
+2. **The look that every picture gets.** The same moments go to it on one sheet, beside `picture.png`, with the same questions as for a photo, and with one more: is this the thing in `picture.png` being put together out of its pieces, and are the words in it the title and names of pieces from the list? A clear "no" holds the version for a person, as with any other clear answer.
+3. **Both videos.** What was looked at in the light one says nothing about the dark one.
+
+What lies between two moments isn't seen, so somebody could hide a flash there. That is why the moments are never the same, and why a video can be reported and hidden like a picture. A hidden video is missing in the list the site hands out, and the page shows the picture. When the site hides `picture`, it hides the videos too, because they show the same thing.
+
+The site hands a video out as it came, or makes it anew, as it does with photos. It isn't one of the files to download, and not in the ZIP of those. It may stand in `og:video`: Messages on a Mac or an iPhone plays an MP4 there by itself when everything in the preview is under 10 MB together.
+
+**Nobody has to have it.** When a video can't be made or stays too large, the app publishes without one and says so. When the site refuses it with `film`, the app offers to send the version without it. The project's name is in the video, so the app never sends one that was made with another name.
+
 ### Inside `design.json`
 
-It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather and format 6 for one that says how it goes together with others, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
 - `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it. A design that is plain can open without a question, see Plain designs.
 - `programs[].source`: code for boards.
-- `files[]`: base64. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, nothing of a web page (a namespace with `xhtml` in it, `srcset`), and in styles no `@`, `animation`, `transition`, backslash, `image-set()`, `src()` or `url()` other than `url(#…)`. Spaces and quotes are taken out of a style before it is judged. At most 100,000 elements.
+- `files[]`: base64 in `content`. From format 4 on an entry can have `file` and `bytes` instead, see Large designs. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, nothing of a web page (a namespace with `xhtml` in it, `srcset`), and in styles no `@`, `animation`, `transition`, backslash, `image-set()`, `src()` or `url()` other than `url(#…)`. Spaces and quotes are taken out of a style before it is judged. At most 100,000 elements.
 - Text people wrote: `title`, `card_md`, `parts[].title`, `parts[].card_md`, `measurements[].how`, `hardware`, `print_settings`.
 
 A `fixed` design is its shape and what loads it: the source of `share.fixed_source`, one file, `meshes/snapshot.stl`, a binary STL, and no `modules`, `parts`, `programs` or `measurements`.
+
+**Somebody's own scan:** a design can be built from a scan (`objects/<name>.stl` without an `objects/<name>.step` beside it, which would make it a model from its maker). From nurb 1.57 on, the person is asked whether it goes along. Left out, the project is `fixed`. Left in, it is `whole` and the scan is one of its `files`. A design with wood, bought parts or electronics can't be `fixed`, so it goes only once they said yes. An update may turn a `fixed` project into a `whole` one and back. The view, the pictures, the steps and the videos never show a scan.
+
+**Large designs.** Base64 makes a mesh a third larger, and all of `design.json` has to fit in memory at once. So when a design would have more than 20 MB, its meshes lie beside it as files of the kind `mesh`, and `design.json` has format 4. An entry in `files[]` then names its mesh with `"file": "design/1.stl.gz"` and says with `bytes` how large that is unpacked. It has no `content`. The ending of `path`, in small letters, is the one of `file`. Two entries can name the same file, which is how a mesh with two names is sent once. Every `mesh` in the list is named by the design, and every `file` in the design is in the list, otherwise the design is refused with `design`. Pictures, drawings, code and tables always stay inside, where whoever looks at a project sees them. A design that fits is never sent this way, because a nurb from before format 4 can only say "Update nurb, then open it again."
+
+**Leather.** A design that makes a piece of leather has format 5, because a nurb from before can't build it and has to say "Update nurb, then open it again". When it is also a large one, its meshes lie beside it as in format 4, and it stays format 5. In the list its pieces have `leather` as their `how`. `plan.json` has no cuts for them: the page shows them from the list, and the pattern is a file of the kind `true-size`.
+
+**Parts of a system.** A design whose code takes the words of `nurb.systems` says where it goes on, and has format 6, because a nurb from before doesn't have them and has to say "Update nurb, then open it again". Format 6 goes before the others: with leather in it, or with its meshes beside it as in format 4, it stays format 6. It has no other fields than those below. What fits what stands in its code, in the constant `SYSTEM` of a shared file, and the site doesn't have to read it.
 
 **The fields it can have,** and no other one, because nobody would see what is in it:
 
@@ -131,7 +181,7 @@ A `fixed` design is its shape and what loads it: the source of `share.fixed_sour
 | `modules[]` | `name`, `kind`, `source` |
 | `parts[]` | `name`, `title`, `source`, `card_md` |
 | `programs[]` | `name`, `source` |
-| `files[]` | `path`, `content`, `executable` |
+| `files[]` | `path`, `content`, `executable`, and from format 4 on `file` and `bytes` in place of `content` |
 | `measurements[]` | `name`, `value`, `unit`, `how`, `provisional` |
 
 - **Packing leaves another field out,** so a person never hears of it. Whoever checks refuses it: `design`, with `where` as a JSON Pointer, `/parts/0/memo`. That never happens to a design nurb packed.
@@ -147,7 +197,7 @@ A project whose design is plain opens with one click. Nearly every design needs 
 | | A plain design |
 | :-- | :-- |
 | Modules | `nurb`, `nurb.electronics`, `build123d`, `math` and the like, what computes in `numpy`, a few words of `typing`, `dataclasses`, `functools`, `collections` and `enum`, and the design's own files |
-| From nurb and build123d | their words for shapes. Not nurb's inner modules and nothing that writes a file. What reads one (`load_mesh`, `import_stl`) names a file of the design, right there in the code |
+| From nurb and build123d | their words for shapes. Not nurb's inner modules and nothing that writes a file. What reads one (`load_mesh`, `import_stl`, `import_step`) names a file of the design, right there in the code |
 | Never | `open`, `eval`, `exec`, `getattr` and other ways of Python out of the design, names with two underscores in front, texts that are filled in by following dots, what one file of the design only imported and hands on, types that would have to be run to be read, more code beside its parts. A name that could lead out of the design asks wherever it isn't certainly the design's own |
 | A program for a board | what the board is made of: pins, screens, sound, time. Not a keyboard, a drive or a radio, and nothing that changes how the board starts. nurb's own tried programs may do what they do |
 
@@ -189,14 +239,14 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 | `nurb` | 1, the version of the plan. The only one that is needed, with `pictures` when there are any |
 | `need` | up to 60 tools: `name`, `why`, and `kind` for those a page can have a drawing of: `saw`, `drill`, `printer`, `laser`, `cnc`, `cutter`, `computer` |
 | `home` | up to 60 names of what people have already |
-| `cuts` | up to 4, one for each `tool` (`saw`, `cnc`, `laser`, `cutter`): `unit` (`in`, `mm`), `say`, up to 60 `sheets` and up to 300 `rows` |
+| `cuts` | up to 4, one for each `tool` (`saw`, `cnc`, `laser`, `cutter`): `unit` (`in`, `mm`), `say`, up to 300 `sheets` and up to 1,000 `rows` |
 | `cuts[].sheets[]` | `picture`, `material`, `size`, `left`, `mirrored`, up to 20 `notes` |
 | `cuts[].rows[]` | `letter` (4 characters), `name`, `count`, `size`, and `drawing` when the PDF has one to drill from |
-| `order` | up to 100 pieces a service makes: `name`, `count`, `say`, `picture` |
-| `prints` | `bed`, up to three numbers in mm, and up to 100 `rows`: `name`, `count`, `say`, `picture` |
-| `steps` | up to 200: `title`, `say`, `picture`, up to 60 `takes` (`name`, `count`), `use`, `careful` when it says what to try before anybody relies on it, and up to 10 `notes`, each a `title` ("What may get wet?") and a `text` |
-| `chapters` | for a long plan, up to 40: `title` (60 characters) and `from`, the step it starts at. Steps count from 1, the first chapter starts at 1, each starts after the one before, and none after the last step. Without it the steps are one run |
-| `wiring` | `picture`, `closer`, a second picture, and up to 300 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
+| `order` | up to 1,000 pieces a service makes: `name`, `count`, `say`, `picture` |
+| `prints` | `bed`, up to three numbers in mm, and up to 1,000 `rows`: `name`, `count`, `say`, `picture` |
+| `steps` | up to 500: `title`, `say`, `picture`, up to 200 `takes` (`name`, `count`), `use`, `careful` when it says what to try before anybody relies on it, and up to 10 `notes`, each a `title` ("What may get wet?") and a `text` |
+| `chapters` | for a long plan, up to 100: `title` (60 characters) and `from`, the step it starts at. Steps count from 1, the first chapter starts at 1, each starts after the one before, and none after the last step. Without it the steps are one run |
+| `wiring` | `picture`, `closer`, a second picture, and up to 1,000 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
 | `pictures` | `{"step-1": {"size": [360, 252], "dark": true}}` for every picture named above and no other |
 
 - Needed in each: `name` in `need`, `name` and `count` in every row with a count, `picture` in a sheet, `tool` and `rows` in a cut, `rows` in `prints` and `wiring`, `title` in a step, `text` in a wire, `title` and `text` in a note of a step, `title` and `from` in a chapter, `size` in a picture. Anything else may be left out or `null`.
@@ -204,13 +254,102 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 - **What to buy stands in the list alone,** in `buy`, so it can't say two things. The page puts it into the plan.
 - **A picture's name** is 1 to 60 small letters, digits and `-`, starts with a letter or digit, and doesn't end in `-dark`. Its file is `steps/<name>.png`. With `dark` there is `steps/<name>-dark.png` too, for a dark page, because black wires vanish there. Without it, the one picture is for both. The pictures are clear where nothing is drawn.
 - `size` is in points, 1 to 1,000 a side, for the page to keep the room. The file has three pixels a point, give or take one pixel, and so has the dark one.
-- The files under `steps/` are exactly the ones the plan names.
+- The files under `steps/` are exactly the ones the plan names, and in a system also those that `system.first` names. These need no plan.
 - A `fixed` project has no `wiring` in its plan.
 - **Nobody can hold the words against the design** without building it. So the page never says that they were checked. Only the files say that of themselves.
 
 **Newer and older:** it goes as with `design.json`. A field that comes later gets onto this page and the site first and into the app after that. Packing never writes another one, whoever checks refuses it (`plan`), and whoever shows a plan reads past it. `nurb` goes up when a plan would be wrong without the new thing: a site that doesn't know that number refuses with `newer`, and an app shows the project without its plan.
 
 **A hidden picture** is missing in the list the site hands out, and `plan.json` still names it. So the page goes by the list: a step whose picture isn't there is shown with its words.
+
+**More than fits:** the app leaves out what is worth least and says so before the yes. Of the pictures the dark ones go first, then those of the single prints, those of ordered pieces, and those of the steps last. No step ever goes. Of the files the single pieces go first, because the print files have all of them.
+
+## Systems
+
+A system is a set of parts that fit one another, like tiles for a desk and what stands on them. **Everything is an ordinary project.** The system is one, with `system` in its list. Its picture and its 3D view show the whole, and its files are what somebody needs first: the base and the test print. Each part is a project of its own whose list says what it is `for`. So versions, credits, licenses, limits, the look, reports and taking down are the same as everywhere, and a nurb that knows nothing of systems sees projects.
+
+The app offers it only when `GET /hello` has `"systems": true` and its own switch is open.
+
+**`for`, in the list of a part:** `{"system": "k3F9xQ2mPa", "fits": {"foot": 1}, "say": "2 × 2 holes"}`
+
+| Field | Rule |
+| :-- | :-- |
+| `system` | needed: the system's id. The site takes a part whose system isn't there or is gone, and then it is a project like any other |
+| `fits` | which fits it uses, up to 40, each with the version nurb checked it with, a whole number from 1. A name is `foot`, or `cobble.foot` for one of the system that this one stands on: small letters, digits and `_`, a letter first, up to 40 on each side of the dot |
+| `say` | what it takes there, up to 60 characters |
+
+**`needs`, in the list of a part that can't be used without others:** `[{"parts": [{"name": "Pin", "count": 2}, {"name": "Locking key", "count": 2}], "files": ["files/needed-2-pins-and-2-locking-keys.3mf"]}]`
+
+| Field | Rule |
+| :-- | :-- |
+| `needs` | up to 20, one for each number that its sizes take, the usual size first. Without it the part is used by itself |
+| `needs[].parts` | needed, 1 to 20: `name` (100), as it is called on the system's page, and `count`, a whole number from 1 to 1000 |
+| `needs[].files` | up to 20 paths of a `3mf` in this list, which print exactly those parts. Empty when they don't fit on a bed |
+| `needs[].sizes` | the paths of the part's own `3mf` that this is for. Left out when it's for all of them |
+
+- **The page says it before the download,** with the picture of each where the system has one, and the system's page says it under the part. `READ ME.txt` names the numbers and the file.
+- **Those files are in the part's own ZIP** and never one of its sizes. "Download all" of a system leaves them out, because the parts are in there themselves.
+- **The design has those parts too,** so whoever opens only this one has them. An app that doesn't know `needs` reads past it, and a list without it is as good as ever.
+
+**`system`, in the list of the system:**
+
+| Field | Rule |
+| :-- | :-- |
+| `whole` | needed: `wall`, `drawer`, `desk` or `stack` |
+| `first` | up to 20, in the order somebody needs them: `name` (100 characters, needed), `say` (200), `count`, `file`, `sizes`, `picture`, `link` and `test` |
+| `first[].file` | the path of a `3mf` or an `stl` in this list. Without one it is something to buy |
+| `first[].sizes` | not needed. The same thing in 1 to 20 sizes to choose from, each with `name` (40, like "4 × 4") and `file`, a `3mf` or an `stl` in this list. `file` of the entry itself is one of them, best the usual size. It stays one part in every count |
+| `first[].picture` | `steps/<picture>.png` is in this list. Clear where nothing is drawn, because pages are light and dark |
+| `first[].link` | where to get it: `https`, up to 300 characters, a host with a name, no port and no password |
+| `first[].test` | `true` for the test print, which is no part |
+| `facts` | up to 8 lines about it, `name` (20) and `say` (200) |
+| `invented` | not needed. For a system built on somebody else's open idea: `by` (100, needed) is only the name of who had it, `link` and `label` (40) go together and lead there, with the same rules as `first[].link`, and `license` (200) is the line about the idea's own license. The page names them first, then its owner as who started the page. `social.png` says it too. `license` of the list still is the one of the files |
+| `wishes` | not needed. Up to 3 things its owner would like somebody to make, `name` (60, needed) and `say` (100). They stand on the page while nobody else has made a part, each with "Make this one" |
+| `fits` | the version of each fit right now, as in `for` |
+
+- **The order:** the system first, because its id goes into every part. Then each part with a `POST /projects` in the order the parts should stand on the page. A part may go up while the system still waits for its look.
+- **The system's `design`** in `POST /projects` is the SHA-256 of `nurb-system-1:` and the project's id in the library, as hex. A system is not one of its parts.
+- **Its design** has the parts that are needed first, and every shared file and measurement that any of its parts uses. Whoever opens all of it gets those from here, and from each part only the part.
+- **A part that is public already** gets `for` with its next version, and keeps its id and its address.
+- **Several sizes of a part** are several `3mf` in its own list, each with a `label` like "Base plate, 5 × 5" and the size in its file's name, because people see that in their ZIP. nurb sends up to 10 of a part's saved sizes, each built and checked like the part itself.
+- **Nobody's own fit goes along.** Every shape and every file is made at the room where `SYSTEM` starts.
+
+| Request | Who | Does |
+| :-- | :-- | :-- |
+| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `GET /systems?page=` | all | `all`, how many there are, and `systems`, where most is happening first and a hundred at a time: `id`, `address`, `title`, `about`, `by`, `license`, `whole`, `facts`, `fits`, `parts`, `people`, `new` (parts in seven days), `picture` and `on` |
+| `PUT`, `DELETE /systems/{id}/hidden/{project}` | owner of the system | takes a part by somebody else off the page, and shows it again. `{"hidden": true}`. The part's own page stays, and whoever made it reads on their account who hid it. 404 `unknown` when nobody else has such a part there. Can be asked again |
+| `DELETE /systems/{id}` | owner | takes the system down with every part its owner put on it, also one that waits. Can be asked again |
+
+`DELETE /projects/{id}` takes down only that one. `nurb://open/<system>` opens a system with all its parts, and `nurb://make/<system>` starts a part of one's own for it. `nurb://make/<system>?for=A%20headphone%20stand` does the same for a wish: the app puts the words into the chat's field, cut at 60 characters and as plain text, and never sends them itself, because a stranger wrote them.
+
+**Parts by others** stand on the system's page as soon as they are public, under their maker's name. They are in `others` and never in `parts`, so that opening a system takes along only what its owner made.
+
+**What a chat is about stays on the computer.** The app gets the public systems and their parts, and compares there what somebody asks for.
+
+**An earlier fit.** A part whose `for.fits` has a lower number than the one of the same name in the system's `system.fits` stands on the page as made for an earlier version. It is back with the version that was checked again. A fit the system doesn't name counts as fine. Nobody's part is changed or sent without its maker.
+
+**A system on another system** has both `system` and `for`, and is never shown as a part. The names of the fits from below have the other system's short name in front, `cobble.foot`. `from` names the other system, so its credit and its terms go along.
+
+### One press as the yes
+
+Whoever adds a part to somebody else's system can say yes with one press, without the whole page before it. It is the one exception to "a yes covers the list on the screen".
+
+**Beside the finished part the app shows, all at once,** where it goes, what others may do with it, the name that will stand under it, the button, and "Look at it first", which opens the whole page with its list.
+
+**It shows the whole page by itself in place of the button**
+
+- the first time: `one_press` in `GET /me` is false or missing
+- when nurb finds something private or something that stands out: a name, an address, a photo, a file from somebody's own computer, a scan
+- when the terms aren't the system's, or it was made from somebody else's design with other terms
+
+**The yes** is `{"mark": "…", "yes": "one-press"}` in `publish`. After the whole page it is `"yes": "page"`, or nothing, as from an app that doesn't know this.
+
+**The site takes one press** only when this person has said yes to a part for somebody else's system before, the system is public and somebody else's, the license is the system's, and there is no photo in the list. Otherwise it answers 409 `show_page`, and the version is still a draft: the app shows the whole page and sends the same mark again with `"page"`. What is private only nurb knows, so that rule is the app's alone. The look before anything is public is the same for both.
+
+**One yes for many.** The person says yes to the marks of all the lists on their screen. The app keeps those lists and their files until each has been published, so what goes up later is what they said yes to, also after nurb was closed. Each step can be asked again and does nothing twice.
+
+**In a list from the site** a hidden picture is missing in `files`. `first` still names it, and whoever reads it shows that line without one. A `whole` that a nurb doesn't know makes it a project like any other for that nurb.
 
 ## Reasons to refuse
 
@@ -244,6 +383,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | `svg` | a drawing with more than the table allows |
 | `pdf` | a page with more than the table allows |
 | `photo` | a photo that still has EXIF or the like |
+| `film` | a video that isn't one nurb made, stands beside a plan without steps, or whose dark one has another length |
 | `code` | a program that isn't the one in the design |
 | `notes` | the design still has notes in it, see Notes stay at home |
 | `plan` | the plan has a field nobody knows, a value that isn't allowed, or pictures that don't fit it. `where` is a JSON Pointer into it, or the path of the picture |
@@ -253,12 +393,13 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | | What happens |
 | :-- | :-- |
 | A field the reader doesn't know | It is left out. The site never hands out a field it doesn't know, because nobody looked at it, and tells the app in `ignored`, as JSON Pointers like `/files/4/color`. So the app can say what won't show before the person says yes. What was left out when the version was made stays left out, also when the site learns the field before the yes |
-| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it |
+| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it. When the list has a `board` or a `film`, the app then sends it once more without the kinds the site doesn't know, and says so in its question before the yes. The yes is to the second list |
 | A kind of file or a `how` the app doesn't know, in a list from the site | The file is left out, the piece is shown without its `how`. The rest opens |
 | `nurb` higher than the reader knows | "Update nurb, then open it again." This number goes up only when leaving something out would be wrong |
 | `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
 | A nurb from before projects, given a project's link | It asks `/s/<id>/part.json` and `/s/<id>/part.png`, as for any link. The site answers with `design.json` and `picture.png` of the public version, so it opens like a shared part, without a credit. If the picture is hidden, `part.png` is a plain one |
 | The same nurb, when the project can't be shown | 404 with `{"error": "no shared part at that link"}`, whatever the reason. That is the one answer it has a sentence for |
+| More than the app knows, like a list with more files than it takes (`many`, `big`), from the site | The same sentence, "Update nurb, then open it again": whoever takes more is newer. A nurb up to 1.51.0 has 60 files as its limit and says that the project didn't arrive in one piece |
 | An app older than `min_app` | It opens projects and takes them down. It doesn't offer Publish |
 
 ## Talking to the site
@@ -277,7 +418,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /me/email` | signed in | `{email, new_code, old_code?}`. With both codes the address changes now, answered with `{"changed": true}`. Without the old one it changes after a wait: `{"changed": false, "id": "…", "on": "2027-01-04"}`, and the old address is told |
 | `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
 | `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
-| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
+| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`: creating a profile is the yes to the terms, and the app says so at the button, with a link to `/terms`. The site keeps when that was and which terms they were. Nobody is asked for their age, because the terms say 16 or older. `is_16` from before is ignored. `DELETE` ends the account |
 | `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files. What one made is under `made`, each with `id`, `project` (its id) and `title`. What it says of other people's projects and of who designed them follows the rule of `GET /me/made`. The credits in one's own projects stay as they are |
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
@@ -287,7 +428,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
-| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look |
+| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look. `yes` says how somebody said it, `"page"` or `"one-press"`, see Systems. Anything else is refused with `field`. The answer has `same_as` when the page of the system it is `for` already shows a part with the very same print files, by anybody: `{"id": "k3F9xQ2mPa", "address": "https://…", "title": "Pen cup", "by": {"name": "ben", "shown": "Ben Carter"}}`. This one then isn't shown on that page. That's no refusal, it has a page of its own. `GET /projects/{id}` says the same to its owner, and otherwise the field is missing |
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
@@ -295,7 +436,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
-| `PUT`, `DELETE /people/{name}/follow` | signed in | |
+| `PUT`, `DELETE /people/{name}/follow` | signed in | follows somebody, or no longer. `GET /me` and the answer of `PATCH /me` have **`follows`**, a list with the names of everybody one follows, `["maya", "theo"]`, empty for nobody. Only oneself gets it. Somebody whose account was stopped isn't in it. **`one_press`** in `GET /me` says whether one press is enough for a part on somebody else's system, see Systems |
 | `POST /reports` | all | see Reports. Needs an `Idempotency-Key` |
 
 **`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
@@ -304,7 +445,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 | | |
 | :-- | :-- |
-| `id`, `address`, `by` | `by` is `{"name", "shown"}`, the name and the shown name, which can be empty. It is the same wherever somebody is named |
+| `id`, `address`, `by` | `by` is `{"name", "shown", "picture"}`: the name, the shown name, which can be empty, and the address of the picture others see, or `null`. It is the same wherever somebody is named, and an app shows their letter where `picture` is `null` or missing |
 | `state` and `shown` | `shown` is true only when others can see it right now. The app says "Public" by `shown` and never by `state`: a stopped person's project is `public` and not shown |
 | `version` and `latest` | the version this answer is about, and the newest public one. `origins` and `from` take `version` |
 | `list` | that version's list, with only what the site knows |
@@ -322,16 +463,19 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `made_with` | the tools in a few words, "Saw and drill" |
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
+| `system` | only for a system: `{"parts": 9}`, by everybody, and `invented` as it was sent. Its parts aren't in this list by themselves |
 
 "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 
-`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
+`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it. A system has `"system": {"parts": 220, "new": 5}`. `new` counts the parts by others since its owner last looked at the page. No email says so.
+
+**`numbers`** in it says how one's own project does, `{"built": 2, "downloads": 9, "opens": 4, "views": 61, "since": "2026-12-30"}`, and is `null` while `shown` is false. `built` is how many other people said "I made this" and can be seen on its page. `downloads` and `views` leave out the owner's own while they're signed in on the website. `opens` is how often somebody opened it in nurb, the owner too, because the app doesn't say who. For the next app version, not built yet: the app asks for its owner's own projects with `?mine`, `GET /projects/{id}/versions/{n}?mine`, and the site doesn't count those. The app knows its own from `GET /me/projects`, so it still asks without a session and the site doesn't hear who it is. `since` is the day the last three start: the day it first became public, or the day the site began to count. Nobody but the owner gets `numbers`, here or anywhere else, and the app doesn't mention what's zero.
 
 **An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
 
 The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
 
-**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture`, `social` and a picture of the wiring (`wiring` as `.png`) are made anew, so their `bytes` and `sha256` are different. A JPEG stays a JPEG and a PNG a PNG, and one with a side over 2,400 pixels is made smaller to fit. The pictures of the plan are handed out as they came. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
+**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture`, `social` and a picture of the wiring (`wiring` as `.png`) are made anew, so their `bytes` and `sha256` are different. A JPEG stays a JPEG and a PNG a PNG, and one with a side over 2,400 pixels is made smaller to fit. The pictures of the plan are handed out as they came, and so is a video unless it is made anew. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
 
 **Why something was refused or waits** comes in a form that the app has its own words for:
 
@@ -365,7 +509,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 403 `wrong_code` | the code by email is wrong, used or too old. `tries` says how many are left. At 0 the app offers a new code |
 | 403 `not_listed` | only on a site for trying things out: it sends codes to a few addresses, and this isn't one of them. The app shows the sentence and lets the person type another address |
 | 403 `no_name` | publishing, "I made this" and a picture need a name first |
-| 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
+| 422 `agree`, `name` | a yes is missing, or the name can't be used |
 | 409 `name_taken` | somebody was faster |
 | 409 `email_changed` | too late to keep the old address, or the change that waits is another one by now. `GET /me` says which |
 | 403 `stopped` | this person can't publish. Taking down still works |
@@ -378,6 +522,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 409 `hidden` | the project is hidden, so it takes no update |
 | 409 `files_missing` | publish came before the files. `missing` says which |
 | 409 `other_list` | the mark isn't this version's |
+| 409 `show_page` | one press isn't enough for this version, see Systems. It is still a draft |
 | 409 `no_draft` | no version waits for this file |
 | 409 `already_public` | too late to call off |
 | 409 `link_taken` | the old link belongs to another project, or the project has another link |
@@ -461,6 +606,16 @@ Whoever published the project can report it, and can't change or remove it.
 | `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty. The same goes for a designer who was stopped, and `title` is `null` while the site has hidden the project or once it has removed it, because either may have been the reason. When the designer took the project down, the title stays, unless the site had it hidden at that moment |
 
 What somebody made from their own project keeps its title and their name in this list, whatever happened to it: they are their own words.
+
+## Your words
+
+`shown` and `about` in `GET /me` are the person's own newest words. Others see new ones only once the look has passed them, and the old ones until then. **`words_waiting`** says so, `{"state", "reason"}` or `null`, and `PATCH /me` answers with it too:
+
+- `checking`: the look is still running, and `reason` is `null`. `held`: a person looks at them.
+- `refused`: they didn't pass. `shown` and `about` are the old words again, and `reason` says why. It stays until the person writes new words.
+- `null`: others see exactly what stands in `shown` and `about`.
+- `reason` has the form above. `where` is `shown`, `about` or `name`, and may be left out.
+- One look is for both together. New words take the place of those that wait, and taking a text away needs no look.
 
 ## Your picture
 

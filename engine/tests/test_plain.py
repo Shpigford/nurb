@@ -20,9 +20,13 @@ HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 
 def design(folder):
     """A folder of examples as one design, the way it would be published."""
     read = lambda path: {"name": path.stem, "source": published.quiet(path.read_text(encoding="utf-8"))}
+    code = [*(folder / "code").glob("*.py")]
+    # The ready pieces a program imports are in its project too.
+    wants = {name for path in code for name in re.findall(r"^import (\w+)$", path.read_text(encoding="utf-8"), re.MULTILINE)} - {path.stem for path in code}
+    code += [path for path in (ENGINE / "src/nurb/ready").rglob("*.py") if path.stem in wants]
     return {
         "name": "top", "source": "", "modules": [read(path) for path in folder.glob("*.py") if path.name != "calibrate.py"],
-        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in (folder / "code").glob("*.py")],
+        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in code],
     }
 
 
@@ -38,10 +42,19 @@ def test_every_design_of_nurbs_own_opens_with_one_click():
 
 
 def test_what_the_guide_shows_is_plain():
+    from nurb import around_ready, pick_joint
+
+    bases = {kind: around_ready.source(kind, "Thing") for kind in around_ready.KINDS}
+    assert all(plain._design(source, {}) == [] for source in bases.values())
     for path in [ENGINE / "src/nurb/doctrine.md", *(path for path in (ENGINE / "src/nurb/topics").rglob("*.md") if not path.name.startswith("electronics"))]:
+        shared = base = ""  # the files that the next one takes from, as a page shows it: `system`, and the drawing of a thing somebody has
         for source in re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL):
+            if names := pick_joint._from_base(source) if "from base import" in source else ():
+                base = next(text for text in bases.values() if all(f"def {name}(" in text or f"{name}, " in text or f"{name} = " in text for name in names))
             if "import" in source:  # and no excerpt of one
-                assert plain._design(source, {}) == [], path
+                assert plain._design(source, {"system": plain._Gives(shared, True), "base": plain._Gives(base, True)}) == [], (path, source)
+            if "SYSTEM = " in source:
+                shared = source
 
 
 @pytest.mark.parametrize("code", [
@@ -50,7 +63,7 @@ def test_what_the_guide_shows_is_plain():
     "class A:\n    def __init__(self):\n        super().__init__()\n        self.x = 1\n", "def f(kind: Literal['open', 'eval'] = 'open'):\n    return kind\n",
     "try:\n    x = 1 / 0\nexcept ZeroDivisionError:\n    x = 0\n", "rows = [db for db in range(3)]\n", "import random\nrandom.seed(4)\n", "import time\ntime.time()\n", "import numpy as np\nn = np.linalg.norm(np.square([1, 2]))\n", "from build123d.geometry import Vector\n", "def b() -> 'Part':\n    return Box(1, 1, 1)\n",
     "from typing import Mapping, Literal as L\n\n\ndef f(kind: L['a', 'b'] = 'a', of: Mapping[str, float] | None = None):\n    return kind\n", "Style = Literal['flat', 'round']\n\n\ndef f(style: Style = 'flat'):\n    return style\n",
-    "load_mesh('meshes/a.stl', units='mm')\n", "load_mesh('meshes/a.3mf', object=2)\n", "import_stl('meshes/a.stl')\n", "Text('A', 5)\n", "Text('A', font_size=5, font='Arial')\n", "import math as m\n\n\ndef pitch(m):\n    return m * 3\n", "b = Box(1, 1, 1).bounding_box()\nn = [getattr(b.min, axis) < getattr(b.max, axis) for axis in 'XYZ']\n", "from types import SimpleNamespace\nx = SimpleNamespace(a=1, b=2)\n", "'{:.1f} by {}'.format(1, 2)\n", "class A:\n    def __add__(self, other):\n        return self\n", "use('foot')\n", "shape = sdf.sphere(4)\n",
+    "load_mesh('meshes/a.stl', units='mm')\n", "load_mesh('meshes/a.3mf', object=2)\n", "import_stl('meshes/a.stl')\n", "import_step('meshes/a.step', body=2)\n", "Text('A', 5)\n", "Text('A', font_size=5, font='Arial')\n", "import math as m\n\n\ndef pitch(m):\n    return m * 3\n", "b = Box(1, 1, 1).bounding_box()\nn = [getattr(b.min, axis) < getattr(b.max, axis) for axis in 'XYZ']\n", "from types import SimpleNamespace\nx = SimpleNamespace(a=1, b=2)\n", "'{:.1f} by {}'.format(1, 2)\n", "class A:\n    def __add__(self, other):\n        return self\n", "use('foot')\n", "shape = sdf.sphere(4)\n",
 ])
 def test_what_a_design_may_do(code):
     assert plain._design(HEAD + code, {}) == []
@@ -68,7 +81,7 @@ OUT = [
     "match Box:\n    case object(__globals__=x):\n        pass\n", "def f(x: \"__import__('os')\" = 1):\n    pass\n", "def f() -> 'eval(1)':\n    pass\n", "def f(x: Annotated['eval(1)', 'b'] = 1):\n    pass\n",
     "from string import Formatter\n", "import string\nstring.Formatter\n", "T = 'eval(1)'\n\n\ndef f(x: T = 1):\n    pass\n", "T = list['eval(1)']\n\n\ndef f(x: T = 1):\n    pass\n", "t = 'eval(1)'\n\n\ndef f(x: list[t] = 1):\n    pass\n",
     "float = 'eval(1)'\n\n\ndef f(x: float = 1):\n    pass\n", "def f(x: str.lower('A') = 1):\n    pass\n", "Box._x\n", "import numpy as np\nx = np.linalg\n", "import numpy as np\nnp.linalg.linalg\n", "from numpy import linalg as a\nb = a\n",
-    "load_mesh('//example.com/a.stl')\n", "load_mesh(path='C:/a.stl')\n", "import_stl('../a.stl')\n", "x = 'a'\nload_mesh(x)\n", "f = load_mesh\n", "load_mesh(*['a'])\n", "load_mesh(**{'path': 'a'})\n",
+    "load_mesh('//example.com/a.stl')\n", "load_mesh(path='C:/a.stl')\n", "import_stl('../a.stl')\n", "import_step('/a.step')\n", "x = 'a'\nload_mesh(x)\n", "f = load_mesh\n", "load_mesh(*['a'])\n", "load_mesh(**{'path': 'a'})\n",
     "Text('a', 5, 'Arial', '//example.com/a.ttf')\n", "Text('a', 5, font_path='//example.com/a.ttf')\n", "import nurb\nnurb.load_mesh('/a.stl')\n", "from nurb import load_mesh as a\na('/a.stl')\n",
     # What a fresh pair of eyes found.
     "def g():\n    return checks.os\n\n\nx = g()\nchecks = 1\n", "class A:\n    x = checks\n\n\nchecks = 1\n", "def g():\n    return checks.os\n\n\nx = sorted([1], key=g)\nchecks = 1\n", "def g():\n    return checks.os\n\n\nuse('b')\nchecks = 1\n", "import nurb as n\nf = n.load_mesh\n", "Text(*['a', 5, 'Arial', '//h/a.ttf'])\n", "FontManager().register_font('a')\n",
@@ -171,9 +184,10 @@ def test_it_says_where_and_what_in_words():
     assert plain.problems({"name": "shelf", "source": "", "files": [{"path": "kit.pth", "content": ""}]}) and not plain.problems({"name": "shelf", "source": "", "files": [{"path": "meshes/a.stl", "content": ""}]})
 
 
-@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
+@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("win32", 1, True), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
 def test_one_click_is_where_the_walls_are(system, rules, opens, monkeypatch):
-    """`rules` is the version of Landlock, which an old kernel hasn't got."""
+    """`rules` is the version of Landlock, which an old kernel hasn't got, or whether Windows let nurb set its walls up."""
     monkeypatch.setattr(sandbox, "sys", types.SimpleNamespace(platform=system))
     monkeypatch.setattr(sandbox, "_landlock", lambda: rules)
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: bool(rules))
     assert plain.one_click({"name": "a", "source": HEAD}) is opens and not plain.one_click({"name": "a", "source": "import os\n"})

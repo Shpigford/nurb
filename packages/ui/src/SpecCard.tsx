@@ -1,6 +1,7 @@
 import Icon from "./Icon"
 import { words } from "./format"
 import type { Spec, SpecDimension } from "./types"
+import { useSizeSaid } from "./unit"
 
 // The pinned spec, rendered as a card in the transcript: what gets built, from which
 // numbers, and where each number came from. Where a number came from is the point
@@ -8,6 +9,7 @@ import type { Spec, SpecDimension } from "./types"
 
 const SOURCE_LABELS: Record<string, string> = {
   standard: "Published",
+  found: "Found",
   measured: "You measured",
   asked: "You told us",
   doctrine: "Rule of thumb",
@@ -35,6 +37,7 @@ function Rule({ children }: { children: string }) {
 
 // `model` and `effort` are what pinned it; kept on the props for callers, not shown.
 export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?: string }) {
+  const said = useSizeSaid()
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft bg-raised px-3">
@@ -57,7 +60,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
                   <details className="group">
                     <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-xs text-ink-soft hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 flex-1 break-words">{words(dim.name)}</span>
-                      <span className="mono-value text-ink">{dim.value_mm} mm</span>
+                      <span className="mono-value text-ink">{said(dim.value_mm)}</span>
                       <span className="text-caption flex w-24 shrink-0 items-center justify-end gap-1 text-accent-ink">
                         Page {drawing.page}
                         <span aria-hidden="true" className="-rotate-90 group-open:rotate-0"><Icon name="chevron-down" /></span>
@@ -86,7 +89,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
                 <dt className="min-w-0 flex-1 truncate text-xs leading-4 text-ink-soft">{words(dim.name)}</dt>
                 <dd className="mono-value text-ink">
                   {dim.provisional ? "~" : ""}
-                  {dim.value_mm} mm
+                  {said(dim.value_mm)}
                 </dd>
                 <dd className={source === "measured" ? "text-caption w-24 shrink-0 text-right text-accent-ink" : "text-caption w-24 shrink-0 text-right text-muted"}>
                   {SOURCE_LABELS[source]}

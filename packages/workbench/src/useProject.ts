@@ -16,6 +16,8 @@ export function withShape(part: Part, id: string, shape: EarlyShape): Part {
     sketch: was && was.shown_revision === part.revision ? part.sketch : null,
     needed: undefined,
     looked_up: undefined,
+    joints: undefined,
+    base: undefined,
     build: {
       id,
       status: "ok",

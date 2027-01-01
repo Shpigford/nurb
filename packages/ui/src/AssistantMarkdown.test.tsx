@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest"
-import { render } from "@testing-library/react"
+import { describe, it, expect, vi } from "vitest"
+import { fireEvent, render, screen } from "@testing-library/react"
 import AssistantMarkdown from "./AssistantMarkdown"
+import { MessageLinks } from "./MessageLink"
 
 describe("AssistantMarkdown", () => {
   it("never emits remote image resources", () => {
@@ -38,5 +39,17 @@ describe("AssistantMarkdown", () => {
     expect(container.querySelectorAll("th")).toHaveLength(3)
     expect(container.querySelector("td")).toHaveTextContent("Base")
     expect(container.textContent).not.toContain("|")
+  })
+
+  it("leads from the number of a message to it, and only when this chat has that message", () => {
+    const go = vi.fn()
+    render(
+      <MessageLinks.Provider value={(n) => (n === 4 ? () => go(n) : undefined)}>
+        <AssistantMarkdown content={"I went back to **message 4**, not message 9 or `message 4`."} />
+      </MessageLinks.Provider>
+    )
+    expect(screen.getAllByRole("button")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "message 4" }))
+    expect(go).toHaveBeenCalledWith(4)
   })
 })

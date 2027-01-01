@@ -116,6 +116,68 @@ def test_the_joints_follow_the_plywood(tmp_path_factory):
 # --- a number put in wrong ---
 
 
+RACK = """from nurb import *
+
+@assembly
+def rack():
+    screw = lambda at: at * (Pos(0, 0, 31.75) * Cylinder(2, 63.5) + Pos(0, 0, -1.5) * Cylinder(5, 3))
+    joints = [Pos(sign * 254, y, z + 9.5) * Rot(0, -sign * 90, 0) for sign in (-1, 1) for y in (25, 65) for z in (0, 152.4, 304.8)]
+    hold = [Pos(x, 70, 356) * Rot(-90, 0, 0) for x in (-203.2, 203.2)]
+    screws = [screw(at) for at in (*joints, *hold)]
+    cut = lambda piece: piece - screws
+    shelves = [made(cut(Pos(0, 45, z + 9.5) * Box(470, 90, 19)), "sheet", "Shelf", material="3/4 in plywood") for z in (0, 152.4, 304.8)]
+    sides = [made(cut(Pos(sign * 244.5, 45, 220) * Box(19, 90, 440)), "sheet", "Side", material="3/4 in plywood") for sign in (-1, 1)]
+    rail = made(cut(Pos(0, 80.5, 356) * Box(470, 19, 64)), "sheet", "Rail", material="3/4 in plywood")
+    wall = cut(Pos(0, 115, 220) * Box(900, 50, 900))
+    return [*shelves, *sides, rail, *(made(s, "bought", "#8 × 2-1/2 in washer head screw") for s in screws), obstacle(wall, "Wall")]
+"""
+
+
+def test_the_steps_say_how_high_boards_go_and_to_find_the_studs(tmp_path_factory):
+    """Somebody with three shelves and two sides in their hands had no height to mark, and nothing about the studs before the drill."""
+    found = build("rack", tmp_path_factory, source=RACK)
+    plan = plan_of(found)
+    said = " ".join(step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Rack", str, sawn=plan) if step["heading"].isdigit())
+    assert "measured up from the lower end of the two sides" in said and ": 6 in and 12 in." in said
+    assert "Find two studs in the wall first" in said and "its screws 16 in apart" in said and "against the wall, level and as high as you want it" in said
+
+
+BOARDS = """from nurb import *
+
+@assembly
+def low_bench(length=1066.8, thick=38.1, wide=88.9):
+    screw = lambda x, y: Pos(x, y, 88.9 + thick) * Rot(180, 0, 0) * (Cylinder(2.4, 63.5, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Cone(4.7, 2.4, 3, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    spots = [(x, y) for x in (-400, 400) for y in (-120, 120)]
+    holes = [screw(x, y) for x, y in spots]
+    rails = [Pos(0, y, wide / 2) * Box(length, thick, wide) for y in (-120, 120)]
+    ties = [Pos(x, 0, wide + thick / 2) * Box(wide, 278.1, thick) for x in (-400, 400)]
+    seat = [Pos(0, y, wide + 1.5 * thick) * Box(1219.2, 184.15, thick) for y in (-93, 93)]
+    cut = lambda piece: piece - holes
+    return [*(made(cut(r), "sheet", "Rail", material="2×4 pine") for r in rails), *(made(cut(t), "sheet", "Tie", material="2×4 pine") for t in ties),
+            *(made(s, "sheet", "Seat board", material="2×8 pine") for s in seat), *(made(h, "bought", "#10 × 2½ in flat head wood screw") for h in holes)]
+"""
+
+
+def test_boards_are_bought_by_their_length_and_a_screw_goes_in_before_the_seat_covers_it(tmp_path_factory):
+    """A 2×4 was once laid out on a sheet of 2440 × 1220 mm, and the screws under a seat went in after it."""
+    found = build("low_bench", tmp_path_factory, source=BOARDS)
+    plan = plan_of(found)
+    assert plan["unit"] == "in" and [(s["material"], s["sheet_said"], s["thing"]) for s in plan["stocks"]] == [("2×8 pine", "10 ft", "board"), ("2×4 pine", "10 ft", "board")]
+    assert [{c["kind"] for c in sheet["cuts"]} for sheet in plan["sheets"]] == [{"length"}] * 2
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Low bench", str, sawn=plan) if step["heading"].isdigit()]
+    screwed, seat = (next(n for n, text in enumerate(said) if word in text) for word in ("4 flat head wood screws", "seat boards"))
+    assert screwed < seat and "screw" not in said[seat]
+
+
+def test_lattice_is_a_strip_by_its_length_and_never_a_sheet():
+    """Three lips of lattice moulding were to be cut from "one 4 × 8 ft sheet" of it, which nobody sells."""
+    lips = {"material": "Pine lattice moulding, 1/4 in × 1-1/2 in", "panels": [{"grain": None, "size": (508.0, 38.1), "pieces": [1, 2, 3]}]}
+    assert sheets._board(lips, "in", 3.2)["said"] == "8 ft"
+    lips["panels"].append({"grain": None, "size": (508.0, 60.0), "pieces": [4]})
+    assert sheets._board(lips, "in", 3.2) is None, "two widths are cut from something wider"
+    assert instructions._plural("Front lip (from one strip)") == "Front lips (from one strip)"
+
+
 def wrong_size(plan):
     plan["panels"][0]["size"][0] += 0.3
 
@@ -503,6 +565,21 @@ def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_f
             plan_of(found)
 
 
+@pytest.mark.parametrize("material, warned", [
+    ("3/4 in plywood", False), ("3/4 plywood", False), ("18 mm birch plywood", False), ("1 in pine board", False), ("plywood, 24 in wide", False),
+    ("1/2 in plywood", True), ("1/2 plywood", True), ("1 in plywood", True), ("12 mm MDF", True),
+])
+def test_a_material_that_names_another_thickness_is_told(material, warned, tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9), extra="").replace("18 mm plywood", material))
+    assert rules(found) == ({"panel_thickness": "warn"} if warned else {})
+
+
+def test_a_screw_through_a_panel_without_a_hole_is_told(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9).replace('"Base", ', ""), extra=""))
+    assert rules(found) == {"screw_hole": "warn"}
+    assert sheets.worth_knowing(found["findings"]) == ["A #8 × 2 in wood screw goes through Base (A), but there is no hole for it on the cut list."]
+
+
 def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
     found = build("two", tmp_path_factory, two(x=0, z=18, more="", extra=""))
     assert rules(found)["panel_loose"] == "warn" and plan_of(found)
@@ -659,7 +736,9 @@ def test_a_screw_into_the_wall_is_something_to_buy(wall, called, tmp_path_factor
     steps = instructions.assembly_plan(found["glb_bytes"], "Shelf", str, ())
     assert {"name": called, "count": 2, "how": "bought"} in steps[0]["needs"]["things"]
     # It goes in last, when the shelf is held up to the wall.
-    assert steps[-2]["uses"] == [called] and "in its place" in steps[-2]["text"]
+    assert steps[-2]["uses"] == [called] and "Hold the Shelf " in steps[-2]["text"] and "fasten it there" in steps[-2]["text"]
+    assert ("in the wall first" in steps[-2]["text"]) != ("Fence post" in wall), "a post has no studs in it"
+    assert "hardware_shown" not in rules(found), "drawn with the wall, it is on the list and has its step"
 
 
 def test_a_screw_that_holds_nothing_is_still_found_and_none_is_made_up(tmp_path_factory):
@@ -869,7 +948,25 @@ def test_a_design_that_mixes_wood_and_prints_says_its_size_as_its_wood_is_said(b
     engine_run.run_build(conn, db.create_part(conn, project, "bench", "from nurb import *\n\n@assembly\ndef bench(width=30.0, tall=18.0):\n"
         "    return [made(Box(width * IN, 200, tall), 'sheet', 'Seat', material='3/4 in plywood'), Pos(0, 0, -20) * use('foot')]\n"))
     rows = next(p for p in client.get(f"/api/projects/{project}").json()["parts"] if p["name"] == "bench")["params"]
-    assert [(r["name"], r.get("unit"), r.get("mm")) for r in rows] == [("width", "in", 25.4), ("tall", None, None)]
+    assert [(r["name"], r.get("unit"), r.get("mm")) for r in rows] == [("width", "in", 25.4), ("tall", "in", 1.0)]
+
+
+def test_a_print_reads_in_inches_for_somebody_who_writes_in_them_and_is_built_in_mm(bench):
+    client, _, conn = bench
+    project = db.create_project(conn, "Tray")
+    tray = db.create_part(conn, project, "tray", "from nurb import *\n\n@part\ndef tray(width=100.0, wall=1.2):\n    return Box(width, 50, wall)\n")
+    db.add_message(conn, project, "user", "a tray 4 inches wide", {})
+    engine_run.run_build(conn, tray)
+    before = conn.execute("SELECT stats, overrides FROM build_runs").fetchall()[-1]["stats"]
+    entry = client.get(f"/api/projects/{project}").json()
+    assert entry["unit"] == entry["parts"][0]["unit"] == "in"
+    # What is saved and built stays the exact mm, and only what is said about it is rounded.
+    assert [p["default"] for p in entry["parts"][0]["params"]] == [100.0, 1.2] and entry["parts"][0]["build"]["stats"]["bbox"] == json.loads(before)["bbox"]
+    refused = client.post(f"/api/parts/{tray}/size", json={"name": "width", "value": 88.9, "was": 100.0})
+    assert refused.status_code == 200 and "88.9" in db.parts_of(conn, project)[0]["source"], refused.text
+    assert client.get(f"/api/parts/{tray}/revisions").json()["revisions"][0]["change"] == "Width 3-15/16 to 3-1/2 in"
+    db.add_message(conn, project, "user", "in mm please", {})
+    assert "unit" not in client.get(f"/api/projects/{project}").json()
 
 
 def test_each_size_comes_with_the_unit_it_is_said_in(bench):
@@ -888,8 +985,8 @@ def test_each_size_comes_with_the_unit_it_is_said_in(bench):
 
     assert sizes("bookcase")["width"] == (30.0, "in", 25.4) and sizes("bookcase")["shelves"] == (2, None, None)
     assert sizes("shelf") == {"width": (762.0, "in", 1.0), "ply": (18.0, "in", 1.0), "holes": (2, None, None)}
-    # A print stays as it was, whatever its source is in.
-    assert sizes("clip") == {"width": (20.0, None, None), "reach_in": (2.0, None, None)}
+    # A print reads in mm until somebody writes in inches, also a size its source counts in inches.
+    assert sizes("clip") == {"width": (20.0, None, None), "reach_in": (2.0, "mm", 25.4)}
     row = next(p for p in db.parts_of(conn, project) if p["id"] == shelf)
     run = engine_run._result_of(db.latest_run(conn, shelf))
     assert mcp_server._controls(conn, project, row, run["params"], run["stats"])["person_sees"] == {"width": "30 in", "ply": "0.709 in"}

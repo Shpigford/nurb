@@ -8,8 +8,10 @@ import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
 import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
 import AfterMade from "./AfterMade";
+import { MyFace } from "./Face";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
+import { untilAnswered } from "./untilAnswered";
 
 const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people_now", { kind, about });
 /** The last question, in nurb's modal. It comes back once that stands there. */
@@ -23,7 +25,8 @@ export function usePublishing(): {
   /** Changes whenever the open design may stand somewhere else. */
   stands: unknown;
   /** Opens the publish screen of a design that is being opened. */
-  preview: (part: string) => void;
+  /** `why` says on the screen what brought them there. */
+  preview: (part: string, why?: string) => void;
   /** Whether nurb.app has people's projects, asked now. */
   isOpen: () => Promise<boolean>;
 } {
@@ -34,7 +37,9 @@ export function usePublishing(): {
   const [here, setHere] = useState<string | null>(null);
   // The design whose publish screen opens once it is on the stage.
   const wanted = useRef<string | null>(null);
-  const preview = (id: string) => {
+  const [why, setWhy] = useState<{ part: string; says: string } | null>(null);
+  const preview = (id: string, says?: string) => {
+    setWhy(says ? { part: id, says } : null);
     if (id !== part) wanted.current = id;
     setHere(id);
   };
@@ -44,13 +49,21 @@ export function usePublishing(): {
   const failure = failed?.part === part ? failed.failure : null;
   const signedIn = !!person?.email;
 
-  const asked = useRef(0);
+  // Ends the question before this one.
+  const asking = useRef(() => {});
   const look = useCallback(() => {
+    asking.current();
+    asking.current = () => {};
     if (!part || !signedIn) return setAt(null);
-    const mine = ++asked.current;
-    // Without an answer the button says what it said: nurb never guesses.
-    now<Publication>("state", { part }).then((publication) => mine === asked.current && setAt({ part, publication }), () => {});
+    // Without an answer the button says what it said, because nurb never guesses, and it asks again.
+    let live = true;
+    const stop = untilAnswered(() => now<Publication>("state", { part }).then((publication) => {
+      if (live) setAt({ part, publication });
+      return true;
+    }));
+    asking.current = () => { live = false; stop(); };
   }, [part, signedIn]);
+  useEffect(() => () => asking.current(), []);
 
   useEffect(() => {
     let live = true;
@@ -59,17 +72,20 @@ export function usePublishing(): {
       setPerson(next);
       latest.current();
     });
-    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
+    // No answer counts as closed, and somebody can be offline when nurb starts. So it asks again until it knows, and at once
+    // when they come back to nurb: every nurb that is open does, also before there is a site.
+    // The same while the site takes no whole systems yet: that is switched on after this version is out.
     let answered = false;
-    const ask = () => {
-      if (!answered) readPerson().then((next) => { if (live && next) { answered = next.offers !== null; setPerson(next); } }, () => {});
-    };
-    ask();
+    const once = () => readPerson().then((next) => {
+      if (live && next) { answered = next.offers !== null && next.systems !== false; setPerson(next); }
+      return answered;
+    });
+    const stop = untilAnswered(() => (answered ? Promise.resolve(true) : once()));
+    const ask = () => { if (!answered) once().catch(() => {}); };
     window.addEventListener("focus", ask);
-    const again = setInterval(ask, 60_000);
     return () => {
       live = false;
-      clearInterval(again);
+      stop();
       window.removeEventListener("focus", ask);
       void off.then((stop) => stop());
     };
@@ -102,8 +118,8 @@ export function usePublishing(): {
     return {
       onPart: (id) => {
         setPart(id);
-        // Nothing is on the stage while the one they want is still opening.
-        if (id === null && wanted.current) return;
+        // While the one they want is still opening, nothing is on the stage, or the one from before.
+        if (wanted.current && id !== wanted.current) return;
         setHere((was) => (was === id ? was : null));
         wanted.current = null;
       },
@@ -116,13 +132,20 @@ export function usePublishing(): {
           failure={failure}
           here={here === design.partId}
           says={design.title}
+          assembles={design.assembles}
+          films={design.films}
           actions={{
             open: () => setHere(design.partId),
-            openWithout: async (photo) => {
+            openWithout: async (what) => {
               await callOff();
               const { words } = await fetchPublishWords(design.partId);
-              await keepPublishWords(design.partId, { ...words, photos: words.photos?.filter((_, n) => n !== photo) });
+              await keepPublishWords(design.partId, what === "video" ? { ...words, video: false } : { ...words, photos: words.photos?.filter((_, n) => n !== what) });
               setFailed(null);
+              setHere(design.partId);
+            },
+            addScan: async () => {
+              const { words } = await fetchPublishWords(design.partId);
+              await keepPublishWords(design.partId, { ...words, scan: "in" });
               setHere(design.partId);
             },
             callOff,
@@ -161,7 +184,10 @@ export function usePublishing(): {
           buildId={design.buildId}
           picture={design.picture}
           unit={design.unit}
+          system={design.system}
+          notice={why?.part === design.partId ? why.says : undefined}
           by={person.email !== null && person.name ? person.shown || person.name : null}
+          face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
           publication={publication}
           doing={design.doing}
           onAsk={async (mark) => {
@@ -182,7 +208,7 @@ export function usePublishing(): {
         />
       ),
     };
-  }, [person, offers, part, here, at, publication, failure, look]);
+  }, [person, offers, part, here, at, publication, failure, look, why]);
   const isOpen = useCallback(async () => {
     const next = await readPerson().catch(() => null);
     if (next) setPerson(next);

@@ -78,6 +78,7 @@ class Piece:
     solid: object  # for what it touches
     points: np.ndarray
     loads: tuple
+    likely: np.ndarray = None  # what each of those loads weighs in an ordinary print, for a pull that is only a guess itself
 
     def moved(self, matrix):
         turn, by = matrix[:3, :3], matrix[:3, 3]
@@ -85,12 +86,30 @@ class Piece:
         return replace(self, points=self.points @ turn.T + by, loads=(at @ turn.T + by, least, most))
 
 
+# How hard it pushes or pulls where it leaves: 0.5 N, in g. No maker says how stiff such a cable is, so this is nurb's estimate. One that
+# droops over about 15 cm by its own weight takes 0.2 N to bend out of its way, and the rest is a light tug.
+PULLS = 51.0
+SPARE = 100.0  # mm of it that hang in the air besides its way down
+INFILL = 0.25  # of what is inside the walls of an ordinary print
+
+
 def findings(shape, name, root=None, material=None):
     """What to tell the agent about a build: at most one thing for each part of it that stands by itself."""
-    from .checks import WARN, Finding
+    from .checks import FAIL, WARN, Finding
 
     out = []
     for told in look(shape, name, root, material):
+        if "cable" in told:
+            up, deep = told["cable"]
+            way = {"front": "forward", "back": "backward"}.get(told["side"], f"to the {told['side']}")
+            plain = f"With the cable plugged in, it tips over {way}. The cable leaves {up:.0f} mm up, and the foot is only {deep:.0f} mm {'deep' if way.endswith('ward') else 'wide'}"
+            out.append(Finding(
+                "standing", FAIL,
+                f"{plain}. nurb counts an ordinary print and a cable that pushes or pulls with 0.5 N. In this order: let the cable leave low at the back, with the board turned so that its port looks down (the picture is turned in the program), "
+                "or lead it down inside or in a channel at the back to a clip near the foot, so that the pull ends there. A plug with an angle helps. A wider foot or a weight come last",
+                value=round(up, 1), plain=plain,
+            ))
+            continue
         side = f" toward the {told['side']}" if told["side"] else ""  # a round foot has none
         when = f"With {told['moving']}, " if told["moving"] else ""
         if told["alone"]:
@@ -144,7 +163,7 @@ def look(shape, name, root=None, material=None):
         if any(thing.box[0][2] < low + GROUND for thing in whole[len(group):]):
             continue  # it leans on that, or that stands in it
         high = np.concatenate([p.points for p in group])[:, 2].max() - low
-        if (told := _tips(whole, low, high)) or (told := _moving(whole, low, high, scene.tracks if scene else ())):
+        if (told := _tips(whole, low, high)) or (told := _moving(whole, low, high, scene.tracks if scene else ())) or (told := _pulled(group, low, leaves(shape, group))):
             out.append(told)
     return out
 
@@ -158,8 +177,9 @@ def _used(name, root):
 def _piece(place, name, solid, hardware, material, dense=None):
     from .builder import to_mesh
     from .holes import hardware_solid
+    from .objects import Scan
 
-    mesh = to_mesh(solid, 0.1)
+    mesh = solid.mesh if isinstance(solid, Scan) else to_mesh(solid, 0.1)
     points = np.asarray(mesh.vertices, dtype=float)
     loads = _loads(mesh, name, making.of(solid), material, dense)
     for spec, at in hardware:
@@ -167,7 +187,10 @@ def _piece(place, name, solid, hardware, material, dense=None):
         weighs = BOUGHT if spec["kind"] in ("board", "bulb", "lamp_socket", "lamp_puck", "oring", "nfc_tag", "bumper") else STEEL
         loads.append((metal.center_mass, *(abs(metal.volume) / 1000 * d for d in weighs)))
     at, least, most = zip(*loads)
-    return Piece(int(place.split(".")[0]), name, mesh.bounds, _solid(mesh), points, (np.array(at, dtype=float), np.array(least), np.array(most)))
+    likely = np.array(most, dtype=float)
+    if making.of(solid) is None and dense is None:
+        likely[2] *= INFILL  # its inside: see `_loads`
+    return Piece(int(place.split(".")[0]), name, mesh.bounds, _solid(mesh), points, (np.array(at, dtype=float), np.array(least), np.array(most)), likely)
 
 
 def _loads(mesh, name, mark, material, dense):
@@ -287,6 +310,99 @@ def _tips(pieces, low, high, moving=None):
     degrees, way = found[0]
     anywhere = any(way @ other < -0.7 and also < degrees + 2 for also, other in found)
     return {"side": None if anywhere else max(SIDES, key=lambda side: np.dot(side[1], way))[0], "alone": degrees < -SURE, "moving": moving, "lean": round(degrees, 1)}
+
+
+def leaves(shape, group):
+    """Where the cables that feed this design leave it: [point]. Along the cable it draws, or else straight out of the board's port, when
+    that way is open."""
+    from . import builder, cords
+
+    record = getattr(getattr(shape, "_nurb_scene", None), "circuit", None)
+    if not record:
+        return []
+    low, high = np.min([p.box[0] for p in group], axis=0) - 1, np.max([p.box[1] for p in group], axis=0) + 1
+    inside = lambda points: ((points > low) & (points < high)).all(axis=-1)  # noqa: E731
+    drawn, out = {(row["from"], row["pin"]): row for row in record.get("cords", ())}, []
+    solids = {place: solid for place, _, solid in builder.printed_parts(shape)}
+    for device, pin in plugged(record):
+        kind = record["devices"][device]
+        if row := drawn.get((device, pin)):
+            points = np.array(row["points"])
+            if inside(points[0]) and not inside(points).all():
+                first = int(np.argmin(inside(points)))
+                out.append(points[_gripped(points, first, row["r"], group)])
+        elif (found := cords.port(solids.get(kind["piece"]), kind, pin)) and inside(found[0]):
+            at, way, _ = found
+            far = np.where(way > 0, high - at, at - low)[np.abs(way) > 0.5].min()
+            if _open(at, way, far, group):  # else it turns somewhere inside, and nobody said where it comes out
+                out.append(at + way * far)
+    return out
+
+
+def _open(at, way, far, group):
+    import manifold3d
+
+    steps = [manifold3d.Manifold.cube((1.0,) * 3, True).translate(tuple(map(float, at + way * mm))) for mm in np.arange(2.0, far, 1.5)]
+    return not steps or not any((manifold3d.Manifold.compose(steps) ^ p.solid).volume() > 0 for p in group)
+
+
+def _gripped(points, first, r, group):
+    """The last place along a cable, from where it leaves on, that a clip or a tight slot holds it at: one with the design on
+    three sides of it or more. `first` when there is none, because an opening alone holds nothing."""
+    import manifold3d
+
+    for n in range(len(points) - 2, first, -1):
+        way = points[n + 1] - points[n - 1]
+        way = way / np.linalg.norm(way)
+        side = np.cross(way, (1, 0, 0) if abs(way[0]) < 0.7 else (0, 0, 1))
+        side /= np.linalg.norm(side)
+        across = np.cross(way, side)
+        near = [p.solid for p in group if (points[n] > p.box[0] - r - 1).all() and (points[n] < p.box[1] + r + 1).all()]
+        spots = [manifold3d.Manifold.cube((0.3,) * 3, True).translate(tuple(map(float, points[n] + to * (r + 1)))) for to in (side, -side, across, -across)] if near else []
+        if sum(any((solid ^ spot).volume() > 0 for solid in near) for spot in spots) >= 3:
+            return n
+    return first
+
+
+def plugged(record):
+    """[(device, pin)] of each port that a cable from outside goes into while the thing runs."""
+    supplies = {called for called, kind in record["devices"].items() if "piece" not in kind}
+    ends = [(one, other) for join in record["joins"] if join["kind"] == "plug" for a, b in join["pairs"] for one, other in ((a, b), (b, a))]
+    return list(dict.fromkeys(
+        (device, pin) for (power, does), (device, pin) in ends
+        if power in supplies and "piece" in record["devices"][device] and record["devices"][power]["pins"][does]["does"] == "supply" and record["devices"][device]["pins"][pin]["does"] == "need"
+    ))
+
+
+def _pulled(pieces, low, exits):
+    """Does a cable tip it over that leaves at one of these points and pushes or pulls there, in the worst direction?"""
+    from scipy.spatial import ConvexHull, QhullError
+
+    from .cords import WEIGHT
+
+    every = np.concatenate([p.points for p in pieces])
+    feet = every[every[:, 2] < low + GROUND][:, :2]
+    if not exits:
+        return None
+    try:
+        hull = feet[ConvexHull(feet).vertices]
+    except (QhullError, ValueError):
+        return None
+    at, weighs = np.concatenate([p.loads[0] for p in pieces]), np.concatenate([p.likely for p in pieces])
+    worst = None
+    for point in exits:
+        up = max(0.0, point[2] - low)
+        hangs = WEIGHT["usb-micro"] / 1000 * (up + SPARE)  # the others differ by a gram
+        for a, b in zip(hull, np.roll(hull, -1, axis=0)):
+            way = np.array([b[1] - a[1], a[0] - b[0]]) / np.linalg.norm(b - a)
+            holds = weighs @ (a @ way - at[:, :2] @ way) - hangs * (point[:2] @ way - a @ way)
+            left = holds - PULLS * up
+            if left < 0 and (worst is None or left < worst[0]):
+                worst = left, way, up, float(np.ptp(feet @ way))
+    if worst is None:
+        return None
+    _, way, up, deep = worst
+    return {"side": max(SIDES, key=lambda side: np.dot(side[1], way))[0], "alone": False, "moving": None, "lean": 0.0, "cable": (up, deep)}
 
 
 def _moving(pieces, low, high, tracks):

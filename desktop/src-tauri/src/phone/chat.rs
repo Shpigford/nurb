@@ -64,6 +64,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "pin_spec" | "amend_spec" => "planning the part",
         "record_measurement" => "noting the sizes",
         "profile_object" => "checking the scan",
+        "ask_found" => "checking which one you have",
         "ask_measurement" => "asking for a size",
         "ask_tools" | "save_tools" => "checking what you can use",
         "find_photos" => "looking at the photos",
@@ -84,6 +85,9 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
 fn trouble(said: &str, who: &Who, label: &str) -> String {
     if said.contains("auth_required") {
         return format!("{label} is signed out on {}. Sign in there, then try again here.", who.computer);
+    }
+    if said.contains(crate::acp::MODEL_REFUSED) {
+        return format!("{label} can’t use this model with your account. Choose another one in nurb on {}, then try again here.", who.computer);
     }
     if said.contains("claude_missing") {
         return format!("Claude Code is not installed on {}. Open nurb there to see how to install it.", who.computer);
@@ -338,12 +342,20 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
         Some("tools") => {
             let offered: Vec<_> = payload["offered"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             out["mine"] = json!(false);
-            let names = offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut").replace("3d", "3D");
+            let names = offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut").replace("shaper origin", "Shaper Origin").replace("3d", "3D");
             out["text"] = json!(if payload["printers"].as_array().is_some_and(|saved| !saved.is_empty()) {
                 format!("What can you use for this, besides your printer? For example: {names}. Answer in your own words, or say you only have a printer. nurb asks this once.")
             } else {
                 format!("What can you use for this? For example: {names}. Answer in your own words. nurb asks this once.")
             });
+            out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
+            out["files"] = json!([]);
+            return Some(out);
+        }
+        // The same for what nurb asks with pictures on the computer, like the ways a new system could hold together.
+        Some("step") if payload["step"]["asks"].is_string() => {
+            out["mine"] = json!(false);
+            out["text"] = payload["step"]["asks"].clone();
             out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
             out["files"] = json!([]);
             return Some(out);
@@ -392,6 +404,7 @@ fn source(size: &Value) -> &'static str {
     match size["source"].as_str() {
         Some("standard") => "Published",
         Some("measured") => "You measured",
+        Some("found") => "Found",
         Some("asked") => "You told us",
         Some(_) => "Rule of thumb",
         // Plans from before the source was kept say it in prose.
@@ -455,10 +468,19 @@ mod tests {
     }
 
     #[test]
-    fn a_question_about_tools_is_one_to_answer_in_words() {
-        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine"] } });
+    fn what_a_new_system_asks_with_pictures_is_a_question_in_words() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "step", "tool": "offer_joints", "step": { "status": "done", "asks": "**How should they hold?**" } } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);
-        assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine."));
+        assert_eq!((&said["rows"][0]["text"], &said["rows"][0]["mine"]), (&json!("**How should they hold?**"), &json!(false)));
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "payload": { "type": "step", "tool": "get_project", "step": { "status": "done" } } });
+        assert_eq!(history(&json!({ "messages": [row] }), 0, &[])["rows"], json!([]));
+    }
+
+    #[test]
+    fn a_question_about_tools_is_one_to_answer_in_words() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine", "Shaper Origin"] } });
+        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine, Shaper Origin."));
         assert_eq!((&said["rows"][0]["mine"], &said["rows"][0]["agent"], &said["asks"]), (&json!(false), &json!("Claude"), &json!([])));
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["3D printer", "Hand saw"] } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);

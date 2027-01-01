@@ -109,6 +109,11 @@ def circle(loop):
     return None
 
 
+# How far each hole of a row is turned against the one before it, in a mesh. With all their corners in one line, there are
+# triangles without any width between them, and a picture has a line there that looks like a slit.
+TWIST = 0.7
+
+
 def ring(round_):
     """A hole as a loop."""
     u, v, r = round_

@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import checks, db, engine_run, machines, making, shared, slicing, variants
+from . import checks, db, engine_run, goes_with, machines, making, shared, slicing, systems, variants
 
 
 class PlateError(Exception):
@@ -32,12 +32,17 @@ def items(conn, project_id):
     settings = db.plate_of(conn, project_id)
     parts = db.parts_of(conn, project_id)
     active = [r for r in parts if r["kind"] == "part" and not r["archived"]]
-    owner = shared.owners({r["name"]: r["source"] for r in active})
+    from . import wholes  # which needs this file
+
+    if (owner := wholes.owners(conn, project_id, active) if systems.OPEN else None) is None:
+        owner = shared.owners({r["name"]: r["source"] for r in active})
     rows = [r for r in active if r["source"] and r["name"] not in owner]
     if any(making.says_so(r["source"]) for r in parts):
         rows = [r for r in rows if not _unprinted(conn, r)]
     # The order people read names in, numbers by value: bin_30x30 before bin_100x50.
     rows.sort(key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r["name"])])
+    # Pins and brackets are there in the number that the other parts take, until somebody says another one.
+    settings[STARTS] = goes_with.counts(conn, project_id, rows, lambda row: choices(settings, row)) if systems.OPEN else {}
     return settings, rows, [r["name"] for r in active]
 
 
@@ -59,8 +64,11 @@ def label(name, variant):
     return name if variant is None else f"{name} ({variant})"
 
 
-def _count_on(saved):
-    return int(saved.get("count", 1)), bool(saved.get("on", True))
+STARTS = "starts"  # beside the settings, and never saved with them: {part id: how many go on while nobody has said a number}
+
+
+def _count_on(saved, start=1):
+    return int(saved.get("count", start)), bool(saved.get("on", True))
 
 
 def choices(settings, row):
@@ -68,7 +76,7 @@ def choices(settings, row):
     row, once and on until someone says otherwise; a variant has one once it is added.
     A variant deleted since takes its row off the plate with it."""
     saved = settings["parts"]
-    rows = [(None, *_count_on(saved.get(row["id"], {})))]
+    rows = [(None, *_count_on(saved.get(row["id"], {}), settings.get(STARTS, {}).get(row["id"], 1)))]
     for v in variants.of(row["card_md"]):
         entry = saved.get(key(row["id"], v["name"]))
         if entry is not None:
@@ -235,7 +243,8 @@ def change(conn, project_id, parts=None, split=None, finer=None):
         if not isinstance(wanted, dict):
             raise PlateError(400, "each row's choice must be an object with count and on")
         saved = settings["parts"].get(row_key, {})
-        count = wanted.get("count", saved.get("count", 1))
+        start = settings[STARTS].get(part_id, 1) if not variant else 1
+        count = wanted.get("count", saved.get("count", start))
         on = wanted.get("on", saved.get("on", True))
         if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= 999:
             raise PlateError(400, "count must be a whole number from 0 to 999")
@@ -246,7 +255,8 @@ def change(conn, project_id, parts=None, split=None, finer=None):
             machine_id = None
         if machine_id is not None and (not isinstance(machine_id, str) or machine_id not in printers):
             raise PlateError(400, "Unknown printer. Choose an id from list_printers.")
-        settings["parts"][row_key] = {"count": count, "on": on}
+        # Taken off or moved to another printer, its number still follows the others.
+        settings["parts"][row_key] = {**({"count": count} if "count" in wanted or "count" in saved or variant else {}), "on": on}
         if machine_id:
             settings["parts"][row_key]["machine_id"] = machine_id
     if split is not None:
@@ -264,7 +274,7 @@ def change(conn, project_id, parts=None, split=None, finer=None):
                 else f"No slicer on this computer has a preset for this printer with a nozzle finer than {choice['nozzle']} mm."
             ))
         settings["finer"] = finer
-    db.set_plate(conn, project_id, settings)
+    db.set_plate(conn, project_id, {key: value for key, value in settings.items() if key != STARTS})
 
 
 def forget(conn, part, variant):

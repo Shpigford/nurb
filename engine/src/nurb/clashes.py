@@ -48,7 +48,7 @@ def _pieces(shape):
     out = []
     for place, _, solid in builder.printed_parts(shape):
         made = making.of(solid)
-        if solid.is_empty or (made is not None and made.how in making.CUT):
+        if solid.is_empty or (made is not None and made.how in making.CUT and made.how != "leather"):
             continue
         out.append(_Piece(place, made.name if made else making._spoken(solid) or "A piece without a name", solid, made))
     # A circuit board that a part was given is drawn with it. The part itself has a check of its own for it.
@@ -96,13 +96,11 @@ def _soft(scene, *pieces):
     )
 
 
-def _meant(a, b, together, glued):
+def _meant(a, b, together):
     """Do these two touch or overlap on purpose, or does another check have them?"""
     if a.place.partition("#")[0] == b.place or b.place.partition("#")[0] == a.place:
         return True
     if any(a.place.startswith(at) and b.place.startswith(at) for at in together):
-        return True
-    if any(a.place in group and b.place in group for group in glued):
         return True
     if _goes_in(a) or _goes_in(b):
         return True
@@ -238,7 +236,6 @@ def findings(shape, accepted=0, stop=None):
         return []
     hinged, driven = _swept(scene)
     together = [place + "." if place else "" for place in builder.in_place(scene)]
-    glued = [{place for one in group["pieces"] for place in one} for group in making.glue(shape, making.leaves(shape) or [])] if scene.glued else []
     hits = {}
     for i, j in near:
         if stop and stop():
@@ -246,7 +243,7 @@ def findings(shape, accepted=0, stop=None):
         # The smaller one cuts into the bigger.
         a, b = (pieces[k] for k in sorted((i, j), key=lambda k: (float(np.prod(half[k])), k)))
         ends = [p.place.partition("#")[0].partition(".")[0] for p in (a, b)]
-        if ends[0] != ends[1] and (hinged & set(ends) or frozenset(ends) in driven) or _meant(a, b, together, glued):
+        if ends[0] != ends[1] and (hinged & set(ends) or frozenset(ends) in driven) or _meant(a, b, together):
             continue
         # Rounded, so that the same two pieces give one answer wherever they stand.
         between = (a.key, b.key, (np.round(np.linalg.inv(_matrix(a.solid)) @ _matrix(b.solid), 6) + 0.0).tobytes())

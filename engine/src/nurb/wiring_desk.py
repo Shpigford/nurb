@@ -30,16 +30,19 @@ def _edges(places):
 
 def told(map_, device):
     """Where things are in the picture, in mm from its left top corner: {"size", "boards", "plug", "screen"}. `device` is the
-    board the code goes on. Its cable comes in at the top."""
+    board the code goes on. Its cable comes in at the top, or with "side" at the left, where an Uno has its socket."""
     x0, y0, x1, y1 = _edges(_boards(map_))
     place = map_.places[device]
     out = lambda x, y: [round(float(v), 2) for v in (place.out(x, y)[0] - x0 + ROOM, place.out(x, y)[1] - y0 + ROOM)]  # noqa: E731
     bx0, by0, bx1, _ = _edges({device: place})
     screen = next((piece for piece in (map_.record["devices"][device].get("face") or {}).get("pieces", ()) if piece["piece"] == "screen"), None)
+    port = next((p for p, kind in place.face.ends.items() if kind == "port"), None)
+    left = port is not None and place.leaves(port)[0] < -0.9 and bx0 - x0 < 1
     return {
+        **({"side": "left"} if left else {}),
         "size": [round(x1 - x0 + 2 * ROOM, 2), round(y1 - y0 + 2 * ROOM, 2)],
         "boards": [ROOM, ROOM, round(x1 - x0, 2), round(y1 - y0, 2)],
-        "plug": [round((bx0 + bx1) / 2 - x0 + ROOM, 2), round(by0 - y0 + ROOM, 2)],
+        "plug": [round(place.pin(port)[0] - x0 + ROOM, 2), round(place.pin(port)[1] - y0 + ROOM, 2)] if left else [round((bx0 + bx1) / 2 - x0 + ROOM, 2), round(by0 - y0 + ROOM, 2)],
         "screen": [*out(*screen["at"]), *screen["size"]] if screen and place.turn == 0 else None,
     }
 

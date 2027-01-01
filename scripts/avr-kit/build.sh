@@ -4,6 +4,10 @@
 # same as with Arduino's own kit, which exists for Macs only as an Intel program.
 #   build.sh <work folder> [step ...]      steps: fetch unpack tools binutils gcc libc avrdude pack
 set -euo pipefail
+if [ -z "${NURB_QUEUED:-}" ]; then  # each step takes a turn of its own
+  work=$1; shift; [ "$#" != 0 ] && [ "$1" != all ] || set -- fetch unpack tools binutils gcc libc avrdude pack
+  for step; do "$(dirname "$0")/../queue.sh" build "$0" "$work" "$step"; done; exit 0
+fi
 HERE=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; WORK=$(cd "$1" && pwd); shift
 case $WORK in *[[:space:]]*) echo "GCC can't be built in a folder with a space in its name: $WORK"; exit 1;; esac
 SRC=$WORK/src; BUILD=$WORK/build; ROOT=$WORK/root; TOOLS=$WORK/tools; DL=${AVR_KIT_DOWNLOADS:-$WORK/downloads}

@@ -14,6 +14,8 @@ actor Connection {
         case changed([Working])
         /// The open conversation moved on.
         case chat(ChatNow)
+        /// Somebody went to another step of putting this part together.
+        case place(String, StepPlace)
         case closed(Ending)
     }
 
@@ -322,6 +324,9 @@ actor Connection {
                 }
             } else if head.ev == "library" {
                 say.yield(.changed(head.working ?? []))
+            } else if head.ev == "place" {
+                let said = try JSONDecoder.nurb.decode(PlaceEvent.self, from: data)
+                say.yield(.place(said.part, said.place))
             } else if head.ev == "chat" {
                 say.yield(.chat(try JSONDecoder.nurb.decode(ChatEvent.self, from: data).data))
             }
@@ -365,6 +370,11 @@ extension Connection {
         let id: UInt32?
         let ev: String?
         let working: [Working]?
+    }
+
+    private struct PlaceEvent: Decodable {
+        let part: String
+        let place: StepPlace
     }
 
     private struct ChatEvent: Decodable { let data: ChatNow }

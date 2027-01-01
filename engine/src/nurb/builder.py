@@ -1,19 +1,24 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
 import atexit
+import collections
 import contextlib
 import copy
 import functools
+import hashlib
 import importlib.util
+import locale
 import pathlib
+import re
 import sys
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
-import trimesh
 
-from . import making, progress, reading, sdf, text
+from . import board_paint, making, progress, text, tints
+from .sides import Z_UP
 
 
 class BuildError(Exception):
@@ -56,6 +61,13 @@ def of_a_project(module):
     return bool(file) and not _roots.isdisjoint(_parents(file))
 
 
+def forget():
+    """Forget every project's own modules, so that a changed shared file, or one that it imports, is read again."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
+            del sys.modules[name]
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
@@ -65,9 +77,7 @@ def load(path):
     # rebuild, and one a part imported while its function ran, after the last load,
     # cannot answer another project's `from system import`. Never nurb itself, and
     # never a part module still loading (an assembly placing a sibling pops its own).
-    for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
-            del sys.modules[name]
+    forget()
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
@@ -83,6 +93,14 @@ def load(path):
         sys.dont_write_bytecode = written
         sys.path.remove(str(root))
         sys.modules.pop(modname, None)
+
+    import build123d
+
+    from . import stepfile
+
+    # `from build123d import *` below nurb's own brings back build123d's, which never looks in the project.
+    if vars(mod).get("import_step") is build123d.import_step:
+        mod.import_step = stepfile.import_step
 
     for value in vars(mod).values():
         if callable(value) and hasattr(value, "_nurb"):
@@ -157,13 +175,18 @@ def recording(path):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import LOOKS
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
     from .making import MARKS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from .systems import FITS
+    from . import fit_rooms
     from .measurements import STEPPED
+    from .mesh import MENDED
     from .meshpart import ROOT
     from .polish import LOG
     from .printsettings import PRINT, Print
@@ -177,26 +200,34 @@ def recording(path):
     log = LOG.set([])
     by_hand = DONE.set([])
     marks = MARKS.set(set())
+    looks = LOOKS.set(set())
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    hooks = HOOKS.set(set())
     threads = THREADS.set(set())
     channels = CHANNELS.set([])
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
+    fits = FITS.set([])
+    mended = MENDED.set({})
     grid = USED.set([])
     built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
-        yield
+        with fit_rooms.recording(path):
+            yield
     finally:
         SNAPS.reset(snaps)
+        HOOKS.reset(hooks)
         THREADS.reset(threads)
         CHANNELS.reset(channels)
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
+        FITS.reset(fits)
+        MENDED.reset(mended)
         USED.reset(grid)
         BUILT.reset(built)
         HARDWARE.reset(hardware)
@@ -204,6 +235,7 @@ def recording(path):
         LOG.reset(log)
         DONE.reset(by_hand)
         MARKS.reset(marks)
+        LOOKS.reset(looks)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)
@@ -221,11 +253,16 @@ def build(path, overrides=None, draft=False):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import keep_looks
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from . import fit_rooms
+    from .systems import FITS, settled
+    from .mesh import MENDED
     from .polish import LOG
     from .printsettings import PRINT
 
@@ -236,6 +273,7 @@ def build(path, overrides=None, draft=False):
             # Nothing is left to carry hardware, settings or a frame, and build123d
             # 0.12 on refuses to give an empty shape a location. The solids rule reports it.
             return shape, params, ms
+        keep_looks(shape)
         if LOG.get():
             shape._nurb_polish = LOG.get()
         if DONE.get():
@@ -249,6 +287,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if HOOKS.get() and shape is not None:
+            shape._nurb_seat_hooks = sorted(HOOKS.get())
         if THREADS.get() and shape is not None:
             shape._nurb_threads = sorted(THREADS.get())
         if CHANNELS.get() and shape is not None:
@@ -258,6 +298,11 @@ def build(path, overrides=None, draft=False):
         if PEGBOARDS.get() and shape is not None:
             # In the frame the part was built in, like the hardware.
             shape._nurb_pegboards = list(PEGBOARDS.get())
+        if FITS.get() and shape is not None:
+            shape._nurb_fits = settled(shape, FITS.get())
+        if MENDED.get() and shape is not None:
+            shape._nurb_mended = MENDED.get()
+        fit_rooms.keep(shape)
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         if BUILT.get() and shape is not None:
@@ -342,7 +387,7 @@ def hardware_nodes(shape, tolerance, up):
             to_mesh(at * hardware_solid(spec), tolerance, up),
             kind=spec["kind"], name=hardware_name(spec), piece=piece,
             mouth=[round(v, 4) for v in mouth], way=[round(v, 4) for v in way],
-            **{k: spec[k] for k in ("method", "seat", "lip", "listed") if k in spec},
+            **{k: spec[k] for k in ("method", "seat", "lip", "listed", "into", "length", "depth") if k in spec and (k in ("method", "seat", "lip", "listed") or spec["kind"] == "wall_screw")},
         ))
     return nodes
 
@@ -356,10 +401,14 @@ def _told(mesh, **what):
 
 def _merged(meshes):
     """The meshes as one, its `placed` rows in the order of its triangles."""
+    import trimesh
+
     rows = [row for mesh in meshes for row in mesh.metadata.get("placed") or [{"faces": len(mesh.faces)}]]
     out = trimesh.util.concatenate(meshes)
     if any("kind" in row for row in rows):
         out.metadata["placed"] = rows
+    if all(row.get("painted") for row in rows):
+        out.metadata["sculpted"] = True
     return out
 
 
@@ -373,7 +422,7 @@ def _leaves(solid, piece, name, at=None):
     at = solid.location if at is None else at * solid.location
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, inner in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts), at)
+        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts) or scene.alone, at)
 
 
 def printed_parts(shape):
@@ -382,7 +431,7 @@ def printed_parts(shape):
     scene = shape._nurb_scene
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(solid, str(i), _part_name(solid, parts))
+        yield from _leaves(solid, str(i), _part_name(solid, parts) or scene.alone)
 
 
 def printing(scene):
@@ -397,10 +446,15 @@ def printing(scene):
             continue
         whole = next((at for at in sets if place.startswith(f"{at}.")), None)
         if whole is None:
-            out.append((instance, place))
+            cut = scene.cut.get(id(instance.solid))
+            out += [
+                (replace(instance, solid=piece, piece=f"{instance.piece}.{n}".lstrip("."), cut=True), place) for n, piece in enumerate(cut, 1)
+            ] if cut else [(instance, place)]
         elif (sets[whole], whole) not in out:
             out.append((sets[whole], whole))
-    return out
+    # Pieces drawn in a smaller assembly itself have no instance to stand for them, and print together all the same.
+    drawn = [(whole, at) for at, whole in sets.items() if (whole, at) not in out]
+    return sorted(out + drawn, key=lambda one: [] if one[1] == "stand" else [int(n) for n in one[1].split(".")]) if drawn else out
 
 
 def in_place(scene, at=""):
@@ -419,7 +473,13 @@ def lies(instance):
     """The settings one printed piece is judged with and laid on the bed by: its card's."""
     from . import checks
 
-    return instance.ctx or checks.card_or_default(instance.path)
+    ctx = instance.ctx or checks.card_or_default(instance.path)
+    return replace(ctx, up=Z_UP) if instance.cut else ctx
+
+
+def called(instance):
+    """What one printed piece of an assembly is called: its part, and which piece of it."""
+    return pathlib.Path(instance.path).stem + (f" piece {instance.piece}" if instance.piece else "")
 
 
 def made_like(leaf, bodies):
@@ -460,6 +520,7 @@ def _build(path, overrides, draft):
 
     params = describe(defn, kwargs)
 
+    from .color import follow
     from .measurements import STEPPED
 
     started = time.perf_counter()
@@ -467,6 +528,8 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
+    from . import fit_rooms, reading, sdf
+
     writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
     hinged = JOINTS.set([])
@@ -475,6 +538,8 @@ def _build(path, overrides, draft):
         if isinstance(shape, sdf.Field):
             shape = shape.mesh()
         making.settled(shape)
+        follow(shape)
+        shape = fit_rooms.loose(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
@@ -527,8 +592,12 @@ class _Facets:
         self.points = points  # (n, 3), split at every B-rep face
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
+
+    def __getstate__(self):
+        return {**vars(self), "manifold": None}  # made again when it is asked for
 
 
 # Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed
@@ -541,6 +610,15 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 
 COARSE = 0.1  # mm, what the page is drawn at
+
+def drawn_as(shape, points, faces):
+    """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
+    a piece of leather with its stitch holes, whose solid has none. They are where the shape is before it is moved, and
+    go with it wherever it goes. Returns the shape."""
+    points = np.asarray(points, dtype=float)
+    held = shape._nurb_drawn = _Facets(points, np.asarray(faces, dtype=np.int64), [])
+    held.of = hashlib.blake2b(points.tobytes() + held.faces.tobytes(), digest_size=16).digest(), COARSE, 0.1
+    return shape
 
 
 def _angle_decides(shape):
@@ -561,7 +639,11 @@ def _angle_decides(shape):
 
 def _facets_of(shape, tolerance, angular):
     from build123d import Location
+    from nanocct.BinTools import BinTools
+    from nanocct.BRepTools import BRepTools
 
+    if (own := getattr(shape, "_nurb_drawn", None)) is not None:
+        return own
     if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
         tolerance = COARSE  # the same triangles, which the page has drawn already
     key = (shape.wrapped.TShape(), shape.wrapped.Orientation(), tolerance, angular)
@@ -569,7 +651,12 @@ def _facets_of(shape, tolerance, angular):
     if held is None:
         still = copy.copy(shape)
         still.location = Location()
-        held = _facet(still, tolerance, angular)
+        # A design that draws a cable or a tube by itself makes a new shape at every build, and most often of the very same
+        # curves. The kernel makes the same triangles of those again, only slowly.
+        BRepTools.Clean_s(still.wrapped)
+        of = hashlib.blake2b(BinTools.Write_s(still.wrapped), digest_size=16).digest(), tolerance, angular
+        held = next((f for f in _facets.values() if f.of == of), None) or _facet(still, tolerance, angular)
+        held.of = of
         room = FACETS_KEPT - len(held.points)
         kept = sum(len(f.points) for f in _facets.values())
         while _facets and kept > room:
@@ -712,6 +799,7 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1), angular=0.1):
     weld them merges the box corners and smears the normals across perpendicular
     faces, which renders as a shadeless blob.
     """
+    import trimesh
     from .meshpart import Mesh, shaded
 
     # A mesh part is triangles already: the viewer, the plate and the ghost read it as is.
@@ -762,6 +850,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
     with `body` in its extras for the page to swing it by,
+    `color-<rrggbb>-paint` for what is printed on a bought part (board_paint.py), with `painted` in its `placed` rows,
     `context` for scenery, `context@@<i>` for a stand-in that moves with the assembly or one whose colors the design gives,
     in `look` in its extras, {"color", "clear"}, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
@@ -769,6 +858,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.
     """
+    import trimesh
+
     scene = getattr(shape, "_nurb_scene", None)
     split = getattr(shape, "_nurb_pieces", None)
     if split:
@@ -784,11 +875,12 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(name, []).extend(meshes)
         return _nodes_glb(nodes), None
     if scene is None:
-        from .color import bodies, is_clear
+        from .color import bodies, is_clear, look
 
-        split = bodies(shape)
-        if split is None and making.of(shape):
-            split = [(making.color(making.of(shape)), shape)]
+        split = _drawn(bodies(shape), shape)
+        plain = len(split) == 1 and split[0][1] is shape and not making.of(shape)
+        if split == [(None, shape)]:
+            split = None
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
         board = metal.pop("context", [])
@@ -797,11 +889,15 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         # Where the face had room for another peg: drawn faintly, never printed.
         board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
         apart = _tinted(shape) if split is None and getattr(shape, "_nurb_in_place", None) else None
-        if split is None and not shown and not metal and not board and not apart:
+        if (split is None or plain) and not shown and not metal and not board and not apart and not (split and getattr(shape, "_nurb_hinges", None)):
             from .meshpart import Mesh
 
             mesh = to_mesh(shape, tolerance, up)
-            glb = trimesh.Scene([mesh]).export(file_type="glb")
+            drawn = trimesh.Scene([mesh])
+            if split:
+                drawn = trimesh.Scene()
+                drawn.add_geometry(mesh, node_name=node_name(look(shape), 0), geom_name=node_name(look(shape), 0))
+            glb = drawn.export(file_type="glb")
             # Imported meshes check their original triangles. Print-in-place
             # sets check each body, so neither needs to retain a shaded copy.
             if isinstance(shape, Mesh) or getattr(shape, "_nurb_in_place", None):
@@ -815,6 +911,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             named = [(f"body-{i}-{tint}", body, i) for i, (tint, body) in enumerate(apart)]
         elif getattr(shape, "_nurb_hinges", None):
             named = _by_body(shape, named)
+        for color, meshed, _ in board_paint.meshes(shape):
+            out.add_geometry(_flat(meshed), node_name=(name := _painted_node(color)), geom_name=name)
         for name, body, *of in named:
             mesh = to_mesh(body, tolerance, up)
             if of and of[0] is not None:
@@ -827,11 +925,11 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
             looked = [_looked(s, len(named) + k) for k, s in enumerate(shown or [])]
-            plain = [_scenery(s, tolerance, up) for s, said in zip(shown or [], looked) if not said] + board
+            plain = [_told(_scenery(s, tolerance, up), kind="shown", name=getattr(s, "label", "") or getattr(s, "name", ""), **({"scan": True} if _read_in(s) else {})) for s, said in zip(shown or [], looked) if not said] + board
             if plain:
                 out.add_geometry(_merged(plain), node_name="context", geom_name="context")
             for node, body, look in (one for said in looked for one in said or ()):
-                mesh = to_mesh(body, tolerance, up)
+                mesh = _flat(body) if isinstance(body, trimesh.Trimesh) else to_mesh(body, tolerance, up)
                 mesh.metadata["look"] = look
                 out.add_geometry(mesh, node_name=node, geom_name=node)
         for name, meshes in metal.items():
@@ -840,7 +938,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     from build123d import Pos
 
     from .color import is_clear, placed_bodies
-    from .snaps import placed_snaps
+    from .snaps import bends, placed_snaps
+    from .tclips import way_out
 
     # A placed part keeps its colors and text, as nodes of its own piece.
     nodes, looks = {}, {}
@@ -848,6 +947,9 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
+    if not pieces and printing(scene):
+        # Beside something that prints, the steps don't say to print what is only drawn. Where nothing prints, they go by the shapes alone.
+        marked = {place: {"drawn": row["called"]} for place, row in making.told(making.drawn(shape)).items()}
     gluing = making.gluing(shape)
     glued = making.glue_told(shape, gluing) if gluing else {}
     sets = in_place(scene)
@@ -856,6 +958,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         progress.say("drawing", piece or None, i + 1, len(placed))
         for place, name, leaf in _leaves(solid, str(i), piece):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
+            # Which way each clicks in: an arm along itself, a ring along its axis.
+            clicks = [[round(v, 5) for v in ((at * Pos(*((1, 0, 0) if spec["kind"] == "arm" else (0, 0, 1)))).position - at.position)] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
             if (at := next((at for at in sets if not at or place.startswith(f"{at}.")), None)) is not None:
@@ -863,23 +967,30 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 whole["in_place"] = [at, pathlib.Path(sets[at].path).stem if at else ""]
             bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
+            bodies = _drawn(placed_bodies(leaf), leaf)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
+            whole.update(way_out(leaf))
+            if springy := bends(leaf):
+                whole["bends"] = springy
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 if clear:
                     looks[key] = {"clear": True}
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
-                    snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
+                    snaps=snaps, clicks=clicks, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
                     teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}), **({"glued": glued[place]} if place in glued else {}),
                 ))
+            for color, meshed, shows in board_paint.meshes(leaf):
+                nodes.setdefault(f"{_painted_node(color)}@{piece}@{i}", []).append(_told(_flat(meshed), kind="part", name=name, piece=place, painted="screen" if shows else "face"))
     moving = scene.stand_ins()
     for k, s in enumerate(scene.obstacles):
         if looked := _looked(s, len(placed) + k):
             for node, body, look in looked:
                 looks[node] = look
-                nodes[node] = [_told(to_mesh(body, tolerance, up), kind="obstacle", name=getattr(s, "label", ""))]
+                flat = isinstance(body, trimesh.Trimesh)
+                nodes[node] = [_told(_flat(body) if flat else to_mesh(body, tolerance, up), kind="obstacle", name=getattr(s, "label", ""), **({"painted": "face"} if flat else {}))]
             continue
         # One that moves is a node of its own, numbered after the pieces, for its motion to find.
         node = f"context@@{len(placed) + k}" if k in moving else "context"
@@ -887,6 +998,39 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes, looks), None
+
+
+def _drawn(rows, shape):
+    """[(color, solid)] as a piece is drawn: `rows`, what add_color and add_text made of it, or None. A color of None is for
+    `tints` to give."""
+    from .color import look, seen
+
+    made = making.of(shape)
+    if rows is None and made and look(shape) is None:
+        return [(making.color(made), shape)]
+    return seen(rows, shape) or [(None, shape)]
+
+
+def worn(shape):
+    """{place: "#rrggbb"} for the pieces of a design that have an automatic color, as its picture shows them, by their first number."""
+    sizes = collections.defaultdict(float)
+    if split := getattr(shape, "_nurb_pieces", None):
+        sizes |= {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": 0 for i, p in enumerate(split)}
+    elif scene := getattr(shape, "_nurb_scene", None):
+        from .color import placed_bodies
+
+        parts = {pathlib.Path(path).stem for path in scene.uses}
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            piece = _part_name(solid, parts)
+            for _, _, leaf in _leaves(solid, str(i), piece):
+                bodies = _drawn(placed_bodies(leaf), leaf)
+                bought = making.of(leaf) and making.of(leaf).how == "bought"
+                for color, body in bodies:
+                    sizes[f"{node_name(color, i)}@{piece}@{i}"] += 0 if bought else tints.surface(to_mesh(body))
+    else:
+        return {}
+    said = tints.worn(sizes)
+    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.ORANGE}" for name in sizes if name.startswith(("part@", "piece-"))}
 
 
 def _by_body(shape, named):
@@ -932,14 +1076,31 @@ def _looked(item, at):
     if isinstance(item, Scan) or (said := coloring(settled(item))) is None:
         return None
     bodies = [(said.base_color, said.base)] if said.base is not None else []
+    painted = [(color, mesh) for color, mesh, _ in board_paint.meshes(item)]
     return [
         (f"context@{n or ''}@{at}", body, {**({"color": color} if color else {}), **({"clear": True} if said.clear else {})})
-        for n, (color, body) in enumerate([*bodies, *said.regions])
+        for n, (color, body) in enumerate([*bodies, *said.regions, *painted])
     ]
+
+
+def _painted_node(color):
+    return f"color-{color[1:].lower()}-{board_paint.NODE}"
+
+
+def _flat(mesh):
+    """What is printed on a board: its outlines are no edges of a shape, and drawn as such they would hide the letters."""
+    mesh.metadata["sculpted"] = True
+    return mesh
+
+
+def _read_in(item):
+    """Whether this is a scan or another mesh from a file, and nothing the design drew itself."""
+    return not hasattr(item, "wrapped")
 
 
 def _scenery(item, tolerance, up):
     """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
+    import trimesh
     from .objects import Scan
 
     if not isinstance(item, Scan):
@@ -956,6 +1117,8 @@ def _scenery(item, tolerance, up):
 
 def _nodes_glb(nodes, looks={}):
     """{node name: [meshes]} as a GLB, each node's meshes merged into one. `looks` is {node name: its `look`}."""
+    import trimesh
+
     out = trimesh.Scene()
     for name, meshes in nodes.items():
         mesh = _merged(meshes)
@@ -1026,7 +1189,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     if scene is None:
         ctx = getattr(shape, "_nurb_side", None)
         return [orient.laid(shape, ctx) if ctx else shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
+    (placed,) = plates([(called(i), orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]
@@ -1174,7 +1337,7 @@ def on_plate(solid, bed):
 def plate_glb(placed, bed, tolerance=0.1):
     """One plate as a GLB: each piece in its own colors, and what hangs off the bed as
     scenery, the node the viewer draws as a stand-in rather than as the part."""
-    from .color import bodies
+    from .color import bodies, seen
 
     nodes = {}
     for solid in placed:
@@ -1182,7 +1345,7 @@ def plate_glb(placed, bed, tolerance=0.1):
             nodes.setdefault("context", []).append(to_mesh(solid, tolerance))
             continue
         # One node per color across the plate: the viewer paints a node by its name.
-        for color, body in bodies(solid) or [(None, solid)]:
+        for color, body in seen(bodies(solid), solid) or [(None, solid)]:
             nodes.setdefault(node_name(color, 0), []).append(to_mesh(body, tolerance))
     return _nodes_glb(nodes)
 
@@ -1389,11 +1552,18 @@ def write_3mf(shape, target, colors=None, pauses=None):
         for path, content in prusa_pause_files(pauses):
             attachment = model.AddAttachment(path, "https://nurb.app/3mf/print-settings")
             attachment.ReadFromBuffer(list(content.encode()))
-    mesher.write(str(target))
+    # lib3mf sets the whole process to the language "C" as it writes, and leaves it there. Every file that is read or
+    # written later without naming an encoding would then be ASCII.
+    language = locale.setlocale(locale.LC_ALL)
+    try:
+        mesher.write(str(target))
+    finally:
+        locale.setlocale(locale.LC_ALL, language)
 
 
 def _welded(shape):
     """The export tessellation with shared vertices, ready for lib3mf."""
+    import trimesh
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):

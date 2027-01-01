@@ -11,6 +11,8 @@ type Kind = HardwareItem["kind"];
 
 const SIZES = ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "#4-40", "#6-32", "1/4-20"];
 const types = Object.entries(hardwareTypes).sort(([, a], [, b]) => a.localeCompare(b));
+/** As `CUT_BY` in on_hand.py. */
+const cutBy = (kind: string) => kind === "insert" || kind === "oring";
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
 
 const field = `${boxed} w-full`;
@@ -23,9 +25,11 @@ function Field({ label, children, width = "w-24" }: { label: string; children: R
 type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & {
   items: HardwareItem[] | null;
   take: (items: HardwareItem[]) => void;
+  /** Only the sizes nurb cuts holes and grooves by, while another app lists what they own. */
+  onlyCuts?: boolean;
 };
 
-export default function HardwareSetting({ items, take, ...scan }: Props) {
+export default function HardwareSetting({ items, take, onlyCuts = false, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
   const scanner = useRef<() => void>(null);
   const byHand = useRef<HTMLButtonElement>(null);
@@ -156,13 +160,14 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
   };
 
   return (
-    <Group title="Hardware" action={
+    <Group title={onlyCuts ? "Sizes nurb cuts by" : "Hardware"} action={
       <span className="flex gap-2">
-        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>Add by hand</Button>
-        <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>
+        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>{onlyCuts ? "Add a size" : "Add by hand"}</Button>
+        {onlyCuts ? null : <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>}
       </span>
     }>
-      {items && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
+      {onlyCuts ? <p className="pb-1 text-[13px] leading-[18px] text-ink-soft">They decide how big nurb makes the hole for an insert and the groove for an O-ring, so they stay here.</p> : null}
+      {items && !onlyCuts && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
         <form ref={form} aria-label="Add hardware by hand" onKeyDown={leaving(leave)}
           className="mt-2 mb-1 flex flex-col gap-3 rounded-[6px] border border-line p-3.5"
@@ -180,7 +185,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
                 setModel("");
                 setError(null);
               }}>
-                {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                {types.filter(([key]) => !onlyCuts || cutBy(key)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </Select>
             </Field>
             {component ? (
@@ -298,7 +303,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         </form>
       ) : null}
       {error && !adding ? <p className="py-1 text-[13px] leading-[18px] text-fail" role="alert">{error}</p> : null}
-      {items && <HardwareDrawer items={items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
+      {items && <HardwareDrawer plain={onlyCuts} items={onlyCuts ? items.filter((item) => cutBy(item.kind)) : items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
     </Group>
   );
 }

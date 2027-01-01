@@ -54,7 +54,7 @@ def wire_colors(word):
 
 _NUMBER, _WORD, _PLACE, _PLACES, _NUMBERS, _WORDS, _YES = "a number", "a word", "a place, like [4.1, 35]", "a list of places, like [[2.2, 2.2], [24.8, 2.2]]", "a list of numbers", "a list of names", "true or false"
 PIECES = {  # what each needs, and what it may have
-    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER, "quiet": _YES}),  # quiet: found by its row and its column, like b5 on a breadboard
+    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "sunk": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER, "quiet": _YES}),  # quiet: found by its row and its column, like b5 on a breadboard
     "hole": ({"at": _PLACES, "across": _NUMBER}, {"ring": _YES}),
     "edge": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER, "deep": _NUMBER}),
     "posts": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER}),
@@ -226,6 +226,7 @@ class Item:
 
     def __init__(self, path, low, high, side, paint, kind="", pins=()):
         self.path, self.low, self.high, self.side, self.paint, self.kind, self.pins = path, low, high, side, paint, kind, pins
+        self.piece = 0  # which piece of the recipe it is, from 1
         self.mouths = None  # (the way out, how wide each is, where they are) for a terminal: its holes are in its side
         self.points = flattened(path, 8)
 
@@ -311,6 +312,7 @@ class Face:
 
     def _on(self, path, high, side, paint, kind="", pins=(), low=None):
         self.stand.append(Item(path, self.thick if low is None else low, self.thick + high, side, paint, kind, pins))
+        self.stand[-1].piece = self.now
 
     def _nearest(self, x, y, across=None):
         """The way out of the board from here, over the nearest edge."""
@@ -335,8 +337,9 @@ class Face:
             way = (-way[0], way[1])  # a wire that left over the names would hide the one it goes to
         if header:
             strip = box(min(x0, x1) - 1.27, min(y0, y1) - 1.27, abs(x1 - x0) + 2.54, abs(y1 - y0) + 2.54, 0.25)
-            posts = list(spots)
-            self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
+            # An Uno has a row of sockets where other boards have pins.
+            posts, sunk = list(spots), p.get("sunk", False)
+            self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [(c.fill(box(x - 0.78, y - 0.78, 1.56, 1.56, 0.15), "#59626d"), c.fill(box(x - 0.5, y - 0.5, 1.0, 1.0, 0.1), "#000000")) if sunk else c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
         for i, (name, (x, y)) in enumerate(zip(names, spots)):
             if name == "?":  # nobody could read it, and a guess there would be believed
                 self.top.append(lambda c, x=x, y=y: asked(c, x, y, min(1.6, step * 0.48), "#ffffff", "#15181c"))
@@ -351,6 +354,9 @@ class Face:
                 continue
             if not printed:  # it isn't on this side of the board, so it stands beside it
                 left = x < self.w / 2
+                if min(x, self.w - x) > 6:  # at the edge nobody would know which one it belongs to, so it stands at the hole, as a note
+                    self.top.append(lambda c, name=name, x=x, y=y, left=left: c.text(x + (gap if left else -gap), y + 0.6, name, 1.7, mix(self.color, self.ink, 0.6), bold=False, anchor="left" if left else "right"))
+                    continue
                 self.outside.append((name, -1.1 if left else self.w + 1.1, y + 0.6, "right" if left else "left"))
             elif tilt:
                 self._tilted(name, x + 0.45, y + (gap + 0.5 if side == "below" else -gap), 60 if side == "below" else -60)

@@ -1,8 +1,10 @@
 import clsx from "clsx"
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
-import { HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
+import { DrawnCheck, HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
 import type { Making, Part } from "./api"
 import { MadeSections } from "./Making"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
+import { shopping } from "./shopping"
 import type { useSizes } from "./sizes"
 import ToolPicture from "./ToolPicture"
 
@@ -229,9 +231,9 @@ export function MakeAside({ failed, picture, header, footer, children }: { faile
 }
 
 /** The machine's name, and a line about it under it. */
-export const Named = ({ name, children }: { name: string; children?: ReactNode }) => (
+export const Named = ({ name, pick, children }: { name: string; /** Puts the name in a button, for somebody with more than one. */ pick?: (name: ReactNode) => ReactNode; children?: ReactNode }) => (
   <div className="min-w-0 flex-1">
-    <h2 className="truncate text-[14px] leading-5 font-semibold text-ink" title={name}>{name}</h2>
+    <h2 className="truncate text-[14px] leading-5 font-semibold text-ink" title={name}>{pick ? pick(<span className="truncate">{name}</span>) : name}</h2>
     {children ? <div className={soft}>{children}</div> : null}
   </div>
 )
@@ -329,6 +331,9 @@ export function PaperPick({ paper, onPaper }: { paper: Paper; onPaper: (paper: P
 /** Past this many things to buy, the rest wait behind a button. */
 const SHORT = 6
 
+/** Over a list with nothing left to get. It speaks of the list alone, because the wood and the filament aren't on it. */
+export const AllThere = () => <p role="status" className="flex items-center gap-2 pt-0.5 pb-1 text-[13px] leading-[18px] font-medium text-ink"><DrawnCheck draw className="shrink-0 text-pass" />You have everything on this list.</p>
+
 /** What to buy. Glue has no number, and is never what is hidden: a job without it stops halfway. */
 function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) => Promise<unknown> | void }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
@@ -336,7 +341,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(wait.current), [])
   const copy = async () => {
-    const text = rows.map((one) => (one.count ? `${one.count} × ${one.name}` : one.name)).join("\n")
+    const text = rows.map((one) => `${one.count ? `${one.count} × ` : ""}${one.name}${one.have ? " (you have this)" : ""}`).join("\n")
     try {
       await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
       setCopied("yes")
@@ -358,11 +363,12 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
       </div>
+      {rows.every((one) => one.have) ? <AllThere /> : null}
       <ul>
         {seen.map((one) => (
           <li key={one.name} className="flex min-h-[26px] items-start gap-3 py-1 text-[13px] leading-[18px]">
             <span className="min-w-0 flex-1 wrap-break-word text-ink-soft">{one.name}</span>
-            {one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
+            {one.have ? <span className="shrink-0 text-muted">You have this</span> : one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
           </li>
         ))}
       </ul>
@@ -378,19 +384,23 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
 }
 
 /** Everything the job takes besides what is on the stage: to buy, what nobody said how to make, and hardware. */
-export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHardware, about }: Pick<MakeProps, "about" | "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
+export function AlsoNeeded({ part, making, onCopy, hardware, savedHardware, onManageHardware, about }: Pick<MakeProps, "part" | "about" | "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
   const buy = making.rows.filter((one) => one.how === "bought")
+  const connected = isConnected(useContext(OnHandContext)?.list)
+  const all = shopping([part], savedHardware)
   return (
     <>
-      {buy.length ? <Buy rows={buy} onCopy={onCopy} /> : null}
+      {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} onCopy={onCopy} /> : null}
+      {buy.length && !connected ? <Buy rows={buy} onCopy={onCopy} /> : null}
       {making.check ? <p className={clsx(section, "text-[13px] leading-[18px] text-ink")}>{making.check}</p> : null}
       <MadeSections making={making} ways={["loose"]} />
-      {hardware.length ? (
+      {hardware.length && !connected ? (
         <section aria-label="Hardware" className="shrink-0 border-b border-line-soft pt-[13px] pb-2.5 last:border-b-0">
           <h2 className={clsx(heading, "px-4 pb-[5px]")}>Hardware</h2>
           <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
         </section>
       ) : null}
+      <ListOffer rows={all} className="pt-3" />
       {about}
     </>
   )

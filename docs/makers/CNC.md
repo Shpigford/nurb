@@ -115,4 +115,4 @@ Where a maker gives two figures, the smaller one counts. Any other machine is as
 | Maslow 4 | 2400 × 1200 mm | [page](https://www.maslowcnc.com/about-maslow4) |
 | Shaper Origin | 2440 × 1220 mm | [page](https://www.shapertools.com/en-us/origin) |
 
-Shaper Origin is held in the hand and has no area, so a whole sheet is used.
+Shaper Origin is held in the hand and has no area. It gets files of its own, one for each piece: see [ORIGIN.md](ORIGIN.md).

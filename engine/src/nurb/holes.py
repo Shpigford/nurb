@@ -18,6 +18,8 @@ clears the shaft.
 """
 
 import contextvars
+import math
+import re
 
 from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, Vector, extrude
 
@@ -245,10 +247,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     the whole part, in the part or in an assembly, but not one made of a piece before
     it is joined, and not a mirror(): mirror the part's source instead.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "fasten()")
     key = str(size).strip().upper()
     if key not in FASTENERS:
         raise ValueError(
@@ -320,6 +319,24 @@ def insert_stock(key, saved=True):
 
     mine = saved_insert(key) if saved else None
     return mine or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
+
+
+def _placed(at, who):
+    """Where something goes in, from what a design said: a Location, or a bare point."""
+    from build123d import Location
+
+    if isinstance(at, Location):
+        return at
+    try:
+        point = [] if isinstance(at, str) else [float(v) for v in at]
+    except (TypeError, ValueError):
+        point = []
+    if len(point) not in (2, 3):
+        raise ValueError(
+            f"{who} needs where it goes first, then the rest: a point like (x, y, z), or Pos(x, y, top) * Rot(180, 0, 0) for one that goes down "
+            f"into a top face. It got {type(at).__name__} {str(at)[:60]!r} there"
+        )
+    return Pos(*point)
 
 
 def _local_up(at):
@@ -502,7 +519,7 @@ def bill(placed, bed=None):
         hold = "it" if count == 1 else "each nut"
         note = f"Slide {what} in from the side after printing. Hold {hold} against the stop while starting the screw."
         row["note"] = f"{row['note']}. {note}" if row.get("note") else note
-    from .mounts import mount_note
+    from .mounts import mount_note, plugs
 
     from .lamps import lamp_note
 
@@ -513,8 +530,8 @@ def bill(placed, bed=None):
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11, "lamp_socket": 12, "bulb": 13, "lamp_puck": 14}
-    return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "wall_plug": 10.5, "strip": 11, "lamp_socket": 12, "bulb": 13, "lamp_puck": 14}
+    return sorted([*rows.values(), *plugs(placed)], key=lambda r: (order[r["kind"]], r["name"]))
 
 
 # Screw lengths a hardware shop stocks, for the length a finding suggests instead.
@@ -630,3 +647,86 @@ def insert_findings(shape, placed):
                 value=round(missing, 3), where=tuple(round(v, 2) for v in mouth),
             ))
     return _once(found, "inserts")
+
+
+def place_findings(shape, placed):
+    """Each screw, insert or nut that is recorded where the part has no hole for it. The record stays where the
+    call said, so moving the cutter afterwards leaves the hardware list, the pictures and the steps behind."""
+    from .checks import WARN, Finding
+    from .meshpart import Mesh
+    from .mounts import WALL_SCREWS
+
+    if isinstance(shape, Mesh):  # it can't be asked about one point
+        return []
+    bodies, lost = shape.solids(), []
+    filled = lambda at, *spot: any(body.is_inside((at * Pos(*spot)).position) for body in bodies)  # noqa: E731
+    for spec, at in placed:
+        if spec["kind"] == "wall_screw" and spec["seat"] == "countersink":
+            across = WALL_SCREWS[spec["size"]]["head"]
+        elif spec["kind"] in ("screw", "insert", "nut") and "cover" not in spec:
+            across = spec.get("od") or FASTENERS[spec["size"]]["nut_flats" if spec["kind"] == "nut" else "clearance"]
+        else:
+            continue
+        # Close around the shaft, all the way down: a screw through a circuit board only reaches its post further on.
+        reach = max(3, int(spec.get("length") or spec.get("depth") or 0))
+        ring = [(math.cos(a) * (across / 2 + 0.7), math.sin(a) * (across / 2 + 0.7)) for a in (k * math.pi / 4 for k in range(8))]
+        if all(filled(at, 0, 0, z) for z in (1, 2, 3)) or not any(filled(at, x, y, z) for z in range(1, reach + 1) for x, y in ring):
+            lost.append((spec, at))
+    if not lost:
+        return []
+    many = len(lost) > 1
+    return [Finding(
+        "hole_moved", WARN,
+        f"{len(lost)} recorded {'fasteners sit' if many else 'fastener sits'} where the part has no hole. A cutter that is moved after it was made, like Pos(x, y, z) * wall_screw_hole((0, 0, 0)), "
+        "leaves its fastener behind, so the pictures and the steps show it in the wrong place. Give the whole place in the call instead: wall_screw_hole(Pos(x, y, z) * Rot(180, 0, 0)).",
+        plain=f"{'These screws are' if many else 'This screw is'} drawn where there is no hole, so the steps show {'them' if many else 'it'} in the wrong place.",
+        value=float(len(lost)), where=tuple(round(v, 2) for v in _axis(lost[0][1])[0]),
+    )]
+
+
+FASTENS = re.compile(r"\b(bolts?|screws?|threaded rods?|steel rods?|metal rods?|dowels?|dowel pins?|steel pins?|metal pins?|rivets?|axles?)\b|\bM\d+(\.\d)?\s*[x×]", re.I)
+THERE = re.compile(r"\b(existing|already|old|in the (wall|stud))\b", re.I)
+
+
+def shown_findings(parts, shown, accepted=0):
+    """Bolts, screws and pins that go through a piece but were drawn as scenery, with show_with() or obstacle(). Scenery has no
+    step and no place in the order, so somebody hangs the thing up with the bolts still in their hand. As a warning it was
+    passed over in silence, so the design doesn't pass."""
+    from .checks import FAIL, Finding
+
+    lost = [one for one in shown if FASTENS.search(label := getattr(one, "label", "") or "") and not THERE.search(label) and any(_goes_through(one, part) for part in parts)]
+    if len(lost) <= accepted:
+        return []
+    names = list(dict.fromkeys(" ".join(one.label.split()) for one in lost))
+    said = ", ".join(names)
+    return [Finding(
+        "hardware_shown", FAIL,
+        f"{said}: {len(lost)} of them go through the part and hold it together, but they are drawn as scenery, so no step puts them in. Return them from an @assembly instead, with their washers and nuts, each where it "
+        f'sits: [use("the_part"), *(made(at * bolt, "bought", "{names[0]}") for at in places)]. Take them out of show_with() and obstacle(). '
+        "Only when the part just stores them, accept it on the card: [accepted] hardware_shown.",
+        plain=f"Nothing says how to put in: {said}. The steps leave {'it' if len(lost) == 1 else 'them'} out.",
+        value=float(len(lost)), where=tuple(round(v, 2) for v in lost[0].center()),
+    )]
+
+
+def _goes_through(pin, part):
+    """Whether the material of `part` lies all around this along some of its length, like around a bolt in its hole."""
+    box = pin.bounding_box()
+    size = tuple(box.size)
+    along = max(range(3), key=lambda k: size[k])
+    a, b = (k for k in range(3) if k != along)
+    if size[along] < 1.5 * max(size[a], size[b]) or not hasattr(part, "solids"):
+        return False
+    bodies, mid = part.solids(), tuple(box.center())
+    for step in (0.2, 0.35, 0.5, 0.65, 0.8):
+        for wide in (0.3, 0.5):  # a bolt's head is as wide as its box, and its shaft about half of that
+            around = 0
+            for k in range(8):
+                at = list(mid)
+                at[along] = mid[along] + (step - 0.5) * size[along]
+                at[a] += math.cos(k * math.pi / 4) * (size[a] * wide + 0.8)
+                at[b] += math.sin(k * math.pi / 4) * (size[b] * wide + 0.8)
+                around += any(body.is_inside(tuple(at)) for body in bodies)
+            if around == 8:
+                return True
+    return False

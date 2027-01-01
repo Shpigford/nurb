@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Finished, Part } from "@nurb/workbench/api";
 import AskOnce from "@nurb/workbench/AskOnce";
+import { sayHowItWent } from "./others";
 import { goesOnPage, justPrinted, printedLately } from "@nurb/workbench/mine";
 
 /** After somebody made it for real, once for a project: would they publish it, or tell whoever designed it how it went? */
@@ -51,7 +52,7 @@ export default function AfterMade({ part, title, after, finished, busy, say, own
       title={`Tell ${(from.name ?? "").split(" ")[0] || "them"} how it went?`}
       yes={`Tell ${(from.name ?? "").split(" ")[0] || "them"}`}
       accent
-      onYes={() => { answer(); void openUrl(`${tell}/made`).catch(() => {}); }}
+      onYes={() => { answer(); void sayHowItWent(theirs!.id).catch(() => void openUrl(`${tell}/made`).catch(() => {})); }}
       onNo={() => answer()}
       onNever={() => answer(true)}
     >

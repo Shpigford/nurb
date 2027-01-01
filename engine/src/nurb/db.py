@@ -18,11 +18,12 @@ import random
 import re
 import sqlite3
 import stat
+import sys
 import threading
 import time
 import uuid
 
-from . import programs
+from . import part_names, programs
 from .platform_support import portable_component
 
 # What a part may be called. It becomes a filename and a Python module name, so the
@@ -317,7 +318,56 @@ MIGRATIONS = [
     lambda conn: _add_publications(conn),
     # The circuit boards of a design that somebody saved a file of, and the one they ordered.
     lambda conn: _add_own_boards(conn),
+    # Where somebody is in the steps of a design, for this computer and the phones paired with it. Never synced: the thing
+    # itself lies on one bench. `moved` is in milliseconds, and `coded` says that its code went on while they waited.
+    """
+    CREATE TABLE places (
+        part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+        says TEXT NOT NULL,
+        moved INTEGER NOT NULL,
+        coded INTEGER NOT NULL DEFAULT 0
+    );
+    """,
+    # What nurb found of the parts somebody owns, for one project: see on_hand.py. Never synced, and nothing that copies, exports,
+    # shares or publishes a design may read it.
+    """
+    CREATE TABLE on_hand (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        what TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (project_id, what, name)
+    );
+    """,
+    # What each version of a fit was that went out: see fit_versions.py.
+    lambda conn: _add_fit_versions(conn),
+    # The sizes of a real product that somebody said is theirs, with the page each is from: see found.py. Never synced.
+    """
+    CREATE TABLE found (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        measurement TEXT NOT NULL,
+        state TEXT NOT NULL,
+        link TEXT NOT NULL,
+        says TEXT NOT NULL,
+        at TEXT NOT NULL,
+        UNIQUE (project_id, measurement)
+    );
+    """,
+    # How much room each fit of a system gets on somebody's own printer.
+    lambda conn: _add_rooms(conn),
+    # What each finished print of a part had to go together with: see refit.py.
+    lambda conn: _add_printed_fits(conn),
+    # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
+    lambda conn: _add_system_links(conn),
 ]
+
+
+def _add_system_links(conn):
+    from . import system_desk
+
+    system_desk.add_table(conn)
 
 
 def _trust_built_projects(conn):
@@ -347,6 +397,10 @@ SYNCED = {
     "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
+    "fit_versions": ("id", ("projects", "project_id")),
+    "rooms": ("id", ("projects", "project_id")),
+    "printed_fits": ("id", ("parts", "part_id")),
+    "system_links": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -544,6 +598,42 @@ def _add_own_boards(conn):
     _stamp_table(conn, "own_boards")
 
 
+def _add_fit_versions(conn):
+    # The id is the project, the fit and the number, so two computers that write the same one have one row.
+    conn.execute("""
+        CREATE TABLE fit_versions (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            fit TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            mark TEXT NOT NULL,
+            gone_at TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "fit_versions")
+
+
+def _add_rooms(conn):
+    from . import fit_rooms
+
+    fit_rooms.add_table(conn)
+
+
+def _add_printed_fits(conn):
+    # The revision is only named: a print stays what it is when the version it came from is gone.
+    conn.execute("""
+        CREATE TABLE printed_fits (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            revision_id TEXT NOT NULL,
+            fits TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX printed_fits_part ON printed_fits(part_id)")
+    _stamp_table(conn, "printed_fits")
+
+
 def _add_archived(conn):
     conn.execute("ALTER TABLE parts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
     _updated_trigger(conn, "parts")
@@ -710,12 +800,43 @@ def transaction(conn):
                 changed(*event)
 
 
+COPIES = "library-before-{}.db"  # beside the library, by the version that changed it
+
+
+def _keep_before(conn):
+    """The library as the older nurb left it, which is the only way back: that one can't open what this one makes of it.
+    The last two such copies stay. Without room for one the update goes on, because somebody still has to get at their parts."""
+    from . import __version__
+
+    file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not file:
+        return
+    kept = pathlib.Path(file).with_name(COPIES.format(__version__))
+    if kept.exists():  # begun by this version already, and cut short: the first copy is the untouched one
+        return
+    part = kept.with_suffix(".part")
+    try:
+        part.unlink(missing_ok=True)
+        part.touch(mode=0o600)
+        with contextlib.closing(sqlite3.connect(part)) as copy:
+            conn.backup(copy)
+        os.replace(part, kept)
+        for old in sorted(kept.parent.glob(COPIES.format("*")), key=lambda f: f.stat().st_mtime, reverse=True)[2:]:
+            old.unlink()
+    except (OSError, sqlite3.Error) as why:
+        print(f"no copy of the library before this update: {why}", file=sys.stderr, flush=True)
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+
+
 def migrate(conn):
     have = conn.execute("PRAGMA user_version").fetchone()[0]
     if have > len(MIGRATIONS):
         raise RuntimeError(
             "Your library was saved by a newer nurb. Update nurb to open it."
         )
+    if 0 < have < len(MIGRATIONS):
+        _keep_before(conn)
     for i, sql in enumerate(MIGRATIONS, start=1):
         if i <= have:
             continue
@@ -850,6 +971,20 @@ def promote_to_folder(conn, project_id, name):
     return name
 
 
+def make_system(conn, project_id, name):
+    """A new system gets its name before it has a part. What was said so far is about all of it, so it becomes the project's
+    own chat, and the empty part that the first message had started goes."""
+    with transaction(conn):
+        empty = [row["name"] for row in parts_of(conn, project_id) if row["kind"] == "part" and row["current_revision_id"] is None]
+        conn.execute("UPDATE projects SET folder = 1, name = ? WHERE id = ?", (name, project_id))
+        for row in conn.execute("SELECT id, part, payload FROM messages WHERE project_id = ?", (project_id,)).fetchall():
+            if row["part"] is None or row["part"] in empty:
+                conn.execute("UPDATE messages SET part = NULL, payload = ? WHERE id = ?", (json.dumps({**(json.loads(row["payload"] or "{}") or {}), "scoped": True}), row["id"]))
+        conn.execute("DELETE FROM parts WHERE project_id = ? AND kind = 'part' AND current_revision_id IS NULL", (project_id,))
+    changed("project", project_id, project_id)
+    return name
+
+
 def move_part(conn, part_id, project_id):
     """Carry a part into another project. Returns the project it came from.
 
@@ -876,17 +1011,8 @@ def move_part(conn, part_id, project_id):
         was = part["project_id"]
         if was == project_id:
             return was
-        taken = conn.execute(
-            "SELECT archived FROM parts WHERE project_id = ? AND name = ? AND kind = ?",
-            (project_id, part["name"], part["kind"]),
-        ).fetchone()
-        if taken is not None:
-            what = "an archived part" if taken["archived"] else "a part"
-            raise ValueError(
-                f"that project already has {what} called {part['name']}; rename one of them first"
-            )
-        _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
-        _carry_programs(conn, was, project_id, part["source"], everything=not part["folder"])
+        _refuse_taken(conn, project_id, part)
+        _carry_reads(conn, was, project_id, part["source"], everything=not part["folder"])
         conn.execute(
             "UPDATE pinned_specs SET project_id=? WHERE project_id=? AND json_extract(spec,'$.part_name')=?",
             (project_id, was, part["name"]),
@@ -906,21 +1032,112 @@ def move_part(conn, part_id, project_id):
                 "UPDATE messages SET project_id = ?, part = ?, sequence_number = ? WHERE id = ?",
                 (project_id, part["name"], last + offset, row["id"]),
             )
-        reads = measurement_names(part["source"])
-        for row in measurements_of(conn, was):
-            if part["folder"] and row["name"] not in reads:
-                continue
-            conn.execute(
-                "INSERT OR IGNORE INTO measurements"
-                " (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis, fit_origin)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
-                 row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
-            )
     changed("part", part_id, project_id)
     changed("project", was, was)
     changed("project", project_id, project_id)
     return was
+
+
+def move_design(conn, part_id, project_id):
+    """Carry a part into another project with the parts it places and their fit tests, so that it still builds there.
+
+    One that a design left behind places as well is copied and stays where it is too: taken away, it would break that one.
+    Returns the copies, each under the id of the part it was made from.
+    """
+    from . import fit_tests, shared
+
+    part = conn.execute("SELECT project_id, name FROM parts WHERE id = ?", (part_id,)).fetchone()
+    if part is None:
+        raise ValueError(f"no part {part_id!r}")
+    if part["project_id"] == project_id:
+        return {}
+    rows = {row["name"]: row for row in parts_of(conn, part["project_id"]) if row["kind"] == "part"}
+
+    def with_pieces(names):
+        found, left = {}, list(names)
+        while left:
+            name = left.pop()
+            if name in rows and name not in found:
+                found[name] = True
+                left += shared.placed(rows[name]["source"])
+        return found
+
+    going = with_pieces([part["name"]])
+    going |= {name: True for name, row in rows.items() if fit_tests.is_coupon(row) and going.keys() & set(shared.cut(row["source"]))}
+    needed = with_pieces([name for name in rows if name not in going])
+    copies = {}
+    with transaction(conn):
+        # The parts of an assembly share one conversation, and `move_part` takes along what was said about one part at a time.
+        said = [row["id"] for row in conn.execute("SELECT id FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at", (part["project_id"],))]
+        last = conn.execute("SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ?", (project_id,)).fetchone()[0]
+        for name in going:
+            if name in needed:
+                copies[rows[name]["id"]] = _copy_part(conn, rows[name], project_id)
+            else:
+                move_part(conn, rows[name]["id"], project_id)
+        for message_id in said:
+            last += conn.execute("UPDATE messages SET sequence_number = ? WHERE id = ? AND project_id = ?", (last + 1, message_id, project_id)).rowcount
+    return copies
+
+
+def _copy_part(conn, part, project_id):
+    """The part as it is now, in another project, without its history."""
+    _refuse_taken(conn, project_id, part)
+    _carry_reads(conn, part["project_id"], project_id, part["source"], everything=False)
+    part_id = create_part(conn, project_id, part["name"], part["source"], card_md=part["card_md"])
+    conn.execute("UPDATE parts SET title = ? WHERE id = ?", (part["title"], part_id))
+    if credit := origin_of(conn, part["id"]):
+        add_origin(conn, part_id, dict(credit))
+    return part_id
+
+
+def _refuse_taken(conn, project_id, part):
+    taken = conn.execute("SELECT archived FROM parts WHERE project_id = ? AND name = ? AND kind = ?", (project_id, part["name"], part["kind"])).fetchone()
+    if taken is not None:
+        what = "an archived part" if taken["archived"] else "a part"
+        raise ValueError(f"that project already has {what} called {part['name']}; rename one of them first")
+
+
+def _carry_reads(conn, was, project_id, source, everything):
+    """Take along whatever the source reads, and what the shared files it uses read."""
+    for text in (source, *_carry_shared(conn, was, project_id, source)):
+        for carry in (_carry_meshes, _carry_programs, _carry_measurements):
+            carry(conn, was, project_id, text, everything=everything)
+
+
+def _carry_shared(conn, was, project_id, source):
+    """Copy the shared files a moving part imports, and those they import, because its siblings may use them too. Returns their sources."""
+    from . import shared
+
+    files = {row["name"]: row for row in parts_of(conn, was) if row["kind"] == "module"}
+    there = {row["name"]: row["source"] for row in parts_of(conn, project_id) if row["kind"] == "module"}
+    found, left = {}, [source]
+    while left:
+        for name in shared.imported(left.pop()):
+            if name in files and name not in found:
+                found[name] = files[name]["source"]
+                left.append(found[name])
+    for name, text in found.items():
+        if name not in there:
+            create_part(conn, project_id, name, text, kind="module")
+        elif there[name] != text:
+            raise ValueError(f"that project already has a different shared file called {name}, so the part would come out different there; move it somewhere else")
+    return list(found.values())
+
+
+def _carry_measurements(conn, was, project_id, source, everything):
+    """Copy a hidden container's measurements, or the ones this part reads out of a folder."""
+    reads = measurement_names(source)
+    for row in measurements_of(conn, was):
+        if not everything and row["name"] not in reads:
+            continue
+        conn.execute(
+            "INSERT OR IGNORE INTO measurements"
+            " (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis, fit_origin)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
+             row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
+        )
 
 
 def _carry_meshes(conn, was, project_id, source, everything):
@@ -996,8 +1213,8 @@ def create_part(conn, project_id, name, source, card_md=None, kind="part", note=
     part_id, revision_id, stamp = new_id(), new_id(), now()
     with transaction(conn):
         conn.execute(
-            "INSERT INTO parts (id, project_id, name, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-            (part_id, project_id, name, kind, stamp),
+            "INSERT INTO parts (id, project_id, name, kind, title, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (part_id, project_id, name, kind, part_names.given(source) if kind == "part" else None, stamp),
         )
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1158,6 +1375,14 @@ def active_chat(conn, project_id):
     return row if row and row["scoped"] else None
 
 
+def chat_for_undo(conn, project_id, chat=None):
+    """Where a line with Undo goes when a change was for several parts: the part whose chat it is, or None for the project's own. `chat` is the
+    one it was asked in, else it's the one that asked last. The chat of a part that is gone is closed, and nobody would see Undo there."""
+    chat = chat or active_chat(conn, project_id)
+    there = chat and any(row["name"] == chat["part"] and row["kind"] == "part" and not row["archived"] for row in parts_of(conn, project_id))
+    return chat["part"] if there else None
+
+
 def draft_of(conn, project_id):
     """The project's newest part with no source yet, or None. An older draft is one the
     person walked away from; the newest is the one being described now."""
@@ -1204,13 +1429,16 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     revision_id = new_id()
     with transaction(conn):
         row = conn.execute(
-            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, r.source FROM parts p"
+            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, p.title, r.source FROM parts p"
             " LEFT JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (part_id,)
         ).fetchone()
         if row is None:
             raise ValueError(f"no part {part_id!r}")
         if row["kind"] == "part":
             _name_after_design(conn, row["project_id"], row["name"], source, row["source"])
+            was, title = part_names.given(row["source"]), part_names.given(source)
+            if title != was and row["title"] in (None, was):  # one that a person typed stays
+                conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, part_id))
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, parent_id, note, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1384,7 +1612,7 @@ def part_name_from(text):
     return re.sub(r"[^a-z0-9]+", "_", (text or "").strip().lower()).strip("_")
 
 
-def _rename_function(source, old, new):
+def rename_function(source, old, new):
     """The source with the function called `old` renamed to `new`, its first definition only."""
     return re.sub(rf"^def {re.escape(old)}\(", f"def {new}(", source, count=1, flags=re.M)
 
@@ -1444,7 +1672,7 @@ def rename_part(conn, part_id, name, title=None):
             (part_id,),
         ).fetchone()
     source = current["source"] if current else None
-    renamed = _rename_function(source or "", old, name)
+    renamed = rename_function(source or "", old, name)
     if source and renamed != source:
         add_revision(conn, part_id, renamed, card_md=current["card_md"], note=f"Renamed from {old}")
     else:
@@ -1697,6 +1925,11 @@ def publication_of(conn, part_id, host):
     """The id of the project this design is on that host, or None."""
     row = conn.execute("SELECT project FROM publications WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
     return row["project"] if row else None
+
+
+def published_parts(conn):
+    """The ids of the designs that have a page on nurb.app, as far as this library knows without asking there."""
+    return {row["part_id"] for row in conn.execute("SELECT part_id FROM publications")}
 
 
 def set_publication(conn, part_id, host, project):
@@ -2271,7 +2504,7 @@ def restored_source(conn, part, old):
             source = programs.with_new_name(source, was, name, design=part["kind"] != CODE_KIND)
     if part["kind"] != "part":
         return source
-    source = _rename_function(source, then, now) if then != now else source
+    source = rename_function(source, then, now) if then != now else source
     return _rewire_uses(source, {was: name for was, name, kind in names.values() if was != name and kind != CODE_KIND})
 
 
@@ -2400,11 +2633,6 @@ def restore_revision(conn, part_id, revision_id, expected=None):
 
 class RevisionMoved(Exception):
     """The current revision is not the one the caller saw."""
-
-
-def said_by_person(conn, part_id):
-    """What the person wrote in the project this part is in."""
-    return said_in(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()["project_id"])
 
 
 def said_in(conn, project_id):

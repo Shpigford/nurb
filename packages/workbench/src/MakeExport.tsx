@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react"
 import { Button, Icon, useIsDark, useModal } from "@nurb/ui"
-import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
+import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportLeather, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
 import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
@@ -135,38 +135,41 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     // As the panel says it: a Cricut, until they say that they have another machine.
     const machine = all.find((plan) => plan.machine)?.machine
     const cricut = !machine || /cricut/i.test(machine)
+    const held = all.some((plan) => plan.origin)
     const words = {
-      sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut with the saw", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
-      cnc: { name: "CNC files", file: "CNC file", folder: "CNC files", tool: "cnc-machine" },
-      laser: { name: "Laser files", file: "laser file", folder: "Laser files", tool: "laser-cutter" },
-      cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: cricut ? "Cricut files" : "Cutting files", tool: "cricut" },
-      ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Order", tool: "cutting-service" },
+      sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
+      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "shaper-origin" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
+      laser: { name: "Laser files", file: "laser file", folder: "Cut", tool: "laser-cutter" },
+      cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: "Cut", tool: "cricut" },
+      leather: { name: all.length > 1 ? "Leather patterns" : "Leather pattern", file: "leather pattern", folder: "Cut", tool: "other" },
+      ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Cut", tool: "cutting-service" },
     }[way]
     const ready = all.filter((plan) => plan.state === "ready" && !plan.asks)
     // Make asks for the machine before it gives a file, and it is the same machine for every design.
     const asks = all.some((plan) => plan.state === "ready" && plan.asks)
-    const theirs = { cnc: "CNC machine", laser: "laser", cutter: "cutting machine", sheet: "", ordered: "" }[way]
+    const theirs = { cnc: "CNC machine", laser: "laser", cutter: "cutting machine", sheet: "", leather: "", ordered: "" }[way]
     const names = ready.flatMap((plan) => plan.files.flatMap((file) => ("name" in file ? [file.name.toLowerCase()] : [])))
     const works = ready.flatMap((plan): Work[] => {
       const { part, files } = plan
       const design = spokenName(part)
       const file = (name: string, key: unknown, make: Work["make"], more: Partial<Work> = {}): Work => ({
-        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : undefined), ...more,
+        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" || way === "leather" ? paper : plan.origin ? "origin" : undefined), ...more,
         make: async (signal) => {
           const { blob, filename } = await make(signal)
           return { blob, filename: safeName(filename) }
         },
       })
       if (way === "sheet") return [file(`${design} cut list`, 0, () => exportCutList(part.id, {}, paper))]
+      if (way === "leather") return [file(`${design} paper pattern`, 0, () => exportLeather(part.id, {}, "paper", { paper }))]
       return files.map((one) => {
         if ("name" in one) return file(one.name, one.name, () => exportOrder(part.id, {}, { name: one.name }), { shared: names.filter((name) => name === one.name.toLowerCase()).length > 1 })
         const save = { cnc: exportCnc, cutter: exportCutter, laser: (id: string, values: object, sheet: number) => exportLaser(id, values as Record<string, never>, { sheet }) }[way as "cnc" | "cutter" | "laser"]
-        return file(`${design}, ${way === "cutter" ? "mat" : "sheet"} ${one.sheet}`, one.sheet, () => save(part.id, {}, one.sheet))
+        return file(`${design}, ${way === "cutter" ? "mat" : held ? "piece" : "sheet"} ${one.sheet}`, one.sheet, () => save(part.id, {}, one.sheet))
       })
     })
     const waiting = all.filter((plan) => plan.state === "waiting")
     const pieces = count(sum(ready.map((plan) => plan.pieces)), "piece")
-    const sheets = way === "ordered" ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
+    const sheets = way === "ordered" || way === "leather" || held ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
     const drawings = ready.some((plan) => plan.drawings) ? ", with drawings to drill from" : ""
     const whose = ready.length > 1 ? `, for ${ready.length} designs` : ""
     return [{
@@ -174,8 +177,8 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       picture: <ToolPicture tool={words.tool} size={40} />,
       about: ready.length ? `${pieces}${sheets ? ` on ${sheets}` : ready.length > 1 || ready[0].materials.length !== 1 ? "" : `, ${ready[0].materials[0]}`}${whose || drawings}` : waiting.length ? "" : `No ${words.file} yet`,
       held: waiting.length ? `Working out ${waiting.length > 1 ? `${waiting.length} designs` : spokenName(waiting[0].part)}…` : undefined,
-      control: way === "sheet" ? (
-        <Pick aria-label="Paper for the cut list" value={paper} disabled={busy} onChange={(e) => setPaper(e.target.value as Paper)}>
+      control: way === "sheet" || way === "leather" ? (
+        <Pick aria-label={way === "sheet" ? "Paper for the cut list" : "Paper for the leather pattern"} value={paper} disabled={busy} onChange={(e) => setPaper(e.target.value as Paper)}>
           {Object.entries(PAPER).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </Pick>
       ) : way === "ordered" ? "DXF" : "SVG",
@@ -205,9 +208,9 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
 
   const own = designs.filter((part) => makingOf(part)?.rows.some((row) => row.board))
   const boards: Row[] = own.length ? [{
-    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Order", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
+    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Circuit board", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
     works: fresh(own.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length).map((part): Work => ({
-      name: `${spokenName(part)} circuit board`, folder: "Order", design: spokenName(part), history: mark(part, "board"),
+      name: `${spokenName(part)} circuit board`, folder: "Circuit board", design: spokenName(part), history: mark(part, "board"),
       make: async () => saveOwnBoard(part.id, {}),
     }))),
     why: own.filter((part) => Object.keys(part.overrides).length).map((part) => `${spokenName(part)} has sizes you haven’t saved. Save or undo them to get its board.`),
@@ -219,10 +222,10 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   const buying = guides.some((part) => part.build!.stats.hardware?.length || makingOf(part)?.rows.some((row) => row.how === "bought"))
   const unbuilt = together.filter((part) => !builtNow(part))
   const steps: Row[] = together.length ? [{
-    kind: "steps", name: "Assembly steps", folder: "Put together", picture: <Icon name="layers" className="size-[18px]!" />, control: "PDF",
+    kind: "steps", name: "Assembly steps", folder: "Steps", picture: <Icon name="layers" className="size-[18px]!" />, control: "PDF",
     about: guides.length > 1 ? `For ${guides.length} designs${buying ? ", with what to buy" : ""}` : guides.length ? `Step by step${buying ? ", with what to buy" : ""}` : "No steps yet",
     works: fresh(guides.map((part): Work => ({
-      name: `${spokenName(part)} assembly steps`, folder: "Put together", design: spokenName(part), history: mark(part, "steps"),
+      name: `${spokenName(part)} assembly steps`, folder: "Steps", design: spokenName(part), history: mark(part, "steps"),
       make: async () => {
         const { blob, filename } = await exportInstructions(part.id, {})
         return { blob, filename: safeName(filename) }
@@ -241,7 +244,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       .map((job): Work => ({ name: job.name, folder: "3D files", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
   }] : []
 
-  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
+  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...made("leather"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
   const on = rows.filter((row) => !off.includes(row.kind) && (row.works.length || row.held))
   const works = on.flatMap((row) => row.works)
   const ready = works.length > 0 && !on.some((row) => row.held)

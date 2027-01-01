@@ -1,11 +1,10 @@
 """Things that drive: a motor between the two ends of a bridge, what may not be joined to it, and batteries that hold out when it is stuck."""
 
-import hashlib
 import pathlib
 
 import pytest
 
-from nurb import Box, assembly, circuit, consent, db, going_online, guide, known_parts, mcp_server, moving, needed, programs
+from nurb import Box, assembly, circuit, consent, db, guide, known_parts, mcp_server, moving, needed, own_pieces, programs
 from nurb.electronics import back, bridge, chain, component, device, ground, io, known, need, out, plug, runs, supply, switch, wire
 from test_circuit import HERE, table
 
@@ -162,7 +161,6 @@ def test_the_two_ends_of_a_bridge_name_each_other():
 
 def test_a_robot_that_drives_never_listens_to_the_internet():
     assert circuit.net(robot(), "robot")["moves"] is True
-    assert going_online.OPEN is False
 
 
 def test_a_whole_robot_is_an_assembly_with_steps():
@@ -200,12 +198,12 @@ def test_the_head_counts_apart_only_while_nurbs_own_piece_turns_it():
     look, wheels = (pathlib.Path(programs.__file__).parent / "ready" / name / f"{name}.py" for name in ("look", "wheels"))
     code = {"look": look.read_text(encoding="utf-8"), "wheels": wheels.read_text(encoding="utf-8"), "drive": "import wheels, look\nlook.to(90)\nwheels.go(1, 1)\n"}
     wrong = lambda **more: [row["plain"] for row in programs.check("drive", {**code, **more}, signals, "cytron_motion_2350_pro") if row["rule"].startswith("not_through")]  # noqa: E731
-    assert wrong() == [] and hashlib.sha256(code["look"].encode()).hexdigest() in moving.LOOKS, "it changed: add its new hash to LOOKS"
+    assert wrong() == [] and own_pieces.mark(code["look"]) in moving.LOOKS, "it changed: add its new mark to LOOKS"
     assert "HEAD itself" in wrong(drive=code["drive"] + "import wiring, pwmio\npwmio.PWMOut(wiring.HEAD)\n")[0]
     assert "look.py isn't the one" in wrong(look=code["look"].replace("    rest()\n    return True", "    return True"))[0]
 
 
-def test_it_is_closed_for_everybody_else(monkeypatch):
+def test_the_switch_can_close_it_again(monkeypatch):
     monkeypatch.setattr(moving, "OPEN", False)
     for name in moving.PARTS:
         with pytest.raises(ValueError, match="doesn't know a part called") as said:
@@ -217,7 +215,6 @@ def test_it_is_closed_for_everybody_else(monkeypatch):
     assert "4639" not in known_parts.by_number() and "robot_board" not in guide.topic_text("electronics-parts")
     [thing], _ = needed.checked([{"name": "Small motor (4639)", "note": "For a wheel", "where": "get"}], [], False, [])
     assert "known" not in thing
-    assert "bridge" not in __import__("nurb.electronics").electronics.__all__
 
 
 READY = pathlib.Path(moving.__file__).parent / "ready"

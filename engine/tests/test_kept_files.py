@@ -55,7 +55,7 @@ def test_one_that_is_held_for_a_moment_is_read_again_and_keeps_everything(kept, 
     file, held, reads, adds = kept
     before = reads()
     assert len(before) == len(held)
-    left = holds(monkeypatch, file, 2)
+    left = holds(monkeypatch, file, 2, seconds=10)  # it ends with the second try, however slow the machine is
     assert reads() == before and left == [0]
     left[0] = 2
     adds()

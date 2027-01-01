@@ -234,8 +234,10 @@ function Name({ text, className }: { text: string; className: string }) {
   return (
     <span className={clsx("text-label relative min-w-0 overflow-hidden", className)}>
       <span className="invisible whitespace-nowrap">{text}</span>
-      <span className="@container absolute inset-0">
-        <span className="block truncate @max-[25px]:hidden">{text}</span>
+      {/* It asks for 25 px, or for all of itself when it is shorter. Without that room it wraps under the first line, where nothing shows. */}
+      <span className="absolute inset-0 flex flex-wrap content-start overflow-hidden">
+        <span className="h-full w-0" />
+        <span className="max-w-max min-w-0 flex-[1_1_25px] truncate">{text}</span>
       </span>
     </span>
   );

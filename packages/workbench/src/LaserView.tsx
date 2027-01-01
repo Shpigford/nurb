@@ -23,7 +23,7 @@ export const useLaser = (part: Part, values: Params, on: boolean) => useChecked<
 /** What a sheet needs to be drawn: a laser's, or a CNC router's, whose pockets are only a shade darker than burned wood. */
 interface Laid {
   pieces: { letter: string; name: string; about: string }[]
-  sheets: { number: number; material: string; size: [number, number]; pieces: { letter: string; path: string; engraved: string; box: [number, number, number, number]; label: [number, number, number] }[] }[]
+  sheets: { number: number; material: string; size: [number, number]; pieces: { letter: string; path: string; engraved: string; /** Lines to fold on, open. */ folds?: string; box: [number, number, number, number]; label: [number, number, number] }[] }[]
 }
 
 /** How far down in its room something this tall goes, to have its middle at this share of the whole stage, tabs or no tabs. */
@@ -34,7 +34,7 @@ export function lowered(room: HTMLElement, tall: number, middle: number) {
 }
 
 /** One sheet as it lies in the machine, drawn to scale in the room there is. */
-export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8 }: { plan: Laid; at: number; picked: string | null; onPick: (letter: string | null) => void; called?: string; shade?: number }) {
+export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8, loose = false }: { plan: Laid; at: number; picked: string | null; onPick: (letter: string | null) => void; called?: string; shade?: number; /** Lying about on their own, on no sheet. */ loose?: boolean }) {
   const sheet = plan.sheets[at]
   const names = new Map(plan.pieces.map((p) => [p.letter, p]))
   const room = useRef<HTMLDivElement>(null)
@@ -60,14 +60,15 @@ export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8
       <div className="shrink-0" style={{ marginTop: down }}>
         {width ? (
           <div role="img" aria-label={`${called} sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.about}`).join("; ")}`}
-            className="relative box-content bg-ground" style={{ width, height: tall * scale, border: `1px solid ${color.rim}` }} onPointerLeave={() => onPick(null)}>
-            <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className="absolute inset-0">
+            className={loose ? "relative box-content" : "relative box-content bg-ground"} style={{ width, height: tall * scale, border: `1px solid ${loose ? "transparent" : color.rim}` }} onPointerLeave={() => onPick(null)}>
+            <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className={loose ? "absolute inset-0 overflow-visible" : "absolute inset-0"}>
               {sheet.pieces.map((p, i) => {
                 const on = picked === p.letter
                 return (
                   <g key={i} onPointerEnter={() => onPick(p.letter)}>
                     <path d={p.path} fillRule="evenodd" fill={on ? color.picked : color.plain} stroke={on ? "var(--color-ink)" : color.edge} strokeWidth={(on ? 2 : 1) / scale} />
                     {p.engraved ? <path d={p.engraved} fillRule="evenodd" fill={color.ink} fillOpacity={shade} /> : null}
+                    {p.folds ? <path d={p.folds} fill="none" stroke={color.ink} strokeWidth={1 / scale} strokeDasharray={`${5 / scale} ${3 / scale}`} /> : null}
                   </g>
                 )
               })}

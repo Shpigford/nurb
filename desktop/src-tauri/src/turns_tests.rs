@@ -81,7 +81,7 @@ impl Host for FakeHost {
     fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
         Ok(())
     }
-    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+    fn check_files(&self, _: &str, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         let bad = self.0.bad_file.lock().unwrap().clone();
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
@@ -144,6 +144,10 @@ impl Host for FakeHost {
             if path.ends_with("/turn-ended") {
                 fake.ended.lock().unwrap().push((path, body));
                 return Err("an older engine has no such route".into());
+            }
+            if path.ends_with("/part-links") {
+                fake.posts.lock().unwrap().push((path, body));
+                return Err("no part called hook in this project".into());
             }
             let wait = if body["role"] == "assistant" { *fake.slow_prose.lock().unwrap() } else { None };
             if let Some(wait) = wait {
@@ -537,7 +541,9 @@ async fn prose_is_split_where_the_agent_turns_to_a_tool() {
     assert_eq!(fake.rows(), [pair("user", "one"), pair("assistant", "Planning."), pair("assistant", "Built.")]);
     let posts = fake.posts.lock().unwrap();
     let links: Vec<_> = posts.iter().filter(|(path, _)| path.ends_with("part-links")).collect();
-    // Once per part and turn, filed under the message that asked for it.
+    // Once per part and turn, filed under the message that asked for it. The engine refuses it, because the part has
+    // another name by now, and the chat says nothing of that.
+    assert!(!project.live().entries.iter().any(|entry| matches!(entry.event, ChatEvent::Note { .. })));
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].1["part_name"], "hook");
     assert_eq!(links[0].1["turn_id"], posts[0].1["id"]);
@@ -695,6 +701,37 @@ async fn signing_in_answers_the_message_already_said() {
     project.signed_in();
     assert_eq!(fake.next().await.text, "a hook");
     assert_eq!(fake.rows(), [pair("user", "a hook")]);
+}
+
+#[tokio::test]
+async fn another_model_answers_the_message_the_first_one_refused() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    fake.next().await.done.send(Err("model_refused: 5.5".into())).unwrap();
+    idle(&project).await;
+    assert!(turns.provider_change("codex", false).is_ok());
+    // The refused model is not asked to sum the conversation up for the next one.
+    assert!(project.live().status.session.is_none());
+    project.signed_in();
+    assert_eq!(fake.next().await.text, "a hook");
+    assert_eq!(fake.rows(), [pair("user", "a hook")]);
+    assert_eq!(fake.started.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_model_lost_mid_conversation_hands_over_like_another_agent() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    fake.next().await.done.send(Ok("done".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    fake.next().await.done.send(Err("model_refused: 5.5".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    let again = fake.next().await;
+    assert!(again.text.starts_with("wider") && again.text.contains("get_project"), "{}", again.text);
 }
 
 #[tokio::test]

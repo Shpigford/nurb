@@ -23,7 +23,13 @@ final class AppState {
 
     /// False until the Keychain was read, so nothing says there is no computer too soon.
     private(set) var begun = false
-    private(set) var computer: Computer? { didSet { things.computer = computer } }
+    private(set) var computer: Computer? {
+        didSet {
+            #if THINGS
+                things.computer = computer
+            #endif
+        }
+    }
     private(set) var reach: Reach {
         didSet {
             if reach != .connected { clearPrinters() }
@@ -55,8 +61,14 @@ final class AppState {
     /// The conversation on the screen.
     private(set) var conversation: Conversation?
     let outbox: Outbox
-    /// What somebody made that may send messages here.
-    let things: ThingBook
+    #if THINGS
+        /// What somebody made that may send messages here.
+        let things: ThingBook
+    #endif
+    /// What somebody is building, step by step.
+    let bench = Bench()
+    /// Words for the message box of a part, from a question about its step.
+    var asks: (part: String, text: String)?
     /// The agents the person agreed to send to.
     private var agreed: Set<String> = []
     private var delivering = false
@@ -82,21 +94,31 @@ final class AppState {
     init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox(), computer: Computer? = nil) {
         self.computer = computer
         self.outbox = outbox
-        things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
+        #if THINGS
+            things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
+        #endif
         self.relay = relay
         self.saved = saved
         self.reach = reach
         guard reach != .demo else { return }
         network.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            Task { @MainActor in self?.network(online) }
+            var online = path.status == .satisfied
+            #if DEBUG
+                // A simulator has no switch for its network.
+                if ProcessInfo.processInfo.environment["NURB_TEST_OFFLINE"] != nil { online = false }
+            #endif
+            Task { @MainActor [online] in self?.network(online) }
         }
         network.start(queue: .main)
         Alerts.shared.changed = { [weak self] in
             self?.tellAlerts()
-            self?.tellThings()
+            #if THINGS
+                self?.tellThings()
+            #endif
         }
-        Alerts.shared.came = { [weak self] in self?.things.read($0) }
+        #if THINGS
+            Alerts.shared.came = { [weak self] in self?.things.read($0) }
+        #endif
         Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
     }
 
@@ -129,7 +151,10 @@ final class AppState {
         agreed = Set(UserDefaults.standard.stringArray(forKey: Self.agreedKey) ?? [])
         agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
         outbox.load()
-        things.load()
+        #if THINGS
+            things.load()
+        #endif
+        bench.load()
     }
 
     // MARK: Staying connected
@@ -138,13 +163,17 @@ final class AppState {
     /// is in front and starts over each time.
     func appeared() {
         begin()
-        // Also without a computer, for what the relay hasn't heard yet of one that is gone.
-        tellThings()
+        #if THINGS
+            // Also without a computer, for what the relay hasn't heard yet of one that is gone.
+            tellThings()
+        #endif
         guard computer != nil else { return }
         bringIn()
         Task {
             await Alerts.shared.refresh()
-            things.read(await Alerts.shared.delivered())
+            #if THINGS
+                things.read(await Alerts.shared.delivered())
+            #endif
         }
         Alerts.shared.clear(refs)
         guard running == nil else { return }
@@ -161,6 +190,7 @@ final class AppState {
         clearPrinters()
         let closing = connection
         connection = nil
+        bench.lost()
         Task { [saved] in
             await closing?.close()
             await saved.trim()
@@ -197,14 +227,20 @@ final class AppState {
                 case .changed(let working):
                     heard(working)
                     refreshPrinters()
-                    refreshThings()
+                    #if THINGS
+                        refreshThings()
+                    #endif
                     refresh()
                     readConversation()
                 case .chat(let now): heard(now)
+                case .place(let part, let place):
+                    bench.heard(part, place)
+                    meetBench()
                 case .closed(let why): ending = why
                 }
             }
             await connection.close()
+            bench.lost()
             guard !Task.isCancelled else { return }
             self.connection = nil
             conversation?.lost()
@@ -268,9 +304,12 @@ final class AppState {
                 return false
             }
             heard(answer)
+            meetBench(fresh: true)
             refresh()
             tellAlerts()
-            refreshThings()
+            #if THINGS
+                refreshThings()
+            #endif
             if let conversation { Task { await open(conversation) } }
             Task { await reconcile() }
             // A computer that comes and goes is greeted each time, on the same socket.
@@ -294,9 +333,13 @@ final class AppState {
                 refresh()
                 readConversation()
             }
-            let had = ops.contains("things.list")
+            #if THINGS
+                let had = ops.contains("things.list")
+            #endif
             heard(answer)
-            if answer.reset || had != ops.contains("things.list") { refreshThings() }
+            #if THINGS
+                if answer.reset || had != ops.contains("things.list") { refreshThings() }
+            #endif
         }
     }
 
@@ -328,7 +371,10 @@ final class AppState {
         library = nil
         working = [:]
         await saved.forget()
-        if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
+        bench.forget()
+        #if THINGS
+            if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
+        #endif
     }
 
     private func clearPrinters() {
@@ -371,6 +417,7 @@ final class AppState {
                     // Removed a moment ago, and what was saved is already gone.
                     guard connection === self.connection else { break }
                     if library != self.library { self.library = library }
+                    meetBench()
                     await saved.keep(library)
                     await savePictures(library)
                 } catch is Connection.Refusal {
@@ -397,6 +444,22 @@ final class AppState {
             guard let name = dark ? part.pictureDark : part.picture else { continue }
             _ = try? await blob(name)
         }
+    }
+
+    // MARK: Building it
+
+    /// The computer has the steps of its parts for this phone.
+    var builds: Bool { ops.contains("steps.get") }
+
+    /// The way to a part's steps. A piece without steps of its own leads to those of what it belongs to.
+    func assembling(_ part: Part, busy: Bool = false) -> Assembling? {
+        guard let whole = part.assembles == true ? part : library?.whole(of: part) else { return nil }
+        return Assembling(whole, piece: whole.id != part.id, job: bench.job(whole.id), reach: reach, builds: builds, computer: computer?.name ?? "your computer", busy: busy)
+    }
+
+    private func meetBench(fresh: Bool = false) {
+        guard builds, reach == .connected else { return }
+        bench.met(connection, library, fresh: fresh)
     }
 
     // MARK: Reading a part
@@ -494,7 +557,7 @@ final class AppState {
         switch place {
         case .part(let id): library?.part(id)?.project.id
         case .new(let chat): chat
-        case .project, nil: nil
+        default: nil
         }
     }
 
@@ -515,6 +578,7 @@ final class AppState {
         return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
     }
 
+#if THINGS
     // MARK: Things somebody made
 
     private var answered: (on: Connection?, told: [String: ThingBook.Answer]) = (nil, [:])
@@ -571,6 +635,7 @@ final class AppState {
         try await things.stop(yes)
         tellAnswers()
     }
+#endif
 
     // MARK: Conversations
 
@@ -945,7 +1010,7 @@ final class AppState {
                 break events
             case .closed(.refused): throw PairingTrouble.used
             case .closed, .away: throw PairingTrouble.away
-            case .changed, .chat: break
+            case .changed, .chat, .place: break
             }
         }
         guard paired else { throw PairingTrouble.away }
@@ -962,7 +1027,9 @@ final class AppState {
             _ = try? await connection.ask("unpair", as: Connection.Nothing.self)
         }
         disappeared()
-        things.forget()
+        #if THINGS
+            things.forget()
+        #endif
         Alerts.shared.leave()
         Keychain.clear()
         computer = nil
@@ -980,6 +1047,7 @@ final class AppState {
         UserDefaults.standard.removeObject(forKey: Self.lastConnectedKey)
         try? FileManager.default.removeItem(at: Self.shared)
         await saved.forget()
+        bench.forget()
     }
 
     /// A pairing link that opened the app, or the share extension saying it left photos.

@@ -5,7 +5,11 @@ import pathlib
 import re
 
 SITE = pathlib.Path(__file__).parents[2] / "site"
-PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp"]
+PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp", "404"]
+
+
+# Profiles, projects and accounts are pages of another program, and these addresses are handed to it.
+HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")}
 
 
 def _block(page, pattern):
@@ -34,10 +38,19 @@ def test_every_page_is_checked():
 
 def test_every_page_is_on_the_sitemap():
     listed = set(re.findall(r"<loc>https://nurb\.app/(.*?)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8")))
-    assert listed == {"" if page == "index" else page for page in PAGES}
+    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects"}
+
+
+def test_the_changelog_goes_from_new_to_improved_to_fixed():
+    html = (SITE / "changelog.html").read_text(encoding="utf-8")
+    for version, entry in re.findall(r'<article class="release" id="([^"]+)">(.*?)</article>', html, flags=re.S):
+        tags = re.findall(r'<li><b class="tag[^"]*">(\w+)</b>', entry)
+        assert len(tags) == entry.count("<li>") and tags == sorted(tags, key=["new", "improved", "fixed"].index), f"{version}: new first, then improved, then fixed"
 
 
 def test_every_local_file_and_anchor_a_page_names_is_there():
+    # "Get the plans" goes to /plans/hall-bench, and _redirects says which project that is.
+    sent_on = {line.split()[0] for line in (SITE / "_redirects").read_text(encoding="utf-8").splitlines() if line.startswith("/plans/")}
     ids = {page: set(re.findall(r'\bid="([^"]+)"', (SITE / f"{page}.html").read_text(encoding="utf-8"))) for page in PAGES}
     for page in PAGES:
         html = (SITE / f"{page}.html").read_text(encoding="utf-8")
@@ -50,10 +63,18 @@ def test_every_local_file_and_anchor_a_page_names_is_there():
             path, _, anchor = link.partition("#")
             path = path.partition("?")[0]
             target = path.strip("/") or ("index" if path else page)
+            if path in HOSTED or path in sent_on:
+                continue
             if target in ids:
                 assert not anchor or anchor in ids[target], f"site/{page}.html: nothing is called {link}"
             elif path:
                 assert (SITE / path.lstrip("/")).is_file(), f"site/{page}.html: {link} is missing"
+
+
+def test_a_wrong_address_gets_a_page_that_works_at_any_depth():
+    """Without 404.html, Cloudflare answers every wrong address with the home page and a 200."""
+    html = (SITE / "404.html").read_text(encoding="utf-8")
+    assert not [link for link in re.findall(r'\b(?:href|src|srcset)="([^"]+)"', html) if not re.match(r"/|https:", link)]
 
 
 def test_the_addresses_other_places_link_to_stay():
@@ -61,9 +82,9 @@ def test_the_addresses_other_places_link_to_stay():
     home = (SITE / "index.html").read_text(encoding="utf-8")
     for name in ("how", "details", "phone", "start"):
         assert f'id="{name}"' in home
-    # The page makes these eight from the list.
+    # The page makes these nine from the list.
     sections = {one["id"] for one in json.loads((SITE / "can-do.json").read_text(encoding="utf-8"))["sections"]}
-    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "share"}
+    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "set", "share"}
     assert 'id="antivirus"' in (SITE / "windows.html").read_text(encoding="utf-8")
 
 

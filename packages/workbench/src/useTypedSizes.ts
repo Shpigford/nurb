@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { colorName, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
+import { colorName, inches, isLength, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
 import { spokenName } from "./cards"
 import { nearestSize, saveSize, stopAttempt, type Part, type SizeSaved } from "./api"
 
@@ -64,7 +64,7 @@ export function wasSaid(param: Param, value: Value): string {
 }
 
 /** A size as the card says it: a design whose card is in inches takes and says its lengths in them, also where it counts in mm. */
-export const inUnit = (param: Param, unit?: "in"): Param => (unit === "in" && param.kind === "float" && !param.unit && unitOf(param) === "mm" ? { ...param, unit, mm: param.mm ?? 1 } : param)
+export const inUnit = (param: Param, unit?: "in"): Param => (unit === "in" && !param.unit && isLength(param) && unitOf(param) === "mm" ? { ...param, kind: "float", unit, mm: param.mm ?? 1 } : param)
 
 /** The finest step an answer is offered in, in the size's own numbers. */
 const gridOf = (param: Param) => saidIn(param)?.step

@@ -9,6 +9,7 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/workflows/engine.yml"
   workflow_dispatch:
   pull_request:
@@ -19,126 +20,229 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/**"
 
 # Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
 # ref of a merged pull request is main.
 concurrency:
-  group: engine-${{ github.event.pull_request.number || github.ref }}
+  group: engine-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The complete round is about 150 machine minutes. It runs on main, one at a time and always on the newest state: GitHub
-# lets the running one finish and keeps only the newest that waits. Our own pull requests run `quick`, or everything
-# with the label full-round. Other people's always run everything. All repositories of the owner share the machines,
-# so no round takes them all, and main's takes the fewest.
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
+# The complete round is about 200 machine minutes. It runs on a pull request with the label full-round, on every one from
+# somebody else, and by hand. Ours without the label and each push to main run `quick`: the tests of what changed. All
+# repositories of the owner share 40 machines, 5 of them Macs.
 jobs:
   quick:
-    if: github.event.action != 'closed' && !(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+    if: &changes github.event.action != 'closed' && !(github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
+    permissions: &reads
       contents: read
       pull-requests: read
-    steps:
-      - uses: actions/checkout@v4
+    steps: &quick
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - name: Test what changed
-        env:
+        run: .github/scripts/quick.sh ${{ matrix.part || 0 }}
+        env: &changed
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR: ${{ github.event.pull_request.number }}
           PYTHONUTF8: "1"
-        run: |
-          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
-          tests=$(python3 .github/scripts/quick_tests.py <<<"$files")
-          echo "$tests"
-          cd engine && uv run pytest -q -n auto --dist worksteal $tests
 
-  test:
-    if: &full github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+  # A change that touches very much picks more tests than one machine gets through. This says how many it takes besides the first,
+  # which starts at once and waits for nothing, so a small change is through as soon as ever.
+  pick:
+    if: *changes
     runs-on: ubuntu-latest
-    # A part takes 6 to 15 minutes. One that hangs would hold up main's next round for hours.
-    timeout-minutes: &limit 30
-    # The suite is split by a hash of each test's id (tests/conftest.py).
-    env:
-      SHARDS: 6
+    timeout-minutes: 5
+    permissions: *reads
+    outputs:
+      others: ${{ steps.pick.outputs.others }}
+    steps:
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: pick
+        run: .github/scripts/quick.sh pick
+        env: *changed
+
+  quick-more:
+    needs: pick
+    if: needs.pick.outputs.others != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: *reads
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 6 || 3 }}
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        part: ${{ fromJSON(needs.pick.outputs.others) }}
+    steps: *quick
+
+  test:
+    if: &full github.event.action != 'closed' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
+    runs-on: ubuntu-latest
+    timeout-minutes: &limit 20
+    # tests/shares.py splits the suite by what each test took.
+    env:
+      PARTS: 14
+      # Compiled once here, and not by each of the four test processes as it starts.
+      UV_COMPILE_BYTECODE: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps: &suite
-      - uses: actions/checkout@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv2
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv2
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
-      # The `/` route test wants the real page, not the "not built" branch of it.
-      - uses: actions/setup-node@v4
-        with:
+      # The `/` route test wants the real page, not the "not built" branch of it, and shares.py gives it to the first part.
+      - id: node
+        if: matrix.part == 0 && runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: 22
           cache: npm
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
 
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
+        if: matrix.part == 0 && runner.os == 'Linux'
 
       - run: npm run build --workspace packages/workbench
+        if: matrix.part == 0 && runner.os == 'Linux'
 
-      # The suite is CPU-bound OCCT builds and parallelizes almost perfectly: -n auto
-      # cut it 3x on a laptop and the runner has four cores. worksteal keeps one slow
-      # test from leaving the other workers idle at the end.
-      # A test that takes ten minutes hangs. Its place in the code is printed, so the log names it.
-      - run: uv run pytest -q -n auto --dist worksteal -o faulthandler_timeout=600
+      # `auto` counts the two real cores of these machines and leaves half of each idle, so `logical`, which is four.
+      # `loadgroup` hands out the tests one by one in their order, longest first. One that takes six minutes hangs: its
+      # process ends with every thread's place in the code, and the log names the test.
+      - run: uv run pytest -q -n logical --dist loadgroup --no-loadscope-reorder --durations=15 -o faulthandler_timeout=360 -o faulthandler_exit_on_timeout=true
+        timeout-minutes: 10  # also when it hangs between two tests: the record below then says which are missing
         working-directory: engine
         env:
           PYTHONUTF8: "1"
-          NURB_TEST_SHARD: ${{ matrix.shard }}/${{ env.SHARDS }}
+          NURB_TEST_SHARD: ${{ matrix.part }}/${{ env.PARTS }}
+          NURB_TEST_TIMES: ${{ github.workspace }}/times.jsonl
+          # Each of the four processes would start four threads of its own for numpy. Measured: 5% slower.
+          OPENBLAS_NUM_THREADS: "1"
 
-  # Windows runs the whole suite too: it has no build sandbox, and its paths, home folder and
-  # processes all differ. Gated tests say why in their skip reason. It is about 1.4x slower.
+      # For .github/scripts/test_times.py.
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
+        if: always()
+        with:
+          name: times-${{ runner.os == 'Windows' && 'win32' || 'linux' }}-${{ matrix.part }}
+          path: times.jsonl
+          retention-days: 7
+          overwrite: true
+
+  # Windows has walls, paths, a home folder and processes of its own. What only draws and calculates is the same there, and
+  # shares.py leaves it out.
   windows:
     if: *full
     runs-on: windows-2022
     timeout-minutes: *limit
     env:
-      SHARDS: 8
+      PARTS: 10
+      UV_COMPILE_BYTECODE: "1"
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 2 }}
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps: *suite
 
   # The build sandbox is macOS's own, and what a rule means can differ by version. So parts
-  # are built inside it on every version there is a runner for.
+  # are built inside it on every version there is a runner for. An Intel Mac has the same rules and is three times as slow,
+  # so it only runs the tests of the walls themselves. The other two share the rest. Of the starters
+  # only those run that a worker builds behind the walls.
   sandbox:
+    name: sandbox (${{ matrix.os }})
     if: *full
     runs-on: ${{ matrix.os }}
     timeout-minutes: *limit
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 3 || 1 }}
       matrix:
-        os: [macos-15-intel, macos-15, macos-26]
+        include:
+          - os: macos-26
+            tests: tests/test_sandbox.py tests/test_weeks.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py
+          - os: macos-15
+            tests: tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_starters.py tests/test_objects.py -k 'not test_starters or fills or step_stool'
+          - os: macos-15-intel
+            tests: tests/test_sandbox.py
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv3
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv3
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n auto tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py
+      - run: uv run pytest -q -n auto --durations=10 ${{ matrix.tests }}
         working-directory: engine
         env:
           PYTHONUTF8: "1"

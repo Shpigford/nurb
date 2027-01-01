@@ -72,7 +72,7 @@ SPECIAL = {f"__{one}__" for one in (
 )}
 # Words that read a file by its path, and how many plain values they take before the path. On Windows a path can lead to
 # another computer, and signs in there. They, and what takes any name, are only ever called on the spot.
-FILES = {"load_mesh": 0, "import_stl": 0, "Text": 3}
+FILES = {"load_mesh": 0, "import_stl": 0, "import_step": 0, "Text": 3}
 ON_THE_SPOT = {*FILES, "SimpleNamespace"}
 # Words of build123d that a design has no use for: they write files, or take fonts from anywhere.
 KEPT = {"Export2D", "ExportDXF", "ExportSVG", "Mesher", "FontManager", "pack"}
@@ -121,7 +121,7 @@ def _file(path, content):
     if ending not in published.INSIDE:
         return "It brings a file nurb doesn't know."
     # A mesh as text can name another file, for its colors.
-    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", base64.b64decode(content), re.IGNORECASE):
+    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", content if isinstance(content, bytes) else base64.b64decode(content), re.IGNORECASE):
         return "It brings a mesh that takes its colors from another file."
     return None
 
@@ -150,7 +150,7 @@ def _vocabulary(name):
     """What `from nurb import *` and the like may give a design: everything but modules, and what reads or writes by a path."""
     module = importlib.import_module(name)
     words = {one for one in module.__all__ if not one.startswith(("_", "export_", "import_")) and one not in KEPT and not isinstance(getattr(module, one, None), types.ModuleType)}
-    return words | ({"sdf", "import_stl"} if name == "nurb" else set())
+    return words | ({"sdf", "import_stl", "import_step"} if name == "nurb" else set())
 
 
 @functools.cache
@@ -161,15 +161,16 @@ def _modules(name):
 
 @functools.cache
 def _inner():
-    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files."""
+    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
+    `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
     brought = {*_modules("nurb"), *importlib.import_module("nurb").__all__, *importlib.import_module("build123d").__all__}
-    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d")
+    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems")
 
 
 @functools.cache
 def _names(module):
     """What a design may take from a module, None when it may not import it at all."""
-    if module in ("nurb", "build123d", "nurb.electronics", "nurb.sdf"):
+    if module in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf"):
         return _vocabulary(module)
     if module in SHELVES:
         return _vocabulary("build123d")
@@ -364,7 +365,7 @@ class _Look(ast.NodeVisitor):
             for one in node.names:
                 self.ordinary(name, one.name)
         elif star:
-            if name not in ("nurb", "build123d", "nurb.electronics", "math"):
+            if name not in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "math"):
                 self.say(f"It takes everything from {name}.")
             if name == "nurb":
                 self.known("sdf", "nurb.sdf")

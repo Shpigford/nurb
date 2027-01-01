@@ -406,3 +406,24 @@ def test_a_print_view_is_kept_across_restarts_and_only_for_the_same_nurb(tmp_pat
     monkeypatch.setattr(saved_beds, "ROOM", 1)
     saved_beds.keep("j", made)  # over the limit alone, and still what was asked for last
     assert saved_beds.find("j") == made and saved_beds.find("k") is None
+
+
+def test_a_shape_a_design_draws_anew_is_meshed_once(tmp_path, monkeypatch):
+    """A cable that the assembly draws itself is a new shape in every build, of the same curves."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "desk.py").write_text(
+        "from nurb import *\n\n@assembly\ndef desk(wide=60.0):\n"
+        "    path = Spline((0, 0, 20), (20, 10, 30), (40, 0, 20))\n"
+        "    cable = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(2), path=path)\n"
+        "    return [Box(wide, 40, 4), Pos(0, 0, 10) * cable]\n")
+    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide}, defer_render=True)  # noqa: E731
+    meshed, mesh = [], builder._facet
+    monkeypatch.setattr(builder, "_facet", lambda *a: meshed.append(1) or mesh(*a))
+    forget()
+    build(60.0)
+    first = len(meshed)
+    kept = build(61.0)
+    assert kept["error"] is None and len(meshed) - first < first  # the board, and not the cable again
+    forget()
+    fresh = build(61.0)
+    assert (kept["glb_bytes"], kept["findings"], kept["inspect"]) == (fresh["glb_bytes"], fresh["findings"], fresh["inspect"])

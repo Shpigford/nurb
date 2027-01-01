@@ -22,4 +22,6 @@ nurb talks to boards on USB with [pyserial](https://github.com/pyserial/pyserial
 
 Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.
 
+The T-clips for IKEA SKÅDIS and their seats, `engine/src/nurb/tclips.py`, are the [Skadis T-Clip System](https://www.printables.com/model/256896-skadis-t-clip-system) by Line Arc Line, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). nurb draws both anew from the measurements of its files, for any board thickness, and adds a clip without a handle. None of its files is shipped. [docs/makers/PEGBOARDS.md](docs/makers/PEGBOARDS.md) has the details.
+
 The Android app has [its own notices](android/NOTICE.md).

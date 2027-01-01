@@ -2,7 +2,8 @@
 
 import pytest
 
-from nurb import db, engine_run, failures, serve
+from nurb import db, engine_run, failures, materialize, serve
+from nurb.platform_support import HeldOpen
 
 
 @pytest.fixture
@@ -67,6 +68,8 @@ def test_a_failure_is_said_about_the_part(tmp_path, body, expected):
 def test_a_build_with_no_traceback_is_still_a_sentence():
     assert "too long" in failures.said("build exceeded the 240 second deadline; simplify the part and try again")
     assert "crashed" in failures.said("the CAD engine stopped during the build (exit code -11)")
+    assert "rounded edge" in failures.said("the CAD engine stopped during the build (exit code -11) in three_d.fillet, on line 5 of box.py. The kernel can't")
+    assert "Your computer stopped" in failures.said("the CAD engine stopped during the build (exit code -9)")
     assert failures.said(None) == failures.SILENT
 
 
@@ -98,3 +101,19 @@ def test_a_slider_that_breaks_a_build_is_named_and_can_be_undone(conn):
     db.add_revision(conn, part_id, SHRINKS.replace("wall < 1", "True"))
     engine_run.run_build(conn, part_id)
     assert page()["status"] == "error" and page()["undo"] is None
+
+
+@pytest.mark.parametrize("trouble, said", [(HeldOpen(13, "in use"), failures.HELD), (OSError(28, "No space left on device"), failures.FAULT)])
+def test_a_project_that_cannot_be_written_out_is_never_called_a_mistake_in_the_design(conn, monkeypatch, trouble, said):
+    part = db.create_part(conn, db.create_project(conn, "p"), "a", "from nurb import *\n\n@part\ndef a():\n    return Box(9, 9, 9)\n")
+
+    def refused(*_, **__):
+        raise trouble
+
+    monkeypatch.setattr(materialize, "_write_out", refused)
+    _, result = engine_run.run_build(conn, part)
+    assert result["glb_bytes"] is None
+    assert failures.said(db.latest_run(conn, part)["error"]) == said
+    with pytest.raises(ValueError) as no:
+        engine_run.export_geometry(engine_run.part_identity(conn, part), "stl")
+    assert str(no.value) == said

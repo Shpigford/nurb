@@ -7,6 +7,7 @@ own body the way `add_text` keeps letters, so the viewer shows it in its color a
 it: that is what prints, so it is what every check judges.
 """
 
+import contextvars
 import copy
 import dataclasses
 import math
@@ -21,6 +22,10 @@ FilamentColor = Annotated[str, COLOR_TAG]
 
 # The color a part's text prints in when it names none, as its own filament.
 TEXT_COLOR = "#ffffff"
+
+# The colors that import_step gave out in this build. They ride on build123d's own `color`, which survives a cut, and a
+# `color` that isn't among them was set by the design itself and has never been shown.
+LOOKS = contextvars.ContextVar("nurb_looks", default=None)
 
 
 @dataclass
@@ -73,10 +78,22 @@ def add_color(part, color, region=None, clear=False):
     Call it after the polish pass and before `add_text`: anything done to its result
     rebuilds the shape and the regions lose their color.
     """
+    from build123d import Shape
+
+    from . import board_paint
     from .meshpart import Mesh
     from .text import lettering
 
     color = checked(color)
+    for what, body in (("part", part), ("region", region)):
+        if what == "region" and region is None:
+            continue
+        if not isinstance(body, (Shape, Mesh)):
+            raise ValueError(f"add_color(part, color, region): the {what} is one solid, not a {type(body).__name__}. Give each of several solids its color in a call of its own, or join them first")
+        if not isinstance(body, Mesh) and body.is_empty and (what == "region" or region is None):
+            raise ValueError(f"add_color(part, color, region): there is nothing left of the {what}. The last cut took all of it, or two solids that were to overlap don't")
+        if what == "part" and region is not None and not isinstance(body, Mesh) and not body.is_empty and body.volume <= 1e-6:
+            raise ValueError("add_color colors a region of a solid, and this part is flat. Extrude it first")
     if clear and region is not None:
         raise ValueError("clear=True is for a whole thing, not a region of one: make the see-through piece a solid of its own")
     if lettering(part) is not None:
@@ -86,6 +103,7 @@ def add_color(part, color, region=None, clear=False):
             "a color region has to be a solid, and this one is flat, a face or sketch with no "
             "thickness. Extrude it into a solid first, like extrude(face, 1)"
         )
+    follow(part)
     before = coloring(part)
     base = before.base if before else part
     base_color = before.base_color if before else None
@@ -109,6 +127,8 @@ def add_color(part, color, region=None, clear=False):
         # A region a later one covers whole is gone, and must not cost a filament.
         regions = [(c, left) for c, r in regions if (left := _remaining(r, region)) is not None]
         regions.append((color, region))
+    if not isinstance(whole, Mesh) and not isinstance(part, Mesh):
+        board_paint.carry(part, whole)
     whole._nurb_color = Coloring(base, base_color, regions, **_pin(whole), clear=clear if region is None else bool(before and before.clear))
     return whole
 
@@ -150,6 +170,53 @@ def coloring(shape):
     return found
 
 
+def keep_looks(shape):
+    """Notes on each piece of a finished build the colors its file gave it, as `_nurb_look`: one for each of its solids.
+
+    Done once at the end, when nothing cuts the piece any more. A note survives being placed and moved."""
+    given = LOOKS.get()
+    if not given or shape is None:
+        return
+    from .stepfile import hexed
+
+    scene = getattr(shape, "_nurb_scene", None)
+    split = getattr(shape, "_nurb_pieces", None)
+    for piece in [h.solid for h in scene.hinges] + scene.statics if scene else [*split] if split else [shape]:
+        if getattr(piece, "color", None) is None or hasattr(piece, "_nurb_look") or getattr(piece, "_nurb_scene", None):
+            continue
+        said = hexed(piece.color)
+        ends = [node for node in getattr(piece, "descendants", ()) if not node.children] or [piece]
+        looks = [hexed(node.color) if node.color is not None else said for node in ends for _ in node.solids()]
+        if len(looks) != len(piece.solids()):
+            looks = [said]
+        if given.issuperset(looks):
+            piece._nurb_look = looks
+
+
+def look(shape):
+    """The one color a piece from a file is mostly shown in, or None."""
+    found = getattr(shape, "_nurb_look", None)
+    return max(found, key=found.count) if found else None
+
+
+def seen(rows, shape):
+    """`rows`, the (color, solid) pairs of a piece or None for one in one color, as they are drawn: what nobody chose a
+    color for is in the color of the file it came from. For the eye only, so nothing that prints asks here."""
+    found = getattr(shape, "_nurb_look", None)
+    if not found:
+        return rows
+    if rows is not None:
+        return [(color or look(shape), body) for color, body in rows]
+    if len(set(found)) == 1:
+        return [(found[0], shape)]
+    from build123d import Compound
+
+    by = {}
+    for color, solid in zip(found, shape.solids()):
+        by.setdefault(color, []).append(solid)
+    return [(color, held[0] if len(held) == 1 else Compound(held)) for color, held in by.items()]
+
+
 def is_clear(shape):
     """Whether it is drawn see-through, also once an assembly moved it."""
     found = coloring(settled(shape))
@@ -163,6 +230,7 @@ def carry(before, after, cut=None):
     colors as they were, while engraved and flush letters cut into whatever body they
     land on.
     """
+    follow(before)
     found = coloring(before)
     if found is None:
         return
@@ -232,6 +300,16 @@ def settled(shape):
     return moved(original, shape.location * at.inverse())
 
 
+def follow(shape):
+    """Let a shape's colors and text follow a move its own source made after setting them, like `return Rot(90, 0, 0) * part`.
+    Whoever prints, lays out or writes a part asks for them where it stands now."""
+    placed = settled(shape)
+    if placed is not shape:
+        for attr in ("_nurb_color", "_nurb_text"):
+            if (record := getattr(placed, attr, None)) is not None and getattr(shape, attr).location != shape.location:
+                setattr(shape, attr, dataclasses.replace(record, **_pin(shape)))
+
+
 def placed_bodies(shape):
     """`bodies`, for a part an assembly moved after its colors and text were set."""
     placed = settled(shape)
@@ -251,15 +329,20 @@ def moved(shape, location):
     if pieces_of(shape) is not None:
         return set_moved(shape, location)
     out = text_moved(shape, location)
+    carry_along(shape, out, location)
+    return out
+
+
+def carry_along(shape, out, location):
+    """Give `out`, which is `location * shape`, the colors of `shape` where they stand then."""
     found = coloring(shape)
-    if found is not None:
+    if found is not None and coloring(out) is None:
         out._nurb_color = dataclasses.replace(
             found,
             base=location * found.base if found.base is not None else None,
             regions=[(c, location * r) for c, r in found.regions],
             **_pin(out),
         )
-    return out
 
 
 # How far apart two colors are, in OKLab, before they need a filament each. Rack-style

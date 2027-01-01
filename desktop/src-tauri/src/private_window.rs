@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::parts_off::{self, Taking};
 use crate::people::{self, Step};
 use crate::phone::Things;
 use crate::private_line::Line;
@@ -26,7 +27,7 @@ pub const LABEL: &str = "private";
 const LOOK: Duration = Duration::from_secs(20);
 /// To do it. Putting a program on a board can wait for the person to press its button.
 /// So can the files of a big project on a slow line.
-const DO: Duration = Duration::from_secs(30 * 60);
+const DO: Duration = Duration::from_secs(3 * 60 * 60);
 const WIDE: f64 = 440.0;
 /// Around the card, for its shadow. `private.css` has the same.
 const ROOM: f64 = 16.0;
@@ -42,6 +43,8 @@ pub struct Private {
     doing: Mutex<Option<Doing>>,
     /// How high its card would like to be, and how big nurb's text is.
     high: Mutex<f64>,
+    /// Which modal this is, counted up with each, so that a press on one never closes the next.
+    number: std::sync::atomic::AtomicU64,
     zoom: Mutex<Option<f64>>,
 }
 
@@ -55,6 +58,8 @@ pub enum By {
     },
     /// And the question that waits for a name, when there is one.
     People(Step, Option<Then>),
+    /// Taking parts off somebody's list, or None on a screen with nothing to do any more.
+    Parts(Option<Box<Taking>>),
 }
 
 /// A kind of question and what it is about.
@@ -132,6 +137,7 @@ pub fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     let private = app.state::<Private>();
     let title = titled(&shows).to_string();
     *private.open.lock().unwrap() = Some(Open { by, shows, seen: None });
+    private.number.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     *private.high.lock().unwrap() = 320.0;
     // A test must not take the screen from the person who works on this computer.
     let testing = cfg!(debug_assertions) && std::env::var_os("NURB_TEST_HOOK_PORT").is_some();
@@ -359,13 +365,23 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
         if open.seen.is_none_or(|seen| seen.elapsed() < SETTLE) {
             return Ok(json!({ "soon": true }));
         }
+        // They want to see all of it before they answer. The question ends, and the page opens its screen for it.
+        if act == "look" {
+            drop(held);
+            let _ = window.app_handle().emit_to("main", "look-first", ());
+            leave(window.app_handle());
+            return Ok(json!({ "shows": null }));
+        }
         held.take().expect("looked at above").by
     };
     *private.doing.lock().unwrap() = Some(match &by {
         By::Engine { line, ticket, .. } => Doing::Engine(line.clone(), ticket.clone()),
-        By::People(..) => Doing::People,
+        // What it sends off is all or nothing there, so closing the modal stops nothing.
+        By::People(..) | By::Parts(_) => Doing::People,
     });
     let app = window.app_handle();
+    let number = || private.number.load(std::sync::atomic::Ordering::SeqCst);
+    let mine = number();
     let wanted = || private.doing.lock().unwrap().is_some();
     let said = match by {
         By::Engine { line, ticket, thing } => {
@@ -377,8 +393,10 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
         By::People(step, then) => match app.state::<people::Door>().open() {
             Ok(people) => match (people.press(step, &act, &words, wanted).await, then) {
                 (Ok(Some((shows, step))), then) => Ok(Some((with_working(shows, &then), By::People(step, then)))),
+                (Ok(None), Some((kind, who))) if kind == "follow" => people::followed(app, &people, &who, true).await.map(|()| None),
                 // They have a name now, so here is what they came for.
-                (Ok(None), Some((kind, about))) => {
+                (Ok(None), Some((kind, mut about))) => {
+                    about["new"] = json!(true);
                     let app = app.clone();
                     tauri::async_runtime::spawn_blocking(move || people::question(&app, &kind, about))
                         .await
@@ -390,7 +408,11 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
             },
             Err(why) => Err(why),
         },
+        By::Parts(taking) => parts_off::press(app, taking.map(|taking| *taking), &act, &words).await.map(|next| next.map(|(shows, taking)| (shows, By::Parts(taking.map(Box::new))))),
     };
+    if number() != mine {
+        return Ok(json!({ "shows": null })); // closed meanwhile, and another one stands there
+    }
     let stopped = private.doing.lock().unwrap().take().is_none();
     let Some((shows, by)) = said?.filter(|_| !stopped) else {
         leave(app);
@@ -402,6 +424,13 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
     *private.open.lock().unwrap() = Some(Open { by, shows: shows.clone(), seen: Some(Instant::now()) });
     behind(&private);
     Ok(json!({ "shows": shows }))
+}
+
+/// How far a project's files are, once somebody said yes to it.
+#[tauri::command]
+pub fn private_far(window: WebviewWindow) -> Result<Value, String> {
+    own(&window)?;
+    Ok(window.state::<people::Door>().open()?.far())
 }
 
 /// What is known of a name while somebody types it. Null when there is nothing to say.

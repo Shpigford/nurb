@@ -54,7 +54,7 @@ export function wifiWords(board: BoardState, wifi: Wifi): WifiWords | null {
   if (!wifi.door) return { big: "This goes on your Wi-Fi.", small: "Its password can only be typed in the nurb app. Open this there.", offer: { do: "wait", label: "Put it on the board" } }
   // The app's modal lies over the page, which stays as it was.
   if (wifi.at === "window") return null
-  if (wifi.messages && !wifi.door.phones) return { big: "Connect your phone first.", small: `Your ${whole} sends its messages to nurb on your phone.`, offer: { do: "phone", label: "Connect my phone" } }
+  if (wifi.messages && !wifi.door.phones) return { big: "Connect your phone first.", small: `Your ${whole} sends its messages to the nurb app on your phone. The app is free.`, offer: { do: "phone", label: "Connect my phone" } }
   if (wifi.at === "phone" && wifi.said === "no") return { big: "Your phone said not now.", small: "To say yes, open nurb there, tap this computer’s name, then Messages from your things.", offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
   if (wifi.at === "phone") return { big: "Your phone has a question for you.", small: `Open nurb on it. It asks whether your ${whole} may send you messages.`, offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
   // The window says that itself for what nobody expected, and there is nothing here to close.

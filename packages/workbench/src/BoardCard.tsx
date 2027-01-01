@@ -4,6 +4,7 @@ import type { BoardState, BoardStory, Circuit } from "./api"
 import { clock, happened, liveWords, measured, plural, triedWords, waters, when, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
 import { goesOnline, wifiWords } from "./wifi"
+import MessagesRow from "./MessagesRow"
 import WifiRow from "./WifiRow"
 
 const WIDE = 286
@@ -171,6 +172,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
           ))}
         </ul>
       ) : null}
+      <MessagesRow circuit={circuit} className="border-t border-line px-4 pt-3 pb-3.5" />
       <WifiRow desk={desk} circuit={circuit} />
     </aside>
   )

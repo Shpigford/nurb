@@ -80,8 +80,6 @@ def _described(solid, by):
     back = back[0]
     deep = max((d for *_, d in floors), default=0.0)
     if deep and by == "cnc":
-        if deep - min(d for *_, d in floors) > 0.05:
-            raise no("it has pockets at different depths, and the file carries one. Make them all as deep")
         if thick - deep < FLOOR - 1e-6:
             raise no(f"its pocket leaves {thick - deep:.1f} mm under it. Leave {FLOOR:g} mm or more, or cut it right through")
     elif deep:

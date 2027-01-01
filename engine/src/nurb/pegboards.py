@@ -185,12 +185,12 @@ def _fitting(footprint, positions, flat):
     # The edges themselves, not only a grid inside them, so a corner cannot hang over.
     us = np.unique(np.append(us, right + MARGIN))
     vs = np.unique(np.append(vs, up + MARGIN))
-    grid = np.array([(u, v) for u in us for v in vs])
-    keep = []
-    for u, v in positions:
-        if _inside(grid + (u, v), flat).all():
-            keep.append((u, v))
-    return keep
+    return _fits(np.array([(u, v) for u in us for v in vs]), positions, flat)
+
+
+def _fits(points, positions, flat):
+    """The positions where every one of `points` around them lies on the face."""
+    return [(u, v) for u, v in positions if _inside(points + (u, v), flat).all()]
 
 
 def _rows(positions):
@@ -521,11 +521,18 @@ def ghosts(shape):
     draws them faintly, the way PegBloom shows the pegs it could add."""
     out = []
     for spec, at in placed(shape):
+        if spec["kind"] == "clip":
+            continue
         free = [p for p in spec["available"] if p not in spec["active"]]
         if spec["kind"] == "hook":
             hook = _hook(spec["thickness"])
             drop = (SLOT_LENGTH - ARM_HEIGHT) / 2
             out += [at * Pos(u, v - drop, 0) * hook for u, v in free]
+        elif spec["kind"] == "seat":
+            from .tclips import _LAID, _clip
+
+            clip = _LAID.inverse() * _clip("standard", SKADIS_THICKNESS)
+            out += [at * Pos(u, v, 0) * clip for u, v in free]
         else:
             head = _head()
             out += [at * Pos(u, v, 0) * head for u, v in free]
@@ -539,6 +546,8 @@ def rows(shape):
 
     out = []
     for spec, at in placed(shape):
+        if spec["kind"] == "clip":  # the clip itself, which has no face
+            continue
         normal = (at * Location((0, 0, 1))).position - at.position
         out.append(
             dict(
@@ -558,15 +567,17 @@ def findings(shape):
     """Hooks that print in the air. A hook drops behind the board, so printed the way it
     hangs its tip starts with nothing under it; printed upside down, its 45 degree top
     is the underside and every layer sits on the one before."""
+    from . import tclips
     from .checks import WARN, Finding
 
+    found = tclips.findings(shape)
     for spec, at in placed(shape):
         if spec["kind"] != "hook":
             continue
         up = (at * Location((0, 1, 0))).position - at.position
         if up.Z < -0.7:
             continue
-        return [
+        return found + [
             Finding(
                 "skadis_print",
                 WARN,
@@ -578,4 +589,4 @@ def findings(shape):
                 plain="The pegboard hooks print in mid-air and need supports. Printed upside down, they need none.",
             )
         ]
-    return []
+    return found

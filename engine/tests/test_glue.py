@@ -169,6 +169,26 @@ def card():
     assert found["error"] is None and bought(found) == [("Glue", 0)]
 
 
+def test_a_net_is_folded_in_its_step_and_the_last_picture_shows_it_folded(tmp_path):
+    source = """from nurb import *
+
+@assembly
+def box():
+    nets = []
+    for n, name in enumerate(("Lid", "Base")):
+        net = made(Pos(0, 80 * n, 0.15) * Box(100, 60, 0.3), "cutter", name, material="white card")
+        glued(net, glue="tape")
+        nets.append(net)
+    return [*nets, obstacle(Pos(200, 0, 30) * Box(30, 30, 60), "Folded box"), obstacle(Pos(300, 0, 30) * Box(30, 30, 60), "A gift")]
+"""
+    found = build(tmp_path, source=source)
+    assert found["error"] is None
+    assert sum("Fold it and glue its tabs with tape." in text for text in words(found)) == 2, words(found)
+    (done,) = [step for step in steps(found) if step["heading"] == "Done"]
+    low, high = instructions._span(done["pictures"][0][0].meshes)
+    assert (round(float(low[0])), round(float(high[0]))) == (185, 215)
+
+
 @pytest.mark.parametrize("extra, said", [
     ("more = []\n    glued(bottom)", "at least two pieces"),
     ("more = []\n    glued([bottom, front])", "the pieces themselves"),
@@ -256,7 +276,11 @@ def rack():
 
 
 def test_a_plural_is_one_that_people_use():
-    assert [instructions._plural(one) for one in ("step stool foot", "Shelf", "rail", "box", "caster with brake")] == ["step stool feet", "Shelves", "rails", "boxes", "casters with brake"]
+    assert [instructions._plural(one) for one in ("step stool foot", "Shelf", "rail", "box", "caster with brake", "steel bar, 308 mm")] == ["step stool feet", "Shelves", "rails", "boxes", "casters with brake", "steel bars, 308 mm"]
+
+
+def test_a_piece_called_the_stag_has_one_article():
+    assert [instructions._the(one) for one in ("The stag", "lid", "Piece 2")] == ["the stag", "the lid", "Piece 2"]
 
 
 def test_a_screw_goes_in_along_itself_however_near_its_side_is_to_an_edge(tmp_path):
@@ -290,3 +314,10 @@ def box():
     leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
     instructions._called(leaves.values(), str, "Box")
     assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[0, -0.966, -0.259]] * 2
+
+
+def test_a_name_of_two_words_keeps_its_capitals_in_a_sentence(tmp_path):
+    named = BOX.replace('"Bottom"', '"Earl Grey floor"').replace('"End"', '"Leg A"')
+    said = " ".join(words(build(tmp_path, source=named)))
+    assert "the Earl Grey floor" in said and "earl Grey" not in said
+    assert "leg A" in said, said  # a letter is no name

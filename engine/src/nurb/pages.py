@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 
-from . import appcontainer, db, quotes, sandbox
+from . import appcontainer, db, quotes, sandbox, with_engine
 from .platform_support import kept_json, patiently
 
 MOST_BYTES = 40_000_000
@@ -83,8 +83,8 @@ class _Line(http.client.HTTPSConnection):
                 pass
 
 
-def _bytes(url):
-    ends = time.monotonic() + SECONDS
+def _bytes(url, most=None, seconds=None):
+    ends = time.monotonic() + (seconds or SECONDS)
     for _ in range(MOVES + 1):
         at = urllib.parse.urlsplit(url)
         try:
@@ -111,7 +111,7 @@ def _bytes(url):
             data = bytearray()
             while piece := answer.read(65536):
                 data += piece
-                if len(data) > MOST_BYTES:
+                if len(data) > (most or MOST_BYTES):
                     raise Closed("it is too big")
                 if time.monotonic() > ends:
                     raise Closed("it takes too long")
@@ -136,25 +136,42 @@ def _online():
         return False
 
 
-def read(url):
-    """The text of this page. Raises Closed or Later."""
+def fetched(url, most=None, seconds=None):
+    """What is at this address. Raises Closed or Later."""
     try:
-        data = _bytes(url)
+        return _bytes(url, most, seconds)
     except Later:
         if _online():
             raise Closed("there is no such site") from None
         raise
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+
+def joined(page, link):
+    """A link as it stands on that page, as a whole address, or None."""
+    try:
+        return urllib.parse.urljoin(page, link)
+    except ValueError:
+        return None
+
+
+def apart(reader, data, seconds):
+    """What this file of nurb's makes of these bytes, in a process of its own. Raises Closed."""
     try:
         if sys.platform == "win32" and sandbox.walled(wait=True):
-            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(READER)], data, SECONDS)
+            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(reader)], data, seconds)
         else:
-            done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
-            code, said = done.returncode, done.stdout
+            code, said = with_engine.run(reader, data, seconds, alone="-P")
     except (subprocess.TimeoutExpired, OSError):
         raise Closed("it can't be read") from None
-    text = said.decode("utf-8", "replace")
-    if code or len(text.split()) < FEWEST_WORDS:
+    if code:
+        raise Closed("it can't be read")
+    return said
+
+
+def read(url):
+    """The text of this page. Raises Closed or Later."""
+    text = apart(READER, fetched(url), SECONDS).decode("utf-8", "replace")
+    if len(text.split()) < FEWEST_WORDS:
         raise Closed("it can't be read")
     return text
 
@@ -219,12 +236,10 @@ def looked(record, project_id):
     if not wanted:
         return {}
     allowed, out = None, {}
-    for link, quote in wanted:
-        file = _file(link)
-        try:
-            at = file.stat().st_mtime
-        except OSError:
-            at = None
+    todo = list(wanted)
+    while todo:
+        link, quote = todo.pop()
+        file, at = _file(link), _written(link)
         if at is not None:
             key = link, quote, at
             if key not in _verdicts:
@@ -236,8 +251,8 @@ def looked(record, project_id):
         if at is None or time.time() - at > KEPT["closed" if out[link, quote] == "closed" else "ok"]:
             if allowed is None:
                 allowed = set(_load(_folder() / "allowed.json", []))
-            if _named(link) in allowed:
-                _want(link, project_id)
+            if _named(link) in allowed and not _want(link, project_id, at):
+                todo.append((link, quote))  # it came in this very moment
     return out
 
 
@@ -260,15 +275,26 @@ def waiting(project_id):
         return sum(project_id in projects for projects in _waiting.values())
 
 
-def _want(url, project_id):
+def _written(url):
+    try:
+        return _file(url).stat().st_mtime
+    except OSError:
+        return None
+
+
+def _want(url, project_id, had):
+    """Has this page opened, unless it was written since whoever asks looked for it, which was at `had`: then it says False, and nobody opens it twice."""
     global _worker
     with _lock:
+        if url not in _waiting and _written(url) != had:
+            return False
         if _held_back.get(url, 0) > time.monotonic():
-            return
+            return True
         _waiting.setdefault(url, set()).add(project_id)
         if _worker is None:
             _worker = threading.Thread(target=_work, name="sources", daemon=True)
             _worker.start()
+        return True
 
 
 def _work():

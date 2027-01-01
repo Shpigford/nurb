@@ -151,8 +151,8 @@ def test_what_would_run_in_its_place_goes_and_the_board_starts_fresh(tmp_path):
 @pytest.mark.parametrize("late", [0, 0.6])
 def test_a_watchdog_nothing_can_switch_off(tmp_path, monkeypatch, late):
     real = Drive.write
-    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.25), real(*a)))  # a slow drive
-    board = Board(fill(tmp_path / "d", code="old"), dog=0.5, late=late)
+    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.8), real(*a)))  # a slow drive
+    board = Board(fill(tmp_path / "d", code="old"), dog=1.6, late=late)
     go(board, tmp_path)
     assert board.restarts == 2, "it bit once after the copy, and the board was started again out of safe mode"
     assert board.ran[-1] == ONE and board.dog is None
@@ -172,6 +172,7 @@ def test_what_never_arrives_is_never_run(tmp_path, monkeypatch):
 
 
 def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     for after in range(1, 60):
         board = Board(fill(tmp_path / f"d{after}"))
         go(board, tmp_path)
@@ -395,10 +396,11 @@ def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
 
 
 def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
-    board = Board(fill(tmp_path / "d", code="old"), dog=5, dog_goes=True)
+    board = Board(fill(tmp_path / "d", code="old"), dog=20, dog_goes=True)
+    # This takes 1 second on a Mac and up to 5 on GitHub's Windows. Waiting for the watchdog takes 30 more.
     before = board_copy.time.monotonic()
     go(board, tmp_path)
-    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 4 and board.ran[-1] == ONE
+    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 12 and board.ran[-1] == ONE
 
 
 def test_a_pico_w_takes_a_design_for_a_pico(tmp_path):

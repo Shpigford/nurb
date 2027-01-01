@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from "react"
-import { ConfirmDialog, Icon, Menu, useIsDark, type MenuItem } from "@nurb/ui"
+import { ConfirmDialog, Icon, Menu, sizeName, useIsDark, type MenuItem } from "@nurb/ui"
 import { absolute, nothingPrints, type Part } from "./api"
 import { spokenName } from "./cards"
 import DeletePartDialog from "./DeletePartDialog"
@@ -82,8 +82,11 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
   const measure = () => {
     const el = row.current
     if (!el) return
-    const left = el.scrollLeft > 1
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    // The open part and its menu are never faded.
+    const [at, own] = [el, el.querySelector("[data-open]")].map((it) => it?.getBoundingClientRect())
+    const covers = (from: number, to: number) => !!own && own.left < to && own.right > from
+    const left = el.scrollLeft > 1 && !covers(at!.left, at!.left + FADE)
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1 && !covers(at!.right - FADE, at!.right)
     setMore((was) => (was.left === left && was.right === right ? was : { left, right }))
   }
   const here = `${open?.id ?? view.kind}/${size ?? ""}`
@@ -95,6 +98,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
       // With what can be done to it, which stands at its end.
       const whole = tile?.closest<HTMLElement>("[data-open]") ?? tile
       whole?.scrollIntoView?.({ inline: "nearest", block: "nearest" })
+      // Without room for the fade beside it, its menu still is in sight.
+      if (row.current?.contains(whole ?? null)) row.current.scrollLeft += Math.max(0, whole!.getBoundingClientRect().right - row.current.getBoundingClientRect().right)
       // Once is enough for this part: with the room that gives they may fit, and it would go back and forth.
       if (row.current && whole && showTogether(row.current, whole)) setTight(true)
       measure()
@@ -156,7 +161,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         onSelect: () => openAt(part),
       },
       ...(part.variants ?? []).map((v) => ({
-        label: v.name,
+        label: sizeName(v.name),
         depth: depth + 1,
         checked: part.id === open?.id && size === v.name,
         onSelect: () => openSize(part, v.name),
@@ -214,8 +219,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         </span>
       )
     }
-    const button = <PartTile key={key} group={part.id} name={name} label={name} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
-    return on && !part.archived ? withMenu(key, part.id, button, name, [
+    const button = <PartTile key={key} group={part.id} name={name} label={sizeName(name)} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
+    return on && !part.archived ? withMenu(key, part.id, button, sizeName(name), [
       ...makeAnother(part),
       { label: "Rename…", onSelect: () => setTimeout(() => setRenaming({ size: name })) },
       { label: "Delete…", tone: "danger", separated: true, onSelect: () => setDeleting({ size: name }) },
@@ -253,7 +258,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
     ])
   }
   const withMenu = (key: string, group: string, button: ReactNode, name: string, items: MenuItem[]) => (
-    <span key={key} data-open data-of={group} className="flex min-w-0 shrink-0 scroll-mx-10 items-center rounded-[5px] bg-raised pr-1.5">
+    <span key={key} data-open data-of={group} className="flex max-w-full min-w-0 shrink-0 scroll-mx-10 items-center rounded-[5px] bg-raised pr-1.5 *:data-tile:shrink">
       {button}
       <Menu
         label={`More for ${name}`}
@@ -294,8 +299,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
       <Rule /></>}
       <div role="toolbar" aria-label={path.length ? `Pieces of ${spokenName(path.at(-1)!)}` : lone && open ? `Sizes of ${spokenName(open)}` : `Parts of ${project}`} onKeyDown={onKeyDown} className="flex min-w-0 items-center gap-0.5 [scrollbar-width:none] max-md:overflow-x-auto">
         {path.length ? (
-          // The way up gives its room last, and then shortens its names.
-          <div className="flex min-w-0 shrink items-center gap-0.5">
+          // The way up gives its room last, and then shortens its names. Even a hundredth of a pixel less would put a "…" there.
+          <div className="flex min-w-0 shrink items-center gap-0.5 *:data-open:shrink *:data-tile:shrink">
             {path.map((part, i) => (
               <Fragment key={part.id}>
                 {tiles(part, part.id === open?.id)}
@@ -335,8 +340,9 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
               : undefined,
           }}
           className={clsx(
-            "flex shrink-[1000] items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            beside.length > 1 || lone ? "min-w-[150px]" : beside.length ? "min-w-[72px]" : "min-w-0"
+            "flex shrink-[100000] items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            // Below an assembly both give way: the row down to one part, with its menu when it is the open one.
+            path.length ? (path.at(-1)?.id === open?.id ? "min-w-[72px]" : "min-w-[max(102px,45%)]") : beside.length > 1 || lone ? "min-w-[150px]" : beside.length ? "min-w-[72px]" : "min-w-0"
           )}
         >
           {beside.map((part) => tiles(part))}

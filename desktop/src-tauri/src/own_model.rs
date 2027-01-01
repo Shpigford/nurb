@@ -20,9 +20,9 @@ use serde::{Deserialize, Serialize};
 /// The opencode release the app runs. Exact pins are immutable on npm.
 pub const VERSION: &str = "2.4.5";
 
-/// Below this, nurb's tool definitions alone (about 15k tokens) leave a model
-/// no room to work.
-const MIN_CONTEXT: u64 = 32_768;
+/// nurb's tools (about 30k tokens), its guide (15k) and what the runner adds take 50k before the first
+/// word, and a design needs about as much again. Models come with 64k or 128k, and 64k is too tight.
+const MIN_CONTEXT: u64 = 100_000;
 
 /// Models that built nurb-benchmarks' spec and function tasks cleanly through
 /// opencode (cable_clip, bit_block, bundle_holder; Dec 2026). Matched on the
@@ -246,17 +246,68 @@ pub struct Found {
     pub tested: bool,
     /// Why this model cannot work with nurb, when it cannot.
     pub blocked: Option<String>,
+    /// How many tokens it can take at most, when somebody says.
+    #[serde(skip)]
+    context: Option<u64>,
 }
 
 fn found(model: String, tools: Option<bool>, context: Option<u64>) -> Found {
     let blocked = if tools == Some(false) {
         Some("Can't use tools".into())
     } else if context.is_some_and(|context| context < MIN_CONTEXT) {
-        Some("Too little memory for nurb's tools".into())
+        Some(format!("Holds {} tokens, needs 128K", short(context.unwrap_or_default())))
     } else {
         None
     };
-    Found { tested: tested(&model), model, blocked }
+    Found { tested: tested(&model), model, blocked, context }
+}
+
+/// 32768 as people read it in Ollama and LM Studio: 32K.
+fn short(tokens: u64) -> String {
+    format!("{}K", if tokens % 1024 == 0 { tokens / 1024 } else { tokens / 1000 })
+}
+
+/// What a program gives a model that is loaded right now, which can be much less than the model could take.
+/// None while it isn't loaded.
+fn given(source: Source, model: &str) -> Option<u64> {
+    match source {
+        Source::Ollama => given_in(&get_json(&format!("{OLLAMA}/api/ps"), None).ok()?["models"], "model", "context_length", model),
+        Source::Lmstudio => given_in(&get_json(&format!("{LM_STUDIO}/api/v0/models"), None).ok()?["data"], "id", "loaded_context_length", model),
+        _ => None,
+    }
+}
+
+fn given_in(list: &serde_json::Value, name: &str, size: &str, model: &str) -> Option<u64> {
+    list.as_array()?.iter().find(|one| one[name] == model)?[size].as_u64().filter(|size| *size > 0)
+}
+
+/// Where somebody changes that.
+fn setting(source: Source) -> &'static str {
+    match source {
+        Source::Ollama => "In Ollama's settings, move Context length to 128K or more. Your computer needs enough memory for it.",
+        _ => "In LM Studio, load the model with a Context Length of 128,000 or more. Your computer needs enough memory for it.",
+    }
+}
+
+/// What the model somebody already uses lacks, in words for the chat, or None. They keep it: a model that did small
+/// things for them is theirs to judge.
+pub fn lacks(choice: &Choice) -> Option<String> {
+    let listed = match choice.source {
+        Source::Ollama => ollama()?,
+        Source::Lmstudio => lm_studio()?,
+        _ => return None,
+    };
+    let most = listed.into_iter().find(|found| found.model == choice.model)?.context;
+    told_lacks(choice, most, given(choice.source, &choice.model))
+}
+
+fn told_lacks(choice: &Choice, most: Option<u64>, given: Option<u64>) -> Option<String> {
+    let model = &choice.model;
+    if let Some(most) = most.filter(|most| *most < MIN_CONTEXT) {
+        return Some(format!("{model} can keep {} tokens in mind, and nurb needs 128K. It loses track before a design is done. Pick another model in Settings.", short(most)));
+    }
+    let given = given.filter(|given| *given < MIN_CONTEXT)?;
+    Some(format!("{} lets {model} keep only {} tokens in mind, and nurb needs 128K. It loses track before a design is done. {}", choice.place(), short(given), setting(choice.source)))
 }
 
 /// Ollama's models with what /api/show says about each. None when Ollama is not running.
@@ -344,9 +395,12 @@ fn check(choice: &Choice) -> Result<(), String> {
     if model.trim().is_empty() {
         return Err("Pick a model.".into());
     }
+    // Somebody who changes their key or only saves again keeps the model they had.
+    let had = load().is_some_and(|old| old.source == choice.source && old.model == choice.model);
     let refuse = |found: Option<Found>, place: &str| match found {
+        Some(Found { context: Some(context), .. }) if had && context < MIN_CONTEXT => Ok(()),
         None => Err(format!("{place} has no model named {model}.")),
-        Some(Found { blocked: Some(why), .. }) => Err(format!("{model} won't work with nurb: {}.", why.to_lowercase())),
+        Some(Found { blocked: Some(why), .. }) => Err(format!("{model} won't work with nurb. {why}.")),
         Some(_) => Ok(()),
     };
     match choice.source {
@@ -549,7 +603,19 @@ mod tests {
         assert!(found("a".into(), Some(true), Some(262_144)).blocked.is_none());
         assert!(found("a".into(), None, None).blocked.is_none());
         assert_eq!(found("a".into(), Some(false), Some(262_144)).blocked.as_deref(), Some("Can't use tools"));
-        assert!(found("a".into(), Some(true), Some(8_192)).blocked.is_some());
+        assert_eq!(found("a".into(), Some(true), Some(65_536)).blocked.as_deref(), Some("Holds 64K tokens, needs 128K"));
+        assert!(found("a".into(), Some(true), Some(128_000)).blocked.is_none());
+    }
+
+    #[test]
+    fn what_a_program_gives_a_model_counts_and_not_only_what_the_model_could_take() {
+        let list = serde_json::json!([{ "model": "other", "context_length": 262_144 }, { "model": "qwen4:35b-a3b", "context_length": 32_768 }]);
+        let mine = choice(Source::Ollama, "qwen4:35b-a3b");
+        let given = given_in(&list, "model", "context_length", &mine.model);
+        let said = told_lacks(&mine, Some(262_144), given).unwrap();
+        assert!(said.contains("32K") && said.contains("In Ollama's settings"), "{said}");
+        assert!(told_lacks(&mine, Some(262_144), None).is_none() && told_lacks(&mine, Some(262_144), Some(131_072)).is_none());
+        assert!(told_lacks(&mine, Some(40_960), None).unwrap().contains("Pick another model"));
     }
 
     #[test]

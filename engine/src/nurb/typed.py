@@ -82,16 +82,17 @@ def shared_sizes(conn, part, project=None):
     modules, parts = project or sources(db.parts_of(conn, part["project_id"]))
     if not modules.items or part["name"] not in parts:
         return {}, []
-    links = {size: {**link, "parts": shared.changed_by(parts, modules, link["file"], link["name"])}
+    changes = shared.changes(parts, modules)
+    links = {size: {**link, "parts": [*changes[link["file"], link["name"]]]}
              for size, link in shared.linked(parts[part["name"]], modules).items()}
     direct = {(link["file"], link["name"]) for link in links.values() if link["plain"]}
     loose = []
     for file, text in modules.items:
         for setting in shared.panel_settings(text):
-            using = shared.changed_by(parts, modules, file, setting["name"])
+            using = changes[file, setting["name"]]
             if (file, setting["name"]) not in direct and part["name"] in using:
                 loose.append({"name": f"{file}.{setting['name']}", "kind": setting["kind"], "default": setting["value"], "description": setting["note"],
-                              "shared": {"file": file, "name": setting["name"], "plain": True, "parts": using}})
+                              "shared": {"file": file, "name": setting["name"], "plain": True, "parts": [*using]}})
     return links, loose
 
 

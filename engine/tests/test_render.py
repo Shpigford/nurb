@@ -20,7 +20,7 @@ from nurb import render as renderer
 from nurb.builder import BuildError
 
 REAL = pathlib.Path(__file__).parents[1] / "examples" / "notch"
-PART = REAL / "parts" / "fit_coupon.py"  # the smallest of the three
+PART = REAL / "parts" / "fit_test.py"  # the smallest of the three
 SIZE = (400, 300)
 # An empty frame of the same size, encoded the same way. Flat shading compresses hard
 # (the top view of a flat coupon is one silhouette in one color), so the bar for

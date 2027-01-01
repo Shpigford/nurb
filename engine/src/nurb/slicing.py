@@ -496,6 +496,9 @@ def _start(command, exe, out_dir, timeout):
     command line or not, and nobody sees that question: the slicer then waits for good. It takes
     no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
     """
+    from . import only_a_test
+
+    only_a_test.slicer(command)
     began = time.monotonic()
     for _ in range(2):  # one that was only slow gets a second try before anybody hears of it
         over, stuck = threading.Event(), []
@@ -1135,11 +1138,13 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
             process.update(print_extruder_id=ids, print_extruder_variant=variants)
     if settings:
         process.update(settings)
-        # On open Bambu Studio refreshes unmarked keys from the stock preset.
-        # Slot zero lists process overrides. The slicer fills the other slots.
+    if settings or "different_settings_to_system" in process:
+        # On open Bambu Studio refreshes unmarked keys from the stock preset. The list has a slot
+        # for the process, one for each filament and one for the printer, and OrcaSlicer reads
+        # them all from here, so a shorter list ends it (#1529). It fills in the filaments' itself.
         changed = process.get("different_settings_to_system") or [""]
         keys = set(changed[0].split(";")) - {""}
-        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
+        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings or ()))), *[""] * (len(colors or [None]) + 1)]
     flattened = []
     for kind, data in (("machine", machine), ("process", process)):
         full = out_dir / f"{kind}.json"
@@ -1221,7 +1226,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             if sliced is not None and sliced < pieces:
                 raise Unavailable("the slicer left out a piece, most likely one too big for the plate")
         predicted = _predicted(out_dir)  # read while both files are still together
-        gcode.rename(target)
+        from .platform_support import patiently
+
+        patiently(lambda: gcode.rename(target))
     finally:
         # In `finally` because the refusal path is the one that leaves debris, and a
         # hidden directory nobody looks in is one that never gets cleaned up by hand.
@@ -1543,7 +1550,9 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, {**_flatten(process), **(settings or {})}))
                 for name, content in prusa_pause_files(pauses):
                     archive.writestr(name, content)
-        os.replace(written, target)
+        from .platform_support import patiently
+
+        patiently(lambda: os.replace(written, target))
     except subprocess.TimeoutExpired:
         raise Unavailable(f"the slicer took longer than {timeout:g} seconds") from None
     finally:
@@ -1668,7 +1677,9 @@ def _rewrite(project, change):
     with zipfile.ZipFile(project) as source, zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as copy:
         for entry in source.infolist():
             copy.writestr(entry, change(entry.filename, source.read(entry)))
-    os.replace(rewritten, project)
+    from .platform_support import patiently
+
+    patiently(lambda: os.replace(rewritten, project))
 
 
 def _change(project, settings):

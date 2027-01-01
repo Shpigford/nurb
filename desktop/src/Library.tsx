@@ -38,6 +38,7 @@ import {
   StageWaiting,
   type MenuItem,
   Lockup,
+  partWords,
 } from "@nurb/ui";
 import {
   archivePart,
@@ -48,6 +49,7 @@ import {
   renameProject,
   type LibraryPart,
   type ProjectSummary,
+  wholePicture,
 } from "@nurb/workbench/api";
 import {
   activeParts,
@@ -56,12 +58,12 @@ import {
   folders,
   libraryCards,
   matchesSearch,
-  titleCase,
   type LibrarySort,
 } from "./parts";
 import { projectMark, type Mark } from "@nurb/workbench/mine";
 import type { OtherProject } from "./others";
 import { cardPicture, partCard } from "@nurb/workbench/cards";
+import { mainThings } from "@nurb/workbench/whole";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -92,7 +94,7 @@ type Props = {
   /** Opens other people's projects, or one of them. Absent while there is no site with projects. */
   onFind?: (project?: OtherProject) => void;
   /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. `seed` goes in its box, ready to send. */
-  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void) => ReactNode;
+  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void, onFiles: () => void) => ReactNode;
   projects: ProjectSummary[];
   /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
@@ -107,11 +109,8 @@ type Props = {
   onHome: () => void;
   /** Bumped by Find Parts in the menu bar, which focuses the search. */
   findKey: number;
-  updateReady: boolean;
   /** The sheet-28 card, anchored over the rail footer by this screen. */
-  updateCard?: ReactNode;
   /** Brings the card back after Later, so the chip is never a dead end. */
-  onShowUpdate: () => void;
   importing: boolean;
   error: string | null;
   onSelectAll: () => void;
@@ -124,6 +123,8 @@ type Props = {
   onStartFrom: (name: string, without: string[]) => Promise<void>;
   /** Makes an empty folder with this name and opens it. */
   onCreateProject: (name: string) => Promise<void>;
+  /** Starts a system of their own, by a chat. `ask` puts the first sentence into the library's box, ready to finish. Absent while there are none. */
+  onNewSystem?: (ask: (text: string) => void) => void;
   /** Opens the picker that puts this part in a folder. */
   onAddToProject: (part: LibraryPart) => void;
   /** Absent while this computer uses another one's engine, which can't read or write a folder here. Export as folder goes with it. */
@@ -155,9 +156,6 @@ export default function Library({
   onQueryChange,
   onHome,
   findKey,
-  updateReady,
-  updateCard,
-  onShowUpdate,
   importing,
   error,
   onSelectAll,
@@ -166,6 +164,7 @@ export default function Library({
   onNewPart,
   onStartFrom,
   onCreateProject,
+  onNewSystem,
   onAddToProject,
   onImportFolder,
   onRemoved,
@@ -302,6 +301,9 @@ export default function Library({
   }, [parts, activeAll, rail, grouped, query, sort, showArchived]);
   const projectCount = shown.filter((item) => item.kind === "project").length;
   const partCount = shown.length - projectCount;
+  // As its own row counts a system: without its test print.
+  const beside = rail.reduce((sum, { parts, system }) => sum + (system ? Math.max(0, parts - system.parts) : 0), 0);
+  const systemCount = rail.filter((summary) => summary.system).length;
 
   // One tab stop for the whole list; the arrows walk it from there.
   const move = (from: HTMLElement, delta: number) => {
@@ -477,6 +479,83 @@ export default function Library({
 
   const note = error ?? failure;
 
+  const newRow = clsx(
+    "flex h-[30px] w-full cursor-default items-center gap-2 rounded-[3px] px-2.5 text-muted",
+    "hover:bg-raised/60 hover:text-ink",
+    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+  );
+  const railRows = (some: ProjectSummary[]) => some.map((summary, index) => {
+    return (
+      <li key={summary.id} role="treeitem">
+        <div
+          data-row
+          role="button"
+          tabIndex={index === 0 ? 0 : -1}
+          onClick={() => selectProject(summary.id)}
+          onContextMenu={(e) => context.open(e, renaming === summary.id ? undefined : projectMenu(summary))}
+          onKeyDown={(e) => {
+            // The actions menu is a button inside this row. Its own keys
+            // are its own, or Enter would select the project instead of
+            // opening the menu.
+            if (e.target !== e.currentTarget) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              move(e.currentTarget, 1);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              move(e.currentTarget, -1);
+            } else if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectProject(summary.id);
+            }
+          }}
+          className="group flex h-[30px] cursor-default items-center gap-2 rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          {renaming === summary.id ? (
+            <input
+              autoFocus
+              aria-label={`Rename ${summary.name}`}
+              maxLength={100}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={() => endRename(summary, true)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") endRename(summary, true);
+                else if (e.key === "Escape") endRename(summary, false);
+              }}
+              className="text-label h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
+            />
+          ) : (
+            <span className="text-label min-w-0 flex-1 truncate text-ink">
+              {summary.name}
+            </span>
+          )}
+          {/* The count gives way to the row's actions, so no column sits empty at rest. An open menu keeps them, or its trigger would vanish under it. */}
+          <span className="text-caption shrink-0 text-muted group-hover:hidden group-focus-within:hidden group-has-[[aria-expanded=true]]:hidden">
+            {summary.system?.parts ?? summary.parts}
+          </span>
+          <span className="-mr-1 hidden shrink-0 items-center group-hover:flex group-focus-within:flex group-has-[[aria-expanded=true]]:flex">
+            <IconButton
+              icon="plus"
+              label={`New part in ${summary.name}`}
+              className="size-6"
+              onClick={(e) => {
+                e.stopPropagation();
+                onNewPart(summary.id);
+              }}
+            />
+            <Menu
+              label={`Actions for ${summary.name}`}
+              items={projectMenu(summary)}
+            />
+          </span>
+        </div>
+      </li>
+    );
+  });
+
   return (
     <Stage className="relative" header={header} dragRegion>
       <aside className="panel flex w-[220px] shrink-0 flex-col overflow-hidden">
@@ -494,7 +573,7 @@ export default function Library({
             <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
               Everything
             </span>
-            <span className="text-caption shrink-0 text-muted">{loading ? null : activeAll.length}</span>
+            <span className="text-caption shrink-0 text-muted">{loading ? null : activeAll.length - beside}</span>
           </button>
           {archivedAll.length > 0 || showArchived ? (
             <button
@@ -514,82 +593,29 @@ export default function Library({
             </button>
           ) : null}
         </div>
+        {/* Only while the engine makes systems. */}
+        {onNewSystem || systemCount ? (
+          <>
+            <PanelStrip label="Systems" inset={14} />
+            <div className="max-h-[40%] shrink-0 overflow-y-auto p-1.5">
+              <ul role="tree" aria-label="Systems">
+                {railRows(rail.filter((summary) => summary.system))}
+              </ul>
+              {onNewSystem ? (
+                <button type="button" onClick={() => onNewSystem(ask)} className={newRow}>
+                  <Icon name="plus" className="shrink-0" />
+                  <span className="text-label min-w-0 flex-1 truncate text-left">New system</span>
+                </button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
-        {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={14} /> : null}
+        {rail.length > systemCount || creating ? <PanelStrip label="Projects" inset={14} /> : null}
         {/* The new-project row trails the list, so a new folder is named where it will appear. */}
         <div data-rail-list className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <ul ref={listRef} role="tree" aria-label="Projects">
-            {rail.map((summary, index) => {
-              return (
-                <li key={summary.id} role="treeitem">
-                  <div
-                    data-row
-                    role="button"
-                    tabIndex={index === 0 ? 0 : -1}
-                    onClick={() => selectProject(summary.id)}
-                    onContextMenu={(e) => context.open(e, renaming === summary.id ? undefined : projectMenu(summary))}
-                    onKeyDown={(e) => {
-                      // The actions menu is a button inside this row. Its own keys
-                      // are its own, or Enter would select the project instead of
-                      // opening the menu.
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        move(e.currentTarget, 1);
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        move(e.currentTarget, -1);
-                      } else if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        selectProject(summary.id);
-                      }
-                    }}
-                    className="group flex h-[30px] cursor-default items-center gap-2 rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                  >
-                    {renaming === summary.id ? (
-                      <input
-                        autoFocus
-                        aria-label={`Rename ${summary.name}`}
-                        maxLength={100}
-                        value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        onBlur={() => endRename(summary, true)}
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (e.key === "Enter") endRename(summary, true);
-                          else if (e.key === "Escape") endRename(summary, false);
-                        }}
-                        className="text-label h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
-                      />
-                    ) : (
-                      <span className="text-label min-w-0 flex-1 truncate text-ink">
-                        {summary.name}
-                      </span>
-                    )}
-                    {/* The count gives way to the row's actions, so no column sits empty at rest. An open menu keeps them, or its trigger would vanish under it. */}
-                    <span className="text-caption shrink-0 text-muted group-hover:hidden group-focus-within:hidden group-has-[[aria-expanded=true]]:hidden">
-                      {summary.parts}
-                    </span>
-                    <span className="-mr-1 hidden shrink-0 items-center group-hover:flex group-focus-within:flex group-has-[[aria-expanded=true]]:flex">
-                      <IconButton
-                        icon="plus"
-                        label={`New part in ${summary.name}`}
-                        className="size-6"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onNewPart(summary.id);
-                        }}
-                      />
-                      <Menu
-                        label={`Actions for ${summary.name}`}
-                        items={projectMenu(summary)}
-                      />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
+            {railRows(rail.filter((summary) => !summary.system))}
           </ul>
           {creating ? (
             <div className="flex h-[30px] items-center gap-2 rounded-[3px] bg-raised px-2.5">
@@ -613,11 +639,7 @@ export default function Library({
               type="button"
               onClick={startCreate}
               title="Make a project to keep parts together"
-              className={clsx(
-                "flex h-[30px] w-full cursor-default items-center gap-2 rounded-[3px] px-2.5 text-muted",
-                "hover:bg-raised/60 hover:text-ink",
-                "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-              )}
+              className={newRow}
             >
               <Icon name="plus" className="shrink-0" />
               <span className="text-label min-w-0 flex-1 truncate text-left">New project</span>
@@ -630,17 +652,6 @@ export default function Library({
           </div>
         ) : null}
         {loading || asking || (blank && owned === undefined) ? null : <Tools onPrinters={onPrinters} />}
-        {updateReady ? (
-          <div className="flex h-10 shrink-0 items-center border-t border-line-soft px-4">
-            <button
-              type="button"
-              onClick={onShowUpdate}
-              className="text-label chrome rounded-[2px] bg-accent-wash px-1.5 py-0.5 text-accent-ink"
-            >
-              Update ready
-            </button>
-          </div>
-        ) : null}
       </aside>
 
       {/* The column runs into the stage's bottom and right gutters: the grid scrolls off
@@ -655,6 +666,7 @@ export default function Library({
           context.open(e, [
             { label: "New part", onSelect: () => onNewPart() },
             { label: "New project", onSelect: startCreate },
+            ...(onNewSystem ? [{ label: "New system", onSelect: () => onNewSystem(ask) }] : []),
             ...(onImportFolder ? [{ label: "Import folder…", disabled: importing, onSelect: onImportFolder }] : []),
           ])
         }
@@ -702,7 +714,7 @@ export default function Library({
                 {showArchived
                   ? `${shown.length} archived ${shown.length === 1 ? "part" : "parts"}`
                   : grouped && projectCount
-                    ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
+                    ? [systemCount && `${systemCount} ${systemCount === 1 ? "system" : "systems"}`, projectCount > systemCount && `${projectCount - systemCount} ${projectCount - systemCount === 1 ? "project" : "projects"}`].filter(Boolean).join(" · ") +
                       (partCount ? ` · ${partCount} ${partCount === 1 ? "part on its own" : "parts on their own"}` : "")
                     : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
               </span>
@@ -741,6 +753,7 @@ export default function Library({
                     {shown.map((item) => (
                       <motion.div
                         key={item.kind === "part" ? item.part.id : item.summary.id}
+                        className={item.kind === "project" && item.summary.system?.picture ? "col-span-2 row-span-2 *:h-full" : undefined}
                         layout
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -754,8 +767,14 @@ export default function Library({
                               name: item.summary.name,
                               parts: item.summary.parts,
                               builtAt: item.build?.finished_at,
-                              pictures: item.held.map(cardPicture),
+                              pictures: mainThings(item.held, item.summary.name).map(cardPicture),
                               designing: designing.has(item.summary.id),
+                              system: item.summary.system && {
+                                says: item.summary.system.says,
+                                parts: item.summary.system.parts,
+                                printed: item.summary.system.printed,
+                                picture: !item.summary.system.picture ? null : ((dark) => wholePicture(item.summary.id, item.summary.system!.picture!, dark)),
+                              },
                               mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks),
                             }}
                             menu={projectMenu(item.summary)}
@@ -786,11 +805,9 @@ export default function Library({
       </StageColumn>
       {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
       <div ref={chatColumn} className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
-        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded)}
+        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded, () => showChat(true))}
       </div>
       {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
-
-      {updateCard}
 
       {confirm && "project" in confirm ? (
         <ConfirmDialog
@@ -805,7 +822,7 @@ export default function Library({
       ) : null}
       {confirm && "part" in confirm ? (
         <ConfirmDialog
-          title={`Delete ${confirm.part.title ?? titleCase(confirm.part.name)}?`}
+          title={`Delete ${confirm.part.title ?? partWords(confirm.part.name)}?`}
           confirmLabel="Delete"
           hold
           onConfirm={() => void remove(confirm)}

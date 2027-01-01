@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
-import { fetchCnc, fetchCutter, fetchLaser, fetchOrder, fetchSheets, makingOf, type Part } from "./api"
+import { fetchCnc, fetchCutter, fetchLaser, fetchLeather, fetchOrder, fetchSheets, makingOf, type Part } from "./api"
 import { useLive } from "./live"
 import { verdictOf } from "./verdict"
 
 /** How pieces are made that aren't printed or bought, in the order somebody does them. */
-export type Way = "sheet" | "cnc" | "laser" | "cutter" | "ordered"
-export const WAYS: Way[] = ["sheet", "cnc", "laser", "cutter", "ordered"]
+export type Way = "sheet" | "cnc" | "laser" | "cutter" | "leather" | "ordered"
+export const WAYS: Way[] = ["sheet", "cnc", "laser", "cutter", "leather", "ordered"]
 
 /** One file that Make saves for a design: a sheet by its number, or an ordered piece by its name. */
 export type MadeFile = { sheet: number } | { name: string }
@@ -34,9 +34,11 @@ export interface Plan {
   machine?: string | null
   /** nurb still has to know which machine it is. Make gives no file before that, and neither does Export. */
   asks?: true
+  /** It is a Shaper Origin, with a file for each different piece. */
+  origin?: true
 }
 
-type Known = Pick<Plan, "state" | "materials" | "files" | "why" | "unit" | "saw" | "machine" | "drawings" | "asks">
+type Known = Pick<Plan, "state" | "materials" | "files" | "why" | "unit" | "saw" | "machine" | "drawings" | "asks" | "origin">
 
 // A plan holds for one build and one list of tools, so opening the page again asks for nothing.
 const known = new Map<string, Known>()
@@ -56,13 +58,19 @@ async function ask(part: Part, way: Way, signal: AbortSignal): Promise<Known> {
       files: good.map(({ name }) => ({ name })), why: pieces.flatMap((piece) => (piece.refused ? [piece.refused] : [])),
     }
   }
+  if (way === "leather") {
+    const leather = await fetchLeather(part.id, {}, signal)
+    // The pattern is one PDF, whatever it is cut with.
+    return "refused" in leather ? { state: "refused", materials: [], files: [], why: leather.refused }
+      : { state: "ready", unit: leather.plan.unit, materials: once(leather.plan.pieces.map((piece) => piece.material)), files: [{ sheet: 1 }], why: [] }
+  }
   const found = await { sheet: fetchSheets, cnc: fetchCnc, laser: fetchLaser, cutter: fetchCutter }[way](part.id, {}, signal)
   const { unit, ...sizes } = "refused" in found ? found : found.plan
   const cuts = "laser" in sizes ? sizes.laser : "machine" in sizes ? sizes.machine : null
-  const own = { unit, saw: "saw" in sizes && sizes.saw.name ? sizes.saw.kind : undefined, machine: "machine" in sizes ? sizes.machine.name : undefined, ...(cuts?.models ? { asks: true as const } : {}) }
+  const own = { unit, saw: "saw" in sizes && sizes.saw.name ? sizes.saw.kind : undefined, machine: "machine" in sizes ? sizes.machine.name : undefined, ...(cuts?.models ? { asks: true as const } : {}), ...(cuts && "origin" in cuts && cuts.origin ? { origin: true as const } : {}) }
   if ("refused" in found) return { ...own, state: "refused", materials: once(found.stocks.map((stock) => stock.material)), files: [], why: found.refused }
   const { sheets } = found.plan
-  return { ...own, state: "ready", materials: once(sheets.map((sheet) => sheet.material)), files: sheets.map(({ number }) => ({ sheet: number })), why: [], drawings: "panels" in found.plan && found.plan.panels.some((panel) => panel.drawing) }
+  return { ...own, state: "ready", materials: once(sheets.map((sheet) => sheet.material)), files: ("files" in found.plan && found.plan.files ? found.plan.files : sheets).map(({ number }) => ({ sheet: number })), why: [], drawings: "panels" in found.plan && found.plan.panels.some((panel) => panel.drawing) }
 }
 
 /** The designs of a project: what is in no assembly, since an assembly's own build already has every piece in it. */

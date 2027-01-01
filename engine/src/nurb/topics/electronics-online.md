@@ -48,6 +48,8 @@ runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freeze
 - The person needs nurb's app on that phone, connected under Devices in nurb's Settings. Say so before anything is bought.
 - They say yes to these sentences on the phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
 
+**When they want it for a thing they have already,** change nothing at first. Show the exact sentences it would send, one to three, and say whether their board has Wi-Fi, by the board in the design: a Pico without a W, a CLUE and an Arduino have none. Then name the board that takes its place, a Pico W for a Pico, with the same holes and wires, and what it costs. Go on once they say yes.
+
 When nothing was heard from it for three hours, the phone says that too. So call `online.fine()` only when the sensors are really fine: a thing with a broken sensor must fall silent.
 
 ### Private words

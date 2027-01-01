@@ -1,5 +1,6 @@
 """Resolve literal dependencies without importing any project code."""
 import ast
+import re
 import sys
 from collections import deque
 from pathlib import PurePosixPath
@@ -7,8 +8,10 @@ from pathlib import PurePosixPath
 from . import db, fit_tests
 
 
-RUNTIME = sys.stdlib_module_names | {"nurb", "build123d", "numpy", "trimesh", "nanocct", "PIL", "manifold3d"}
-READS = {"use", "cut_from", "measured", "fit_steps", "load_mesh", "import_stl", "scanned",
+RUNTIME = sys.stdlib_module_names | {"nurb", "build123d", "numpy", "trimesh", "nanocct", "PIL", "manifold3d",
+                                  # They come with build123d, so everybody who has nurb has them.
+                                  "scipy", "ezdxf", "svgpathtools", "webcolors", "anytree"}
+READS = {"use", "cut_from", "measured", "fit_steps", "load_mesh", "import_stl", "import_step", "scanned",
          "artwork", "add_artwork", "read_text", "read_bytes", "open", "__import__", "import_module"}
 
 
@@ -42,7 +45,51 @@ def _read_path(expr, path):
     return None
 
 
-def collect(conn, part, source):
+ANY = "(.*)"
+
+
+def _pattern(expr, given, deep=0):
+    """What a name can look like that is only put together while the design runs: "mac_studio_" + a is mac_studio_ and anything."""
+    if isinstance(expr, ast.Constant):
+        return re.escape(str(expr.value))
+    if isinstance(expr, ast.JoinedStr):
+        return "".join(_pattern(one.value if isinstance(one, ast.FormattedValue) else one, given, deep) for one in expr.values)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+        return _pattern(expr.left, given, deep) + _pattern(expr.right, given, deep)
+    if isinstance(expr, ast.IfExp):
+        return f"(?:{_pattern(expr.body, given, deep)}|{_pattern(expr.orelse, given, deep)})"
+    if isinstance(expr, ast.Name) and deep < 4 and 0 < len(found := given.get(expr.id, ())) < 200 and None not in found:
+        return f"(?:{'|'.join(_pattern(one, given, deep + 1) for one in found)})"
+    return ANY
+
+
+def _given(tree):
+    """{a name in the code: what it can be}, with None for what nobody can tell from here."""
+    given = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                for one in ast.walk(target):
+                    if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store):
+                        given.setdefault(one.id, []).append(node.value if one is target else None)
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            each = node.iter.elts if isinstance(node.iter, (ast.Tuple, ast.List, ast.Set)) else [None]
+            for one in ast.walk(node.target):
+                if isinstance(one, ast.Name):
+                    given.setdefault(one.id, []).extend(each if one is node.target else [None])
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                given.setdefault(arg.arg, []).append(None)  # whoever calls it decides
+    return given
+
+
+def collect(conn, part, source, asked=()):
+    """(modules, parts, files, names of the measurements it reads, what can't be included). `asked` are the measurements a build of it
+    really read.
+
+    A name that is put together while the design runs can only come from what stands in its code. So every size, part or file goes along
+    that such a name fits, or that the code has as a word: the other choices of the design need theirs too, and nothing goes that the
+    code doesn't name."""
     project = part["project_id"]
     rows = {("parts/" if r["kind"] != "module" else "") + r["name"] + ".py": r
             for r in db.parts_of(conn, project)}
@@ -51,7 +98,9 @@ def collect(conn, part, source):
     waiting = deque([entry])
     seen = set()
     modules, parts, assets, issues = [], [], {}, []
-    reads = set(db.measurement_names(part["source"]))
+    sizes = {m["name"] for m in db.measurements_of(conn, project)}
+    reads = {*db.measurement_names(part["source"]), *sizes.intersection(asked)}
+    unsaid, words = [], set()  # reads whose name is only known at work, and every text in the code
 
     def include(name):
         if name in rows or name in files:
@@ -95,7 +144,39 @@ def collect(conn, part, source):
         else:
             assets[path] = files[path]
 
-    while waiting:
+    def fitting(name, looks):
+        """What such a name can mean, as {the name: what is to be included}."""
+        if name in ("measured", "fit_steps"):
+            there = {one: one for one in sizes}
+        elif name in ("use", "cut_from"):
+            there = {r["name"]: f"parts/{r['name']}.py" for r in rows.values() if r["kind"] == "part"}
+        else:
+            folder = {"scanned": "objects/", "artwork": "artwork/", "add_artwork": "artwork/"}.get(name, "")
+            endings = (".stl",) if name == "scanned" else (".svg", ".png") if folder else ("",)
+            there = {p.removeprefix(folder).removesuffix(end): p for p in files for end in endings if p.startswith(folder) and p.endswith(end) and not p.lower().endswith(".py") and not files[p]["executable"]}
+        plain = looks.replace(ANY, "").strip("(?:|)") == ""
+
+        def meant(one):
+            # What stands in an open place is a number, or a word of the code, or a part of one.
+            found = re.fullmatch(looks, one)
+            return found and all(not it or it.isdigit() or any(it in word for word in words) for it in found.groups())
+
+        said = {word.replace("-", "_") if name in ("use", "cut_from") else word for word in words}
+        return {one: what for one, what in there.items() if (one in said if plain else meant(one))}
+
+    def work_through():
+        """The names that are only known at work, once all of the code is known. True when they brought more code."""
+        for name, looks, _ in unsaid:
+            for what in fitting(name, looks).values():
+                if name in ("measured", "fit_steps"):
+                    reads.add(what)
+                elif name in ("use", "cut_from"):
+                    waiting.append(what)
+                else:
+                    assets[what] = files[what]
+        return any(path not in seen for path in waiting)
+
+    while waiting or work_through():
         current = path = waiting.popleft()
         if path in seen:
             continue
@@ -115,6 +196,8 @@ def collect(conn, part, source):
             assets[path] = files[path]
             text = files[path]["content"]
         tree = ast.parse(text, filename=path)
+        given = _given(tree)
+        words.update(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
         aliases = {}
         nurb_names = {"nurb"}
         shadowed = set()
@@ -187,9 +270,9 @@ def collect(conn, part, source):
                 else:
                     issues.append(ast.unparse(call))
                 continue
-            value = constants.get(arg.id) if isinstance(arg, ast.Name) else getattr(arg, "value", None)
+            value = arg.value if isinstance(arg, ast.Constant) else None
             if not isinstance(value, str):
-                issues.append(ast.unparse(call))
+                unsaid.append((name, _pattern(arg, given), (ast.unparse(call), constants.get(arg.id) if isinstance(arg, ast.Name) else None)))
             elif name in ("use", "cut_from"):
                 if not include("parts/" + value.replace("-", "_") + ".py"):
                     issues.append(value)
@@ -202,5 +285,8 @@ def collect(conn, part, source):
                 asset(svg if svg in files else f"artwork/{value}.png")
             else:
                 asset(value)
-    missing = reads - {m["name"] for m in db.measurements_of(conn, project)}
+    for name, looks, (call, usual) in unsaid:
+        if not fitting(name, looks) and not (name in ("measured", "fit_steps") and asked):
+            issues.append(usual or call)
+    missing = reads - sizes
     return modules, parts, list(assets.values()), reads, issues + sorted(missing)

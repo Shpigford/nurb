@@ -180,8 +180,14 @@ export interface BuildStats {
     /** How those pieces line up across each cut. */
     joint?: "pins" | "dovetail" | "puzzle" | "glue";
     /** The attached files a mesh part was cut from, as the project keeps them. */
-    meshes?: string[];
+    meshes?: MadeFrom[];
 }
+/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. With `solid` it became a solid, which has edges and faces again. */
+export type MadeFrom = string | {
+    path: string;
+    mended: string;
+    solid?: true;
+};
 export interface BuildEvent {
     id: string;
     part_name: string;
@@ -220,6 +226,38 @@ export interface SizeAsk {
     /** The answer went to the agent, with the others. */
     told: boolean;
 }
+/** A real product the agent looked up. */
+export interface FoundProduct {
+    name: string;
+    /** How to tell it from the others. */
+    about: string;
+    link: string;
+    from: "maker" | "shop" | "other";
+    /** Where the engine has it, or null when there is none. */
+    photo: string | null;
+    sizes: {
+        name: string;
+        label: string;
+        /** Several when pages disagree, none when nobody says. */
+        mm: number[];
+        /** Where it is from, or what is known since the yes. */
+        note: string;
+        link: string | null;
+        /** Somebody has to measure it. */
+        open: boolean;
+    }[];
+}
+/** The card that asks "Is this the one?", with the best match first. */
+export interface FoundAsk {
+    state: "open" | "yes" | "different" | "dropped";
+    picked: number;
+    products: FoundProduct[];
+}
+export type FoundAnswer = {
+    product: number;
+} | {
+    different: string;
+};
 /** What the agent asked once: which tools the person has besides a printer. */
 export interface ToolsAsk {
     state: "open" | "answered" | "skipped" | "dropped";
@@ -317,6 +355,46 @@ export type MessagePayload = {
     was: string;
     undo: boolean;
     tool?: string;
+}
+/** A measurement or a shared file changed, and every part that uses it is built again. Without a name it was a shared file. */
+ | {
+    type: "followed";
+    id: string;
+    project_id: string;
+    name?: string;
+    from?: number;
+    to?: number;
+    unit?: string;
+    count: number;
+    done: number; /** Of building left. */
+    seconds: number;
+    problems: string[];
+    undone: boolean;
+    undo: boolean; /** Several numbers that changed as one. */
+    changes?: {
+        name: string;
+        from: number;
+        to: number;
+        unit: string;
+    }[]; /** There may be prints to make again. */
+    prints?: boolean;
+    tool?: string;
+} | {
+    type: "system_made";
+    id: string;
+    project_id: string;
+    count: number; /** Parts that came with it, like a bracket or a test print. */
+    new?: string[]; /** How many got a new shape, after a yes. */
+    changed: number; /** The ones that stayed as they are. */
+    left: {
+        id: string;
+        name: string;
+        says: string;
+    }[];
+    undone: boolean;
+    undo: boolean; /** Nothing but what goes in them was drawn, for the pictures. */
+    shown?: boolean;
+    tool?: string;
 } | {
     type: "ask";
     ask: SizeAsk;
@@ -324,7 +402,10 @@ export type MessagePayload = {
 } | ({
     type: "tools";
     tool?: string;
-} & ToolsAsk) | {
+} & ToolsAsk) | ({
+    type: "found";
+    tool?: string;
+} & FoundAsk) | {
     type: "designs";
     designs: DesignOption[];
     part_name?: string | null;

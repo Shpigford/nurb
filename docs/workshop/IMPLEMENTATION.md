@@ -245,7 +245,7 @@ Bambu blocks direct sending unless the person gives up the cloud. Bambu Connect 
 - [ ] Detect whether Bambu Connect is installed. If not, the action offers the download in place.
 - [ ] Copy that tells the truth: "Open in Bambu Connect", and a line that the print starts from there. nurb hears nothing back, so it never says "sent".
 - [ ] Run `/design` for the action's states on the plate, then build them.
-- [ ] Windows: find the path form Bambu Connect accepts and verify on the Windows test machine.
+- [ ] Windows: find the path form Bambu Connect accepts and verify it on one of GitHub's Windows machines.
 - [ ] Linux: the action is absent, because Bambu Connect has no Linux version. "Open in slicer" stays.
 - [ ] Verify on the Mac with the real printer, with a person at the printer.
 
@@ -274,7 +274,7 @@ A machine running Klipper with Moonraker connects by address, shows status, and 
 One client covers the widest set of other brands and has the best documentation. It also proves the status shape and the send action against a second vendor. It is last because it is the only phase verified without a real printer, so it is the one to drop or delay without holding anything else up.
 
 ### Tasks
-- [ ] Stand up a virtual Klipper printer with Moonraker on the Linux test machine. If that cannot be done, stop and report: this phase does not ship unverified.
+- [ ] Stand up a virtual Klipper printer with Moonraker on one of GitHub's Linux machines. If that cannot be done, stop and report: this phase does not ship unverified.
 - [ ] Moonraker reader on the existing `websockets` dependency: `printer.objects.subscribe` for `print_stats`, `virtual_sdcard` and `display_status`, merged from `notify_status_update` pushes into the shared status shape.
 - [ ] Optional API key on the machine, sent with `server.connection.identify` when a call answers 401.
 - [ ] Reuse the slice action from phase 6 to write G-code for a Klipper machine.
@@ -303,7 +303,7 @@ A Moonraker reader under `engine/src/nurb/`, the status module, `slicing.py`, `s
 ## Post-Implementation
 - [ ] Changelog entry per release that ships a phase (`/changelog`).
 - [ ] Update `CLAUDE.md`: the layout list for the new modules, and the stale `ProjectsRail.tsx` reference.
-- [ ] One full `uv run pytest`, `npm test`, `cargo test` and `ios/bin/e2e` run before the last PR.
+- [ ] One complete round on GitHub (the label `full-round`) and one `ios/bin/e2e` run before the last PR.
 - [ ] Check the serve's idle cost with two connected printers: CPU and reconnect behavior over an hour.
 - [ ] Marketing: a site mention only after phases 4 and 5 ship. No "offline" claims.
 

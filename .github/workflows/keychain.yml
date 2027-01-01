@@ -27,33 +27,72 @@ concurrency:
   group: keychain-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   mac:
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: macos-26  # the SDK that dictation is built with
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+      - id: node
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: "24"
           cache: npm
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           version: "0.12.1"
           enable-cache: true
-      - uses: dtolnay/rust-toolchain@stable
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
+      - id: rust
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.rust.outcome == 'failure'
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 3
       - uses: Swatinem/rust-cache@v2
+        timeout-minutes: 3
+        continue-on-error: true  # without it everything is compiled, which only takes longer
         with:
           workspaces: desktop/src-tauri
           cache-on-failure: true
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
       - name: Build the UI and the workbench page the engine wheel carries
         run: |
           npm run build --workspace packages/ui
           npm run build --workspace packages/workbench
       - name: Stage the locked engine and uv sidecar
-        run: npm run stage --workspace desktop
+        run: python3 .github/scripts/again.py 120 npm run stage --workspace desktop
       - name: Test a secret in a real keychain
         working-directory: desktop/src-tauri
         run: |

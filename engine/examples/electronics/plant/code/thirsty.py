@@ -1,6 +1,6 @@
 """The plant's face and its watering, for the CLUE. Only what CircuitPython has built in, so nothing else is copied.
 
-One press on the right cheek (B): one small drink, or go on after a stop. Both cheeks for 3 seconds: learn the sensor again.
+One press on the right cheek: one small drink, or go on after a stop. Both cheeks for 3 seconds: learn the sensor again.
 """
 import time
 
@@ -18,6 +18,7 @@ import wiring
 from memory import Memory
 from watering import MAX_DAY, PULSE, SOAK, Plant
 
+UPSIDE_DOWN = True      # True when the board stands on its head in its case, with its USB port at the bottom
 PINK, WHITE, BLACK, BLUE = 0xFF8FA3, 0xFFFFFF, 0x000000, 0x58B4F0
 
 pump = pwmio.PWMOut(wiring.PUMP, frequency=20000, duty_cycle=0)     # off before anything else can fail
@@ -34,6 +35,9 @@ def button(pin):
 
 
 left, right = button(board.BUTTON_A), button(board.BUTTON_B)
+if UPSIDE_DOWN:
+    board.DISPLAY.rotation = (board.DISPLAY.rotation + 180) % 360
+    left, right = right, left
 
 
 def volts():

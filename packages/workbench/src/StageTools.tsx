@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
-import { Button, Icon, Menu, SegmentedControl, typedNumber, type IconName, type MenuItem, type Section } from "@nurb/ui"
+import { Button, Icon, Menu, SegmentedControl, heardMm, inches, useUnit, type IconName, type MenuItem, type Section } from "@nurb/ui"
 
 /** What the pointer or the bar is doing to the part. One at a time, and none puts the part back as it was. */
 export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label"
@@ -44,8 +44,9 @@ export function Slider({ label, value, onChange }: { label: string; value: numbe
 /** Where the cut stands, in mm from the part's low end, to read or to type. */
 function CutPosition({ section, setSection, size }: { section: Section; setSection: (section: Section) => void; size: number }) {
   const [draft, edit] = useState<string>()
+  const unit = useUnit()
   const commit = () => {
-    const mm = typedNumber(draft ?? "")
+    const mm = draft?.trim() ? heardMm(draft, unit ?? "mm") : NaN
     if (Number.isFinite(mm)) setSection({ ...section, t: Math.max(0, Math.min(1, mm / size)) })
     edit(undefined)
   }
@@ -54,10 +55,10 @@ function CutPosition({ section, setSection, size }: { section: Section; setSecti
       <input
         type="text"
         inputMode="decimal"
-        aria-label="Cut position in millimeters"
+        aria-label={`Cut position in ${unit ? "inches" : "millimeters"}`}
         title={section.axis === "z" ? "How far up from the bottom the cut is" : section.axis === "x" ? "How far from the left the cut is" : "How far from the front the cut is"}
-        className="w-9 bg-transparent text-right outline-none"
-        value={draft ?? (section.t * size).toFixed(1)}
+        className={`${unit ? "w-14" : "w-9"} bg-transparent text-right outline-none`}
+        value={draft ?? (unit ? inches(section.t * size) : (section.t * size).toFixed(1))}
         onChange={(e) => edit(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -65,7 +66,7 @@ function CutPosition({ section, setSection, size }: { section: Section; setSecti
           if (e.key === "Escape") edit(undefined)
         }}
       />
-      <span className="text-muted">mm</span>
+      <span className="text-muted">{unit ?? "mm"}</span>
     </label>
   )
 }

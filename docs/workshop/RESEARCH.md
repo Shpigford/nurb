@@ -52,7 +52,7 @@ Status belongs in the engine's serve process, not the Rust core. The serve alrea
 - Engine and MCP: **build**. The machine record, `list_printers`, plate tools with a machine argument, the status readers, a `read_printer_status` tool.
 - iOS and Android: **adapt, later**. The phone already has a library composer that starts a new part. Printer cards and print alerts come with phases 4 and 5. Android has no push at all today.
 - Relay: **adapt** in phase 5. New alert kinds.
-- Linux and Windows: **build**, verified on the test machines. Bambu Connect has no Linux version, so phase 6 on Linux is Moonraker and PrusaLink only.
+- Linux and Windows: **build**, verified on GitHub's machines. Bambu Connect has no Linux version, so phase 6 on Linux is Moonraker and PrusaLink only.
 - Marketing: **skip** until a phase ships.
 
 ## UI/UX Considerations
@@ -92,7 +92,7 @@ Josh decided, on 2026-12-13:
 - **Bambu is the printer on hand.** So Bambu is the first and the only vendor verified on real hardware.
 
 Following from those, and from the research:
-- Moonraker is built second and verified against a virtual Klipper printer on the Linux test machine, if one can be stood up there. That is not yet tried. PrusaLink waits for a real Prusa, because nothing here can stand in for one and an unverified client does not ship.
+- Moonraker is built second and verified against a virtual Klipper printer on one of GitHub's Linux machines, if one can be stood up there. That is not yet tried. PrusaLink waits for a real Prusa, because nothing here can stand in for one and an unverified client does not ship.
 - Status is read by the serve, not the Rust core.
 - Read-only for Bambu. Sending to Bambu goes through Bambu Connect, never a direct upload.
 - No camera, and no failure detection from video.

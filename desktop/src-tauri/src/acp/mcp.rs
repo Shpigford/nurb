@@ -35,6 +35,25 @@ pub(crate) const SERVER: &str = "nurb";
 /// the app's tools (#491). Changing it renames every tool the models see.
 pub(crate) const ENTRY: &str = "nurb_app";
 
+/// ChatGPT's own entry for nurb's guide, and the one tool in it.
+pub(crate) const GUIDE: &str = "nurb_guide";
+
+/// The session's entries: one, and for ChatGPT the guide in one of its own. Its models run nurb's tools in scripts, and
+/// there Astra kept a tenth of the guide. What is in this entry is called without a script, so it arrives whole.
+/// All of nurb's tools that way would cost 30,000 tokens in every chat.
+pub(crate) fn entries(kind: AgentKind, entry: McpServer) -> Vec<McpServer> {
+    let McpServer::Http(http) = &entry else { return vec![entry] };
+    if kind != AgentKind::Codex {
+        return vec![entry];
+    }
+    let (mut tools, mut guide) = (http.clone(), http.clone());
+    let and = if http.url.contains('?') { '&' } else { '?' };
+    tools.url.push_str(&format!("{and}without=read_guide"));
+    guide.url.push_str(&format!("{and}only=read_guide"));
+    guide.name = GUIDE.into();
+    vec![McpServer::Http(tools), McpServer::Http(guide)]
+}
+
 /// How long a capture waits on the serve. It is a local process, so a slow
 /// answer means something is wrong rather than something is far away.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -253,6 +272,7 @@ pub(crate) fn nurb_tool(title: &str) -> Option<String> {
     }
     let rest = rest
         .strip_prefix(ENTRY)
+        .or_else(|| rest.strip_prefix(GUIDE))
         .or_else(|| rest.strip_prefix(SERVER))
         .unwrap_or(rest);
     for separator in ["__", "/", ".", ":", "_"] {
@@ -591,6 +611,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn chatgpt_gets_the_guide_in_an_entry_of_its_own_and_nobody_else_does() {
+        let entry = nurb_mcp_server(AgentKind::Codex, &caps(true), &serve()).unwrap();
+        let named = |kind| entries(kind, entry.clone()).into_iter().map(|one| match one {
+            McpServer::Http(http) => (http.name, http.url.split("/mcp").nth(1).unwrap().to_string()),
+            _ => unreachable!(),
+        }).collect::<Vec<_>>();
+        assert_eq!(named(AgentKind::Codex), [("nurb_app".into(), "?without=read_guide".into()), ("nurb_guide".into(), "?only=read_guide".into())]);
+        assert_eq!(named(AgentKind::Grok), [("nurb_app".to_string(), String::new())]);
+    }
+
     /// No http, no server entry: the session falls back to a folder copy
     /// rather than carrying a transport the serve does not speak.
     #[test]
@@ -614,6 +645,7 @@ mod tests {
             "mcp.nurb_app.run_build",
             "nurb_app__run_build",
             "Run mcp_nurb_app_run_build",
+            "nurb_guide: run_build",
             "run_build",
         ] {
             assert_eq!(

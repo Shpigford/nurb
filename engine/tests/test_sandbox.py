@@ -11,12 +11,13 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 
 import pytest
 
-from nurb import answers, checks, db, engine_run, failures, objects, sandbox
+from nurb import answers, checks, db, engine_run, failures, materialize, objects, sandbox
 from test_serve import home
 
 REAL_NEEDS_APPROVAL = engine_run.needs_approval  # before conftest neutralizes it
@@ -199,6 +200,22 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
     _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
     assert "PLANTED" not in str(result)
     assert result["error"].count("PermissionError") == len(paths) and "True" not in result["error"]
+
+
+@walled
+def test_a_design_in_a_folder_outside_nurbs_own_builds_and_reads_nothing_beside_it(shut, tmp_path):
+    """Like the copy that the files of a shared part are made from."""
+    with tempfile.TemporaryDirectory(prefix="nurb-share-") as folder, tempfile.TemporaryDirectory() as beside:
+        root, secret = pathlib.Path(folder), pathlib.Path(beside, "secret.txt")
+        secret.write_text("PLANTED")
+        (root / "parts").mkdir()
+        (root / "kit.py").write_text("WIDTH = 12.0\n")
+        (root / "parts" / "box.py").write_text("from nurb import *\nfrom kit import WIDTH\n\n@part\ndef box(width=WIDTH):\n    return Box(width, 10, 2)\n")
+        (root / "parts" / "reads.py").write_text(READS.format(paths={"file": str(secret)}))
+        assert engine_run.build(root, "box")["error"] is None
+        error = engine_run.build(root, "reads")["error"]
+        assert "PermissionError" in error and "PLANTED" not in error
+        engine_run._stop_all()
 
 
 @walled
@@ -468,6 +485,23 @@ def test_every_call_has_the_number_the_kernel_gave_it():
         assert not {n for n, numbers in sandbox.CALLS.items() if numbers[column] is None and n in real}
 
 
+def test_a_worker_has_all_of_nurb_before_its_walls_go_up():
+    """The serve starts without the CAD kernel and a worker may not: a design would load it behind the walls, or before them by itself."""
+    code = """
+import sys
+from multiprocessing import Pipe
+from nurb import engine_run
+assert "build123d" not in sys.modules
+engine_run._move_in = lambda **room: print(*(name in sys.modules for name in ("nurb.vocabulary", "build123d", "nanocct")), flush=True)
+ours, its = Pipe()
+ours.send({"room": {}})
+ours.close()
+engine_run._worker_main(its)
+"""
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert ran.stdout.split() == ["True"] * 3, ran.stderr
+
+
 @linux
 @walled
 def test_a_worker_has_one_thread_when_it_settles_in(shut):
@@ -513,6 +547,48 @@ windows = pytest.mark.skipif(sys.platform != "win32" or not sandbox.walled(wait=
 
 def _registered():
     return list(pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob(f"nurb.build.{os.getpid()}.*"))
+
+
+@windows
+def test_a_folder_that_goes_while_a_worker_gets_its_rights_is_no_reason_to_stop(tmp_path, monkeypatch):
+    """A helper that is done deletes its copy of the project, just as the next worker gets its rights to the folder those are in."""
+    from nurb import appcontainer
+
+    for name in ("crew-one", "crew-two"):
+        (tmp_path / name / "parts").mkdir(parents=True)
+    name, named = appcontainer._name, []
+
+    def late(folder, *args, **more):
+        named.append(pathlib.Path(folder).name)
+        if named[-1] == "crew-one":
+            shutil.rmtree(folder)
+        name(folder, *args, **more)
+
+    monkeypatch.setattr(appcontainer, "_name", late)
+    who = appcontainer.Identity()
+    try:
+        appcontainer.share(tmp_path, who)
+    finally:
+        who.forget()
+    assert named == [tmp_path.name, "crew-one", "crew-two"]
+
+
+@windows
+def test_a_helper_leaves_the_folder_of_the_project_alone(shut, monkeypatch):
+    """The next build writes that folder anew while helpers come and go, and Windows deletes nothing in it while its rules change."""
+    from nurb import appcontainer
+
+    project = db.create_project(shut, "aside")
+    name, named = appcontainer._name, []
+    monkeypatch.setattr(appcontainer, "_name", lambda folder, *args, **more: (named.append(pathlib.Path(folder).name), name(folder, *args, **more))[1])
+    for helper in (False, True):
+        named.clear()
+        worker = engine_run._EngineWorker(helper=helper)
+        with materialize.trial_folder(project) as copy:
+            materialize.materialize(shut, project, into=copy)
+            worker._settle(copy)
+            worker._stop()
+        assert f"{project}.trials" in named and (project in named) == (not helper)
 
 
 @windows

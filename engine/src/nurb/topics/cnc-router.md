@@ -1,6 +1,6 @@
 functions:
 rules: cnc_flat
-covers: flat pieces cut on the person's own CNC router, like an X-Carve or a Shapeoko: plywood furniture with slots and tabs, tool holders, signs, drawer boxes
+covers: flat pieces cut on the person's own CNC router, like a Shapeoko: plywood furniture with slots and tabs, tool holders, signs, drawer boxes
 
 ## Pieces for a CNC router
 

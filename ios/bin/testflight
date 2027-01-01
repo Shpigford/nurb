@@ -25,7 +25,7 @@ if [ -z "${SKIP_UPLOAD:-}" ] && [ -n "$(git status --porcelain)" ]; then
 fi
 
 echo "Archiving build $build for team $team"
-NURB_REQUIRE_FONTS=1 xcodebuild archive -quiet -project nurb.xcodeproj -scheme nurb -configuration Release \
+NURB_REQUIRE_FONTS=1 "$root/scripts/queue.sh" release xcodebuild archive -quiet -project nurb.xcodeproj -scheme nurb -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" -allowProvisioningUpdates \
   DEVELOPMENT_TEAM="$team" CURRENT_PROJECT_VERSION="$build"
 
@@ -33,9 +33,15 @@ NURB_REQUIRE_FONTS=1 xcodebuild archive -quiet -project nurb.xcodeproj -scheme n
 is() { [ "$(/usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist")" = "$2" ] || { echo "The archive's $1 is not $2. Is there a Signing.local.xcconfig?" >&2; exit 1; }; }
 is NurbRelayURL wss://relay.nurb.app
 is CFBundleIdentifier app.nurb.ios
-for file in Fonts/Satoshi-Variable.ttf Demo.bundle/library.json PrivacyInfo.xcprivacy PlugIns/Share.appex/Share PlugIns/Notify.appex/Notify; do
+for file in Fonts/Satoshi-Variable.ttf Demo.bundle/library.json PrivacyInfo.xcprivacy PlugIns/Share.appex/Share; do
   [ -f "$app/$file" ] || { echo "The archive has no $file." >&2; exit 1; }
 done
+# Messages from things somebody made are in it with everything they need, or not at all.
+if grep -q '^NURB_THINGS = THINGS' Configs/Base.xcconfig; then
+  [ -f "$app/PlugIns/Notify.appex/Notify" ] && grep -q DeviceID "$app/PrivacyInfo.xcprivacy" || { echo "NURB_THINGS is on, and the archive has no Notify.appex or its privacy manifest has no Device ID." >&2; exit 1; }
+else
+  [ ! -e "$app/PlugIns/Notify.appex" ] || { echo "NURB_THINGS is off, and the archive has Notify.appex." >&2; exit 1; }
+fi
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
 
 if [ -n "${SKIP_UPLOAD:-}" ]; then
@@ -54,6 +60,6 @@ cat >build/ExportOptions.plist <<EOF
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 EOF
-xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+"$root/scripts/queue.sh" release xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
 echo "Sent $version ($build). It shows up in TestFlight once Apple has processed it, which takes about ten minutes."
 echo "To send it to App Review: ios/bin/appstore submit --auto --build $build   (or --hold)"

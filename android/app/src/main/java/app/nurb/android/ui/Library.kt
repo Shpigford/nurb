@@ -80,6 +80,9 @@ fun LibraryScreen(ui: Ui) {
                     if (model.refused) MainButton("Scan a new code", Modifier.padding(top = 16.dp), icon = Glyph.scan) { scanPairing(ui, activity) }
                 }
             } }
+            if (project == null && !model.demo) items(model.bench.jobs.filter { it.place?.begun == true }, key = { "build:" + it.part }, span = { GridItemSpan(maxLineSpan) }) { job ->
+                model.parts.find { it.id == job.part }?.let { GoOnCard(model, it, job, picture(it)) }
+            }
             if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(vertical = 6.dp)) {
                     Text("Waiting to send", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))

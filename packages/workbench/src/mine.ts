@@ -2,6 +2,7 @@ import type { LibraryPart, Part } from "./api"
 import { relativeTime } from "@nurb/ui"
 import { dayOf, standing, type Publication, type SiteProject } from "./publishing"
 import { cardStatus } from "./cards"
+import { mainThings } from "./whole"
 
 /** One of the person's own projects on nurb.app. */
 export type OwnProject = Publication & {
@@ -48,7 +49,7 @@ export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks
   return seen.length < designs.length ? { says: `${seen.length} public`, seen: true } : (seen.find((one) => one.says !== "Public") ?? seen[0])
 }
 
-/** What stands under a project on My page. */
+/** What stands under a project on Profile. */
 export function lineOf(one: OwnProject): string {
   const mark = markOf(one)
   if (!mark) return "Nobody can see it right now"
@@ -112,11 +113,39 @@ export function madeLine({ finished, build }: Pick<LibraryPart, "finished" | "bu
 
 const madeOn = ({ finished }: LibraryPart) => [finished?.steps?.on ?? "", finished?.printed ?? ""].sort()[1]
 
-/** Up to three designs of their own to start with, what they made for real first, then the last built, and one from each project. One that came from somebody else isn't theirs to
- *  show, and one that needs a fix isn't ready to be. */
-export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>
-  parts
+/** A design's name in the middle of a sentence: "your hall bench", and "your LED lamp" as it is. */
+export const midSentence = (title: string) => title.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
+
+/** That it was made for real, as a sentence, or nothing. */
+export function realSaid({ finished }: Pick<LibraryPart, "finished">): string {
+  const { steps, printed } = finished ?? {}
+  const on = steps && !(printed && printed > steps.on) ? steps.on : printed
+  if (!on) return ""
+  const days = Math.floor((Date.now() - Date.parse(on)) / (24 * HOUR))
+  const when = days < 1 ? "today" : days < 2 ? "yesterday" : days < 14 ? `${days} days ago` : `${Math.floor(days / 7)} weeks ago`
+  return on === printed ? `You printed it ${when}. ` : `You finished its last step ${when}. `
+}
+
+/** What its page would have, for ", with the cut list, the steps and the files". */
+export function pageHas({ build }: Pick<LibraryPart, "build">): string {
+  const { making, assembles } = build?.stats ?? {}
+  const has = [making?.rows.some((row) => row.how === "sheet") ? "the cut list" : "", assembles ? "the steps" : "", "the files"].filter(Boolean)
+  return `, with ${has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}`
+}
+
+/** Up to four designs of their own to start with, what they made for real first, then the last built. Each project has one: what they made of it, or else its main
+ *  thing. One that came from somebody else isn't theirs to show, and one that needs a fix isn't ready to be. */
+export function couldPublish(parts: LibraryPart[]): LibraryPart[] {
+  const newest = parts
     .filter((part) => !part.archived && !part.assembly && !part.opened && cardStatus(part) === "built")
     .sort((a, b) => madeOn(b).localeCompare(madeOn(a)) || (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
-    .filter((part, n, all) => all.findIndex((one) => one.project_id === part.project_id) === n)
-    .slice(0, 3)
+  const picked = newest
+    .filter((part, n) => newest.findIndex((one) => one.project_id === part.project_id) === n)
+    .slice(0, 4)
+  return picked.map((part) => {
+    if (madeOn(part)) return part
+    // The one built last goes first, so it stays where nothing says which part is the main one.
+    const main = mainThings([part, ...parts.filter((one) => one !== part && one.project_id === part.project_id)], part.project_name)[0]
+    return newest.includes(main) ? main : part
+  })
+}

@@ -11,6 +11,7 @@ from test_board_link import Table
 
 from nurb import board_finding, board_link, board_wire, db, engine_run, folder, mcp_server, serve
 
+pytestmark = pytest.mark.xdist_group("board_routes")  # one process, because `built` takes long to make
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 
 
@@ -35,8 +36,8 @@ def page(tmp_path, monkeypatch, built):
     from starlette.testclient import TestClient
 
     home, project = built
-    # A build process that has just ended may still be clearing its own folder in .tmp away.
-    shutil.copytree(home, tmp_path / "home", ignore=shutil.ignore_patterns(".tmp"))
+    # A build process that has just ended may still be clearing its own folders away.
+    shutil.copytree(home, tmp_path / "home", ignore=shutil.ignore_patterns(".tmp", ".homes"))
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     table = Table(tmp_path)
     monkeypatch.setattr(board_finding, "boards", table.look)

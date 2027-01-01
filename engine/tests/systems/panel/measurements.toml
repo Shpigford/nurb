@@ -1,0 +1,4 @@
+[slot_spacing]
+value = 25.4
+unit = "mm"
+how = "a pretend panel"

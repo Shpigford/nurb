@@ -4,8 +4,6 @@ import hashlib
 import json
 import math
 import pathlib
-import subprocess
-import sys
 import tempfile
 
 import numpy as np
@@ -294,26 +292,9 @@ def recover(path, units=None, *, capture=False, reference_mm=None, inspect_print
 
 def from_bytes(data, suffix, units, **options):
     """Bound native CAD work and keep it out of the serve process."""
+    from . import attached
+
     try:
-        result = subprocess.run(
-            [sys.executable, "-I", "-m", "nurb.recovery", suffix, units or "", json.dumps(options)],
-            input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
-        )
-        if not result.returncode:
-            return json.loads(result.stdout)
-    except (subprocess.TimeoutExpired, ValueError):
-        pass
-    return {"reason": "Could not read the plate. Check the file or try a smaller mesh with just the plate."}
-
-
-if __name__ == "__main__":
-    from . import recovery
-
-    with tempfile.TemporaryDirectory() as folder:
-        path = pathlib.Path(folder) / ("input" + sys.argv[1])
-        path.write_bytes(sys.stdin.buffer.read())
-        try:
-            result = recovery.recover(path, sys.argv[2] or None, **json.loads(sys.argv[3]))
-        except recovery.Unsupported as exc:
-            result = {"reason": str(exc)}
-        print(json.dumps(result, allow_nan=False))
+        return attached.read("recover", data, f"input{suffix}", seconds=30, units=units, options=options)
+    except ValueError:
+        return {"reason": "Could not read the plate. Check the file or try a smaller mesh with just the plate."}

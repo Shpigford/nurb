@@ -57,6 +57,16 @@ export function progressWords({ doing, name, done, total }: Progress, named: (na
   }
 }
 
+/** What it is on and how far, apart from each other, for where they stand in two places. */
+export interface Doing {
+  what: string
+  count: string | null
+}
+export const doingOf = (progress: Progress, named: (name: string) => string): Doing => ({
+  what: progress.doing === "updating" ? "Putting the parts together" : progressWords(progress, named),
+  count: progress.done && progress.total ? `${progress.done} of ${progress.total}` : null,
+})
+
 /** The same with its count, for where there is no bar beside it. */
 export const progressLine = (progress: Progress, named: (name: string) => string): string =>
   progressWords(progress, named) + (progress.doing !== "updating" && progress.done && progress.total ? `, ${progress.done} of ${progress.total}` : "")

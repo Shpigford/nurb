@@ -10,8 +10,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-} from "react";
+  useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -33,6 +33,8 @@ import {
   IconButton,
   MeasurementCard,
   Menu,
+  MessageLink,
+  MessageLinks,
   NewItemsPill,
   SizeCard,
   SpecCard,
@@ -46,15 +48,23 @@ import {
   type MenuItem,
   type Message,
   type SizeAnswer,
+  type FoundAnswer,
   type ToolsAnswer,
   settledDesigns,
+  inches,
+  useUnit,
+  partWords,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import CodeChange from "@nurb/workbench/CodeChange";
+import Followed from "@nurb/workbench/Followed";
+import SystemMade from "@nurb/workbench/SystemMade";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
+import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
+import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
 import SizesCard, { sizesLast } from "@nurb/workbench/SizesCard";
 import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
@@ -62,15 +72,18 @@ import {
   activity,
   claudeNote,
   describe,
+  modelRefused,
   mentionedParts,
   pruneLanded,
   type Item,
 } from "./chatItems";
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
+import type { HeldView } from "./useJoining";
 import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
+import { about as aboutOnHand, Offer } from "@nurb/workbench/onHand";
+import { connect as connectOnHand } from "./onHand";
 import { SPEAKER, entryOf, isListed, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
-import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
 import { useDictation } from "./dictation";
@@ -171,7 +184,13 @@ const PINNED_SLACK_PX = 24;
 const GRIDFINITY_GAP_MS = 10_000;
 
 /** A way back to how every part stood at one message. */
-type GoBack = { label: string; short: string; onSelect: () => void };
+type GoBack = { label: string; onSelect: () => void };
+
+/** What makes a message's number show: the pointer on it, the keyboard in it, a link that led to it, or a message being written that may name one. */
+const NUMBER_SHOWS =
+  "opacity-0 group-hover/turn:opacity-100 group-data-found/turn:opacity-100 group-has-[:focus-visible]/turn:opacity-100 group-data-numbers/chat:opacity-100";
+/** Words somebody writes when they are about to name a message. */
+const NAMES_MESSAGE = /\b(go(ing)? back|back to|revert|messages?)\b/i;
 
 const GO_BACK_TITLE =
   "Puts every part and shared file back the way it was then. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
@@ -206,11 +225,11 @@ function Steps({ count, numbers, open, by, named, fromLibrary, onToggle }: { cou
         aria-expanded={open}
         aria-label={numbers ? `${stepCount(count)}, ${numbers.includes("–") ? "messages" : "message"} ${numbers.replace("–", " to ")}` : stepCount(count)}
         onClick={onToggle}
-        className="text-caption chrome -my-1 flex w-full items-center gap-1.5 rounded-[3px] py-1 text-left text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        className="group/turn text-caption chrome -my-1 flex w-full items-center gap-1.5 rounded-[3px] py-1 text-left text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
       >
         <Icon name="chevron-down" className={clsx("size-2.5 shrink-0", !open && "-rotate-90")} />
         {stepCount(count)}
-        {numbers && !open ? <span className="ml-auto text-faint">{numbers}</span> : null}
+        {numbers && !open ? <span className={clsx("ml-auto text-muted tabular-nums group-focus-visible/turn:opacity-100", NUMBER_SHOWS)}>{numbers}</span> : null}
       </button>
     </div>
   );
@@ -231,7 +250,8 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
   const number = span([since, n]);
   return (
     <div
-      className={clsx("group/turn relative", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
+      data-message={n}
+      className={clsx("group/turn relative outline-none", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
       onContextMenu={(e) => {
         // A selection gets the webview's own Copy, which copies just that.
         if (window.getSelection()?.toString()) return;
@@ -240,22 +260,31 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
     >
       {context.menu}
       <span className="sr-only">{[who, number && `message ${number}`, named && by].filter(Boolean).join(", ")}</span>
-      {/* The number is how a person and an agent name one message, so every message keeps its own. */}
-      {/* On hover it turns into the way back to that message, in room kept for those words so no text moves. */}
+      {/* The number is how a person and an agent name one message, so every message keeps its own. It stands in the
+          empty space over the message, or beside the name, so no text makes room for it. */}
       {n ? (
-        <span className={clsx("text-caption chrome float-right ml-2 grid justify-items-end leading-[18px] whitespace-nowrap *:col-start-1 *:row-start-1", mine ? "min-w-[88px] text-muted" : "min-w-[62px] text-faint")}>
-          <span aria-hidden="true" className={goBack && "group-hover/turn:opacity-0 group-has-[button:focus-visible]/turn:opacity-0"}>{number}</span>
+        <span
+          className={clsx(
+            "text-caption chrome absolute right-0 z-10 leading-[14px] whitespace-nowrap text-muted tabular-nums",
+            mine ? "bottom-full mb-0.5" : named ? "top-0.5" : "-top-3.5",
+            "pointer-events-none group-hover/turn:pointer-events-auto",
+            NUMBER_SHOWS,
+          )}
+        >
           {goBack ? (
             <button
               type="button"
               aria-label={goBack.label}
-              title={`${goBack.label}. ${GO_BACK_TITLE}`}
+              title={GO_BACK_TITLE}
               onClick={goBack.onSelect}
-              className="rounded-[3px] text-ink-soft opacity-0 underline-offset-2 group-hover/turn:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              className="relative rounded-[3px] underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-1 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent"
             >
-              {goBack.short}
+              <span className="hidden group-hover/turn:inline group-data-found/turn:inline group-has-[:focus-visible]/turn:inline">{goBack.label.replace(/message \d+$/, "")}</span>
+              {number}
             </button>
-          ) : null}
+          ) : (
+            <span aria-hidden="true">{number}</span>
+          )}
         </span>
       ) : null}
       {named && !mine ? <Name by={by}>{fromLibrary ? <FromLibrary className="text-faint" /> : null}</Name> : null}
@@ -337,6 +366,9 @@ function PartLink({ name, thumbnail, onOpen }: { name: string; thumbnail: string
 // A spot or a feature clicked on the part, attached to a message rather than written into it.
 function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => void }) {
   const feature = featureChip(sentence);
+  const unit = useUnit();
+  // The agent reads the sentence in mm, and the person the chip in their own unit.
+  const own = (text: string) => (unit ? text.replace(/-?\d+(\.\d+)?/g, (n) => inches(Number(n))).replace(/\bmm\b/g, "in") : text);
   return (
     <span
       title={sentence}
@@ -344,7 +376,7 @@ function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => v
     >
       <Icon name="pointer" className="size-3.5" />
       <span className="shrink-0 font-medium">{feature?.name ?? "Spot"}</span>
-      <span className="min-w-0 truncate tabular-nums opacity-75">{feature?.detail ?? `${spotPlace(sentence)} mm`}</span>
+      <span className="min-w-0 truncate tabular-nums opacity-75">{feature ? (/\d mm/.test(feature.detail) ? own(feature.detail) : feature.detail) : own(`${spotPlace(sentence)} mm`)}</span>
       {onRemove && (
         <button
           type="button"
@@ -401,6 +433,11 @@ function QueuedRow({
   );
 }
 
+/** "Go back to 4" and "message 4" lead to that message. "Back to 4 mm" is a size. */
+const withLinks = (text: string) =>
+  text.split(/(\b(?:messages?|back to(?: before)?) \d+(?=\s*(?:$|[.,;!?)](?!\d))))/i).map((words, i) =>
+    i % 2 ? <MessageLink key={i} number={Number(/\d+$/.exec(words)![0])}>{words}</MessageLink> : words);
+
 // What the person sent: the spots as chips, then their words.
 function Said({ text }: { text: string }) {
   const { spots, rest } = splitSpots(text);
@@ -413,19 +450,19 @@ function Said({ text }: { text: string }) {
           ))}
         </span>
       )}
-      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{rest}</p>}
+      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{withLinks(rest)}</p>}
     </>
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || isListed(payload) || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || payload?.type === "system_made" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
   const says = !silent && payload?.type !== "tools" && !isListed(payload) && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
-    <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
+    <div className={clsx("flex flex-col gap-4", tight && says && "-mt-1")}>
       {says ? (
         <Turn mine={message.role === "user"} note={note} by={writtenBy(message.role === "user" ? null : message.agent, message.model)} named={named} n={n} since={since} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
@@ -443,11 +480,14 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       {payload?.type === "spec" && (
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
+      {payload?.type === "followed" && <Followed message={message} />}
+      {payload?.type === "system_made" && <SystemMade message={message} />}
       {payload?.type === "code_change" && <CodeChange message={message} />}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
       {payload?.type === "sizes" && <SizesCard partId={payload.part_id} />}
       {payload?.type === "saved_size" && <SavedSizeCard partId={payload.part_id} name={payload.name} values={payload.values} size={payload.size_mm} />}
+      {settledFound(payload) && <SettledFound ask={payload} />}
       {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
@@ -457,11 +497,16 @@ const bySequence = (a: Message, b: Message) => (a.sequence_number ?? 0) - (b.seq
 /** A finished block has its row's id before the row is here, so nothing about it changes when it lands. */
 const liveId = (item: Item, index: number) => (item.kind === "agent" && item.row) || `live-${index}`;
 
+/** What a system of one's own can be, for somebody who never heard of it: pieces that stack, that hold on to a thing they have, that lock side by side. */
+const OWN_SYSTEMS = ["Boxes that stack, for my workshop", "My own hooks for a panel I have", "Tiles for my desk that lock together"];
+
 function Chat({
   projectId,
   path,
   subject,
   wholeProject,
+  makesFor,
+  standsOn,
   messages,
   chatId,
   runner,
@@ -472,12 +517,15 @@ function Chat({
   seed,
   say,
   onSaid,
+  answerSize,
+  sizeOnStage = null,
   onSeed,
   feature,
   onFeatureDone,
   onAgent,
   onPrinters,
   onSignIn,
+  offer = null,
   parts,
   onStage,
   onOpenPart,
@@ -485,7 +533,15 @@ function Chat({
   library = false,
   ideas,
   onSend,
+  onFiles,
+  onStart,
   fromLibrary = false,
+  choosing = false,
+  begins = false,
+  held = null,
+  onHold,
+  back = null,
+  onBack,
   onClose,
 }: {
   projectId: string;
@@ -495,6 +551,10 @@ function Chat({
   subject: string;
   // In a project the agent also gets the part currently on screen.
   wholeProject: boolean;
+  /** Somebody else's system that the parts here are made for. */
+  makesFor?: string;
+  /** The name of the system that this new one stands on. */
+  standsOn?: string;
   // Only the messages belonging to this chat.
   messages: Message[];
   chatId: string | null;
@@ -506,7 +566,7 @@ function Chat({
   // agent that ran it.
   defaultAgent: string;
   // Everything the app can host, for the header's switcher.
-  agents: { id: string; label: string; loggedIn: boolean | null }[];
+  agents: { id: string; label: string; loggedIn: boolean | null; warning?: string | null }[];
   hidden: boolean;
   // Text waiting for the composer, from a viewer nudge. Prefilled when the column
   // is visible, never sent; onSeed reports it landed so the owner clears it.
@@ -514,6 +574,10 @@ function Chat({
   /** A sentence the person has already sent, by pressing Enter on a size over the part. */
   say?: { id: number; text: string } | null;
   onSaid?: () => void;
+  /** Where the stage finds the way to answer a size, because this chat is who sends it. */
+  answerSize?: RefObject<AnswerSize | null>;
+  /** The size that is asked for on the stage right now, so its card isn't here as well. */
+  sizeOnStage?: string | null;
   onSeed?: () => void;
   /** The feature picked on the part, as a sentence. It goes with the next message, and another pick replaces it. */
   feature?: string | null;
@@ -524,6 +588,8 @@ function Chat({
   /** Opens the printers in Settings. */
   onPrinters: () => void;
   onSignIn: (agent: string) => Promise<boolean>;
+  /** Another app that could keep the parts they just told of, by its name. */
+  offer?: string | null;
   // The project's parts, so a card for another part can show its name and picture.
   parts?: ChatPart[];
   // The part on screen, which needs no card: a one-part project talks in its project column.
@@ -536,8 +602,23 @@ function Chat({
   ideas?: LibraryIdeas;
   // A message goes out.
   onSend?: () => void;
+  // Files were dropped on the library, whose column can be put away.
+  onFiles?: () => void;
+  // A message with files starts a design, because the library's conversation belongs to none that could keep them.
+  onStart?: (message: TurnMessage) => Promise<void>;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
+  /** There is something to pick on the stage, and saying something else is fine too. */
+  choosing?: boolean;
+  /** This chat starts a system of their own, until something is said in it. */
+  begins?: boolean;
+  /** A message that waits for an answer first. */
+  held?: HeldView | null;
+  /** Asks before a message goes to the agent. True when it waits for that. */
+  onHold?: (message: TurnMessage, saw: boolean) => Promise<TurnMessage | null>;
+  /** A message that comes back into the box, with its files. */
+  back?: TurnMessage | null;
+  onBack?: () => void;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
@@ -576,11 +657,12 @@ function Chat({
   // own sign-in happens in a terminal, so its words are a note.
   const trouble = status?.trouble ?? null;
   const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
-  const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
+  const refusedModel = trouble ? modelRefused(trouble) : null;
+  const troubleNote = !trouble || signInNeeded || refusedModel !== null ? null : (isClaude && claudeNote(trouble)) || trouble;
   // The library's turn on this part broke off, and this is where the person is looking.
   const libraryTrouble = libraryTurn?.status.phase === "idle" ? libraryTurn.status.trouble : null;
   useEffect(() => {
-    if (libraryTrouble) setNote(claudeNote(libraryTrouble) || libraryTrouble);
+    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "The chosen model doesn’t work with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
   }, [libraryTrouble]);
   const opening = useRef<string | null>(null);
   const draftKey = chatId ?? `standalone-${projectId}`;
@@ -642,7 +724,9 @@ function Chat({
   );
   // The message being answered, until its row is in the transcript.
   const asked = own?.status.current;
-  const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : null;
+  // On its way to the agent, which may take a moment before it says so.
+  const [leaving, setLeaving] = useState<TurnMessage | null>(null);
+  const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : held?.message ?? (leaving && asked?.id !== leaving.id && !messages.some((m) => m.id === leaving.id) ? leaving : null);
   const said = messages.length > 0 || items.length > 0 || current !== null;
   // Which of the agent's messages are notes on the way to its reply. The same order the page has.
   const [told, turnNow] = useMemo(() => {
@@ -670,7 +754,7 @@ function Chat({
     if (wasBusy.current && !busy && !pinnedRef.current && turnNow) setOpened((was) => new Set([...was, turnNow]));
     wasBusy.current = busy;
   }, [busy, turnNow]);
-  const pieces = library || said || piecesClosed ? [] : piecesFor(canDo, draft);
+  const pieces = library || said || piecesClosed || makesFor ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
   // The clock only ticks while a turn runs.
   const quietSince = Math.max(turn?.heard ?? 0, status?.since ?? 0);
@@ -688,20 +772,22 @@ function Chat({
   const steps = useNextSteps();
   // A part's chat has the library's ideas, for the tools they have. What is printing is the library's to answer.
   const [owned] = useOwned();
-  const tries = ideas?.tries ?? (owned === undefined ? [] : libraryIdeas({ have: knownOf(owned), saved: true, printers: 0, connected: false }).tries);
+  const tries = begins ? OWN_SYSTEMS : ideas?.tries ?? (owned === undefined ? [] : libraryIdeas({ have: knownOf(owned), saved: true, printers: 0, connected: false }).tries);
   const [, redraw] = useState(0);
   const lastSaid = [...ordered].reverse().find((m) => m.content && m.role !== "event") ?? null;
   const offering =
     !library && !busy && !restoring && !waiting && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
     empty && spots.length === 0 && attachments.length === 0 &&
     // A part that was imported or started from a finished one has no reply yet, and the same steps.
-    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
+    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !askedFound(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
   const stepIds = offering ? steps.map((step) => step.id).join() : "";
   const dropSteps = () => {
     if (lastSaid?.role !== "assistant" || stepsGone.has(lastSaid.id)) return;
     stepsGone.add(lastSaid.id);
     redraw((n) => n + 1);
   };
+  // Every number shows while the person writes a message that may name one.
+  const [naming, setNaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Kept as it is written. A page the system ends never gets to say goodbye.
@@ -719,6 +805,7 @@ function Chat({
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
     setEmpty(box.value.trim().length === 0);
+    setNaming(NAMES_MESSAGE.test(box.value));
     if (!said) setDraft(box.value);
     keepDraft();
   };
@@ -773,18 +860,25 @@ function Chat({
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
+  const foundAsked = useMemo(() => askedFound(messages), [messages]);
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
   const [settingUp, setSettingUp] = useState(false);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
-  const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer) => {
+  const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer | FoundAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
     if ("printer" in size && size.printer) await addFirstPrinter(size.printer);
     const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
     await invoke("turn_size", { projectId, ask: ask.id, size, message });
   };
+
+  useEffect(() => {
+    if (!answerSize) return;
+    answerSize.current = answerCard;
+    return () => { answerSize.current = null; };
+  });
 
   // Everything the agent has put on screen, counted so a reply that is still
   // streaming moves the number. The user's own lines are not news to the user.
@@ -834,6 +928,14 @@ function Chat({
     else stashDraft(draftKey, foldDrafts([draft, unstashDraft(draftKey)]));
   };
 
+  const holds = useRef(onHold);
+  holds.current = onHold;
+  useEffect(() => {
+    if (!back || hidden) return;
+    takeBack([back]);
+    onBack?.();
+  }, [back, hidden]);
+
   // A stopped or failed turn is the person's move: what it left unsent comes back
   // to the composer, in order, ahead of anything typed since.
   const unsent = Boolean(own?.status.paused) && own?.status.phase === "idle" && !hidden;
@@ -879,19 +981,21 @@ function Chat({
     } else if (box) {
       // Idempotent: StrictMode double-runs mount effects, and the clearing of
       // the seed above only lands after this commit.
-      if (box.value !== seed && !box.value.endsWith(`\n${seed}`)) {
-        box.value = box.value.trim() ? `${box.value}\n${seed}` : seed;
-      }
+      // A draft that was kept has lost the space at its end.
+      const had = box.value.trim(), says = seed.trim();
+      if (had === says) box.value = seed;
+      else if (!had.endsWith(`\n${says}`)) box.value = had ? `${box.value}\n${seed}` : seed;
       grow();
       box.focus();
     }
     onSeed?.();
   }, [hidden, seed, onSeed, addSpots]);
 
+  const onFilesRef = useRef(onFiles);
+  onFilesRef.current = onFiles;
   useEffect(() => {
     // OS file drags arrive as Tauri window events with paths, not HTML5 drops.
-    // A drop on the library is not for a conversation nobody can see.
-    if (hidden || library) return;
+    if (hidden) return;
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "enter") setDropping(true);
       if (event.payload.type === "leave") setDropping(false);
@@ -899,12 +1003,13 @@ function Chat({
         setDropping(false);
         const paths = event.payload.paths;
         attachmentDraft.add(paths);
+        onFilesRef.current?.();
       }
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [hidden, library, attachmentDraft]);
+  }, [hidden, attachmentDraft]);
 
   const activePicker = useModelPicker(turn ? agent : null, path, session);
   const config = activePicker.rows;
@@ -967,18 +1072,29 @@ function Chat({
       }
       setPrimed(true);
     }
+    const saw = !!held?.card;
     sending.current = sending.current.then(async () => {
       const taken = await files;
       // A photo that failed to save leaves nothing to send.
       if (!text && taken.length === 0) return;
       const starts = Boolean(newPart) && !opening.current;
       if (starts) opening.current = message.id;
-      const outgoing = { ...message, files: taken, chatId, newPart: starts };
+      let outgoing: TurnMessage = { ...message, files: taken, chatId, newPart: starts };
       try {
-        await invoke("turn_send", { projectId, message: outgoing });
+        // One that was typed while another still waited goes by how it stands now.
+        if (holds.current && !busy && !(onStart && taken.length > 0)) {
+          setLeaving(outgoing);
+          const next = await holds.current(outgoing, saw);
+          if (!next) return;
+          setLeaving((outgoing = next));
+        }
+        if (onStart && taken.length > 0) await onStart(outgoing);
+        else await invoke("turn_send", { projectId, message: outgoing });
       } catch (e) {
         takeBack([outgoing]);
         setNote(String(e));
+      } finally {
+        setLeaving(null);
       }
     });
   };
@@ -1242,6 +1358,12 @@ function Chat({
     }
   };
 
+  // The refused message is in the transcript already, so choosing a model also asks it again.
+  const useModel = async (value: string) => {
+    if (await activePicker.pick("model", value)) await invoke("turn_signed_in", { projectId }).catch((e) => setNote(String(e)));
+    else setNote("The model couldn’t be changed. Try again.");
+  };
+
   // The permission event carries no tool kind, so only pattern matches
   // translate; anything else reads as "use: <title>". The Rust fallback title
   // is already a full sentence.
@@ -1253,7 +1375,7 @@ function Chat({
 
   // First run, an idle composer, nothing said or typed: the examples have the floor. A part
   // made from the library chat already has its story, and examples of other parts read as noise.
-  const priming = !library && !wholeProject && !primed && !said && !busy && !restoring && empty;
+  const priming = !library && !wholeProject && !begins && !primed && !said && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
     invoke("turn_answer", { projectId: running, request: permission.id, option }).catch(() => {});
@@ -1282,7 +1404,6 @@ function Chat({
     if (busy || !message.number || (message.role !== "user" && message.role !== "assistant")) return undefined;
     return {
       label: message.role === "user" ? `Go back to before message ${message.number}` : `Go back to message ${message.number}`,
-      short: message.role === "user" ? `Back before ${message.number}` : `Back to ${message.number}`,
       onSelect: () => {
         setNote(null);
         restoreToMessage(projectId, message.id).catch((e) => setNote(e instanceof Error ? e.message : String(e)));
@@ -1338,6 +1459,28 @@ function Chat({
     if (n) fold.numbers.push(n);
     folds.set(of, fold);
   }
+  // Where words like "message 4" lead: to that message, out of its fold when it is in one.
+  const byNumber = new Map([...numbers].map(([id, n]) => [n, told.repeats.get(id) ?? id]));
+  const linkTo = (n: number) => {
+    const id = byNumber.get(n);
+    if (!id) return undefined;
+    return () => {
+      const of = told.notes.get(id);
+      if (of && !opened.has(of)) flushSync(() => toggle(of));
+      const pane = scrollRef.current?.parentElement;
+      const at = pane?.querySelector<HTMLElement>(`[data-message="${numbers.get(id)}"]`);
+      if (!pane || !at) return;
+      pane.scrollTop += at.getBoundingClientRect().top - pane.getBoundingClientRect().top - 32;
+      // Its number shows for as long as it has the focus, and a click on it later must not give it that.
+      at.tabIndex = -1;
+      at.focus({ preventScroll: true });
+      at.dataset.found = "";
+      at.addEventListener("blur", () => {
+        at.removeAttribute("tabindex");
+        delete at.dataset.found;
+      }, { once: true });
+    };
+  };
   const drawn = new Set<string>();
   // Notes in a row sit close together, as one list.
   let afterNote = false;
@@ -1361,7 +1504,7 @@ function Chat({
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
-  const chatLabel = wholeProject && chatId === projectId ? "Project chat" : "Chat";
+  const chatLabel = begins && !said ? "New system" : wholeProject && chatId === projectId ? "Project chat" : "Chat";
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {
     const last = new Map<string, number>();
@@ -1387,7 +1530,7 @@ function Chat({
       return (
         <PartLink
           key={`part-${name}`}
-          name={shown?.title ?? titleCase(name)}
+          name={shown?.title ?? partWords(name)}
           thumbnail={shown?.thumbnail ?? null}
           onOpen={() => onOpenPart?.(name)}
         />
@@ -1445,7 +1588,7 @@ function Chat({
           <Fragment key={id}>
             {line}
             {silent ? null : (
-              <div className={clsx(tight && "-mt-2.5")}>
+              <div className={clsx(tight && "-mt-1")}>
                 <Turn note={note} by={by} named={startsRun(SPEAKER)} n={numbers.get(id)} since={sinceOf.get(id)} text={item.text}>
                   <AssistantMarkdown
                     content={item.text}
@@ -1526,7 +1669,7 @@ function Chat({
   const composer = (
         <form
           onSubmit={submit}
-          onDragEnter={library ? undefined : dragEnter}
+          onDragEnter={dragEnter}
           onDragOver={(event) => event.preventDefault()}
           onDragLeave={dragLeave}
           onDrop={dragDrop}
@@ -1614,10 +1757,14 @@ function Chat({
                   ? ""
                   : busy
                     ? `${SPEAKER} is working. Anything you send now goes next.`
+                    : choosing || held?.card
+                      ? "Or say what you have in mind"
+                    : begins && !said
+                      ? "Say what it’s for"
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
-                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}…`
+                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}…`
                         : wholeProject
                           ? "Ask about a decision or change the project…"
                           : `Describe or change ${subject}…`
@@ -1626,7 +1773,7 @@ function Chat({
               readOnly={dictation.state !== "off"}
               onInput={typed}
               onKeyDown={keydown}
-              onPaste={library ? undefined : paste}
+              onPaste={paste}
             />
             <CyclingPlaceholder
               lines={FIRST_RUN_PLACEHOLDERS}
@@ -1636,12 +1783,12 @@ function Chat({
           </span>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-0.5">
-              {library ? null : <IconButton
+              <IconButton
                 icon="plus"
                 label="Attach dimensioned drawings, photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
-              />}
+              />
               {dictation.available !== "none" && (
                 <IconButton
                   icon="microphone"
@@ -1678,16 +1825,20 @@ function Chat({
         </form>
   );
   const transcript = (
-      <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-4 pb-3">
+      <div ref={scrollRef} data-numbers={naming || undefined} className="group/chat flex flex-col gap-4 px-4 pt-4 pb-3">
         {library && !said && !busy && <p className="text-chat text-ink-soft">{ideas?.sentence}</p>}
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
-            {newPart
+            {begins
+              ? <><span className="block font-semibold text-ink">Start your own</span>Say what it’s for. {SPEAKER} works out with you how the pieces hold together{standsOn ? `, and all of it goes on ${standsOn}` : ""}.</>
+              : newPart
               ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
-              ? `This chat covers ${assembly.title ?? titleCase(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
+              ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
-              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
+              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
+              : makesFor
+              ? <><span className="block font-semibold text-ink">What should it hold?</span>Say it, or add a photo of it. {SPEAKER} makes a part that goes on {makesFor}.</>
               : wholeProject
               ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
               : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}
@@ -1775,12 +1926,16 @@ function Chat({
             {cardsAfter(at)}
           </Fragment>
         ))}
+        {offer && !busy && !restoring ? (
+          <Offer title={`${offer} can remember these`} onConnect={connectOnHand}>And which drawer they’re in. {aboutOnHand(offer)}</Offer>
+        ) : null}
         {current && (
           <Turn mine n={nextTurn()} text={current.text}>
             <Said text={current.text} />
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
         )}
+        {held?.card ? <div className="flex flex-col"><Name />{held.card}</div> : null}
         {(restoring || (phase === "starting" && !status?.scanning)) && (
           <p className="text-caption text-muted">
             {restoring ? "Restoring conversation…" : `Starting ${named}…`}
@@ -1807,7 +1962,30 @@ function Chat({
             </span>
           </p>
         ) : null}
-        {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
+        {[troubleNote, note, isOwn && !busy && agentStatus?.warning].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
+        {refusedModel !== null && (
+          <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
+            <p className="text-chat text-muted">
+              {label} can’t use {refusedModel ? `the model ${refusedModel}` : "this model"} with your account. Choose another one, and your message is sent again.
+            </p>
+            <Menu
+              above
+              align="left"
+              label="Choose another model"
+              triggerClassName="text-caption h-[26px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink hover:border-panel-edge"
+              trigger={() => (
+                <>
+                  Choose another model
+                  <Icon name="chevron-down" className="shrink-0 text-muted" />
+                </>
+              )}
+              menuClassName="w-[240px] max-h-[min(480px,70vh)] normal-case"
+              items={(modelRow?.options ?? [])
+                .filter((option) => option.value !== modelRow?.value)
+                .map((option) => ({ label: option.name, title: option.description, onSelect: () => void useModel(option.value) }))}
+            />
+          </div>
+        )}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
@@ -1874,7 +2052,8 @@ function Chat({
             }}
           />
         )}
-        <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <FoundCard ask={foundAsked} onAnswer={answerCard} wait={busy} />
+        <SizeCard asks={foundAsked || sizes.some((ask) => ask.id === sizeOnStage) ? [] : sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         <ToolsCard ask={toolsAsked} owned={owned ?? null} onAnswer={answerCard} wait={busy} />
         {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while
@@ -1897,7 +2076,7 @@ function Chat({
       picker={onClose ? undefined : picker}
       composer={composer}
     >
-      {transcript}
+      <MessageLinks.Provider value={linkTo}>{transcript}</MessageLinks.Provider>
     </ChatPanel>
   );
 }

@@ -140,7 +140,7 @@ def test_printability_rules_stay_off_assemblies(project):
     nothing: each part already answered those alone."""
     path = write(project, "rig", FLAP_ASM)
     shape, _, _ = builder.build(path)
-    assert all(f.rule == "motion" for f in checks.run(shape))
+    assert {f.rule for f in checks.run(shape)} <= {"motion", "not_printed"}
 
 
 def test_an_assembly_says_when_a_part_it_prints_needs_support(project):
@@ -311,7 +311,7 @@ def test_a_stop_that_turns_true_interrupts_the_sweep_between_poses(project):
     with pytest.raises(Interrupted):
         checks.run(shape, stop=lambda: True)
     # A stop that stays false changes nothing.
-    assert [f.rule for f in checks.run(shape, stop=lambda: False)] == ["motion"] * 2
+    assert [f.rule for f in checks.run(shape, stop=lambda: False) if f.rule != "not_printed"] == ["motion"] * 2
 
 
 THREADED_ASM = '''from nurb import *
@@ -577,3 +577,13 @@ def slide(at=0.0, gap={gap}):
         said = {p["name"]: p.get("pose", False) for p in serve._part_entry(conn, project_id, row)["params"]}
         assert said == {"at": name == "slide", "gap": False}
     conn.close()
+
+
+def test_the_oldest_assembly_keeps_the_parts_a_newer_one_places_too():
+    """Their conversation is filed with them, and somebody may be in it."""
+    from nurb import shared
+
+    row = lambda name, source, at: {"name": name, "source": source, "kind": "part", "archived": 0, "created_at": at}
+    whole = "@assembly\ndef {}():\n    return [use('leg')]\n"
+    rows = [row("a_new_stand", whole.format("a_new_stand"), "3"), row("leg", "", "1"), row("stand", whole.format("stand"), "2")]
+    assert shared.owners_of(rows) == {"leg": "stand"}

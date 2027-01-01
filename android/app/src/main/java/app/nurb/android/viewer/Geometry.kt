@@ -269,7 +269,12 @@ object Paint {
     private val plastic = Material(0xff7050, 0xa32409, deepens = true)
     /** The print's orange turns to red in the shade, where a plain shade of it would look like brown. */
     private val deep = floatArrayOf(.9f, 3.1f, 5f)
-    private fun own(rgb: Int) = Material(rgb, (rgb and 0xfefefe) ushr 1)
+    /** Its edges are a darker shade of it. On what is nearly black only a lighter one is seen. */
+    private fun own(rgb: Int): Material {
+        val parts = listOf(16, 8, 0).map { (rgb shr it) and 255 }
+        val dark = parts.max() + parts.min() < 102
+        return Material(rgb, parts.fold(0) { all, part -> (all shl 8) or if (dark) part + (255 - part) * 27 / 100 else part / 2 })
+    }
 
     fun channels(rgb: Int) = floatArrayOf(((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f)
     /** 1 for a face that looks up, 0.88 to the front, 0.74 to a side and 0.62 down, and what lies between runs smoothly. */

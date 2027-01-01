@@ -134,6 +134,17 @@ class Modules:
         return self.items == other.items
 
 
+def imported(source):
+    """The files a source imports, by name."""
+    out = []
+    for node in ast.walk(_tree(source)):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out.append(node.module)
+        elif isinstance(node, ast.Import):
+            out += [alias.name for alias in node.names]
+    return out
+
+
 def _tree(source):
     try:
         return ast.parse(source or "")
@@ -159,9 +170,10 @@ def _reads(node, names, files, here=None):
     return out
 
 
+@functools.lru_cache(maxsize=1024)
 def linked(source, modules):
     """{size of the part: {"file", "name", "plain"}} for each default that comes from one shared setting. `plain` is a
-    default that is that setting and nothing else, so typing the size can only mean the setting."""
+    default that is that setting and nothing else, so typing the size can only mean the setting. Kept, so not to be changed."""
     from . import edit
 
     names, files = _brought(source, modules)
@@ -200,15 +212,47 @@ def _carried(modules, file, name):
 def _readers(parts, modules):
     """[(part, what it uses from shared files, whether it places others)], read once for a project as it is now. A page
     asks about every setting for every part, and reading them all again each time took minutes at 275 parts."""
-    return [(part, _reads(_tree(source), *_brought(source, modules)), bool(placed(source))) for part, source in parts]
+    return [(part, _read_by(source, modules), bool(placed(source))) for part, source in parts]
+
+
+@functools.lru_cache(maxsize=1024)
+def _read_by(source, modules):
+    """What one design uses from shared files. Kept by itself, so a changed design is the only one that is read again."""
+    return _reads(_tree(source), *_brought(source, modules))
 
 
 def changed_by(parts, modules, file, name):
     """Which of `parts`, {name: source}, are drawn with that setting, in their order. One that only places others counts
     when nothing else does: a drawer of four trays is four trays."""
+    return _drawn_with(_readers(tuple(parts.items()), modules), modules, file, name)
+
+
+def _drawn_with(readers, modules, file, name):
     touched = _carried(modules, file, name)
-    using = [(part, places) for part, reads, places in _readers(tuple(parts.items()), modules) if not reads.isdisjoint(touched)]
+    using = [(part, places) for part, reads, places in readers if not reads.isdisjoint(touched)]
     return [part for part, places in using if not places] or [part for part, _ in using]
+
+
+class Changes(dict):
+    """`changed_by` as {(file, setting): parts}, each worked out when it is asked for the first time."""
+
+    def __init__(self, readers, modules):
+        self.readers, self.modules = readers, modules
+
+    def __missing__(self, key):
+        self[key] = _drawn_with(self.readers, self.modules, *key)
+        return self[key]
+
+
+def changes(parts, modules):
+    """`Changes`, kept for a project as it is now, because its page asks about every setting for each of its parts. What it
+    answers is not to be changed."""
+    return _changes(tuple(parts.items()), modules)
+
+
+@functools.lru_cache(maxsize=16)
+def _changes(parts, modules):
+    return Changes(_readers(parts, modules), modules)
 
 
 def pieces(source):
@@ -314,6 +358,13 @@ def owners(part_sources):
         else:
             top[name] = at
     return top
+
+
+def owners_of(rows):
+    """`owners` of a project's rows. The oldest assembly keeps the parts it places when a newer one places them too,
+    because the conversation about them is filed with them and may not move while somebody is in it."""
+    rows = sorted((r for r in rows if r["kind"] == "part" and not r["archived"]), key=lambda r: r["created_at"])
+    return owners({r["name"]: r["source"] for r in rows})
 
 
 def repeats(part_sources, limit=5):

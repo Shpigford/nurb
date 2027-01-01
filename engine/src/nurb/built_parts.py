@@ -28,6 +28,7 @@ from .platform_support import PRIVATE
 
 # Where they go. None is nowhere, and only the build worker says where.
 folder = None
+passing = False  # what is built now is for this once, see `polish.SHARP`
 ROOM = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
 
 
@@ -163,7 +164,7 @@ def keep(built):
     """Write down what is new in `assembly._built`, once whoever asked has their answer."""
     from . import builder, checks, measurements
 
-    if folder is None:
+    if folder is None or passing:
         return
     for gone in _written.keys() - built.keys():
         del _written[gone]

@@ -1,4 +1,5 @@
 import clsx from "clsx"
+import { useSizeSaid } from "@nurb/ui"
 import type { SpringRow } from "./api"
 import { snapState } from "./SnapList"
 
@@ -6,18 +7,20 @@ const TONE = { pass: "bg-pass", warn: "bg-warn", fail: "bg-fail" } as const
 
 const NAME = { serpentine: "Serpentine", leaf: "Leaf", spiral: "Spiral", centering: "Centering" } as const
 
-function title(spring: SpringRow, count: number): string {
-  const size = spring.kind === "serpentine" || spring.kind === "leaf" ? `${spring.size} mm long` : `${spring.size} mm across`
+type Said = ReturnType<typeof useSizeSaid>
+
+function title(spring: SpringRow, count: number, said: Said): string {
+  const size = spring.kind === "serpentine" || spring.kind === "leaf" ? `${said(spring.size)} long` : `${said(spring.size)} across`
   const name = NAME[spring.kind]
   return count > 1 ? `${count} ${name.toLowerCase()} springs, ${size}` : `${name} spring, ${size}`
 }
 
-function motion(spring: SpringRow): string {
+function motion(spring: SpringRow, said: Said): string {
   const n = spring.count
-  if (spring.kind === "serpentine") return `moves ${spring.travel} mm · ${n} ${n === 1 ? "fold" : "folds"}`
+  if (spring.kind === "serpentine") return `moves ${said(spring.travel)} · ${n} ${n === 1 ? "fold" : "folds"}`
   if (spring.kind === "spiral") return `turns ${spring.travel}° · ${n} ${n === 1 ? "coil" : "coils"}`
-  if (spring.kind === "centering") return `moves ${spring.travel} mm off center · ${n} arms`
-  return `tip moves ${spring.travel} mm`
+  if (spring.kind === "centering") return `moves ${said(spring.travel)} off center · ${n} arms`
+  return `tip moves ${said(spring.travel)}`
 }
 
 /** Identical springs as one row with a count. */
@@ -33,6 +36,7 @@ function grouped(springs: SpringRow[]): [SpringRow, number][] {
 
 // Each spring the part carries, with how far it bends at full travel against how far its plastic stretches.
 export default function SpringList({ springs }: { springs: SpringRow[] }) {
+  const said = useSizeSaid()
   const material = springs[0]?.material ?? "PLA"
   return (
     <div className="flex flex-col">
@@ -48,8 +52,8 @@ export default function SpringList({ springs }: { springs: SpringRow[] }) {
             <li key={i} className="flex flex-col gap-1.5 py-1.5">
               <span className="flex items-start gap-2">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] leading-[18px] text-ink-soft">{title(spring, count)}</span>
-                  <span className="text-[12px] leading-4 text-muted">{motion(spring)}</span>
+                  <span className="text-[13px] leading-[18px] text-ink-soft">{title(spring, count, said)}</span>
+                  <span className="text-[12px] leading-4 text-muted">{motion(spring, said)}</span>
                   {state !== "pass" ? (
                     <span className={clsx("text-caption pt-0.5", state === "fail" ? "text-fail" : "text-warn")}>
                       {state === "warn" ? "Too much for a spring that moves often" : `Bends past what ${spring.material} takes`}

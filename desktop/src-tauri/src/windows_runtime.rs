@@ -133,6 +133,8 @@ mod tests {
         );
         fs::create_dir_all(paths.venv()).unwrap();
         let archive = PathBuf::from(std::env::var_os("NURB_TEST_ARCHIVE").unwrap());
+        // A release has it compiled in. A pull request compiles while the archive is still being packed.
+        let sha = std::env::var("NURB_TEST_SHA256").unwrap_or_else(|_| SHA.unwrap().to_owned());
         let mut stamp = Stamp::default();
         install(
             &Provisioner::new(),
@@ -140,11 +142,11 @@ mod tests {
             &mut stamp,
             &Channel::new(|_| Ok(())),
             tauri::Url::from_file_path(&archive).unwrap().as_str(),
-            SHA.unwrap(),
+            &sha,
         )
         .unwrap();
         assert!(!paths.data().join("runtime.zip").exists());
-        assert!(recently_unpacked(&read_stamp(&paths), SHA.unwrap(), unix_now()));
+        assert!(recently_unpacked(&read_stamp(&paths), &sha, unix_now()));
         assert!(venv_runs(
             &paths,
             "import nurb, build123d as b; assert abs(b.Box(2,3,4).volume - 24) < 1e-6"

@@ -1,9 +1,9 @@
 functions: add_hinge, living_hinge
-covers: anything that swings: a box lid, a door, a clamshell, a folding stand; in-place, pin and snap hinges
+covers: anything that swings: a box lid, a door, a clamshell, a folding stand; in-place, pin and snap hinges; a hinge from a shop that opens in Move
 
 ## Hinges
 
-Anything that swings gets its hinge from `add_hinge(fixed, moving, axis, length, diameter, knuckles, kind, through)`, never from knuckles drawn by hand. It takes the person's two bodies as they print and returns both with their knuckles: a box and its lid, a door and its frame, the two halves of a case, a stand's two panels. A hand-drawn hinge fails in ways that build clean and pass every rule until it turns: a round pin lying down droops into its bore and prints fused, a knuckle hung off a wall prints on air, and a body left inside the other half's swing jams. `add_hinge` grows each knuckle out of its own body with a 45 degree support leaning into that body (or a square drop when the bed is nearer), and cuts each body back from exactly where the other's knuckles pass through `through`, with flat-floored notches that print.
+Anything printed that swings gets its hinge from `add_hinge(fixed, moving, axis, length, diameter, knuckles, kind, through)`, never from knuckles drawn by hand. It takes the person's two bodies as they print and returns both with their knuckles: a box and its lid, a door and its frame, the two halves of a case, a stand's two panels. A hand-drawn hinge fails in ways that build clean and pass every rule until it turns: a round pin lying down droops into its bore and prints fused, a knuckle hung off a wall prints on air, and a body left inside the other half's swing jams. `add_hinge` grows each knuckle out of its own body with a 45 degree support leaning into that body (or a square drop when the bed is nearer), and cuts each body back from exactly where the other's knuckles pass through `through`, with flat-floored notches that print.
 
 **Pick the kind by what the part is for, and say which in the card.**
 
@@ -30,3 +30,12 @@ Anything that swings gets its hinge from `add_hinge(fixed, moving, axis, length,
 - `passing through 110 x 166 x 93.5 mm` is the room it needs around it, the last number its height off the bed. Say it when the part has to open under a shelf or in a drawer.
 
 Move no body between `add_hinge` and `print_in_place`: a hinge that is not where it was drawn shows no motion. Put lettering on a body before `print_in_place` too, because `add_text` on its result drops the motion.
+
+## A hinge from a shop
+
+A plywood door or a worktop that folds hangs on bought hinges. To let it open in Move, draw each hinge as two solids and keep it one thing to buy:
+
+- The leaf that stays, with the pin, is the hinge: `made(still, "bought", "3 in hinge")`, on the piece that doesn't move.
+- The leaf that turns says whose it is: `made(leaf, "bought", "Moving leaf, comes with the hinge")`. It is on no list, and Assemble shows both leaves as one hinge.
+- The door, its moving leaves and the screws in them are one smaller `@assembly`, and the one above it turns that as a whole: `hinge(use("door"), Axis((0, 12.5, 0), (0, 0, 1)), through=(0, 90), at=turn)`, with the axis in the middle of the pin. A leaf left out of it stays behind, and the door runs into it.
+- Each screw is drawn where it sits, through its own leaf and into the one piece behind that leaf. Cut its hole in both, and keep the two leaves apart from each other and from the pin by a few tenths.

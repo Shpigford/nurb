@@ -1,11 +1,12 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Button, Icon, Menu, useIsDark, type HardwareItem, type MenuItem } from "@nurb/ui"
 import { assembles, boardPicture, fetchPlate, makingOf, nothingPrints, unprinted, type Part } from "./api"
 import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
-import { focus, heading, link, soft, upper } from "./MakeParts"
-import { asText, firstOf, shopping, type ToBuy } from "./shopping"
+import { AllThere, focus, heading, link, soft, upper } from "./MakeParts"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
+import { asText, firstOf, shopping, shoppingApart, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 import { verdictOf } from "./verdict"
 
@@ -27,8 +28,12 @@ const TOOLS: Record<Way, { picture: string; button: string; many: string; none: 
   cnc: { picture: "cnc-machine", button: "CNC files", many: "CNC files", none: "CNC file", sheet: "sheet", act: (n) => `CNC cut ${n}`, before: "cutting" },
   laser: { picture: "laser-cutter", button: "Laser files", many: "Laser files", none: "laser file", sheet: "sheet", act: (n) => `Laser cut ${n}`, before: "cutting" },
   cutter: { picture: "cricut", button: "Cricut files", many: "Cricut files", none: "cutting file", sheet: "mat", act: (n) => `Cut ${n}`, before: "cutting" },
+  leather: { picture: "other", button: "Leather", many: "Leather", none: "leather pattern", sheet: "pattern", act: (n) => `Cut ${n} of leather`, before: "cutting" },
   ordered: { picture: "cutting-service", button: "Order", many: "Order", none: "file to order it", sheet: "piece", act: (n) => `Order ${n}`, before: "ordering" },
 }
+
+/** The CNC row for somebody with a Shaper Origin. */
+const HELD: (typeof TOOLS)[Way] = { picture: "shaper-origin", button: "Origin files", many: "Origin files", none: "Shaper Origin file", sheet: "file", act: (n) => `Cut ${n}`, before: "cutting" }
 
 /** What a design is short of, in a few words, or nothing. */
 const short = ({ state, way }: Plan) => ({ fix: "Needs a fix", unsaved: "Sizes not saved", refused: `No ${TOOLS[way].none} yet`, error: "Did not load", waiting: null, ready: null })[state]
@@ -81,7 +86,8 @@ const Careful = ({ name, children }: { name?: string; children: ReactNode }) => 
 
 /** One tool, for every design that needs it. */
 function WayRow({ way, plans, onOpen, onMake }: { way: Way; plans: Plan[]; onOpen: (part: Part) => void; onMake: (part: Part, way: Way) => void }) {
-  const tool = TOOLS[way]
+  const held = plans.some((plan) => plan.origin)
+  const tool = held ? HELD : TOOLS[way]
   const pieces = plans.reduce((sum, plan) => sum + plan.pieces, 0)
   const names = way === "sheet" || way === "cnc" ? [] : plans.flatMap((plan) => makingOf(plan.part)!.rows.filter((row) => row.how === way).map((row) => row.name))
   const title = tool.act(called(names, pieces, "piece"))
@@ -214,7 +220,7 @@ function PrintRow({ parts, all, many, broken, printer, plates, marked, onMark, o
   )
 }
 
-function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
+function Buy({ rows, title = "Buy", onCopy, onManage }: { rows: ToBuy[]; title?: string; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -231,13 +237,14 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
   }
   const first = firstOf(rows)
   return (
-    <section aria-label="Buy" className="border-t border-line-soft px-4 py-[13px]">
+    <section aria-label={title} className="border-t border-line-soft px-4 py-[13px]">
       <div className="flex justify-between pb-1">
-        <h3 className={heading}>Buy</h3>
+        <h3 className={heading}>{title}</h3>
         <button type="button" className={clsx(link, "chrome")} onClick={() => void copy()}>
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
       </div>
+      {rows.every((row) => row.have) ? <AllThere /> : null}
       <ul>
         {(open ? rows : first).map(({ name, count: many, note, have }) => (
           <li key={name} className={clsx("flex min-h-[26px] items-start justify-between gap-3 py-1 text-[13px] leading-[18px]", have ? "text-muted" : "text-ink-soft")}>
@@ -261,7 +268,7 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
 
 /** What Export saves, in a line. */
 function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean, board: boolean) {
-  const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", ordered: "order files" })[way])
+  const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", leather: "leather patterns", ordered: "order files" })[way])
   if (cut.length + Number(prints) > 2) return `Every file above${steps ? ", and steps" : ""}`
   const all = [...(prints ? ["print files"] : []), ...cut, ...(board ? ["board files"] : []), ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
   return (all.length < 3 ? all.join(" and ") : all.join(", ")).replace(/^[a-z](?![A-Z])/, (c) => c.toUpperCase())
@@ -287,11 +294,16 @@ export interface MakeProjectProps {
   onManageHardware?: () => void
   onCopy?: (text: string) => Promise<unknown> | void
   onExport?: () => void
+  /** What a system has in place of the heading and the row for the prints. */
+  lead?: ReactNode
+  /** The parts of a system that all of it stands on or hangs by. Any other is one somebody picks, so what only that one needs is said apart. */
+  under?: (part: Part) => boolean
 }
 
 /** How to make all of a project: a row for each tool, what to buy, and the files. */
-export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport }: MakeProjectProps) {
+export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport, lead, under }: MakeProjectProps) {
   const plans = useMade(parts)
+  const connected = isConnected(useContext(OnHandContext)?.list)
   const designs = designsOf(parts)
   const built = designs.filter((part) => part.build?.glb_url)
   const missing = designs.length - built.length
@@ -303,8 +315,9 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
   const elsewhere = brokenOf(parts).filter((part) => !cut.has(part.id) && unprinted(part))
   const many = manyOf(prints, counts)
   const boards = built.filter((part) => makingOf(part)?.rows.some((row) => row.board))
-  const plates = usePlates(projectId, plateKey, prints, prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
-  const buy = shopping(built, saved, many)
+  const plates = usePlates(projectId, plateKey, prints, !lead && prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
+  const buy = shopping(under ? built.filter(under) : built, saved, many)
+  const single = under ? shoppingApart(built.filter((part) => !under(part)), saved) : []
   const loose = built.flatMap((part) => makingOf(part)?.rows.filter((row) => row.how === "loose").map((row) => ({ part, count: row.count })) ?? [])
   const scroller = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(false)
@@ -319,13 +332,15 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
     if (scroller.current?.firstElementChild) watch.observe(scroller.current.firstElementChild)
     return () => watch.disconnect()
   }, [])
+  const others = ways.length > 0 || boards.length > 0 || missing > 0 || elsewhere.length > 0 || loose.length > 0
   const row = (way: Way) => (ways.includes(way) ? <WayRow key={way} way={way} plans={plans.filter((plan) => plan.way === way)} onOpen={onOpen} onMake={onMake} /> : null)
   return (
     <aside aria-label="Make this project" className="panel relative flex min-h-0 w-full flex-col overflow-hidden @min-[560px]:max-h-full @min-[560px]:w-[328px]">
       <div ref={scroller} onScroll={look} className="min-h-0 overflow-y-auto">
         <div>
-          <section className="px-4 pt-3 pb-1.5">
-            <h2 className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make {many > 1 ? `${NUMBERS[many] ?? many} of ` : ""}this project</h2>
+          {lead}
+          {lead && !others ? null : <section className={clsx("px-4 pt-3 pb-1.5", lead && "border-t border-line-soft")}>
+            <h2 hidden={!!lead} className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make {many > 1 ? `${NUMBERS[many] ?? many} of ` : ""}this project</h2>
             {missing || elsewhere.length || loose.length ? (
               <div className="flex flex-col gap-1 pb-1.5">
                 {missing ? <Line>{count(missing, "part isn’t", "parts aren’t")} built yet, so not counted here.</Line> : null}
@@ -334,13 +349,15 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
               </div>
             ) : null}
             <ul>
-              {(["sheet", "cnc", "laser", "cutter"] as const).map(row)}
-              {prints.length ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
+              {(["sheet", "cnc", "laser", "cutter", "leather"] as const).map(row)}
+              {prints.length && !lead ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
               {row("ordered")}
               {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}
             </ul>
-          </section>
-          {buy.length ? <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} /> : null}
+          </section>}
+          {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
+          {single.length ? <Buy title="Buy only for some parts" rows={single} onCopy={onCopy} onManage={buy.length ? undefined : onManageHardware} /> : null}
+          <ListOffer rows={buy} />
           {onExport ? (
             <section aria-label="Files" className="flex items-center gap-3 border-t border-line-soft px-4 py-[13px]">
               <div className="flex min-w-0 flex-1 flex-col gap-px">

@@ -38,7 +38,20 @@ function readKept(): Map<string, Draft> {
 
 const stashed = readKept();
 
+const moved = new Map<string, string>();
+
+/** What is still being written in one chat goes on in another, because the part it was about is gone. */
+export function moveDraft(from: string, to: string): void {
+  moved.set(from, to);
+}
+
 export function stashDraft(key: string, draft: Draft): void {
+  const to = moved.get(key);
+  if (to) {
+    moved.delete(key);
+    stashed.delete(key);
+    return stashDraft(to, foldDrafts([draft, stashed.get(to) ?? { text: "", files: [] }]));
+  }
   if (draft.text.trim() || draft.files.length) stashed.set(key, draft);
   else if (!stashed.delete(key)) return;
   try {

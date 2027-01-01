@@ -12,6 +12,8 @@ from starlette.testclient import TestClient
 
 from nurb import db, serve
 
+pytestmark = pytest.mark.xdist_group("make_export")  # one process, because `shop` takes long to make
+
 # What the libraries write anew each time: when a file was made, its own id, and how many things the
 # kernel has numbered since it started. Everything else has to be the same, byte for byte.
 STAMPS = (

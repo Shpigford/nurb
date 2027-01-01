@@ -164,7 +164,8 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     shape, (w, h) = true_shape(kind), kind.record["face"]["size"]
     size = shape.bounding_box().size
     assert len(shape.solids()) == 1 and shape.is_valid
-    assert abs(size.X - w) < 0.05 and abs(size.Y - h) < 0.05
+    out = 1.3 if name.startswith("pico") else 0  # the port of a Pico reaches out over its edge
+    assert abs(size.X - w) < 0.05 and abs(size.Y - h - out) < 0.05
     assert color.coloring(shape) is not None
     x, y, z = re.search(r"at Z 0: ([\d.]+) x ([\d.]+) x ([\d.]+)", known_parts.measures(name)).groups()
     assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
@@ -187,8 +188,8 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN) - set(known_parts.RADIO), "and those with Wi-Fi are on the page once anything may go online"
-    assert len(guide.topic_text("electronics-parts")) < 5500 and all(len(body) < 2500 for _, body in pages.values())
+    assert said == set(known_parts.KNOWN)
+    assert len(guide.topic_text("electronics-parts")) < 5700 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
@@ -485,7 +486,7 @@ def test_a_board_is_found_by_what_people_call_it():
 def test_a_board_is_found_and_never_guessed():
     with pytest.raises(ValueError, match=f'Did you mean the board known."{FEATHER}"'):
         known("feather rp2040")
-    assert known("raspberry_pi_pico_w") is known("pico") and "`known(\"clue\")`" in guide.topic_text("electronics-parts/clue_nrf52840_express")
+    assert known("raspberry_pi_pico_w") is known("pico_w") and "`known(\"clue\")`" in guide.topic_text("electronics-parts/clue_nrf52840_express")
     with pytest.raises(ValueError, match="not what its chip survives"):
         known("teensy41")
     with pytest.raises(ValueError, match="how wide and how long"):
@@ -567,7 +568,8 @@ def test_a_breadboard_takes_the_pico_and_leaves_two_holes_for_each_pin():
     assert {f["rule"] for f in circuit.check(record, solders=False)["findings"]} <= {"peak", "no_power"}
     from nurb.wiring_map import Map
 
-    said = [wiring_words.title(Map(record), n) for n in range(1, len(record["joins"]) + 1)]
+    laid = Map(record)
+    said = [wiring_words.title(laid, n) for n in range(1, len(record["joins"]) + 1)]
     assert said[0] == "Push the Pico onto the breadboard." and said[1] == "Red wire of the cable with four pins: into the hole marked i5."
     # By the drawing in its data sheet, from above and its port up: pin 5 is GP3, so 6 and 7 are GP4 and GP5 on the left, and 21 is GP16, the last on the right.
     holes = [line.rsplit(" ", 1)[1].rstrip(".") for line in said if "hole marked" in line]

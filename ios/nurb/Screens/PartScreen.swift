@@ -92,6 +92,13 @@ struct PartScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onAppear { state.show(chat, part: id) }
+        .onChange(of: state.asks?.text, initial: true) {
+            // From a step somebody has a question about.
+            guard let asks = state.asks, asks.part == id else { return }
+            state.asks = nil
+            text = text.isEmpty ? asks.text : text + "\n" + asks.text
+            writing = true
+        }
         .onDisappear { state.hide(chat) }
         .asks($asking) { agent in
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
@@ -413,20 +420,25 @@ struct PartScreen: View {
         .accessibilityIdentifier("checks")
     }
 
-    /// The one thing to do next: hear when it is ready, or take it to the slicer.
+    /// What to do next. The way to the steps is always here and always first.
     @ViewBuilder private var under: some View {
         let offer = busy && state.alertable && Alerts.shared.answer == .unasked && Alerts.shared.token != nil
         let ready = !busy && needed == 0 && part?.state == .built && part?.verdict != .fail && state.reach == .connected
-        Group {
-            if offer {
-                TellMe()
-            } else if (ready && slicer != nil) || handoff.now != .idle {
-                HandoffRow(handoff: handoff, slicer: ready ? slicer : nil, computer: state.computer?.name ?? "your computer", open: openInSlicer)
+        let sends = (ready && slicer != nil) || handoff.now != .idle
+        let way = part.flatMap { state.assembling($0, busy: busy || needed > 0) }
+        if way != nil || offer || sends {
+            VStack(spacing: 10) {
+                if let way { AssembleButton(way: way) { state.bench.open(way.whole) } }
+                if offer {
+                    TellMe()
+                } else if sends {
+                    HandoffRow(handoff: handoff, slicer: ready ? slicer : nil, computer: state.computer?.name ?? "your computer", open: openInSlicer)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
     }
 
     private func openInSlicer() {

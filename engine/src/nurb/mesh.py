@@ -20,6 +20,7 @@ at measurement. Measuring the file and rebuilding it in code is the only path th
 with parameters, and a part with parameters is the whole point.
 """
 
+import contextvars
 import math
 import pathlib
 import shutil
@@ -35,6 +36,9 @@ import numpy as np
 # plate with four holes 92. So the ceiling costs the good case nothing and catches the
 # case that would otherwise look like a hang.
 TRIANGLE_CEILING = 2_000
+
+# What was fixed in the files this build opened, by file: a solid keeps no word of where it came from.
+MENDED = contextvars.ContextVar("nurb_mended", default=None)
 
 # What converts to a solid, which is narrower than what a scan measures. OBJ, GLB
 # and PLY are measurable and not convertible, and saying so beats letting the kernel
@@ -84,8 +88,7 @@ def refusal(suffix, mesh):
     if volume < 0:
         return (
             "inside out: closed, but its triangles face inward, so every boolean "
-            "against it does the opposite of what it reads like. Most slicers and mesh "
-            "repair tools fix the winding, and re-exporting is enough"
+            "against it does the opposite of what it reads like"
         )
     return None
 
@@ -106,25 +109,42 @@ def _refuse(path, problem, given=None):
     )
 
 
-def conversion(path):
+def mended(mesh, said=None):
+    """The mesh with its small faults fixed, or as it is when it has none or they can't be. What was fixed goes on `said`."""
+    from . import mend
+
+    try:
+        welded = mend.welded(mesh)
+        fixed, told = mend.mended(welded)
+        if told and said is not None:
+            said.append(told)
+        return mesh if fixed is welded else fixed
+    except mend.Broken:
+        return mesh
+
+
+def conversion(path, fixed=None):
     """The cleaned, valid kernel solid for `path`, or the reason none came out.
 
     This is shared with the scan report: passing the inexpensive mesh checks is not proof
     that OCCT can build a body, so the report must run the same final conversion before
     it promises one. Lib3MF dispatches on a case-sensitive extension even though file
     formats are not case-sensitive, so uppercase STL files get a temporary normalized
-    name for the duration of the read.
+    name for the duration of the read. `fixed` is the mesh to read in the file's place.
     """
     from build123d import Mesher
 
     path = pathlib.Path(path)
     try:
-        if path.suffix == ".stl":
+        if path.suffix == ".stl" and fixed is None:
             shapes = Mesher().read(str(path))
         else:
             with tempfile.TemporaryDirectory(prefix="nurb-stl-") as directory:
                 normalized = pathlib.Path(directory) / "mesh.stl"
-                shutil.copyfile(path, normalized)
+                if fixed is None:
+                    shutil.copyfile(path, normalized)
+                else:
+                    fixed.export(normalized)
                 shapes = Mesher().read(str(normalized))
         # `clean` is what makes the result editable rather than merely correct: it
         # merges the coplanar triangles back into the faces they were cut from. Without
@@ -167,7 +187,9 @@ def import_stl(file_name, units=None):
     # then imported comes back at the size that was reported. An STL carries no unit,
     # scan apps export metres, and importing those raw is a part 1,000x too small that
     # builds and checks clean. It also buys the point-cloud message for free.
-    mesh, unit, _ = scan.load(path, units=units)
+    given_mesh, unit, _ = scan.load(path, units=units)
+    said = []
+    mesh = mended(given_mesh, said)
     # The inexpensive reasons live in `refusal`; the scan report shares both that gate and
     # `conversion`, so it cannot promise a body that this call then refuses. OCCT would
     # refuse almost none of the mesh-level problems: it builds a solid from an open
@@ -177,8 +199,11 @@ def import_stl(file_name, units=None):
     problem = refusal(path.suffix, mesh)
     if problem:
         raise _refuse(path, problem, given.as_posix())
-    solid, problem = conversion(path)
+    fixed = mesh is not given_mesh
+    solid, problem = conversion(path, mesh if fixed else None)
     if problem:
         raise _refuse(path, problem, given.as_posix())
-    factor = scan.UNITS[unit]
+    if said and (held := MENDED.get()) is not None:
+        held[given.as_posix()] = said[0]
+    factor = 1.0 if fixed else scan.UNITS[unit]
     return solid.scale(factor) if factor != 1.0 else solid

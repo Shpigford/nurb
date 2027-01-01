@@ -36,7 +36,7 @@ async-process = "2"
 futures-lite = "2"
 sha2 = "0.10"
 # Already built for the updater; the own-model setup asks local model servers and OpenRouter what they run.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls", "stream"] }
 tauri-plugin-clipboard-manager = "2"
 # The page saves exports through the dialog and fs plugins.
 tauri-plugin-fs = "2"
@@ -53,8 +53,8 @@ async-hid = { version = "0.5.3", default-features = false, features = ["tokio", 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSObject", "NSGeometry", "NSProcessInfo", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSSharingService", "NSView", "NSWindow"] }
 block2 = "0.6"
 
 [[test]]

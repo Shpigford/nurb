@@ -12,6 +12,7 @@ import datetime
 import faulthandler
 import functools
 import hashlib
+import importlib
 import json
 import math
 import multiprocessing
@@ -20,6 +21,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -29,9 +31,8 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
-from .platform_support import PRIVATE
-from .polish import stats as polish_stats
+from . import answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
+from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
 # Where the build worker leaves its stack when the kernel crashes it, inside its work folder.
@@ -65,7 +66,7 @@ _BINARY_IMPORT_MARKERS = (
 
 
 def _import_hint(exc):
-    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python, or uses a word it never imported."""
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     available = (
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
@@ -85,6 +86,11 @@ def _import_hint(exc):
                 f"extensions built for another Python version; only {available} are available. "
                 "Rewrite this part without external third-party packages."
             )
+    if isinstance(exc, NameError) and exc.name:
+        from . import electronics
+
+        if exc.name in electronics.__all__:
+            return f"{exc.name} comes with the words for electronics. Put this under the other import: from nurb.electronics import *"
     return None
 
 
@@ -112,6 +118,21 @@ def _root_for(scratch_root, database_path, project_id, revision_id=None):
         connection.close()
 
 
+ELSEWHERE = "this design was moved or deleted while its build waited"
+
+
+def _name_now(database_path, project_id, revision_id):
+    """What the design of this revision is called now, or None when it isn't in the project any more."""
+    connection = db.connect(database_path)
+    try:
+        row = connection.execute(
+            "SELECT p.name FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE r.id = ? AND p.project_id = ?", (revision_id, project_id)
+        ).fetchone()
+        return row and row["name"]
+    finally:
+        connection.close()
+
+
 def _build_in_process(
     scratch_root,
     part_name,
@@ -131,6 +152,9 @@ def _build_in_process(
     Exactly one of `glb_bytes` and `error` comes back set, so a caller never has to
     guess whether there is geometry to show.
     """
+    from . import orient, probe
+    from .polish import stats as polish_stats
+
     if not str(part_name).isidentifier() or str(part_name).startswith("_"):
         raise ValueError(f"not a part name: {part_name!r}")
     from .assembly import Interrupted
@@ -201,7 +225,7 @@ def _build_in_process(
     ctx, card_error = _context(root, path, profile, params)
     inplace.settle(shape, ctx, path)
     # Read before anything rebuilds the shape: the steps ride on the part's own result.
-    fit_steps = getattr(shape, "_nurb_fit_steps", None)
+    fit_steps, rooms = getattr(shape, "_nurb_fit_steps", None), getattr(shape, "_nurb_rooms", None)
     bending = getattr(shape, "_nurb_bending", None)
 
     try:
@@ -222,10 +246,12 @@ def _build_in_process(
         from . import pegboards as boards
 
         pegboards = boards.placed(shape)
+        fits = systems.placed(shape)
         from . import channels as cable_channels
 
         channels = cable_channels.rows(shape)
         compartments = getattr(shape, "_nurb_compartments", None)
+        mended = getattr(shape, "_nurb_mended", None)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -238,6 +264,10 @@ def _build_in_process(
             shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
         if pegboards:
             shape._nurb_pegboards = [{**spec, "at": shape.location.inverse() * at} for spec, at in pegboards]
+        if rooms:
+            shape._nurb_rooms = rooms
+        if fits:
+            shape._nurb_fits = [{**spec, "at": shape.location.inverse() * spec["at"]} if hasattr(shape, "location") else spec for spec in fits]
         glb, triangles = builder.glb_with_mesh(shape, tolerance, up=ctx.up)
         if tolerance != checks.MESH_TOLERANCE:
             triangles = None
@@ -246,6 +276,8 @@ def _build_in_process(
             "ms": round(ms, 1),
             "glb_hash": hashlib.blake2b(glb, digest_size=16).hexdigest(),
         }
+        if mended and "meshes" not in stats:
+            stats["meshes"] = [{"path": path, "mended": said, "solid": True} for path, said in mended.items()]
         payloads = getattr(shape, "_nurb_payloads", None)
         if payloads:
             stats["payloads"] = [name for _, name in payloads]
@@ -284,12 +316,20 @@ def _build_in_process(
         scene = getattr(shape, "_nurb_scene", None)
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len({place for _, place in builder.printing(scene)} if builder.in_place(scene) else set(scene.places)) > 1))
         if scene:
-            stats["prints"] = len({place for _, place in builder.printing(scene)})
+            stats["prints"] = len(builder.printing(scene))
+            if drawn := making.only_drawn(shape):
+                stats["only_drawn"] = drawn
         # Only a build that calls made() says anything here. Without it, everything is printed.
         if ways := making.leaves(shape):
             cut = wood.survey(ways, scene.obstacles if scene else ())
             told = making.told(ways, cut)
-            stats["making"] = making.summary(ways, told, making.glue(shape, ways))
+            if any(one["made"] and one["made"].how == "leather" for one in ways):
+                from . import hides
+
+                stats["_leather"] = hides.told(ways, making.to_cut(ways, cut, told, "leather"))
+            stats["making"] = making.summary(ways, told, making.glue(shape, ways), stats["_leather"]["buy"] if "_leather" in stats else ())
+            if scene:
+                stats["making"]["printed"] = stats["prints"]
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn
@@ -309,6 +349,10 @@ def _build_in_process(
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
+        from . import known_parts
+
+        if mine := known_parts.drawn_by_hand(shape):
+            stats["_drawn_by_hand"] = mine
         if scene and scene.circuit is not None:
             from .electronics import looks, unseen
 
@@ -395,6 +439,7 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, stop=_unwanted, triangles=triangles)
+            found = unsaid.added(found, shape, path, ctx.bed, ctx.accepted.get("how_made", 0))
             if tuple(ctx.up) != orient.Z_UP and getattr(shape, "_nurb_scene", None) is None and not orient.fixed(shape):
                 found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
@@ -404,6 +449,9 @@ def _build_in_process(
             still = scene.still if scene else getattr(shape, "_nurb_still", None)
             if still:
                 stats["_still"] = still
+            if rows := getattr(shape, "_nurb_fit_rows", None):
+                stats["fits"] = rows
+            fit_rooms.tell(stats, rooms)
             if joined := wood.for_serve(shape):
                 stats["_joined"] = joined
             del triangles
@@ -431,6 +479,16 @@ def _build_in_process(
                     found.extend(standing.findings(shape, part_name, root, ctx.material))
                 except Exception as exc:  # an estimate keeps nobody from the rest
                     reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
+            if not any(f.rule == "solids" for f in found):
+                from . import held
+
+                try:
+                    loose, names = held.findings(shape, part_name, root)
+                    found.extend(loose)
+                    if names:
+                        stats["held"] = names
+                except Exception as exc:
+                    reports.report("helper_failed", helper="nurb.held", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -442,11 +500,12 @@ def _build_in_process(
                     "message": f.said,
                     "where": list(f.where) if f.where else None,
                     "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
+                    **({"for_person": True} if f.for_person else {}),
                 }
                 for f, row in zip(found, rows)
             ]
             try:
-                result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
+                result["inspect"] = probe.report(part_name, shape, ctx, [f for f in found if not f.for_person], limit=12)
                 if tracks:
                     from .motion import said
 
@@ -534,7 +593,7 @@ def _build_in_process(
             # Slider runs display the GLB. The first look or render request makes
             # and stores the composite. Keep the thinned mesh path above eager.
             return result
-        result["render"] = raster.composite(glb)
+        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
     except Exception as exc:
         result["stats"] = {
             **result["stats"],
@@ -626,7 +685,9 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
         if measurements.OUTSIDE not in used:
             _keep(root, path, overrides, held)
     shape, params, _ = held
-    shape = copy.copy(shape)  # what is set on it below is about this use of it
+    whole, shape = shape, copy.copy(shape)  # what is set on it below is about this use of it
+    if hasattr(whole, "wrapped"):
+        shape.wrapped = whole.wrapped  # a copy of several bodies is made of new ones, and its colors would no longer be about them
     ctx = _context(root, path, profile, params)[0]
     inplace.settle(shape, ctx, path)
     shape = pieces.apply(shape, plate_bed or ctx.bed)
@@ -654,6 +715,8 @@ def _export_in_process(
     embedded, or what a bare file is missing, because a download that quietly lost its
     print settings teaches nobody. A slice gets raw geometry and any filament presets.
     """
+    from . import orient
+
     import tempfile
 
     from build123d import Compound, export_step
@@ -995,6 +1058,8 @@ def _plate_in_process(
     `nozzle` with `plate="all"` is the whole set of that one. "slice" and "closeup" are those small
     pieces alone, as in `_print_in_process`, for the offer to print them that way.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
@@ -1083,7 +1148,7 @@ def _plate_in_process(
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
                 {
-                    "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
+                    "pieces": [{"name": k, "on": builder.on_plate(s, bed), **({"piece": s.label} if len(shapes[k]) > 1 and getattr(s, "label", "") else {})} for k, s in placed],
                     "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
                     "nozzle": nozzle or (finer["now"] if finer else None),
                     "finer": nozzle is not None,
@@ -1151,13 +1216,15 @@ def _copies_in_process(
     same with what an estimate slices it with. Positions come in from the bed's middle
     and go out in the slicer's coordinates, because nothing may move them after this.
     """
+    from . import orient
+
     import tempfile
 
     import trimesh
     from build123d import Compound, Pos, Rot
 
     from . import nest, slicing, tower
-    from .color import bodies, moved
+    from .color import bodies, moved, seen
     from .magnets import pauses
     from .meshpart import Mesh
 
@@ -1187,7 +1254,7 @@ def _copies_in_process(
         for i, solid in enumerate(pieces):
             outlines.append(nest.shadow(builder.to_mesh(solid, tolerance)))
             # The viewer paints a mesh by its node's name, as `builder.plate_glb` does.
-            for n, (color, body) in enumerate(bodies(solid) or [(None, solid)]):
+            for n, (color, body) in enumerate(seen(bodies(solid), solid) or [(None, solid)]):
                 name = f"{i}:{builder.node_name(color, n)}"
                 scene.add_geometry(builder.to_mesh(body, tolerance), node_name=name, geom_name=name)
         supported = any(getattr(getattr(p, "_nurb_print", None), "supports", False) for p in pieces)
@@ -1249,7 +1316,8 @@ def _rough_grams(solid, material, nozzle):
 def _beside(shape):
     """What else it takes, as [{name, count}]: what the part is made for and shown with, such
     as the batteries in a case, and what joins its pieces. A count of 0 is "some".
-    Not a wall or a desk, which is where it goes. Something nobody named says its size."""
+    Not a wall or a desk, which is where it goes. Something nobody named says its size.
+    Also [(what the design calls it, its name here)] of what is only shown, for `without_last`."""
     from .instructions import PLACES
     from .objects import Scan
 
@@ -1267,10 +1335,13 @@ def _beside(shape):
     # Glued prints have no list of their own to be on.
     out.update({group["glue"]: 0 for group in making.glue(shape, making.gluing(shape))} if not ways and making.gluing(shape) else {})
     # With made() in a design, that is how it says what to get, and what it only shows is already there.
-    for item in [] if ways else (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
-        name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
-        name = " ".join(name.replace("_", " ").split())
-        if PLACES.search(name.lower()):
+    drawn = [one["solid"] for one in making.drawn(shape)] if scene and not ways else []
+    shown = scene.obstacles if scene else getattr(shape, "_nurb_shown", None)
+    named = []
+    for item in [] if ways else [*(shown or []), *drawn]:
+        called = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
+        name = " ".join(called.replace("_", " ").split())
+        if PLACES.search(name.lower()) or getattr(item, "_nurb_nameless", False):
             continue
         if name in ("", "an obstacle"):
             # Two alike can measure a hair apart, and are still one kind of thing.
@@ -1278,15 +1349,83 @@ def _beside(shape):
             name = unnamed.setdefault(round(item.volume), "Object " + " × ".join(f"{v:.0f}" for v in size) + " mm")
         name = name[:1].upper() + name[1:]
         out[name] = out.get(name, 0) + 1
+        named.append((called, name))
     # What the steps for joining the pieces reach for, however much of it there is.
-    joint = getattr(shape, "_nurb_joint", None)
-    out.update({"1.75 mm filament": 0} if joint == "pins" else {}, **({"Glue": 0} if joint else {}))
-    return [{"name": name, "count": count} for name, count in out.items()]
+    joints = {solid._nurb_split["joint"] for solid in (i.solid for i in scene.instances) if id(solid) in scene.cut} if scene else {getattr(shape, "_nurb_joint", None)} - {None}
+    out.update({"1.75 mm filament": 0} if "pins" in joints else {}, **({"Glue": 0} if joints else {}))
+    return [{"name": name, "count": count} for name, count in out.items()], named
+
+
+def without_last(beside, shown, last):
+    """That list without what the last step puts on the finished thing, like the hammer on its hook: `last` is from `instructions.goes_on_last`."""
+    left, last = {row["name"]: row["count"] for row in beside}, list(last)
+    for called, name in shown:
+        if called in last:
+            last.remove(called)
+            left[name] -= 1
+            if not left[name]:
+                del left[name]
+    return [{"name": name, "count": count} for name, count in left.items()]
+
+
+def _print_rows(root, part_name, overrides):
+    """(its pieces as they lie on the bed with what the page says of each, the context, what goes along, the choice, their materials)."""
+    from . import orient
+    from .color import placed_bodies
+    from .printsettings import carried
+
+    _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
+    scene = getattr(shape, "_nurb_scene", None)
+    # The pieces as modeled, in the order `print_set` lays them out.
+    split = getattr(shape, "_nurb_pieces", None)
+    prints = builder.printing(scene) if scene else []
+    modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
+    seen, rows, materials, wears = {}, [], [], builder.worn(shape)
+    # Which of the pieces with its name each one is, counted the way the assembly steps count them.
+    makes, made, sets = {}, {}, builder.in_place(scene) if scene else {}
+    for place, name, leaf in builder.printed_parts(shape) if scene else ():
+        at = next((at for at in sets if not at or place.startswith(f"{at}.")), None)
+        key = (name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])) if at is None else id(sets[at].solid)
+        made[place if at is None else at] = makes.setdefault(key, len(makes))
+    # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
+    joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
+    for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
+        progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
+        name = pathlib.Path(prints[i - 1][0].path).stem if scene else part_name
+        size = [round(v, 2) for v in flat.bounding_box().size]
+        # The same part at the same sizes is one shape, placed again. Two that only measure
+        # the same can be cut differently, and need supports differently.
+        alike = id(solid)
+        if alike not in seen:
+            kept = orient.fixed(shape if split else solid)
+            its = replace(its, up=orient.Z_UP) if kept else its
+            asks = bool(getattr(carried(flat), "supports", False))
+            needs = asks or orient.needs_support(solid, its)
+            seen[alike] = {
+                "name": name, "up": list(its.up), "fixed": kept, "size": size,
+                # Whether it needs supports, and whether the print file turns them on.
+                "supports": "on" if asks else "off" if needs else None,
+                "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
+                "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
+            }
+        if split:
+            called = {"piece": f"Piece {i}" if joined else None}
+        elif scene:
+            (one, place) = prints[i - 1]
+            called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i), **({"piece": one.piece} if one.piece else {})}
+        else:
+            called = {"make": 0}
+        flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
+        rows.append((flat, {**seen[alike], **called}))
+        materials.append(its.material or ctx.material)
+    # Only said where the person can pick: whether the pieces print together, as assembled.
+    choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
+    return rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials
 
 
 def _print_in_process(
     scratch_root, part_name, overrides=None, database_path=None, project_id=None,
-    by_color=False, plate=None, want="glb", tolerance=0.1, finer=None, nozzle=None,
+    by_color=False, plate=None, want="glb", tolerance=0.1, finer=None, nozzle=None, beside=(),
 ):
     """One part's Print view: what goes on the bed, how each piece lies there and whether it
     needs supports, laid out in rows on as many plates as that takes.
@@ -1296,63 +1435,26 @@ def _print_in_process(
     one `nozzle` prints ("all" for one nozzle for everything), for the slicer to arrange; as "slice", the same with what an estimate
     slices it with; as "closeup", one small piece for `toolpaths.picture`. Only plates split this
     way come out here: the whole part has its own export. As "files", every plate and every
-    different piece at once, for somebody with another printer: see `_print_files`.
+    different piece at once, for somebody with another printer: see `_print_files`. `beside` is [(part, how many)] of other
+    parts on the same plates, which this one can't be used without, or of more of itself: each at its own sizes.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
-    from .color import bodies, placed_bodies, slot, slots
-    from .printsettings import carried
+    from .color import bodies, slot, slots
 
     root = _root_for(scratch_root, database_path, project_id)
     key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
     if key not in _prints:
-        _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
-        scene = getattr(shape, "_nurb_scene", None)
-        # The pieces as modeled, in the order `print_set` lays them out.
-        split = getattr(shape, "_nurb_pieces", None)
-        prints = builder.printing(scene) if scene else []
-        modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
-        seen, rows, materials = {}, [], []
-        # Which of the pieces with its name each one is, counted the way the assembly steps count them.
-        makes, made = {}, {}
-        for place, name, leaf in builder.printed_parts(shape) if scene else ():
-            made[place] = makes.setdefault((name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])), len(makes))
-        # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
-        joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
-        for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
-            progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
-            name = part_name if scene is None else flat.label
-            size = [round(v, 2) for v in flat.bounding_box().size]
-            # The same part at the same sizes is one shape, placed again. Two that only measure
-            # the same can be cut differently, and need supports differently.
-            alike = id(solid)
-            if alike not in seen:
-                kept = orient.fixed(shape if split else solid)
-                its = replace(its, up=orient.Z_UP) if kept else its
-                asks = bool(getattr(carried(flat), "supports", False))
-                needs = asks or orient.needs_support(solid, its)
-                seen[alike] = {
-                    "name": name, "up": list(its.up), "fixed": kept, "size": size,
-                    # Whether it needs supports, and whether the print file turns them on.
-                    "supports": "on" if asks else "off" if needs else None,
-                    "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
-                    "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
-                }
-            if split:
-                called = {"piece": f"Piece {i}" if joined else None}
-            elif scene:
-                place = prints[i - 1][1]
-                called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i)}
-            else:
-                called = {"make": 0}
-            rows.append((flat, {**seen[alike], **called}))
-            materials.append(its.material or ctx.material)
+        made = _print_rows(root, part_name, overrides)
         _prints.clear()
-        # Only said where the person can pick: whether the pieces print together, as assembled.
-        choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials)
-    rows, ctx, beside, choice, materials = _prints[key]
+        _prints[key] = made
+    rows, ctx, others, choice, materials = _prints[key]
+    for name, many in beside:
+        own = _prints[key] if name == part_name and not overrides else _print_rows(root, name, None)
+        rows, materials = rows + many * own[0], materials + many * own[4]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
     palette = slots([c for colors in found for c in colors])
@@ -1382,7 +1484,8 @@ def _print_in_process(
             # The slicer that writes print settings into the file, and arranges what is in it.
             "arranger": kit["label"] if kit else None,
             "pieces": [row for _, row in rows],
-            "beside": beside,
+            "beside": others[0],
+            "shown": others[1],
             **choice,
             # The pieces a finer nozzle prints sharper, and whether they have plates of their own for it.
             "finer": {"nozzle": finer["size"], "now": finer["now"], "on": finer["on"], "pieces": better} if better else None,
@@ -1448,7 +1551,7 @@ def _print_files(rows, laid, ctx, palette, materials, finer):
             out["plates"].append(plate)
         seen = {}
         for i, (solid, row) in enumerate(rows):
-            alike = row["make"] if "make" in row else f"piece {i}"
+            alike = (row["make"], row["name"], row.get("piece")) if "make" in row else f"piece {i}"
             if alike in seen:
                 seen[alike]["count"] += 1
                 continue
@@ -1525,19 +1628,20 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
 def _bed_glb(placed, rows, tolerance):
     """What stands on one plate, each piece with nodes of its own, so the page knows which
     piece a click is on. See `builder.to_glb` for what the names say."""
-    from .color import bodies
+    from .color import bodies, seen
 
     alone = len(rows) == 1
     nodes = {}
     for i, solid in placed:
         progress.say("drawing", rows[i][1]["name"], i + 1, len(rows))
-        split = bodies(solid)
+        split = seen(bodies(solid), solid)
         if alone and split is None and (getattr(solid, "_nurb_in_place", None) or inplace.pieces_of(solid)):
             for n, (tint, body) in enumerate(builder._tinted(solid)):
                 nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]
             continue
         for n, (color, body) in enumerate(split or [(None, solid)]):
-            name = builder.node_name(color, n)
+            # In the color it has in the design. Alone on its plate, it wouldn't know which.
+            name = builder.node_name(color or getattr(solid, "_nurb_wears", None), n)
             nodes[name if alone else f"{name}@{rows[i][1]['name']}@{i}"] = [builder.to_mesh(body, tolerance)]
     return builder._nodes_glb(nodes)
 
@@ -1548,6 +1652,28 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
+def _shapes_in_process(scratch_root, **_):
+    """What each fit of this project's system gives and takes, as triangles, for the picture of the whole."""
+    from . import goes_on
+
+    root, sources, numbers = systems._here(pathlib.Path(scratch_root))
+    system = systems.find(sources, numbers)
+    return {"shapes": {name: {side: [part.tolist() for part in found[side]] for side in ("gives", "takes")} for name, fit in (system or {"fits": {}})["fits"].items() for found in [goes_on.pair(fit, root, sources, numbers)]}}
+
+
+def fit_shapes(database_path, project_id):
+    result = _on_worker({"op": "fit_shapes", "scratch_root": None, "database_path": database_path, "project_id": project_id}, 60)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    return result["shapes"]
+
+
+def _attached_in_process(**request):
+    from . import attached
+
+    return attached.run(**request)
+
+
 def _hand_in_process(**request):
     """A change made by hand on the part. See `hand_plan`."""
     from . import hand_plan
@@ -1555,7 +1681,35 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
+def _joint_in_process(scratch_root):
+    """A way for the pieces of a new system to hold each other. See `pick_joint`."""
+    from . import pick_joint
+
+    return pick_joint.drawn(scratch_root)
+
+
+def _fits_in_process(scratch_root):
+    """The shapes of a system by themselves. See `goes_on`."""
+    from . import goes_on
+
+    return goes_on.together(scratch_root)
+
+
+def _base_in_process(scratch_root):
+    """A thing somebody has, for the system they want around it. See `around`."""
+    from . import around
+
+    return around.drawn(scratch_root)
+
+
+def _refit_in_process(**request):
+    """Prints that somebody has, held against the fit as it is now. See `refit`."""
+    from . import refit
+
+    return refit.in_process(**request)
+
+
+OPS = {"base": _base_in_process, "joint": _joint_in_process, "fits": _fits_in_process, "refit": _refit_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process, "fit_shapes": _shapes_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
@@ -1584,7 +1738,8 @@ def _worker_main(connection):
     says so.
     """
     global _say_early, _unwanted, _ask
-    from . import answers, built_parts
+    # All of it, before any part is known and before the walls go up.
+    from . import answers, built_parts, vocabulary  # noqa: F401
     from .assembly import Interrupted, _built
 
     building = False  # only a build has an answer for being called off
@@ -1630,6 +1785,7 @@ def _worker_main(connection):
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
+        importlib.import_module("nurb.polish").SHARP = built_parts.passing = request.pop("sharp", False)
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         building = op == "build"
@@ -1698,6 +1854,7 @@ def _share_out(root, rec):
 
 def _piece(root, path, overrides, draft, hinged):
     """One part of an assembly, with everything about it that the assembly will ask for and that nothing around it changes."""
+    from . import probe
     from . import features
 
     assemblies = sys.modules["nurb.assembly"]
@@ -1790,7 +1947,7 @@ def _settings_for(room):
     have = {f.name: f for f in checks.global_file().parent.glob("*.toml") if f.name != checks.LOGINS}
     for old in folder.iterdir():
         if old.name not in have:
-            old.unlink()
+            patiently(lambda: old.unlink(missing_ok=True))
     for name, file in have.items():
         copy_ = folder / name
         try:
@@ -1800,7 +1957,7 @@ def _settings_for(room):
         if not copy_.is_file() or copy_.read_bytes() != said:
             part = copy_.with_suffix(f".{threading.get_ident()}")
             part.write_bytes(said)
-            part.replace(copy_)
+            patiently(lambda: part.replace(copy_))
 
 
 def _make_room(scratch):
@@ -1825,7 +1982,7 @@ def _make_room(scratch):
 KEPT_PARTS = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
 
 # What a worker's environment may say. The rest can hold keys that are not a part's to read.
-ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|NURB_SYSTEMS|__CF_USER_TEXT_ENCODING")
 
 # On Linux walls hold no thread that was there before them. numpy starts some as it loads, which is all that a warm worker has.
 ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"} if sys.platform == "linux" else {}
@@ -1837,8 +1994,8 @@ class _Alone:
 
     def __init__(self, child):
         code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
-        self.ran = subprocess.Popen(
-            [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
+        self.ran = with_engine.start(
+            code, str(child.fileno()), alone="-P", pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
             env={**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **ONE_THREAD},
         )
         self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
@@ -1921,18 +2078,23 @@ def ready_walls():
         print(f"walls: the person's own fonts stay out: {exc}", file=sys.stderr, flush=True)
 
 
+# The serve is on its way out. The app ends the whole process group at once, workers too, and that is no crash.
+CLOSING = threading.Event()
+
+
 class _EngineWorker:
     """One process that builds one project. Another project gets another, because the walls go
     up once and a part can leave anything behind in memory."""
 
-    def __init__(self):
+    def __init__(self, helper=False):
+        self.helper = helper  # of another worker, see `crew`
         self.connection = None
         self.process = None
         self.room = None
         self.busy = False  # with a project's work, so it may not be stopped or given to another
         self.wanted = None  # that project, while this worker has not settled in it yet
         self.ending = False  # stopped on purpose, which is no crash
-        self.crew = crew.Crew(_EngineWorker)
+        self.crew = crew.Crew(lambda: _EngineWorker(helper=True))
         # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
@@ -1968,6 +2130,7 @@ class _EngineWorker:
         if process is None:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
             process.start()
+            with_engine.hold(process.pid)
         child.close()
         self.connection = parent
         self.process = process
@@ -2016,7 +2179,12 @@ class _EngineWorker:
                 _own_folder(folder)
             _make_room(room.parent)
             if isinstance(self.process, _Walled):
-                self.process.settle(read=[room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
+                # A folder outside nurb's own, like the copy that a shared part is made from, has a room of its own beside it.
+                own = [] if pathlib.Path(os.path.realpath(root)).is_relative_to(room.parent) else [pathlib.Path(root)]
+                # A helper has its copy among the trials. To let it read the project's own folder too would only be in the way of
+                # the next build, which writes that folder anew while helpers come and go.
+                mine = [] if self.helper else [room]
+                self.process.settle(read=[*own, *mine, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
 
@@ -2058,21 +2226,35 @@ class _EngineWorker:
         hushed = request.pop("quiet", False)
         if request.get("database_path") is not None:
             try:
-                request["scratch_root"] = str(
-                    _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
-                )
+                database_path = request.pop("database_path")
+                request["scratch_root"] = str(_root_for(None, database_path, request["project_id"], revision_id))
+                if revision_id and request.get("part_name"):
+                    # It waited for its turn, and nurb or the person can have named the design meanwhile.
+                    request["part_name"] = _name_now(database_path, request["project_id"], revision_id)
+                    if request["part_name"] is None:
+                        return {**_empty_result(ELSEWHERE), "unwanted": True}
                 # Override only this fresh scratch copy. The worker may have read-only access.
                 config = request.pop("export_config", None)
                 if config is not None:
                     (pathlib.Path(request["scratch_root"]) / "printer.toml").write_text(config, encoding="utf-8")
-            except Exception as exc:
-                return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
-        root, kits = request["scratch_root"], []
+            except HeldOpen:
+                return _empty_result(failures.HELD)
+            except ValueError as exc:
+                return _empty_result(str(exc))
+            except Exception as exc:  # never the design's fault, so it must not read like one
+                print(f"  could not write the project out: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                return _empty_result(f"{failures.OURS}\n{type(exc).__name__}: {exc}" if request.get("op", "build") == "build" else failures.FAULT)
+        # Its real path: the walls know no other, and inside them a link above it, like somebody's own ~/.config, can't be read.
+        root, kits = os.path.realpath(request["scratch_root"]), []
+        request["scratch_root"] = root
         try:
             self._settle(root)
             if self.ending:  # told to stop while it started
                 self._stop()
                 return _empty_result(UNWANTED)
+            if CLOSING.is_set():
+                self._stop()
+                return {**_empty_result(UNWANTED), "unwanted": True}
             if request.get("op") == "piece":
                 crew.lower(self.process)
             else:
@@ -2131,21 +2313,35 @@ class _EngineWorker:
             if result.get("unwanted") and asked:
                 return late
             answers.say_reports(result.pop("reports", []))
+            if request.get("sharp"):
+                self._stop()  # what it remembers has no edges done
             return answers.checked(result, kits)
         except answers.Garbled as exc:
             self._stop()
             return _empty_result(str(exc))
+        except HeldOpen:  # the settings it reads, before it had anything to do
+            self._stop()
+            return _empty_result(failures.HELD)
         except (BrokenPipeError, EOFError, OSError):
-            process, dump = self.process, ""
+            process, dump, exitcode = self.process, "", None
             if process is not None:
                 process.join(1)
                 dump = self._faults()
+                # Before `_stop`, which ends one that still runs, and would make that its reason.
+                exitcode = process.exitcode
             self._stop()
-            # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
-            exitcode = process.exitcode if process is not None else None
-            if not self.ending:
-                reports.worker_crashed(dump, exitcode, _room(root).parent)
-            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
+            # Somebody ended it. The word that the serve goes too can come a moment later, because both got the signal at once.
+            told = exitcode == -signal.SIGTERM
+            if CLOSING.wait(1 if told else 0):
+                return {**_empty_result(UNWANTED), "unwanted": True}
+            found = reports.crash_site(dump, _room(root).parent)
+            if found["nurb"] == "nurb.polish.lands" and not request.get("sharp") and not self.ending:
+                # polish() tries edges that may not work, and leaves out those that don't. This one took the process along.
+                return self.run({**request, "sharp": True, "on_shape": on_shape, "on_progress": on_progress, "attempt": attempt, "quiet": hushed}, deadline - time.monotonic())
+            if not self.ending and not told:
+                reports.worker_crashed(found, exitcode)
+            where = f" in {found['build123d']}, on {found['part']}. The kernel can't do what that line asks, so change its size or its edges" if found["build123d"] and found["part"] else ""
+            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode}){where}")
         finally:
             self.crew.rest()
             with self.talking:
@@ -2404,12 +2600,19 @@ def _check_approved(request):
         conn.close()
 
 
-def warm():
+def warm(project_id=None):
     """Start importing the kernel as the viewer opens a stored part. Never run
-    part code or wait behind an active build just to show existing geometry."""
+    part code or wait behind an active build just to show existing geometry.
+    With `project_id`, a project that has no worker yet gets one to take even while the one in hand is another's."""
+    global _WORKER
     if not _WORKER_LOCK.acquire(blocking=False):
         return
     try:
+        here = getattr(_WORKER, "room", None) or getattr(_WORKER, "wanted", None)
+        room = project_id and str(_room(db.home() / "scratch" / project_id))
+        if room and here is not None and room not in (str(here), *_PARKED) and crew.memory()[1] >= crew.TIGHT:
+            _PARKED[str(here)], _USED[str(here)] = _WORKER, time.monotonic()
+            _WORKER = _EngineWorker()
         if _WORKER.process is None and not _busy(_WORKER):  # a busy one is about to start by itself
             _WORKER._start()
     except (OSError, RuntimeError) as exc:
@@ -2641,11 +2844,13 @@ def rebuild_fastened(conn):
 
 def rebuild_refused(conn):
     """Queue every part 1.43.0 could not build on a Mac with a connected printer: it asked for
-    the printer's login, which the build worker may not read. Nothing was wrong with them."""
+    the printer's login, which the build worker may not read. And every one that was being built when
+    nurb was closed, which counted as failed up to 1.55.0. Nothing was wrong with them."""
     rows = conn.execute(
         "SELECT p.id, p.project_id FROM parts p JOIN build_runs b ON b.id ="
         " (SELECT id FROM build_runs WHERE revision_id = p.current_revision_id ORDER BY started_at DESC LIMIT 1)"
-        " WHERE p.archived = 0 AND b.status = 'error' AND instr(b.error, 'PermissionError') AND instr(b.error, ?)",
+        " WHERE p.archived = 0 AND b.status = 'error'"
+        " AND (instr(b.error, 'PermissionError') AND instr(b.error, ?) OR instr(b.error, '(exit code -15)'))",
         (checks.LOGINS,),
     ).fetchall()
     for row in rows:
@@ -2667,21 +2872,27 @@ def rebuild_still(conn):
 
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
+_looked_at = None  # the part somebody opened last
 _warmed = None
+_missed = None  # the last one that came to nothing: (part, the key of its build, why)
 _opened = threading.Event()
+
+
+# What storing a build adds to it, and how long it took.
+NOT_SAID = ("ms", "_build_key", "_shape", "_request", "_review", "render_error")
 
 
 def _same(stored, result):
     """Whether two builds say the same of everything, but for how long they took and what storing one adds to it."""
     said = lambda one: json.dumps([  # noqa: E731
         one["findings"], one["params"], one["inspect"],
-        {k: v for k, v in one["stats"].items() if k not in ("ms", "_build_key", "_shape", "_request", "_review", "render_error")}], sort_keys=True)
+        {k: v for k, v in one["stats"].items() if k not in NOT_SAID}], sort_keys=True)
     return stored["glb_bytes"] == result["glb_bytes"] and said(stored) == said(result)
 
 
 def want_warm(part_id):
-    global _open_part
-    _open_part = part_id
+    global _open_part, _looked_at
+    _open_part = _looked_at = part_id
     _opened.set()
 
 
@@ -2709,8 +2920,11 @@ def warm_open(conn):
     computer and steps aside for whatever somebody asks. True when there may be more to do.
 
     What it comes to is also what this nurb says of the design. An older one may have known less, so when the two differ
-    the new answer takes the place of the old one: see `_say_again`."""
-    global _open_part, _warmed
+    the new answer takes the place of the old one: see `_say_again`.
+
+    A build that comes to nothing is tried once more. The design did build before, so the reason can be a passing one,
+    and otherwise the older nurb's answer would stay on the page until something changes."""
+    global _open_part, _warmed, _missed
     part_id, _open_part = _open_part, None
     row = part_id and conn.execute(
         "SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.archived = 0", (part_id,)).fetchone()
@@ -2734,9 +2948,15 @@ def warm_open(conn):
             _open_part = _open_part or part_id
         return False
     with own_work():
-        result, _ = _build_as_now(conn, row, run, overrides, key, quiet=True)
+        result, stands = _build_as_now(conn, row, run, overrides, key, quiet=True)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
+        return True
+    if stands is None and not _imports_cad(conn, row["project_id"]) and (_missed or ())[:2] != (part_id, key):
+        why = (result["error"] or "").strip().splitlines()[-1:] or [f["message"] for f in result["findings"] if f["rule"] == "check"]
+        _missed = part_id, key, why[0] if why else "it read a file outside the project" if result.get("outside") else "the design changed meanwhile"
+        print(f"  the open part came to nothing ahead of time, so once more: {_missed[2]}", file=sys.stderr, flush=True)
+        _open_part = _open_part or part_id
         return True
     _warmed = there()
     return True
@@ -2822,6 +3042,9 @@ def _triangles(glb):
 def take_rebuild():
     """The next queued part id, or None."""
     with _REBUILD_LOCK:
+        if _looked_at in _REBUILD:  # what somebody sees comes first
+            _REBUILD.remove(_looked_at)
+            return _looked_at
         return _REBUILD.pop(0) if _REBUILD else None
 atexit.register(_stop_all)
 
@@ -2929,14 +3152,14 @@ def copies_geometry(identity, want, *, overrides=None, plate=()):
     return result
 
 
-def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None, finer=None, nozzle=None):
+def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None, finer=None, nozzle=None, beside=()):
     """One part's Print view, from the worker: see `_print_in_process`. A "3mf" comes back
     with its print settings embedded when the project can have them."""
     database_path, project_id, part_name = identity
     result = _on_worker({
         "op": "print", "scratch_root": None, "database_path": database_path, "project_id": project_id,
         "part_name": part_name, "overrides": overrides, "by_color": by_color, "want": want, "plate": plate,
-        "finer": finer, "nozzle": nozzle,
+        "finer": finer, "nozzle": nozzle, "beside": beside,
     }, BUILD_TIMEOUT_SECONDS)
     if result.get("error"):
         raise ValueError(result["error"])
@@ -3046,13 +3269,11 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
     """A bare 3MF rewritten by the slicer to carry its print settings, and the note to
     show. Here rather than in the worker: the slicer cannot start inside the walls,
     and it only ever reads the file, never the part's code."""
-    import tempfile
-
     from . import slicing
 
     machine, process, filament, exe = finish["kit"]
     notes = list(finish["notes"])
-    with tempfile.TemporaryDirectory() as scratch:
+    with temporary_folder() as scratch:
         target = pathlib.Path(scratch) / filename
         target.write_bytes(data)
         try:
@@ -3310,6 +3531,7 @@ def _engine():
     out = hashlib.blake2b(importlib.metadata.version("build123d").encode(), digest_size=16)
     for file in sorted([*here.glob("*.py"), *here.glob("*.toml")]):
         out.update(file.read_bytes())
+    out.update(b"systems" if systems.OPEN else b"")
     return out.hexdigest()
 
 
@@ -3381,7 +3603,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 timer = threading.Timer(LINGER, drop_shape, (run_id, row["project_id"]))
                 timer.daemon = True  # it must not hold up a serve that is closing
                 timer.start()
-                raise Unwanted(UNWANTED)
+                raise Unwanted(result["error"] or UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
             if _reusable(conn, row, result) and _build_key(conn, row, overrides, profile, plan, inputs) == key:
                 _name_build(conn, row, result, overrides, key)

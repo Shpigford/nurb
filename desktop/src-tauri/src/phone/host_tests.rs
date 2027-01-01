@@ -53,7 +53,7 @@ impl turns::Host for FakeHost {
     fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
         Ok(())
     }
-    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+    fn check_files(&self, _: &str, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
     fn model(&self, agent: &str, _: &str) -> Option<String> {
@@ -168,7 +168,7 @@ impl Computer {
             posts,
             reads: Mutex::new(HashMap::from([
                 ("/api/parts".to_string(), library.to_string().into_bytes()),
-                ("/glb/a/hook.glb?run=r1".to_string(), shape),
+                ("/glb/a/hook.glb?run=r1&colored=1".to_string(), shape),
             ])),
             asked: Mutex::default(),
             firsts: Mutex::default(),
@@ -344,7 +344,7 @@ async fn a_paired_phone_reads_the_library_and_a_shape_in_pieces() {
         assert_eq!((kind, &body[..4]), (2, [0, 0, 0, 1].as_slice()));
         shape.extend_from_slice(&body[4..]);
     }
-    assert_eq!(shape, computer.desk.reads.lock().unwrap()["/glb/a/hook.glb?run=r1"]);
+    assert_eq!(shape, computer.desk.reads.lock().unwrap()["/glb/a/hook.glb?run=r1&colored=1"]);
     let shape_reads = computer.desk.asked.lock().unwrap().iter().filter(|path| path.starts_with("/glb")).count();
     assert_eq!(shape_reads, 1, "later pieces come from memory");
 

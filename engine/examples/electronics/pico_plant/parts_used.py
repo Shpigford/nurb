@@ -8,22 +8,9 @@ DRIVER_SHOP = "https://www.adafruit.com/product/5648"
 GP = tuple(f"GP{n}" for n in (*range(23), 26, 27, 28))
 POWER = ("VBUS", "VSYS", "3V3", "GND")
 
-# Where each pin sits on the expander, in mm from its lower left corner with the USB sign up, by its maker's drawing
+# A Pico's two rows of pins, from its USB port on
 LEFT = ("VBUS", "VSYS", "GND", "EN", "3V3", "VREF", "GP28", "GND", "GP27", "GP26", "RUN", "GP22", "GND", "GP21", "GP20", "GP19", "GP18", "GND", "GP17", "GP16")
-OTHERS = ("EN", "VREF", "RUN")       # printed there too, and nothing here uses them
 RIGHT = ("GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15")
-
-
-def spot(pin, left, right):
-    side, x = (LEFT, left) if pin in LEFT else (RIGHT, right)
-    return (x, round(59.0 - 5.37 - 2.54 * side.index(pin), 2))
-
-
-def column(names, x, row, names_go, header=True):
-    """One row of the expander's pins, for its drawing."""
-    own = {(LEFT, 12): "GND by GP22", (RIGHT, 7): "GND by GP5"} if row == " b" else {}
-    mine = [own.get((names, n), f"{name}{row}") for n, name in enumerate(names)]
-    return {"piece": "pins", "names": list(names), "pins": mine, "from": [x, 5.37], "to": [x, 53.63], "header": header, "names_go": names_go}
 
 
 # The Pico and the screen draw no pin names: what a person reads is printed on the expander beside them
@@ -53,28 +40,7 @@ PICO = component(
     ],
     unsure=["How much VSYS may give. It is the plug's 5 V behind a diode, and nurb plans with 500 mA"],
 )
-CARRIER = component(
-    "Pico expander, Waveshare Pico-Dual-Expander",
-    pins={
-        **{p: pad(end="socket", at=spot(p, 60.64, 42.86)) for p in (*POWER, *GP, *OTHERS)},
-        # a: the pins the screen sits on. b: the free ones, for the wires
-        **{f"{p} a": pad(end="pin", count=8 if p == "GND" else 1, at=spot(p, 76.24, 94.0), label=p) for p in (*POWER, *GP, *OTHERS)},
-        **{f"{p} b": pad(end="pin", count=6 if p == "GND" else 1, at=spot(p, 9.5, 27.26), label=p) for p in (*POWER, *GP, *OTHERS)},
-        # one wire fits on one pin, so the two that go to ground have a name of their own
-        "GND by GP5": pad(end="pin", at=(27.26, round(59.0 - 5.37 - 2.54 * 7, 2)), label="GND"), "GND by GP22": pad(end="pin", at=(9.5, round(59.0 - 5.37 - 2.54 * 12, 2)), label="GND"),
-    },
-    same=[(p, f"{p} a", f"{p} b", *(("GND by GP5", "GND by GP22") if p == "GND" else ())) for p in (*POWER, *GP, *OTHERS)],
-    face={
-        "name": "Pico expander", "size": [103.5, 59.0], "color": "black", "corner": 2, "pieces": [
-            column(LEFT, 9.5, " b", "left"), column(RIGHT, 27.26, " b", "right"),
-            column(RIGHT, 42.86, "", "left"), column(LEFT, 60.64, "", "right"),
-            column(LEFT, 76.24, " a", "left"), column(RIGHT, 94.0, " a", "right"),
-            {"piece": "word", "says": "USB", "at": [51.75, 6], "high": 2.2}, {"piece": "word", "says": "MCU", "at": [51.75, 30], "high": 2.6},
-            {"piece": "word", "says": "Pico-Dual-Expander", "at": [18.4, 29.5], "high": 2.4, "turned": True},
-        ],
-    },
-    sources=[("Sockets for a Pico in the middle, and the same pins twice beside it", "https://www.waveshare.com/pico-dual-expander.htm", "Two sets of 2x20 male header, allows connecting more Raspberry Pi Pico expansion modules")],
-)
+CARRIER = known("expander")
 SCREEN_PINS = {"DC": "GP8", "CS": "GP9", "CLK": "GP10", "DIN": "GP11", "RST": "GP12", "BL": "GP13"}
 KEYS = {"A": "GP15", "B": "GP17", "X": "GP19", "Y": "GP21", "UP": "GP2", "DOWN": "GP18", "LEFT": "GP16", "RIGHT": "GP20", "CTRL": "GP3"}
 SCREEN = component(

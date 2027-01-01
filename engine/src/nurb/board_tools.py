@@ -25,6 +25,7 @@ import urllib.request
 import zipfile
 
 from .board_finding import Trouble
+from .platform_support import patiently
 
 TOOLS = {
     # Puts software on an ESP32. MIT or Apache 2.0. For Linux the ones that need nothing of the system's.
@@ -48,10 +49,11 @@ _ARDUINO = "https://downloads.arduino.cc/"
 _GCC = _ARDUINO + "tools/avr-gcc-7.3.0-atmel3.6.1-arduino7-"
 KITS = {
     # What makes a program for an Arduino out of its text. Arduino's own, GPL 3 or later. For Macs with an Apple chip Arduino has
-    # none that runs without Rosetta. nurb builds the same one (scripts/avr-kit), and it isn't out yet, so it's missing here.
+    # none that runs without Rosetta, so nurb builds the same one (scripts/avr-kit). Its sources have to stay beside it for as long as it is there.
     "avr-gcc": {
         "called": "what it needs for this board", "version": "avr-gcc 7.3.0",
         "for": {
+            ("darwin", "arm64"): ("https://github.com/Shpigford/nurb/releases/download/avr-kit-7.3.0-nurb1/avr-kit-7.3.0-nurb1-macos-arm64.tar.xz", 10887264, "453ca3e20205357aa16c3b2a7861d2edcaf9a299e89f4979874705952c01e3f6"),
             ("darwin", "x86_64"): (_GCC + "x86_64-apple-darwin14.tar.bz2", 36684546, "f6ed2346953fcf88df223469088633eb86de997fa27ece117fd1ef170d69c1f8"),
             ("linux", "arm64"): (_GCC + "aarch64-pc-linux-gnu.tar.bz2", 38045723, "03d322b9df6da17289e9e7c6233c34a8535d9c645c19efc772ba19e56914f339"),
             ("linux", "x86_64"): (_GCC + "x86_64-pc-linux-gnu.tar.bz2", 37630618, "bd8c37f6952a2130ac9ee32c53f6a660feb79bee8353c8e289eb60fdcefed91e"),
@@ -101,7 +103,7 @@ def _put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     part.write_bytes(data)
-    os.replace(part, path)
+    patiently(lambda: os.replace(part, path))
 
 
 def _here():

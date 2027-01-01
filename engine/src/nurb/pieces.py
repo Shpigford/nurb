@@ -58,10 +58,15 @@ def apply(shape, bed):
     """The part cut for `bed` when it asked to be, else the part unchanged.
 
     The pieces stay where they sit in the assembled part, as a Compound that
-    carries them in `_nurb_pieces`, with whatever was shown beside the part.
+    carries them in `_nurb_pieces`, with whatever was shown beside the part. An
+    assembly stays as it is drawn, and its scene keeps the pieces its parts print as.
     """
     from build123d import Compound
 
+    scene = getattr(shape, "_nurb_scene", None)
+    if scene is not None:
+        scene.cut = {id(i.solid): parts for i in scene.instances if (parts := _of_part(i.solid, bed))}
+        return shape
     asked = getattr(shape, "_nurb_split", None)
     if asked is None or getattr(shape, "_nurb_made", None) is not None:
         return shape
@@ -111,17 +116,37 @@ def apply(shape, bed):
         moved = shape.location if printing.frame is None else shape.location * printing.frame.inverse()
         regions = [(settings, None if region is None else moved * region) for settings, region in printing.regions]
         out._nurb_print = replace(printing, pauses=set())
-        bottom = shape.bounding_box().min.Z if printing.pauses else None
         for piece in pieces:
-            # A cut can leave a piece with a different bottom. Keep the same model plane.
-            heights = set()
-            if bottom is not None:
-                box = piece.bounding_box()
-                offset = box.min.Z - bottom
-                heights = {round(h - offset, 2) for h in printing.pauses if 0 < h - offset < box.size.Z}
-                out._nurb_print.pauses.update(heights)
+            heights = lower(printing.pauses, shape, piece)
+            out._nurb_print.pauses.update(heights)
             piece._nurb_print = replace(printing, regions=regions, frame=piece.location, pauses=heights)
     return out
+
+
+def lower(pauses, shape, piece):
+    """The heights to pause at in a piece of `shape`. A cut can leave it with a different bottom, and
+    the pause stays at the same plane of the model."""
+    if not pauses:
+        return set()
+    box = piece.bounding_box()
+    offset = box.min.Z - shape.bounding_box().min.Z
+    return {round(h - offset, 2) for h in pauses if 0 < h - offset < box.size.Z}
+
+
+def _of_part(solid, bed):
+    """The pieces a part placed in an assembly prints as, or None when it prints whole."""
+    from . import checks
+
+    if getattr(solid, "_nurb_split", None) is None:
+        return None
+
+    def cut_up():
+        try:
+            return getattr(apply(solid, bed), "_nurb_pieces", None)
+        except ValueError:
+            return None  # its own page says why, and the assembly says that it doesn't fit
+
+    return checks.once(solid, ("pieces", tuple(bed)), cut_up)
 
 
 def counts(size, bed, reach=0.0):

@@ -90,6 +90,11 @@ class NurbModel(private val context: Context) {
     @Volatile private var alive = true
     @Volatile private var generation = 0
     val outbox = Outbox(store.read("outbox"))
+    /** What somebody is building, step by step. */
+    val bench = Bench(context, { op, args -> client.request(op, args) }, { client.blob(it) }) { emit() }
+    /** This phone has a network. */
+    var online = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+        private set
 
     val client: CompanionClient = CompanionClient(context, object : CompanionClient.Listener {
         override fun onStatus(state: CompanionClient.State, message: String) {
@@ -101,7 +106,7 @@ class NurbModel(private val context: Context) {
                 CompanionClient.State.CONNECTING -> {}
                 else -> away = null
             }
-            if (!ready) { clearPrinters(); needsWholeHistory = true; chatNow = null }
+            if (!ready) { bench.lost(); clearPrinters(); needsWholeHistory = true; chatNow = null }
             when (state) {
                 CompanionClient.State.REFUSED -> refused = paired
                 CompanionClient.State.READY, CompanionClient.State.UNPAIRED -> refused = false
@@ -111,6 +116,7 @@ class NurbModel(private val context: Context) {
                 generation++; surfaceRevision++
                 parts = emptyList(); history = JSONObject(); chatNow = null; detail = null
                 io.execute { store.clear(keepOutbox = true) }
+                bench.forget()
                 // The relay dropped each yes with the phone, so none may look as if it still counts. Paired again, the phone asks again.
                 offered = emptyList()
                 if (things.all().isNotEmpty()) { things.leave(); settleThings() }
@@ -127,6 +133,7 @@ class NurbModel(private val context: Context) {
             reached = hello.optJSONArray("alerts")?.strings() ?: emptyList(); toldAlerts = null
             ops = hello.optJSONArray("ops")?.strings()?.toSet() ?: emptySet()
             status = "Connected to ${hello.optString("name", "your computer")}"
+            if (builds) bench.met(parts, fresh = true)
             refreshPrinters(); refreshLibrary(); refreshThings(); chat?.let(::openRemoteChat); tryUploadPhoto(); tryUploadFile(); sendWaiting(); settleSent(); tellAlerts(); openTapped(); emit()
         }
         override fun onEvent(event: JSONObject) {
@@ -141,6 +148,10 @@ class NurbModel(private val context: Context) {
                     emit()
                 }
                 "library" -> { refreshPrinters(); refreshLibrary(); refreshThings(); requestHistory() }
+                "place" -> StepPlace.read(event.optJSONObject("place"))?.let {
+                    bench.heard(event.optString("part"), it)
+                    if (builds) bench.met(parts)
+                }
                 "chat" -> event.optJSONObject("data")?.let {
                     if (it.optString("chat") == chat) {
                         rememberNow(it)
@@ -153,7 +164,10 @@ class NurbModel(private val context: Context) {
         }
     })
     private val network = context.getSystemService(ConnectivityManager::class.java)
-    private val networkBack = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(network: Network) = client.networkBack() }
+    private val networkBack = object : ConnectivityManager.NetworkCallback() { 
+        override fun onAvailable(network: Network) { main.post { online = true; emit() }; client.networkBack() }
+        override fun onLost(network: Network) { main.post { online = false; emit() } }
+    }
     private val alertsChanged: () -> Unit = { tellAlerts(); settleThings(); emit() }
     private val thingsChanged: () -> Unit = { main.post { emit() } }
     init { things.changed = thingsChanged; Alerts.changed = alertsChanged; runCatching { network.registerDefaultNetworkCallback(networkBack) } }
@@ -195,7 +209,7 @@ class NurbModel(private val context: Context) {
         if (about == Alerts.LIBRARY) { tapped = null; opened(null); showLibrary(); return }
         val part = parts.find { Alerts.ref(it.id) == about } ?: parts.find { Alerts.ref(it.projectId) == about && it.assembly == null } ?: parts.find { Alerts.ref(it.projectId) == about }
         // One this phone has not heard of yet comes with the library.
-        if (part != null) { tapped = null; opened(null); if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
+        if (part != null) { tapped = null; bench.close(); opened(null); if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
     }
     /** The things the computer has now. */
     var offered = emptyList<Thing>()
@@ -273,6 +287,18 @@ class NurbModel(private val context: Context) {
         emit()
     }
     val busy get() = chatNow?.optString("phase") in setOf("starting", "working", "stopping", "restoring")
+    /** The computer has the steps of its parts for this phone. */
+    val builds get() = supports("steps.get")
+    /** There is something to put together, and its steps are here or can come. */
+    fun canBuild(part: Part) = !demo && part.assembles && part.state == "built" && part.verdict != "fail" && (builds || bench.job(part.id)?.steps != null)
+    /** Opens the part's conversation with a question about its step begun. */
+    fun askAbout(id: String, words: String) {
+        val part = parts.find { it.id == id } ?: return
+        bench.close()
+        if (selectedPartId != id || chat != part.projectId) openPart(part)
+        draft = if (draft.isBlank()) words else "$draft\n$words"
+        emit()
+    }
     fun supports(op: String) = ready && op in ops
     /** Somebody can write now. Without the computer it waits on this phone. */
     val writes get() = !demo && paired && agent != null && (!ready || "chat.send" in ops)
@@ -288,7 +314,7 @@ class NurbModel(private val context: Context) {
         client.forget().whenComplete { _, failure -> main.post {
             if (!alive) return@post
             if (failure != null) { fail(failure); return@post }
-            generation++; parts = emptyList(); libraryRead = false; outbox.messages.clear(); showLibrary()
+            generation++; bench.forget(); parts = emptyList(); libraryRead = false; outbox.messages.clear(); showLibrary()
             ops = emptySet(); clearPrinters(); ready = false; status = "Connect your computer"; things.leave(); offered = emptyList(); settleThings(); Alerts.leave(context); toldAlerts = null; tapped = null
             preferences.edit().remove("consent").apply(); defaultAgent = null; away = null
             io.execute { store.clear(); outboxFilesDir.deleteRecursively() }; emit()
@@ -337,7 +363,7 @@ class NurbModel(private val context: Context) {
             if (!demo && current == generation) {
                 if (failure == null) {
                     val old = selectedPart
-                    runCatching { parts = Part.library(result); libraryRead = true }.onFailure(::fail)
+                    runCatching { parts = Part.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
                     openTapped()
                     io.execute { store.write("library", result) }
                     if (selectedPartId != null && parts.none { it.id == selectedPartId }) selectedPartId = null
@@ -692,7 +718,7 @@ class NurbModel(private val context: Context) {
     }
     private fun emit() { if (alive) changed?.invoke() }
     private fun fail(error: Throwable) { if (alive) notice?.invoke(errorText(error)) }
-    fun close() { alive = false; if (Alerts.changed === alertsChanged) Alerts.changed = null; if (things.changed === thingsChanged) things.changed = null; runCatching { network.unregisterNetworkCallback(networkBack) }; client.close(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
+    fun close() { alive = false; if (Alerts.changed === alertsChanged) Alerts.changed = null; if (things.changed === thingsChanged) things.changed = null; runCatching { network.unregisterNetworkCallback(networkBack) }; client.close(); bench.shutdown(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
     companion object {
         /** The first sentence written for a person, and never the system's own reason underneath it. */
         fun errorText(error: Throwable): String {

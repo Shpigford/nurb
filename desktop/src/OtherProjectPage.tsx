@@ -1,40 +1,76 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
-import Letter from "./Letter";
-import { lookAtOther, otherPicture, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
+import Face, { MyFace } from "./Face";
+import { follow, HOLDER, howFar, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
 /** Somebody else's project before it is opened: what it is, and everything it takes. */
-export default function OtherProjectPage({ project, onBack, onTaken }: {
+export default function OtherProjectPage({ project, me, follows, onBack, onTaken }: {
   project: OtherProject;
+  /** The person's own name on nurb.app, once they have one. */
+  me: string | null;
+  /** Whom they follow, and null until nurb.app has said it. */
+  follows: string[] | null;
   onBack: () => void;
-  onTaken: (projectId: string, part: string) => Promise<void>;
+  onTaken: (projectId: string, part: string | null, seed?: string) => Promise<void>;
 }) {
   const [seen, setSeen] = useState<OtherDetails | null>(null);
   const [error, setError] = useState("");
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<"all" | "make" | "base" | null>(null);
+  const [left, setLeft] = useState<{ names: string[]; go: () => void } | null>(null);
+  const [far, setFar] = useState("");
+  // One with large meshes takes a while to get here.
+  useEffect(() => {
+    if (!opening) return setFar("");
+    const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now?.of ? ` ${now.parts} of ${now.of} parts` : now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
+    return () => clearInterval(timer);
+  }, [opening, project.id]);
   const load = useCallback(() => {
     setError("");
     lookAtOther(project.id).then(setSeen, (e) => setError(whyNot(e)));
   }, [project.id]);
   useEffect(load, [load]);
+  const by = project.by;
+  const following = Boolean(follows?.includes(by.name));
+  const [asking, setAsking] = useState(false);
+  const ask = (work: Promise<void>) => {
+    setAsking(true);
+    setError("");
+    work.catch((e) => setError(whyNot(e))).finally(() => setAsking(false));
+  };
 
-  const open = async () => {
+  const system = Boolean(seen?.system);
+  const idea = seen?.system?.invented;
+  // nurb puts one system on another, and no third on top. A fit of the one below has its name in front.
+  const holdsMore = system && !Object.keys(seen!.system!.fits).some((fit) => fit.includes("."));
+  const open = async (how: "all" | "make" | "base" = "all") => {
     if (!seen) return;
-    setOpening(true);
+    setOpening(how);
     setError("");
     try {
-      const made = await takeOther(seen.id, seen.version);
-      await onTaken(made.project_id, made.part);
-      onBack();
+      const made = await takeOther(seen.id, seen.version, system ? how : undefined);
+      const go = async () => {
+        await onTaken(made.project_id, system ? null : made.part, how === "make" ? project.wish ?? HOLDER : how === "base" ? "" : undefined);
+        onBack();
+      };
+      if (made.left?.length) setLeft({ names: made.left, go: () => void go() });
+      else await go();
     } catch (e) {
       setError(whyNot(e));
     } finally {
-      setOpening(false);
+      setOpening(null);
     }
   };
+  // "Make a part" was pressed on its page already.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!project.make || !seen || pressed.current) return;
+    pressed.current = true;
+    void open("make");
+  }, [project.make, seen]);
 
   const picture = seen?.picture ? otherPicture(seen.id, seen.picture) : project.picture ? otherPicture(project.id, project.picture) : null;
   const photo = seen ? seen.photo : project.photo;
@@ -49,14 +85,20 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
       <div className="flex min-h-0 flex-1">
         <div className="flex w-[350px] shrink-0 flex-col border-r border-line px-7 pt-6 pb-7 min-[1300px]:w-[440px]">
           <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
-          <p className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
-            <Letter name={project.by.shown} className="size-7 rounded-[4px] bg-raised" />
-            <span className="min-w-0 truncate pb-0.5">Designed by{" "}
+          <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
+            {by.name && by.name === me ? <MyFace name={by.shown} className="size-7 rounded-[4px] bg-raised" /> : <Face name={by.shown} face={by.picture} of={project.id} className="size-7 rounded-[4px] bg-raised" />}
+            <span className="min-w-0 wrap-anywhere">
+              {idea ? <><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <button type="button" title={idea.link} className={`${link} text-left text-[15px]! leading-[22px]! text-ink!`} onClick={() => void openUrl(idea.link!).catch(() => {})}>{idea.label}</button></> : null}<br />Page started by{" "}</> : <>Designed by{" "}</>}
               {seen?.page ? (
-                <button type="button" title="Opens their page in your browser" className={`${link} text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
+                <button type="button" title="Opens their page in your browser" className={`${link} text-left text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
             </span>
-          </p>
+            {by.name && by.name !== me && (!me || follows) ? (
+              <button type="button" aria-pressed={following} disabled={asking} title={following ? "Stops the emails about their new projects" : "An email once a week at most, when there’s something new. Nobody sees that you follow them"} onClick={() => ask(follow(project.id, !following))} className={`chrome ml-auto flex h-8 shrink-0 items-center gap-[7px] rounded-[4px] px-3 text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${following ? "bg-raised" : "border border-panel-edge hover:border-ink"}`}>
+                {following ? <><Icon name="check" className="size-[11px]!" />Following</> : "Follow"}
+              </button>
+            ) : null}
+          </div>
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             {picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
           </div>
@@ -65,8 +107,20 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
           {error && !seen ? (
             <Button size="lg" className="h-[52px]! w-full shrink-0" onClick={load}>Try again</Button>
           ) : (
-            <Button variant="accent" size="lg" className="h-[52px]! w-full shrink-0" disabled={!seen || opening} onClick={() => void open()}>{opening ? "Opening…" : "Open"}</Button>
+            left ? (
+              <div role="status" className="flex shrink-0 flex-col gap-3">
+                <p className="text-[14px] leading-5 text-pretty text-ink">{left.names.length > 3 ? `${left.names.length} parts` : left.names.join(", ")} couldn’t be opened. Everything else is in your library.</p>
+                <Button variant="accent" size="lg" className="h-[52px]! w-full" onClick={left.go}>Go to it</Button>
+              </div>
+            ) : (
+              <div className="flex shrink-0 flex-col gap-2">
+                <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : "Open"}</Button>
+                {system ? <Button size="lg" className="h-[52px]! w-full" disabled={opening !== null} onClick={() => void open("make")}>{opening === "make" ? "One moment…" : "Make a part for it"}</Button> : null}
+                {holdsMore ? <button type="button" disabled={opening !== null} className={`${link} self-center text-[14px]! leading-5! text-ink!`} onClick={() => void open("base")}>{opening === "base" ? "One moment…" : "Start your own system on it"}</button> : null}
+              </div>
+            )
           )}
+          {seen ? <p className="mt-4 shrink-0 text-center text-[14px] leading-5 text-ink-soft">Built it already? <button type="button" disabled={asking} className={`${link} text-[14px]! leading-5! font-semibold! text-ink! decoration-ink!`} onClick={() => ask(sayHowItWent(project.id))}>Say how it went</button></p> : null}
         </div>
         <div tabIndex={0} aria-label="How to make it" className="min-w-0 flex-1 overflow-y-auto px-8 pt-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
           {seen ? <Takes seen={seen} /> : error ? null : <StageWaiting title="Getting the plan" doing="What it takes, and how it goes together" />}
@@ -98,6 +152,19 @@ function Takes({ seen }: { seen: OtherDetails }) {
   return (
     // Its first section starts level with the name beside it.
     <div className="*:first:pt-0">
+      {seen.parts?.length ? (
+        <Section title={`${seen.parts.length} ${seen.parts.length === 1 ? "part" : "parts"}`}>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5 pt-1">
+            {seen.parts.map((part) => (
+              <li key={part.id}>
+                <span className="grid h-[112px] place-items-center rounded-[6px] bg-stage">{part.picture ? <img src={otherPicture(seen.id, part.picture)} alt="" loading="lazy" draggable={false} className="max-h-[88px] max-w-[80%] object-contain" /> : <Icon name="box" className="text-muted" />}</span>
+                <span className="mt-2 block text-[15px] leading-[21px] font-semibold wrap-anywhere text-ink">{part.title}</span>
+                {part.say ? <span className="block text-[14px] leading-5 text-ink-soft">{part.say}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
       <PlanSections plan={plan} buy={seen.buy} shot={shot} wide beside={beside} />
       {!seen.plan && seen.pieces.length ? (
         <Section title="The pieces">

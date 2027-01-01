@@ -62,7 +62,7 @@ Extend existing rows and payloads where possible. For any new persisted field, t
 
 | Surface | Decision | Delivery and evidence |
 | --- | --- | --- |
-| Desktop on macOS, Windows and Linux | Build | Primary workflow. Reuse the part view and existing conversation. Exercise the actual app on each OS, including the Windows and Linux test machines. |
+| Desktop on macOS, Windows and Linux | Build | Primary workflow. Reuse the part view and existing conversation. Exercise the actual app on each OS, Windows and Linux on GitHub's machines. |
 | Local browser workbench | Build | Share the part controls, readouts and history. The browser has no desktop agent runner. Exercise the same engine results with the shell absent. |
 | External MCP | Adapt | Expose measurements, limits and supported actions through the existing guide and tools. No requirement to launch a desktop chat. |
 | iPhone | Adapt | Paired computer computes. Use the existing conversation, part sheet, camera and touch viewer. Check interrupted pairing and VoiceOver. |

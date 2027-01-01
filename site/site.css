@@ -149,6 +149,9 @@ button.btn { border: 0; cursor: pointer; }
 .btn.sm svg { width: 13px; height: 15px; }
 .link { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
 .link:hover { text-decoration-color: currentColor; }
+/* Under a thing on these pages: to its project, where the files are. Where /plans/ leads stands in _redirects. */
+.plans { display: block; width: fit-content; margin-top: 4px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
+.plans:hover, .plans:focus-visible { text-decoration-color: var(--accent); }
 
 /* ---- header ---- */
 .site-head { position: relative; z-index: 10; }
@@ -156,9 +159,10 @@ button.btn { border: 0; cursor: pointer; }
 .site-head .logo { flex: none; margin-right: auto; }
 .site-head .logo img { width: 94px; height: 26px; }
 .site-head nav { position: static; display: flex; align-items: center; gap: 32px; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; }
-.site-head nav a { font-size: 15px; line-height: 20px; color: var(--ink-soft); }
+.site-head nav a { font-size: 15px; line-height: 20px; color: var(--ink-soft); white-space: nowrap; }
 .site-head nav a:hover { color: var(--ink); }
-.site-head nav a[aria-current] { color: var(--ink); font-weight: 600; }
+/* Bold and drawn together as much as it's wider, so the menu stands still from page to page. */
+.site-head nav a[aria-current] { color: var(--ink); font-weight: 600; letter-spacing: -.012em; }
 .site-head .head-get { height: 36px; padding: 0 14px; font-size: 14px; line-height: 18px; }
 .site-head .head-get .short, .site-head .menu-btn { display: none; }
 .site-head .menu-btn { padding: 10px; margin: 0 -10px 0 -10px; background: none; border: 0; color: var(--ink); cursor: pointer; }
@@ -166,15 +170,19 @@ button.btn { border: 0; cursor: pointer; }
 
 /* ---- footer ---- */
 .site-foot { border-top: 1px solid var(--line); }
-.flush + .site-foot { border-top: 0; }
+.flush + .site-foot { border-top-color: transparent; }
 .site-foot .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 40px; padding-bottom: 40px; }
+.site-foot .logo { flex: none; }
 .site-foot .logo img { width: 72px; height: 20px; }
-.site-foot nav { display: flex; gap: 24px; flex-wrap: wrap; }
+.site-foot nav { display: flex; gap: 4px 24px; flex-wrap: wrap; }
 .site-foot nav a { white-space: nowrap; }
 .site-foot nav a, .site-foot .left-over { font-size: 15px; line-height: 22px; color: var(--muted); }
 .site-foot nav a:hover { color: var(--ink); }
-.site-foot .left-over { display: flex; align-items: center; gap: 10px; }
+/* The words after the name are its title where the links stand in one row, and show where there is room for them. */
+.site-foot .maker span { display: none; }
+.site-foot .left-over { display: flex; align-items: center; gap: 10px; flex: none; }
 .site-foot .left-over img { width: 40px; height: 30px; }
+.site-foot .left-over button { padding: 0; border: 0; background: none; cursor: pointer; }
 
 
 /* ---- the name of the visitor's own system ---- */
@@ -188,26 +196,40 @@ html.win .on-mac, html.win .on-linux, html.linux .on-mac, html.linux .on-win { d
   .on-desk { display: none !important; }
 }
 
-@media (max-width: 900px) {
-  :root { --gutter: 20px; }
-  h1 { font-size: 46px; }
-  h2 { font-size: 34px; line-height: 38px; }
-  h3 { font-size: 28px; line-height: 32px; }
-  .lede { font-size: 17px; line-height: 26px; }
-  .site-head .masthead { gap: 16px; height: 64px; }
+/* Profiles and projects are pages of another program on the same address, with this header and footer. The widths at
+   which these fold and the margins change are the same there, so nothing jumps on the way from one to the other. */
+@media (max-width: 1200px) { :root { --gutter: 40px; } }
+@media (max-width: 1240px) {
   .site-head .head-get { order: 1; height: 40px; }
   .site-head .head-get .long { display: none; }
   .site-head .head-get .short { display: inline; }
   .site-head .menu-btn { order: 2; display: block; }
   .site-head nav {
-    display: none; position: absolute; inset: 64px 0 auto; width: 100%; max-width: none;
+    display: none; position: absolute; inset: 72px 0 auto; width: 100%; max-width: none;
     flex-direction: column; align-items: stretch; gap: 0; padding: 8px var(--gutter) 20px;
     background: var(--ground); border-bottom: 1px solid var(--line);
     box-shadow: 0 24px 48px rgba(24, 42, 74, .12);
   }
   .site-head nav:popover-open { display: flex; }
   .site-head nav a { padding: 12px 0; font-size: 17px; line-height: 24px; }
+  .site-foot .wrap { flex-wrap: wrap; }
+  .site-foot nav { flex: 1; }
+}
+@media (max-width: 860px) {
+  :root { --gutter: 20px; }
+  .site-head .masthead { gap: 16px; height: 64px; }
+  .site-head nav { top: 64px; }
   .site-foot .wrap { flex-direction: column; align-items: flex-start; padding-top: 36px; padding-bottom: 36px; }
+  .site-foot nav a { padding: 9px 0; }
+  .site-foot nav .maker { white-space: normal; }
+  .site-foot .maker span { display: inline; }
+}
+
+@media (max-width: 900px) {
+  h1 { font-size: 46px; }
+  h2 { font-size: 34px; line-height: 38px; }
+  h3 { font-size: 28px; line-height: 32px; }
+  .lede { font-size: 17px; line-height: 26px; }
   br.wide { display: none; }
 }
 
@@ -289,7 +311,7 @@ main, .hero { overflow-x: clip; }
 /* One workshop: a tape measure under the menu's links, and screws that hold the buttons.
    All of it is painted beside the words, so no word and no click ever waits for it or moves. */
 /* The tape pulls out from the left with its hook ahead, and the marks come with it. It snaps back. */
-@media (min-width: 901px) {
+@media (min-width: 1241px) {
   .site-head nav a { position: relative; }
   .site-head nav a::after {
     content: ""; position: absolute; left: 0; right: 100%; top: calc(100% + 4px); height: 7px; border-right: 2px solid var(--accent); opacity: 0; pointer-events: none;
@@ -301,7 +323,7 @@ main, .hero { overflow-x: clip; }
   }
   .site-head nav a:focus-visible::after { top: calc(100% + 7px); right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
 }
-@media (min-width: 901px) and (hover: hover) {
+@media (min-width: 1241px) and (hover: hover) {
   .site-head nav a:hover::after { right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
 }
 

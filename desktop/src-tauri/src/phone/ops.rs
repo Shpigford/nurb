@@ -4,7 +4,7 @@
 //! piece, and each operation becomes one fixed read of the local engine, one photo kept, or
 //! one thing the turn runner already does for this computer's own window.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -12,11 +12,11 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 32] = [
+pub const OPS: [&str; 34] = [
     "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
     "alerts.set", "part.open", "part.file", "part.review", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
-    "file.put", "things.list", "things.answer", "http", "ws.open",
+    "file.put", "things.list", "things.answer", "steps.get", "steps.place", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -115,6 +115,16 @@ pub enum Op {
     Link { part: Id, digest: Option<String> },
     #[serde(rename = "part.unlink")]
     Unlink { part: Id },
+    /// The steps of putting a part together, with the name of every picture.
+    #[serde(rename = "steps.get")]
+    Steps { part: Id },
+    /// Where somebody is in them. With a step, that is where they went.
+    #[serde(rename = "steps.place")]
+    Place {
+        part: Id,
+        #[serde(flatten)]
+        to: Went,
+    },
     /// For a paired computer only: one request to the engine, its body sent ahead in
     /// pieces under the same id. The answer's body comes back the same way.
     #[serde(rename = "http")]
@@ -351,6 +361,27 @@ pub struct Sent {
     pub part: Option<String>,
 }
 
+/// The step somebody went to on a phone.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Went {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub step: String,
+    /// The number people read, and of how many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub n: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    /// "first" or "last".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    /// It is done at this computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<bool>,
+    /// How many milliseconds ago, for one without a signal at the time.
+    #[serde(default)]
+    pub ago: u64,
+}
+
 /// The answer to a card that asked for a size. With no size, the person does not know it,
 /// or skips it.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -563,8 +594,8 @@ pub fn sized(read: &mut Value, id: &str, laid: &Value) {
 /// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
 fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
-    // A phone lists what a router, a laser or a cutting machine cuts with the rest of what is cut, and the note says how.
-    let kind = if matches!(how, "cnc" | "laser" | "cutter") { "sheet" } else { how };
+    // A phone lists what a router, a laser or a cutting machine cuts, and leather, with the rest of what is cut, and the note says how.
+    let kind = if matches!(how, "cnc" | "laser" | "cutter" | "leather") { "sheet" } else { how };
     // Glue has no amount, which is a 0 here, and every phone writes the number down: one bottle.
     let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"].as_u64().map(|n| n.max(1)) });
     let from = match how {
@@ -578,8 +609,15 @@ fn made_row(row: &Value) -> Option<Value> {
         "cnc" => format!("Cut on your CNC router from {}", row["material"].as_str()?),
         "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
         "cutter" => format!("Cut on your cutting machine from {}", row["material"].as_str()?),
+        "leather" => format!("Cut from {}", row["material"].as_str()?),
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
-        _ => return Some(said),
+        // Their own circuit board is in no shop, and a phone has no steps that lead to it.
+        _ => {
+            if row["board"] == true {
+                said["note"] = json!("Order it on your computer, in Assemble");
+            }
+            return Some(said);
+        }
     };
     let size: Vec<String> = row["size"].as_array().into_iter().flatten().map(ToString::to_string).map(|mm| mm.trim_end_matches(".0").to_string()).collect();
     said["note"] = json!(if size.is_empty() { from } else { format!("{from}, {} mm", size.join(" × ")) });
@@ -608,7 +646,8 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
     };
     let asks = rows.iter().any(|row| match row["payload"]["type"].as_str() {
         Some("ask") => row["payload"]["ask"]["state"] == "open",
-        Some("tools") => row["payload"]["state"] == "open",
+        Some("tools" | "found") => row["payload"]["state"] == "open",
+        Some("step") => row["payload"]["step"]["asks"].is_string(),
         _ => false,
     });
     let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
@@ -649,7 +688,7 @@ fn entry(part: &Value) -> Value {
     let seen = run.or_else(|| part["sketch"]["id"].as_str());
     json!({
         "id": part["id"],
-        "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
+        "name": part["title"].as_str().or(part["called"].as_str()).map_or_else(|| words(slug), str::to_string),
         "slug": slug,
         "project": { "id": project, "name": part["project_name"], "folder": part["folder"] },
         "assembly": part["assembly"],
@@ -659,12 +698,20 @@ fn entry(part: &Value) -> Value {
         // Some of it is cut, ordered or bought, so a card says "Ready to make". A phone from
         // before this reads past it.
         "mixed": build["stats"]["making"].is_object(),
+        // There is something to put together, so there are steps, and where somebody is who is at it.
+        "assembles": build["stats"]["assembles"] == true,
+        // `steps.get` answers for the shape on screen, whatever its checks say. False while a size isn't saved, and an
+        // older nurb leaves this out: it may refuse once a change doesn't build.
+        "steps": (build["stats"]["assembles"] == true && run.is_some()).then(|| part["not_saved"].is_null()),
+        "place": part["place"],
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
-        "glb": blob("glb", run),
-        "picture": blob("picture", seen),
-        "picture_dark": blob("picture_dark", seen),
+        // A phone shows only the colors that the names in it say, so it gets the automatic ones written in.
+        "glb": blob("glb3", run),
+        // Numbered as in `serve._thumbnail_url`: a phone keeps a picture by its name, so a new look needs a new one.
+        "picture": blob("picture7", seen),
+        "picture_dark": blob("picture7_dark", seen),
         "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
     })
 }
@@ -691,11 +738,36 @@ pub fn blob_path(blob: &str) -> Option<String> {
         return None;
     }
     match kind {
-        "glb" => Some(format!("/glb/{project}/{slug}.glb?run={run}")),
-        "picture" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
-        "picture_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        "glb3" => Some(format!("/glb/{project}/{slug}.glb?run={run}&colored=1")),
+        "picture7" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
+        "picture7_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        // Here they are the part's id, the name of its set of steps, and the picture in it.
+        "step" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png")),
+        "step_dark" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png?theme=dark")),
         _ => None,
     }
+}
+
+/// The engine's steps with every picture under the names a phone asks for them by.
+pub fn steps(mut read: Value, part: &str) -> Value {
+    fn name(value: &mut Value, part: &str, set: &str) {
+        match value {
+            Value::Array(all) => all.iter_mut().for_each(|one| name(one, part, set)),
+            Value::Object(all) => {
+                if let (Some(picture), true) = (all.get("name").and_then(Value::as_str).map(str::to_string), all.contains_key("size")) {
+                    all.remove("name");
+                    all.insert("light".into(), json!(format!("step.{part}.{set}.{picture}")));
+                    all.insert("dark".into(), json!(format!("step_dark.{part}.{set}.{picture}")));
+                } else {
+                    all.values_mut().for_each(|one| name(one, part, set));
+                }
+            }
+            _ => {}
+        }
+    }
+    let set = text(&read["set"]).to_string();
+    name(&mut read["steps"], part, &set);
+    read
 }
 
 /// Truncates `text` to at most `max_bytes` UTF-8 bytes on a character boundary.
@@ -801,13 +873,26 @@ mod tests {
         let part = &said["parts"][0];
         assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("pass")));
         assert_eq!(part["checks"], 0);
-        assert_eq!(part["glb"], "glb.a1.rail_bracket.r9");
+        assert_eq!(part["glb"], "glb3.a1.rail_bracket.r9");
         assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
         let draft = &said["parts"][1];
         assert_eq!((&draft["name"], &draft["state"], &draft["glb"]), (&json!("Coat hook"), &json!("draft"), &Value::Null));
         let failed = &said["parts"][2];
-        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
+        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb3.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_phone_hears_whether_the_steps_can_come() {
+        let mut raw = read();
+        for at in [0, 2] {
+            raw["parts"][at]["build"]["stats"]["assembles"] = json!(true);
+        }
+        let said = library(&raw);
+        // The last one didn't build, and the shape before that is still there.
+        assert_eq!((&said["parts"][0]["steps"], &said["parts"][1]["steps"], &said["parts"][2]["steps"]), (&json!(true), &Value::Null, &json!(true)));
+        raw["parts"][0]["not_saved"] = json!(["width"]);
+        assert_eq!(library(&raw)["parts"][0]["steps"], false);
     }
 
     #[test]
@@ -819,11 +904,19 @@ mod tests {
         let said = library(&raw);
         let draft = &said["parts"][1];
         let name = draft["picture"].as_str().unwrap();
-        assert!(name.starts_with("picture.") && name.ends_with(".sketch-5f"));
+        assert!(name.starts_with("picture7.") && name.ends_with(".sketch-5f"));
         assert!(blob_path(name).unwrap().ends_with(".png?run=sketch-5f"));
         assert!(draft["picture_dark"].is_string() && draft["glb"].is_null());
         // A change being outlined on a part is not what the part looks like.
-        assert_eq!(said["parts"][0]["picture"], "picture.a1.rail_bracket.r9");
+        assert_eq!(said["parts"][0]["picture"], "picture7.a1.rail_bracket.r9");
+    }
+
+    #[test]
+    fn a_part_without_a_title_has_the_name_the_engine_gives_it() {
+        let mut raw = read();
+        raw["parts"][0]["title"] = Value::Null;
+        raw["parts"][0]["called"] = json!("Rail holder");
+        assert_eq!(library(&raw)["parts"][0]["name"], "Rail holder");
     }
 
     #[test]
@@ -912,8 +1005,12 @@ mod tests {
 
     #[test]
     fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
-        assert_eq!(blob_path("glb.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9");
-        assert_eq!(blob_path("picture_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        assert_eq!(blob_path("glb3.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9&colored=1");
+        assert_eq!(blob_path("picture7_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        assert_eq!(blob_path("step_dark.p1.5c6d.3-0").unwrap(), "/api/parts/p1/steps/phone/5c6d/3-0.png?theme=dark");
+        // A screw has a name of its own beside its picture's.
+        let said = steps(json!({ "set": "5c6d", "steps": [{ "takes": [{ "name": "Screw", "count": 4, "picture": { "name": "3-0", "size": [80, 60] } }] }] }), "p1");
+        assert_eq!(said["steps"][0]["takes"][0], json!({ "name": "Screw", "count": 4, "picture": { "light": "step.p1.5c6d.3-0", "dark": "step_dark.p1.5c6d.3-0", "size": [80, 60] } }));
         for bad in [
             "", "glb", "glb.a.b", "glb.a.b.c.d", "api.a.b.c", "glb...", "glb.a/../../api.b.c", "glb.a.b.c&x=1",
             "glb.a.b.c\r\nHost: evil", "glb.a b.c.d", "glb.%2e.b.c",
@@ -927,6 +1024,9 @@ mod tests {
         let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
         assert_eq!(ask("printers.list", json!({})), Ok(Op::Printers {}));
         assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(ask("steps.place", json!({ "part": id })), Ok(Op::Place { part: Id(id.into()), to: Went::default() }));
+        assert!(matches!(ask("steps.place", json!({ "part": id, "step": "code", "n": 7, "of": 16, "computer": true, "ago": 900 })), Ok(Op::Place { to: Went { n: Some(7), ago: 900, .. }, .. })));
         assert_eq!(ask("chat.sing", json!({})).unwrap_err().code, "unknown_op");
         let id = "0123456789abcdef0123456789abcdef";
         assert!(ask("chat.open", json!({ "chat": id })).is_ok());

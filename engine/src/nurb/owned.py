@@ -15,6 +15,7 @@ import re
 import tempfile
 
 from . import checks
+from .platform_support import patiently
 
 # What the card in the chat offers, in its order, and the facts worth keeping about each.
 # `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
@@ -32,7 +33,10 @@ COMMON = (
     {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
     {"name": "Cricut", "group": FILE, "takes": "Mat size"},
     {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
+    # A CNC router held in the hand: no models to pick and no area, only its bit.
+    {"name": "Shaper Origin", "group": FILE, "bit": True},
 )
+ORIGIN = COMMON[-1]["name"]
 KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
 SAID = {'"': "in", "″": "in", "”": "in", "inch": "in", "inches": "in", "'": "ft", "′": "ft", "’": "ft", "foot": "ft", "feet": "ft"}
@@ -47,7 +51,7 @@ def _file():
 def read(*, editing=False):
     """The list: `tools`, `materials`, and whether nurb already asked. A damaged file reads
     as an empty list that counts as asked, and is never written over."""
-    out = {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None}
+    out = {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None, "router": None}
     try:
         kept = json.loads(_file().read_text(encoding="utf-8"))
         for kind in KINDS:
@@ -58,12 +62,13 @@ def read(*, editing=False):
         out["printer"] = kept.get("printer") if isinstance(kept.get("printer"), bool) else None
         for key in ("units", "shown_in"):
             out[key] = kept.get(key) if kept.get(key) in ("in", "mm") else None
+        out["router"] = kept.get("router") if isinstance(kept.get("router"), str) else None
     except FileNotFoundError:
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         if editing:
             raise ValueError("Can’t read your saved tools. Check access to your settings.") from None
-        return {"tools": [], "materials": [], "asked": True, "dismissed": True, "printer": None, "units": None, "shown_in": None}
+        return {"tools": [], "materials": [], "asked": True, "dismissed": True, "printer": None, "units": None, "shown_in": None, "router": None}
     return out
 
 
@@ -75,7 +80,7 @@ def _write(have):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as sink:
             json.dump(have, sink, ensure_ascii=False, indent=1)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         os.unlink(scratch)
         raise
@@ -156,12 +161,24 @@ def _find(rows, name):
     return next((at for at, row in enumerate(rows) if row["name"].casefold() == wanted), None)
 
 
+MACHINES = ("Laser cutter", "Cricut", "CNC machine")
+
+
 def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
     """Add to the list, or say more about what is on it. Everything is checked before
     anything is saved. Whoever names a tool, or sends nothing because a printer is all they
     have, is not asked again."""
-    have = read(editing=True)
-    for kind, rows in (("tools", tools), ("materials", materials)):
+    from . import workshop
+
+    have, others, mine = read(editing=True), [], []
+    for row in tools:
+        name = row["name"] if isinstance(row, dict) else row
+        # A model that is a printer goes to the printers. A machine that also cuts stays a tool when it is called one.
+        if any(name in models_of(kind) for kind in MACHINES) or not workshop.printer_called(name):
+            others.append(row)
+        else:
+            mine.append(workshop.printer_called(name))
+    for kind, rows in (("tools", others), ("materials", materials)):
         for new in [_clean(kind, raw) for raw in rows]:
             at = _find(have[kind], new["name"])
             if at is None:
@@ -175,6 +192,9 @@ def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
         del have[kind][_find(have[kind], name)]
     # Plywood in the garage says nothing about a saw, and neither does having no printer, so those leave the question open.
     told = bool(tools) or not (materials or remove or printer is False)
+    for profile in filter(None, mine):
+        workshop.take_over(profile)
+    printer = True if mine else printer
     return _write({**have, "asked": have["asked"] or told, "printer": have["printer"] if printer is None else printer, "shown_in": shown_in or have["shown_in"]})
 
 
@@ -244,6 +264,16 @@ def set_units(units):
     return _write({**read(editing=True), "units": units})
 
 
+def cut_with(name):
+    """Which of their CNC routers Make makes files for, until they pick another one there."""
+    from . import cnc
+
+    have = read(editing=True)
+    if not any(row["name"] == name for row in cnc.routers(have)):
+        raise ValueError(f"{name!r} is no longer on the list.")
+    return _write({**have, "router": name})
+
+
 def mark_asked():
     return _write({**read(editing=True), "asked": True})
 
@@ -258,6 +288,7 @@ def ticked(tools, other):
     """What somebody ticked, a name or a row, and what they typed beside it, as rows."""
     rows = [{"name": tool} if isinstance(tool, str) else tool for tool in tools if tool != PRINTER]
     typed = [name.strip(" .") for name in re.split(r",|;|\n|\band\b", other)]
+    typed = [ORIGIN if re.fullmatch(r"((my|a|the) )?(shaper|origin|shaper\W*origin)", name, re.I) else name for name in typed]
     rows += [{"name": name} for name in typed if name and not re.search(r"\bprinter\b|^(no|none|nope|nothing|nothing else|n/a)$", name, re.I)]
     once = {}
     for row in rows:
@@ -345,11 +376,13 @@ def common():
     machines = {
         "Laser cutter": [(name, m["area"], True) for m in laser.known()["machines"] for name in (m["name"], *m.get("also", ()))],
         "Cricut": [(name, [side * UNITS["in"] for side in m["mat"]], False) for m in cutter.known()["machines"] for name in (m["name"], *m.get("also", ()))],
-        "CNC machine": [(m["name"], m["area"], m["sure"]) for m in cnc.known()["machines"]],
+        # Somebody may look for theirs among these, and picking it ticks its own tile.
+        "CNC machine": [(m["name"], None if m["name"] == ORIGIN else m["area"], m["sure"]) for m in cnc.known()["machines"]],
     }
     order = lambda model: [int(bit) if bit.isdigit() else bit for bit in re.split(r"(\d+)", model["name"].casefold())]  # noqa: E731
-    rows = {name: sorted(({"name": model, "label": model, "reach": _reach(mm), "sure": sure} for model, mm, sure in models), key=order) for name, models in machines.items()}
-    return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {})} for tool in COMMON]
+    rows = {name: sorted(({"name": model, "label": model, **({"reach": _reach(mm)} if mm else {}), "sure": sure} for model, mm, sure in models), key=order) for name, models in machines.items()}
+    bit = {unit: f"{cnc._bit_said(cnc.known()['bit'], unit)} {unit}" for unit in ("in", "mm")}
+    return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {}), **({"usual_bit": bit} if tool["name"] == ORIGIN else {})} for tool in COMMON]
 
 
 def models_of(name):
@@ -374,6 +407,8 @@ def _machine(row):
 
     for name, module in (("Laser cutter", laser), ("Cricut", cutter), ("CNC machine", cnc)):
         found = module.machine_of({"tools": [row]})
+        if found and found.get("origin"):
+            return ORIGIN, {"model": None, "mm": None, "sure": True}
         if found:
             model = found["model"]
             return name, {"model": model["name"] if isinstance(model, dict) else model, "mm": found.get("area") or found["mat"], "sure": not found["guess"]}
@@ -393,7 +428,7 @@ def shown(have):
             # A Maker 4 is cut like a Maker, and keeps the name it was picked by.
             listed = next((m["name"] for tool in common() if tool["name"] == name for m in tool["models"] if m["name"].casefold() == row["name"].casefold()), None)
             known["model"] = listed or found["model"]
-        if name and (found["model"] or row.get("takes")):
+        if name and found["mm"] and (found["model"] or row.get("takes")):
             known |= {"reach": _reach(found["mm"]), "sure": found["sure"]}
         tools.append({**row, **known})
     return {"tools": tools, "materials": have["materials"], "common": common(), "units": have["units"], "unit": sheets.said_unit(have) or sheets.shown_in(have), "printer": printer(), "printers": [{"name": row["name"], "reach": _reach(row["bed"])} for row in machines.listed()], "has_printer": have["printer"], "asked": have["asked"], "dismissed": have["dismissed"]}

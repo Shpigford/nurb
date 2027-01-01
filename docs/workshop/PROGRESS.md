@@ -179,7 +179,7 @@
 - (none yet)
 
 #### Blockers
-- A virtual Klipper printer on the Linux test machine is not yet tried.
+- A virtual Klipper printer on one of GitHub's Linux machines is not yet tried.
 
 ---
 

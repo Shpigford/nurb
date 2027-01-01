@@ -11,6 +11,8 @@ export declare function rangeFor(param: Param, int: boolean): {
 };
 /** A typed size: "2.5", "2,5" or "2.5 mm". NaN for anything else. */
 export declare function typedNumber(text: string): number;
+/** The mm in a size as somebody writes it: "28-9/16", "1 1/2 in", "0.72" or "18 mm". A number alone is in `unit`. */
+export declare function heardMm(text: string, unit: "in" | "mm"): number;
 /** A size whose number isn't in the unit its design is said in: how to say it, and how to take what is typed. */
 export interface Said {
     unit: "in" | "mm";

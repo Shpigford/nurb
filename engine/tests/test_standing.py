@@ -120,3 +120,45 @@ def waterer(high=260.0):
     assert told(tmp_path, source.replace("Pos(-9.5, 0, high - 60) * Box(1, 20, 20)", "Pos(0, 0, 0.5) * Box(20, 40, 1)"), "waterer") == [], "taped down"
     monkeypatch.setattr(standing, "look", lambda *_: 1 / 0)
     assert told(tmp_path, source, "waterer") == [], "and an estimate that fails keeps nobody from the build"
+
+
+CREATURE = """from nurb import *
+from nurb.electronics import *
+
+@assembly
+def desk_figure(turned=False, deep=30.0, drawn=0):
+    kind = known("clue")
+    at = Pos(0, 0, 60) * Rot(90, 0, 0) * Rot(0, 0, 180 if turned else 0)
+    body = Pos(0, 0, 45) * Box(70, deep, 90) - Pos(0, 0, 47) * Box(64, deep - 6, 90)
+    clue = device(kind, at * true_shape(kind), called="clue", front="-Y", top="-Z" if turned else "+Z")
+    charger = device(known("charger"), called="charger")
+    plug(charger, clue, {"USB": "USB", "GND": "USB GND"})
+    cable = []
+    if drawn:  # out of the top and down the back, through a clip half way down when it is 2
+        cable = [power_cable(charger, clue, via=[(0, 65, 105), (0, 65, 15)])]
+    if drawn == 2:
+        body += Pos(0, 50, 45) * Box(10, 40, 8) - Pos(0, 65, 45) * Cylinder(2.1, 20)
+    return [body, clue, *cable, obstacle(Pos(0, 0, -5) * Box(200, 200, 10), "Your desk")]
+"""
+
+
+def test_a_cable_out_of_its_top_tips_a_small_thing_over(tmp_path):
+    said = told(tmp_path, CREATURE, "desk_figure")
+    assert len(said) == 1 and said[0].startswith("With the cable plugged in, it tips over ") and "The cable leaves 91 mm up, and the foot is only 30 mm deep" in said[0], said
+    assert told(tmp_path, CREATURE, "desk_figure", turned=True) == [], "it leaves at the foot"
+    assert told(tmp_path, CREATURE, "desk_figure", deep=160.0) == [], "and a wide foot holds it"
+    assert len(told(tmp_path, CREATURE, "desk_figure", drawn=1, deep=75.0)) == 1, "a cable that only hangs down behind it is held by nothing there"
+    assert told(tmp_path, CREATURE, "desk_figure", drawn=2, deep=75.0) == [], "and a clip lower down takes its pull"
+
+
+def test_a_stand_that_shows_a_scanned_thing_is_looked_at_too():
+    """The scan is triangles and no solid, and nurb gave up on the whole question."""
+    import trimesh
+    from build123d import Box
+
+    from nurb.assembly import show_with
+    from nurb.objects import Scan
+
+    thing = trimesh.creation.box((70, 8, 150))
+    thing.apply_translation((0, 0, 85))
+    assert standing.findings(show_with(Box(100, 80, 20), Scan("phone", thing)), "phone_stand", None, "pla") == []

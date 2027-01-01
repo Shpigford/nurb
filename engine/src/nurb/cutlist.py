@@ -156,7 +156,7 @@ def sections(sheet):
     """What to call the boards the first cuts leave."""
     n = sum(c["kind"] == "across" for c in sheet["cuts"])
     count = max([n, *(int(m[1]) for c in sheet["cuts"] if (m := re.match(r"section (\d+)", c["from"])))])
-    return ["the sheet"] if count <= 1 else [f"section {k + 1}" for k in range(count)]
+    return [f"the {sheet.get('thing', 'sheet')}"] if count <= 1 else [f"section {k + 1}" for k in range(count)]
 
 
 def steps(plan, sheet, pages=()):
@@ -169,7 +169,7 @@ def steps(plan, sheet, pages=()):
     if across:
         where = [f"Cut {k}: {said(c['at'])} from the {'left end' if k == 1 else 'edge you just cut'}." for k, c in enumerate(across, 1)]
         many = len(names)
-        out.append((f"Cut the sheet in {WORDS.get(many, many)}" if many == len(across) + 1 else "Cut across the sheet", [" ".join(where), "Hold up both sides while you cut.", *warn(across)]))
+        out.append((f"Cut the {sheet.get('thing', 'sheet')} in {WORDS.get(many, many)}" if many == len(across) + 1 else f"Cut across the {sheet.get('thing', 'sheet')}", [" ".join(where), "Hold up both sides while you cut.", *warn(across)]))
     rips = [c for c in sheet["cuts"] if c["kind"] == "rip"]
     if rips:
         lines = []
@@ -209,7 +209,7 @@ def first(plan, stock):
     thick = f"{sheets.measured(stock['thick'], unit)} {unit}"
     blade = f"{plan['blade_said'] or sheets.measured(plan['blade'], unit) + ' ' + unit}"
     if stock["measured"] is None:
-        told = "Nobody has measured this sheet yet. Measure it before you cut."
+        told = f"Nobody has measured this {stock.get('thing', 'sheet')} yet. Measure it before you cut."
     elif stock["differs"]:
         told = f"You measured {stock['measured_said']}, and the design is for {thick}. Change the design before you cut."
     else:
@@ -217,6 +217,7 @@ def first(plan, stock):
     return [
         ("Thickness", thick, told),
         ("Blade", blade, "Cut into a scrap and measure the slot." if plan["blade_said"] else "A guess. Cut into a scrap and measure the slot."),
+        ("Board", stock["sheet_said"], "Measure how long it is." if stock["sheet_known"] else "The length to buy. Measure yours.") if stock.get("thing") == "board" else
         ("Sheet", stock["sheet_said"], "Measure both ways." if stock["sheet_known"] else "A guess. Measure yours both ways."),
     ]
 
@@ -427,7 +428,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     wide, high = ink.size
     unit, stock = plan["unit"], stock_words(plan, sheet)
     many = len(plan["sheets"])
-    _top(ink, f"{title}: cut list" if title else "Cut list", f"Sheet {sheet['number']} of {many}")
+    _top(ink, f"{title}: cut list" if title else "Cut list", f"{sheet.get('thing', 'sheet').capitalize()} {sheet['number']} of {many}")
     ink.text(MARGIN, MARGIN + 28, f"{sheet['material'][:1].upper()}{sheet['material'][1:]}. Sizes in {'inches' if unit == 'in' else 'mm'}, to the nearest {fine(plan)}. Write each letter on its panel as you cut it.", 10, ink=SOFT)
     y = MARGIN + 52
     ink.text(MARGIN, y, "Measure first", 11, True)
@@ -853,7 +854,7 @@ def shown(plan):
         ],
         "sheets": [
             {
-                "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "size": sheet["size"],
+                "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "thing": sheet.get("thing", "sheet"), "size": sheet["size"],
                 "pieces": [{**{k: round(piece[k], 2) for k in ("u", "v", "along", "across")}, "letter": piece["letter"], "size": _both(plan, piece["along"], piece["across"])} for piece in sheet["pieces"]],
                 "cuts": [round(c["line"][0] + sheet["blade"] / 2, 2) for c in sheet["cuts"] if c["kind"] == "across"],
                 "notes": [n["text"] for n in sheet["notes"]], **_at_the_saw(plan, sheet),
@@ -921,7 +922,7 @@ def sizes_shown(unit, blade, blade_said, saw, stocks, mine=None):
         "saw": mine or {"name": None, "kind": "other", "takes": None},
         "stocks": [
             {
-                "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"],
+                "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"], "thing": s.get("thing", "sheet"),
                 "measured": s["measured"] and said(s["measured"]), "measured_on": s.get("measured_on"), "differs": bool(s.get("differs")),
             }
             for s in stocks

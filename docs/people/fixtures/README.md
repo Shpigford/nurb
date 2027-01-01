@@ -14,9 +14,15 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `riser` | a design with several pieces and a helper file, steps, and two sources |
 | `box` | cut on a laser |
 | `plate` | ordered as a DXF, with a page at true size |
-| `gadget` | a wired one with its programs |
+| `sheath` | sewn from leather, so its design has format 5. The pattern on Letter and A4, a DXF for each piece, a laser file and the steps |
+| `cup` | a part of a system, which says where it goes on, so its design has format 6 |
+| `tiles` | a system: its base and its test print, with a picture of each and no plan, and something to buy |
+| `gadget` | a wired one with its programs, and the files of a circuit board, which is another design's |
+| `large` | the hook with its meshes beside the design, one of them under two names |
 
-`bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
+`bench` has the two videos of its steps, made by nurb's own page, because Python can't: `scripts/people_fixtures.py` keeps them as they are.
+
+`bench`, `hook`, `sheath` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
 
 `uv run python ../scripts/people_fixtures.py [name]` in `engine/` writes them anew. The bytes change each time, so do it only when the format does.
 
@@ -31,7 +37,8 @@ One case a line. `code` is the reason, or `null` when it has to be taken, with w
 | `drop` | takes fields out of the list |
 | `without` | takes this file and its entry out |
 | `repeat` | adds copies of the fifth entry under new paths, until there are this many |
-| `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces. Its `bytes` and `sha256` in the list follow |
+| `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces (`unpacks_to`). For a path that ends in `.gz` it is that many spaces packed as a mesh. Its `bytes` and `sha256` in the list follow |
+| `bytes` | writes these bytes (hex) over a file's own, from this place on: `{"film.mp4": [44, "00000001"]}`. A place below 0 counts from the start of the pictures, `-1` is the first byte there. Its `sha256` in the list follows |
 | `design` | sets fields inside `design.json`, whose `bytes` and `sha256` follow too |
 | `plan` | the same inside `plan.json` |
 

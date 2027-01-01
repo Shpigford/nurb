@@ -75,8 +75,9 @@ def test_the_boards_say_what_their_pins_can_do():
     assert "A6" in BOARDS["arduino_nano"]["pins"] and "A6" not in BOARDS["arduino_uno"]["pins"]
 
 
-def test_nobody_is_offered_them_yet():
-    assert not board_arduino.OPEN and not set(BOARDS) & set(board_book.BOARDS)
+def test_each_computer_has_a_kit_and_the_book_has_the_boards():
+    assert board_arduino.OPEN and set(BOARDS) <= set(board_book.BOARDS)
+    assert set(board_tools.KITS["avr-gcc"]["for"]) == set(board_tools.TOOLS["espflash"]["for"])
 
 
 def test_the_wires_become_names_that_mean_nothing_else():
@@ -123,8 +124,8 @@ def test_nothing_lands_outside_the_kits_folder(monkeypatch, tmp_path):
     assert not list(tmp_path.rglob("out"))
 
 
-def test_a_mac_with_an_apple_chip_has_no_kit_yet(monkeypatch, tmp_path):
-    monkeypatch.setattr(board_tools, "_here", lambda: ("darwin", "arm64"))
+def test_a_computer_without_a_kit_is_told_so(monkeypatch, tmp_path):
+    monkeypatch.setattr(board_tools, "_here", lambda: ("plan9", "arm64"))
     with pytest.raises(Trouble, match="can't write programs for this board on this computer yet"):
         board_tools.kit("avr-gcc", tmp_path)
 

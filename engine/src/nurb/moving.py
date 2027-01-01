@@ -13,21 +13,21 @@ OPEN is the one switch for all of it. While it is closed nurb has no such word a
 import ast
 import hashlib
 
-from . import board_book
+from . import board_book, own_pieces
 
-OPEN = False  # until the first try of such a thing is safe: on a stand, still while the cable is in, and stopped by itself
+OPEN = True  # before anybody built one. The first try is on a stand, and nurb says that it was only tried on a pretend floor
 
 PARTS = frozenset({"robot_board", "gear_motor", "wheel", "batteries_4"})
 NOT_YET = "nurb can't help with something that drives yet"
 PIECE, READY = "wheels", frozenset({"wheels", "look"})
-# The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
+# The piece as nurb has ever written it, by own_pieces.mark. A project keeps the one it began with, so a mark is never taken away.
 PIECES = frozenset({
-    "d775051731307c2f7b9df9c2278b7be1e969f0001c2730fba7deb61c0fce5f08",
+    "6314a12a2dd4ea9f1f25fbbf5d3820ddfae1bb6f4e280ef04c756b2a8378019d",
 })
 
 HEAD = "head"  # the servo that `look` turns. That piece stops the wheels first and lets go before they turn again, so the two never draw at once
 LOOKS = frozenset({
-    "e5cc42b3cc0310faa701974fa6e5c32a403b09cfd5c64c6eff21ba5f31a77d9b",
+    "712319fd9fae8af285d71a2e05f1b4a798e355eef3569e5e2c5b3585e719ceaa",
 })
 
 
@@ -106,7 +106,7 @@ def press(kind):
 
 
 def is_piece(name, source):
-    return OPEN and name == PIECE and hashlib.sha256(source.encode()).hexdigest() in PIECES
+    return OPEN and name == PIECE and own_pieces.mark(source) in PIECES
 
 
 def side(name):
@@ -165,7 +165,7 @@ def check(code, signals, say):
         say("fail", "not_through_wheels", "wheels.py isn't the one nurb wrote, so nobody knows whether it still stops. Take it again with save_code(name=\"wheels\", source=\"ready\").")
     if HEAD in signals:
         ends.add("HEAD")
-        if "look" in code and hashlib.sha256(code["look"].encode()).hexdigest() not in LOOKS:
+        if "look" in code and own_pieces.mark(code["look"]) not in LOOKS:
             say("fail", "not_through_look", "look.py isn't the one nurb wrote, so nobody knows whether the head still lets go before the wheels turn. Take it again with save_code(name=\"look\", source=\"ready\").")
     for name, source in code.items():
         if name in READY:

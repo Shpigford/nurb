@@ -182,6 +182,42 @@ private extension ThingMessage {
     }
 }
 
+/// One that sends messages here, over the parts: its name, the last thing it said, and when.
+struct ThingRow: View {
+    let yes: ThingYes
+    @Environment(AppState.self) private var state
+
+    private var last: ThingMessage? { state.things.messages[yes.thing]?.first }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    name
+                    Spacer(minLength: 0)
+                    time
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    name
+                    time
+                }
+            }
+            said(last?.shown(yes) ?? "No messages yet", 16, Theme.inkSoft).lineLimit(2)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.ground, in: .rect(cornerRadius: 16))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("messages-\(yes.now.name)")
+    }
+
+    private var name: some View { Text(verbatim: yes.now.name).font(Theme.title(16, .body)).foregroundStyle(Theme.ink) }
+    @ViewBuilder private var time: some View { if let last { said(last.short, 14, Theme.muted) } }
+}
+
 /// Everything that may send messages here, and what the computer has beside it.
 struct ThingsScreen: View {
     let open: (String) -> Void

@@ -18,6 +18,7 @@ In a picture, whatever is darker than the background, or opaque when the backgro
 see-through. White-on-black works too: the border says which is the background.
 """
 
+import collections
 import functools
 import io
 import pathlib
@@ -48,6 +49,8 @@ SPECK = 2e-5
 MEASURE = 800
 # A line is too thin at the width where this much of the drawing would be lost.
 LOST = 0.02
+# A curve is taken as straight lines this long, as a share of its outline's size.
+STEP = 0.004
 # Shapes lighter than this, 0 black to 1 white, are the paper.
 PAPER = 0.9
 
@@ -96,7 +99,7 @@ class Drawing:
 
 def _loops_of_svg(data):
     """An SVG's ink as (outer loop, hole loops) pairs, in its own units, y up."""
-    from build123d import Face, Wire, offset
+    from build123d import Face, Wire
     from ocpsvg import import_svg_document
 
     def meta(element, parents):
@@ -114,54 +117,71 @@ def _loops_of_svg(data):
         found = import_svg_document(io.StringIO(text), flip_y=True, metadata=meta)
     except Exception as exc:
         raise ArtworkError(f"this SVG does not open: {exc}") from None
-    def band(wire, width):
-        """A stroked line as the area it covers: a strip, or a ring around a closed one."""
-        outer = offset(wire, width / 2)
-        outer = outer if isinstance(outer, Face) else Face(outer.wires()[0])
-        if wire.is_closed:
-            inner = offset(wire, -width / 2)
-            if inner.wires():
-                return outer - Face(inner.wires()[0])
-        return outer
-
-    # Painted in order, each shape's fill and then its outline, as SVG draws them.
-    painted = []
+    # Painted in order, each shape's fill and then its outline, as SVG draws them. In flat polygons, because the kernel can't
+    # offset a line that turns back on itself, or a ring narrower than its own line.
+    drawn = _area([])
     for shape, (fill, stroke, width) in found:
         if shape.ShapeType().name == "TopAbs_FACE":
             face = Face(shape)
-            painted.append((face, fill))
             wires = [face.outer_wire(), *face.inner_wires()]
+            area = _area([])
+            for wire in wires:
+                one = _area([_sampled(wire)])
+                area = (area + one) - (area ^ one)  # a hole, or a shape beside an outline that has shrunk to nothing
+            drawn = _paint(drawn, area, fill)
         else:
             wires = [Wire(shape)]
         if stroke is not None and width > 0:
-            painted.extend((band(wire, width), stroke) for wire in wires)
-    drawn = None
-    for piece, ink in painted:
-        if ink:
-            drawn = piece if drawn is None else drawn + piece
-        elif ink is False and drawn is not None:
-            drawn = drawn - piece
-    faces = [] if drawn is None else [f for f in drawn.faces() if f.area > 0]
-    if not faces:
+            for wire in wires:
+                drawn = _paint(drawn, _stroked(wire, width), stroke)
+    loops = [loop for loop in drawn.to_polygons() if len(loop) > 2]
+    if not loops:
         raise ArtworkError("this SVG has no filled shapes or lines in a dark color, so there is nothing to draw")
-    out = []
-    for face in faces:
-        out.append((_sampled(face.outer_wire()), [_sampled(w) for w in face.inner_wires()]))
-    return out
+    return _nested(loops)
 
 
-def _sampled(wire, step_share=0.004):
-    """A wire's points: straight edges by their ends, curves every so often along them."""
+def _area(loops):
+    """What is inside these loops, whichever way round they go and wherever they cross themselves."""
+    from manifold3d import CrossSection, FillRule
+
+    return CrossSection([np.asarray(loop, dtype=float) for loop in loops], FillRule.NonZero)
+
+
+def _paint(drawn, area, ink):
+    return drawn if ink is None else drawn + area if ink else drawn - area
+
+
+def _stroked(wire, width):
+    """The area a line of this width covers: round at its corners, and cut off straight where it ends."""
+    from manifold3d import CrossSection, FillRule, OpType
+
+    dot, pieces = CrossSection.circle(width / 2, 32), []
+    size = max(*wire.bounding_box().size, 1e-9)
+    # Edge by edge, so it doesn't matter which way round each of them goes.
+    runs = [np.asarray(_along(edge, size)) for edge in wire.edges()]
+    for run in runs:
+        step = np.diff(run, axis=0)
+        side = np.column_stack([-step[:, 1], step[:, 0]]) * (width / 2 / np.maximum(np.linalg.norm(step, axis=1, keepdims=True), 1e-12))
+        pieces += [CrossSection([np.array([p - n, q - n, q + n, p + n])], FillRule.NonZero) for p, q, n in zip(run, run[1:], side)]
+        pieces += [dot.translate(tuple(point)) for point in run[1:-1]]
+    # Where a line goes on, two of them end.
+    ends = collections.Counter(tuple(np.round(point / size, 6) + 0.0) for run in runs for point in (run[0], run[-1]))
+    pieces += [dot.translate((x * size, y * size)) for (x, y), many in ends.items() if many > 1]
+    return CrossSection.batch_boolean(pieces, OpType.Add)
+
+
+def _along(edge, size):
+    """Points on an edge from end to end: only its ends when it is straight, and else every so often. `size` is how large the whole of it is."""
     from build123d import GeomType
 
-    points = []
-    size = max(wire.bounding_box().size.X, wire.bounding_box().size.Y, 1e-9)
-    for edge in wire.order_edges():
-        count = 2 if edge.geom_type == GeomType.LINE else max(4, int(edge.length / (size * step_share)) + 1)
-        for i in range(count - 1):
-            p = edge.position_at(i / (count - 1))
-            points.append((p.X, p.Y))
-    return np.asarray(points, dtype=float)
+    count = 2 if edge.geom_type == GeomType.LINE else max(4, int(edge.length / (size * STEP)) + 1)
+    return [(p.X, p.Y) for p in (edge.position_at(i / (count - 1)) for i in range(count))]
+
+
+def _sampled(wire):
+    """A closed wire's points: straight edges by their ends, curves every so often along them."""
+    size = max(*wire.bounding_box().size, 1e-9)
+    return np.asarray([point for edge in wire.order_edges() for point in _along(edge, size)[:-1]], dtype=float)
 
 
 def _loops_of_picture(data):
@@ -333,6 +353,11 @@ def read(data, filename, name=None):
         out = io.BytesIO()
         image.save(out, "PNG")
         data = out.getvalue()
+    if kind == "svg":  # the CAD kernel draws it
+        from . import attached
+
+        hint = "so export it again or use a PNG"
+        return name, kind, data, Drawing(*attached.read("drawing", data, pathlib.PurePath(filename).name, hint=hint))
     return name, kind, data, drawing_of(data, kind)
 
 

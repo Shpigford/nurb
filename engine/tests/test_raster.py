@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from nurb import raster
+from nurb import raster, zbuffer
 
 
 def _glb(*geoms):
@@ -112,6 +112,15 @@ def test_the_same_glb_renders_the_same_bytes():
     assert raster.render(glb, width=160, height=120) == raster.render(glb, width=160, height=120)
 
 
+def test_a_sharper_picture_is_the_same_picture():
+    """With twice the pixels its lines have twice as many, so shown at one size they are as thick as before."""
+    glb = _rails_glb()
+    plain, fine = raster.frame(glb, width=320, height=200), raster.frame(glb, width=640, height=400, sharp=2)
+    ink = lambda image: (np.abs(image[..., :3].astype(int) - raster.EDGE).max(axis=2) < 30).mean()  # noqa: E731
+    assert fine.shape == (400, 640, 4) and abs(ink(fine) / ink(plain) - 1) < 0.3
+    assert ink(raster.frame(glb, width=640, height=400)) < 0.7 * ink(plain), "which it isn't by itself"
+
+
 def test_rails_do_not_paint_over_the_top_face():
     """The z-buffer regression: a far rail's sliver must not cover the near rail."""
     glb = _rails_glb()
@@ -130,7 +139,7 @@ def test_rails_do_not_paint_over_the_top_face():
 
 def test_named_views_come_back_in_order():
     out = raster.looks(_box_glb(), list(raster.VIEWS), width=160, height=120)
-    assert list(out) == ["iso", "back", "top", "under"]
+    assert list(out) == ["iso", "back", "top", "under", "front"]
     assert all(_ihdr(png) == (160, 120, 8, 6) for png in out.values())
 
 
@@ -184,7 +193,7 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
     pixels = _decode_png(png)
     strip = (pixels.shape[0] - 1) // 2 - th
     assert strip > 0 and pixels.shape[1] == tw * 2 + 1
-    for i, name in enumerate(raster.VIEWS):
+    for i, name in enumerate(raster.PART):
         y = (i // 2) * (th + strip + 1)
         x = (i % 2) * (tw + 1)
         expected = raster._flatten(raster.frame(glb, name, width=tw, height=th, ghost=False))
@@ -192,7 +201,7 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
         label = pixels[y : y + strip, x : x + tw]
         assert (label == raster.LABEL).all(axis=2).any(), f"no {name} label"
     # The four quadrants are four different pictures.
-    frames = [raster._flatten(raster.frame(glb, n, width=tw, height=th, ghost=False)) for n in raster.VIEWS]
+    frames = [raster._flatten(raster.frame(glb, n, width=tw, height=th, ghost=False)) for n in raster.PART]
     assert all(not (a == b).all() for k, a in enumerate(frames) for b in frames[k + 1 :])
     for corner in (pixels[0, 0], pixels[0, -1], pixels[-1, 0], pixels[-1, -1]):
         assert tuple(corner) == raster.PAPER
@@ -283,7 +292,7 @@ def test_scenery_over_the_budget_is_coarsened_before_the_part(monkeypatch):
 def test_batched_triangles_paint_the_same_pixels_as_one_at_a_time(glb, monkeypatch):
     batched = raster.frame(glb(), width=240, height=160)
     # No tile is size zero, so every triangle goes through the loop.
-    monkeypatch.setattr(raster, "BATCHED", (0,))
+    monkeypatch.setattr(zbuffer, "BATCHED", (0,))
     assert (raster.frame(glb(), width=240, height=160) == batched).all()
 
 
@@ -384,3 +393,46 @@ def test_triangles_drawn_together_paint_what_each_would_alone(kind):
     want, face = alone(pts, depth, faces, w, h)
     assert (fbuf == face).all() and (fbuf >= 0).any()
     np.testing.assert_allclose(zbuf, want, atol=1e-9)
+
+
+def test_a_round_part_throws_no_larger_shadow_than_a_box_does():
+    def beside(mesh):
+        """How much of the picture is shadow, for each pixel of the part."""
+        glb = trimesh.Scene(mesh).export(file_type="glb")
+        with_it, without = (raster.frame(glb, "iso", 640, 480, ghost=False, shadow=shadow)[..., 3] > 0 for shadow in (raster.SHADOW, None))
+        return with_it.sum() / without.sum() - 1
+
+    assert 0 < beside(trimesh.creation.cylinder(50, 30)) < beside(trimesh.creation.box((100, 100, 30)))
+
+
+def test_the_whole_shadow_is_on_the_picture():
+    """A long, narrow part throws one far past its own ends, and a picture for a link is wide and low."""
+    glb = trimesh.Scene(trimesh.creation.box(extents=(20, 2000, 2))).export(file_type="glb")
+    alpha = raster.frame(glb, "iso", 1200, 630, ghost=False)[..., 3]
+    assert not (alpha[0].any() or alpha[-1].any() or alpha[:, 0].any() or alpha[:, -1].any())
+
+
+def test_each_piece_has_edges_of_its_own_and_the_darker_line_wins_where_two_meet():
+    def box(x, name):
+        mesh = trimesh.creation.box((20, 20, 20))
+        mesh.apply_translation((x, 0, 0))
+        return name, mesh
+
+    drawn = lambda *names: _tones(raster.frame(raster.Shot([box(20 * i, name) for i, name in enumerate(names)]), width=240, height=160, shadow=None))  # noqa: E731
+    white, green, black = "color-f2f1ec-0", "color-2fb463-0", "color-1b1c1f-0"
+    assert (0x79, 0x78, 0x76) in drawn(white) and (0x17, 0x5A, 0x31) in drawn(green)
+    assert raster.EDGE not in drawn(white, green, black) and raster.EDGE in drawn(white, "part")
+    # A darker line on black would not be seen.
+    lighter = (88, 89, 91)
+    assert lighter in drawn(black)
+    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0, mesh.metadata["paint"])
+    assert lines == [(0x79, 0x78, 0x76), lighter] and set(kind) == {0, 1} and len(edges) == len(kind)
+
+
+def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():
+    ribs = [("color-f2f1ec-0", trimesh.creation.box((0.5, 20, 20 + i % 2), trimesh.transformations.translation_matrix((i * 0.5, 0, 0)))) for i in range(60)]
+    image = raster.frame(raster.Shot(ribs), "top", width=240, height=160, shadow=None)
+    row = image[80, image[80, :, 3] > 250, :3].astype(int)
+    line = np.array((0x79, 0x78, 0x76))
+    assert np.abs(row[:2] - line).sum(axis=1).min() < 60
+    assert np.abs(row[20:-20] - line).sum(axis=1).min() > 60

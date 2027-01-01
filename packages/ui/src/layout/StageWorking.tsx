@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import DrawnCheck from "../motion/DrawnCheck"
 import { duration, ease } from "../motion/tokens"
 
 const OUT = ease.out as [number, number, number, number]
@@ -106,9 +107,7 @@ export function StageWorking({ who, elsewhere, doing, finished = false, stopping
               </>
             ) : (
               <>
-                <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" fill="none" className="text-pass">
-                  <path d="M2 7.5L5.5 11L12 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <DrawnCheck draw className="text-pass" />
                 <span className="pr-2 font-semibold text-ink">Finished</span>
               </>
             )}

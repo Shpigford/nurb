@@ -1,4 +1,4 @@
-"""Whether a screwdriver gets to every screw of a design with electronics, and whether something holds each board, asked of the same steps that Assemble shows.
+"""Whether a screwdriver gets to every screw of a design with electronics, asked of the same steps that Assemble shows. Whether something holds each board is measured in the build: `held`.
 
 Working those out takes seconds, and much longer on a busy computer, so it happens beside the build and not in it: the
 first question starts it, and the answer says that nurb is still looking. `read_findings` waits for it.
@@ -17,7 +17,7 @@ WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool
 _lock, _kept, _waiting, _worker = threading.Condition(), collections.OrderedDict(), collections.OrderedDict(), None
 
 
-BLIND = {"rule": "not_looked", "severity": "warn", "where": [], "plain": "nurb couldn't look whether a screwdriver gets to every screw and something holds each board. That is a fault in nurb, and Assemble may show no steps for this design."}
+BLIND = {"rule": "not_looked", "severity": "warn", "where": [], "plain": "nurb couldn't look whether a screwdriver gets to every screw. That is a fault in nurb, and Assemble may show no steps for this design."}
 
 
 class Outdated(Exception):
@@ -99,9 +99,6 @@ def shut(glb, hardware, record):
     return [
         {"rule": "screw_shut", "severity": "warn", "where": [], "plain": f"No screwdriver gets to {'the screw' if one['many'] == 1 else f'''{one['many']} screws'''} at the {one['holds']}: {one['by']} in the way when {'it goes' if one['many'] == 1 else 'they go'} in."}
         for step in steps if (one := step.get("shut"))
-    ] + [
-        {"rule": "board_loose", "severity": "warn", "where": [], "plain": f"Nothing holds {one['what']} in {one['in']}: {'they' if one['what'].endswith('s') else 'it'} can slide about or fall out."}
-        for step in steps if (one := step.get("loose"))
     ] + [
         {"rule": "place_open", "severity": "warn", "where": [], "plain": f"The design doesn't show what {what} is stuck to."} for what in dict.fromkeys(wired.nowhere)
     ], step_tools.among(steps)

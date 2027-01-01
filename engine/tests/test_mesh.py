@@ -163,20 +163,19 @@ def test_a_closed_mesh_the_kernel_cannot_solidify_is_refused(tmp_path):
         import_stl(target)
 
 
-def test_an_inside_out_mesh_is_refused_rather_than_inverted_silently(tmp_path):
+def test_an_inside_out_mesh_is_turned_before_it_becomes_a_solid(tmp_path):
     """The worst of them, because nothing downstream objects.
 
     A closed mesh wound inward is watertight and converts, with negative volume. Cutting
     a hole in one adds material instead of removing it, and the part builds, checks and
-    exports without a word.
+    exports without a word. In metres here, so the turned copy has to keep the size too.
     """
-    inverted = trimesh.creation.box(extents=(20, 30, 40))
+    inverted = trimesh.creation.box(extents=(0.02, 0.03, 0.04))
     inverted.invert()
     target = tmp_path / "inverted.stl"
     inverted.export(target)
-    assert inverted.is_watertight
-    with pytest.raises(ValueError, match="inside out"):
-        import_stl(target)
+    solid = import_stl(target)
+    assert solid.volume == pytest.approx(24_000, rel=1e-3) and len(solid.faces()) == 6
 
 
 def test_a_curve_survives_as_facets_and_loses_its_selectors(tmp_path):

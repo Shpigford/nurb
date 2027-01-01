@@ -1,10 +1,10 @@
-import { Box3, Color, Group, LineSegments, Mesh, Vector3, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
+import { Box3, Color, Group, LineSegments, Mesh, Quaternion, Vector3, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Severity } from '../types';
 export declare const palette: {
     readonly stage: 15069435;
     readonly part: 16732720;
-    readonly context: 11121826;
+    readonly context: 11055808;
     readonly text: 16053751;
     readonly gridMinor: 13623537;
     readonly gridMajor: 12374760;
@@ -21,7 +21,6 @@ export declare const palette: {
     readonly bulb: 15777109;
 };
 export type Palette = typeof palette;
-export declare const BODIES: readonly [16732720, 15131096, 5212803, 9202334, 5991296, 12159594];
 export declare const stageColors: () => {
     stage: number;
     gridMinor: number;
@@ -77,20 +76,35 @@ export declare const notPrinted: (name: string) => boolean;
 export declare function chosenColor(name: string): number | null;
 /** The color a mesh of the part is drawn in. */
 export declare const bodyColor: (mesh: Object3D) => number;
-/**
- * Which of BODIES each piece wears, in the order the meshes come, or null for a part in one
- * piece and for one whose colors somebody chose. Copies of one part are alike, and a set of
- * nothing but copies takes turns.
- */
-export declare function bodyTints(nodes: {
-    paint: string;
-    piece?: Piece;
-}[]): (number | null)[];
 /** Whether a color is so dark that a darker line on it would not be seen. */
 export declare const nearBlack: (color: Color) => boolean;
 export declare function edgeOf(hex: number, shade?: number): Color;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
+/** How a design stands when it is used, as the engine wrote it into its GLB (`in_use.for_app`): in the design's own coordinates. */
+export interface Stands {
+    /** The rotation that stands it up, row by row. */
+    turn: number[];
+    /** What it holds covers it, so that is see-through. */
+    clear: boolean;
+    /** The side its pictures are taken from: a wall mount is seen from the front. */
+    from?: number[];
+    /** A bit of wall behind it, or of a desk under it. */
+    patch?: {
+        on: "wall" | "desk";
+        points: number[][];
+        faces: number[][];
+        color: string;
+        share: number;
+    };
+}
+export declare const turnOf: ({ turn: t }: Stands) => Quaternion;
+/** The side a view looks from, when that is the usual one, gone round to the side the engine takes its pictures from. */
+export declare const lookingFrom: (usual: Vector3, stands: Stands | null) => Vector3;
+/** Draws the group the way it is used: its wall or desk, and what covers it see-through. */
+export declare function standUp(group: Group, { clear, patch }: Stands): void;
+/** The part of the box a picture keeps to: the made thing, and only so much of what is larger around it. */
+export declare function aroundMade(group: Group, all: Box3): Box3;
 /** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
 export declare const isScene: (group: Object3D) => boolean;
 /** The side to look at it from: this one, unless what is only shown around it hides it from there. */

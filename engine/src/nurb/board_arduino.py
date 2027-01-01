@@ -23,7 +23,7 @@ import threading
 from . import board_tools, sandbox
 from .board_finding import Trouble
 
-OPEN = False  # nobody is offered these boards until a program can also be tried and put on one
+OPEN = True  # the one switch for these boards
 
 # Pins as Arduino calls them, and the chip's own. From the ATmega328P's data sheet, and Arduino's for each board.
 _DIGITAL = {f"D{n}": (f"PD{n}" if n < 8 else f"PB{n - 8}",) for n in range(14)}

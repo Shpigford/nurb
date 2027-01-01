@@ -21,6 +21,13 @@ SHARED = 1.0
 NEARLY = 1.6
 # Pieces with this much room or less between them keep it when the sizes are rounded.
 ROOM = 15.0
+# What is sold as 3/4 in plywood is often under 18 mm, and 1/4 in can be 5: this much thinner than its name, in mm and as a share.
+UNDER, SHARE = 1.9, 0.25
+# A board of solid wood is planed: 1 in is 3/4 and 2 in is 1-1/2.
+PLANED = {25.4: 19.05, 50.8: 38.1, 31.75: 25.4}
+SHEET_GOODS = re.compile(r"\bply|plywood|mdf|hdf|osb|chipboard|particle|hardboard|melamine|acrylic|veneer", re.I)
+# No hole is drilled for these.
+HAMMERED = re.compile(r"\b(nail|brad|staple)s?\b", re.I)
 # The least wood, in mm, around a hole and between a screw's side and a face.
 AROUND = 3.0
 SIDE = 2.0
@@ -48,6 +55,10 @@ def survey(found, obstacles=()):
     from . import cutter_read, laser_read
 
     out = cutter_read.survey(found, obstacles)
+    if any(one["made"] is not None and one["made"].how == "leather" for one in found):
+        from . import hides
+
+        out |= {one["piece"]: {**hides.read(one["solid"]), "at": np.eye(4)} for one in found if one["made"] is not None and one["made"].how == "leather"}
     for one in found:
         if one["made"] is not None and one["made"].how in ("laser", "cnc"):
             read = laser_read.read(one["solid"], one["made"].how)
@@ -229,7 +240,7 @@ class Shop:
     def __init__(self, shape, found):
         every, whole = survey(found), found
         # Vinyl on a panel, or card in a box, is not wood that has to meet, hold a screw or stand.
-        rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how != "cutter"]
+        rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how not in ("cutter", "leather")]
         self.found = found
         scene = getattr(shape, "_nurb_scene", None)
         # What it is drawn against, like the wall it hangs on.
@@ -355,7 +366,45 @@ def _flat(here):
         if "problem" in p:
             said.setdefault((here.names[piece], p["problem"], here.made[piece].how), piece)
     rules = {"sheet": ("panel_flat", "go on a cut list", "cut list"), "cnc": ("cnc_flat", "be cut on a router", "CNC file"), "laser": ("laser_flat", "be cut on a laser", "laser file")}
-    return [_say(rule, _fail(), f"{name} can't {do}: {why}", f"There is no {what} yet. {name}: {why}") for name, why, how in said for rule, do, what in [rules[how]]]
+    return _thickness(here) + [_say(rule, _fail(), f"{name} can't {do}: {why}", f"There is no {what} yet. {name}: {why}") for name, why, how in said for rule, do, what in [rules[how]]]
+
+
+def named_thickness(material):
+    """[(mm, the words)] for the thicknesses a material's name can mean. "3/4 plywood" is in inches."""
+    from . import ordered, sheets
+
+    said = [row for row in ordered._said(material) if row[0] <= 55]  # "24 in wide" is no thickness
+    if not said and (bare := re.match(r"\s*(\d+(?:-\d+)?/\d+)\s+[a-z]", material, re.I)):
+        said = [(sheets.heard(bare[1], "in"), f"{bare[1]} in")]
+    return said
+
+
+def _agrees(mm, thick, material):
+    if not SHEET_GOODS.search(material) and any(abs(mm - rough) < 0.1 and abs(thick - planed) < 1.5 for rough, planed in PLANED.items()):
+        return True
+    return mm - min(UNDER, SHARE * mm) <= thick <= mm + max(0.5, 0.04 * mm)
+
+
+def _thickness(here):
+    """A panel drawn in another thickness than its material is called. The plan goes by the solid, and the person buys by the name."""
+    from . import sheets
+
+    out, seen = [], set()
+    for piece, p in here.cut.items():
+        material = here.made[piece].material
+        said = named_thickness(material) if "thick" in p else []
+        if not said or any(_agrees(mm, p["thick"], material) for mm, _ in said) or (material, p["thick"]) in seen:
+            continue
+        seen.add((material, p["thick"]))
+        same = [q for q, other in here.cut.items() if here.made[q].material == material and other.get("thick") == p["thick"]]
+        who = list(dict.fromkeys(here.names[q] for q in same))
+        who = ", ".join(who[:3]) + (f" and {len(who) - 3} more" if len(who) > 3 else "")
+        unit = "mm" if said[0][1].lower().endswith("mm") else "in"
+        is_, its = ("is", "its") if len(same) == 1 else ("are", "their")
+        out.append(_say("panel_thickness", _warn(), f"{who} {is_} {p['thick']:.1f} mm thick, and {its} material says {said[0][1]} ({said[0][0]:.1f} mm). The cut list goes by the solid, so every panel that meets "
+                        "it would be cut to the wrong size. Make the two agree: draw the real thickness, or name what it is cut from",
+                        f"{who} {is_} drawn {sheets.exact(p['thick'], unit)} {unit} thick, but the material says {said[0][1]}. Fix that before you cut, or the pieces won't fit together", value=round(p["thick"], 2)))
+    return out
 
 
 def _overlaps(here):
@@ -398,6 +447,7 @@ def _screws(here):
         length = float(np.linalg.norm(screw["tip"] - screw["head"]))
         through = here.through(screw)
         screw["through"] = [piece for piece, *_ in through]
+        screw["holds"] = [piece for piece, start, end in through if end - start > 0.5]  # and not one that its head only touches
         _named(screw, length, add)
         wall = into_wall(screw, here.walls)
         if len(through) < 2 and not (through and wall):
@@ -416,6 +466,9 @@ def _screws(here):
             elif bite < max(9.5, 2.5 * 2 * screw["r"]):
                 add("screw_bite", _warn(), screw, f"a {name} has only {bite:.0f} mm in {here.say(last)}, which may pull out. Use a longer screw", f"A {name} has only {bite:.0f} mm of wood to hold in {here.say(last)}", round(bite, 1))
         for piece, start, end in through:
+            if piece in here.flat and not HAMMERED.search(name) and (piece != last or length - end > 0.5) and _undrilled(here, screw, piece, (start + end) / 2, end - start):
+                add("screw_hole", _warn(), screw, f"a {name} goes right through {here.say(piece)}, and there is no hole for it, so the cut list doesn't say where to drill. Cut the screw out of the panel before made()",
+                    f"A {name} goes through {here.say(piece)}, but there is no hole for it on the cut list")
             if piece in here.flat:
                 _in_panel(here, screw, piece, (start + end) / 2, end - start, add)
         for piece, box in here.boxes.items():
@@ -424,7 +477,38 @@ def _screws(here):
             if mark and mark.how == "bought" and piece not in here.held and piece not in here.loose_metal and piece not in screw["through"] and _covers(here.solids[piece], box, screw):
                 add("screw_hidden", _warn(), screw, f"{here.say(piece)} covers part of the head of a {name}. Move the screw or the {here.say(piece)}", f"{here.say(piece)} covers part of a {name}, so you can’t drive that screw")
     out += _met(here)
-    return out
+    return out + _circle(here)
+
+
+def _circle(here):
+    """Screws that nobody can drive, whatever goes on first: each of two pieces lies on the heads of the screws that hold the other. One that
+    only covers a screw, like a plug or the next board, goes on after it, and the steps say so (`instructions._covered`)."""
+    from .instructions import reached
+
+    over = []  # (a piece, what lies on the head of a screw in it, that screw)
+    for screw in here.screws:
+        for q, box in here.boxes.items():
+            if screw["holds"] and q not in here.held and q not in here.loose_metal and q not in screw["holds"] and _covers(here.solids[q], box, screw):
+                over += [(p, q, screw) for p in screw["holds"]]
+    edges = {(p, q) for p, q, _ in over}
+    # Only a screw that is in the circle itself: what it holds is waited for by what covers it, which waits for that.
+    bad = [(p, q, screw) for p, q, screw in over if reached(edges, q, p)]
+    if not bad:
+        return []
+    heads = {}
+    for _, q, screw in bad:
+        heads.setdefault(here.say(q), {})[id(screw)] = screw
+    names = list(heads)
+    many = len({n for some in heads.values() for n in some})
+    first = bad[0][2]
+    said = "; ".join(f"{name} covers the head of {len(some)} screw{'s' * (len(some) > 1)} in {_listed(dict.fromkeys(here.say(p) for s in some.values() for p in s['holds']))}" for name, some in list(heads.items())[:4])
+    return [_say("screw_reach", _warn(), f"whichever goes on first, {many} screws can't be driven: {said}. Move the screws so that no piece lies on a head, drive them from the other side, or hold one of the pieces with glue alone",
+                 f"{many} screws can't be reached, whichever piece goes on first: {_listed(names)} cover each other’s screws", first["head"], float(many))]
+
+
+def _listed(names):
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _named(screw, length, add):
@@ -441,6 +525,16 @@ def _named(screw, length, add):
     gauge = re.search(r"#\s*(\d+)\b", name)
     if gauge and int(gauge[1]) in GAUGE and abs(2 * screw["r"] / GAUGE[int(gauge[1])] - 1) > 0.3:
         add("screw_size", _warn(), screw, f"a {name} is drawn {2 * screw['r']:.1f} mm thick, and a #{gauge[1]} screw is {GAUGE[int(gauge[1])]:.1f} mm", None)
+
+
+def _undrilled(here, screw, piece, middle, length):
+    """Does this screw go from face to face of a panel that has no hole there?"""
+    p = here.flat[piece]
+    way = (screw["tip"] - screw["head"]) / np.linalg.norm(screw["tip"] - screw["head"])
+    if abs((here.back[piece][:3, :3] @ way)[2]) < 0.9 or length < 0.8 * p["thick"]:
+        return False
+    at = _to(here.back[piece], screw["head"] + way * middle)[:2]
+    return not any(math.dist(at, hole["at"]) < max(1.5, hole["d"] / 2) for hole in p["holes"])
 
 
 def _in_panel(here, screw, piece, middle, length, add):
@@ -665,7 +759,7 @@ def _loose(here, touching):
         return []
     names = list(dict.fromkeys(names))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    return [_say("panel_loose", _warn(), f"nothing holds {said}: no screw, no groove. Add screws, or a groove if they have the tool for it. If it is glued, say so with glued(). If it stays loose, tell the person", f"No screw or groove holds {said}")]
+    return [_say("panel_loose", _warn(), f"nothing holds {said}: no screw, no groove. Add screws, or a groove if they have the tool for it. If it is glued, say so with glued(). If it stays loose, tell the person", f"Nothing holds {said} in place: no screw, no groove, no glue. Ask for a way to hold it, unless it is meant to come off")]
 
 
 def _tipping(here):

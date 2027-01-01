@@ -16,6 +16,8 @@ on:
       - "site/can-do.json"
       - ".github/workflows/linux.yml"
       - ".github/scripts/plan.sh"
+      - ".github/scripts/again.py"
+      - ".github/scripts/apt.sh"
   pull_request:
     types: [opened, reopened, synchronize, labeled, closed]
     paths:
@@ -26,6 +28,8 @@ on:
       - "site/can-do.json"
       - ".github/workflows/linux.yml"
       - ".github/scripts/plan.sh"
+      - ".github/scripts/again.py"
+      - ".github/scripts/apt.sh"
   workflow_dispatch:
 
 permissions:
@@ -37,10 +41,16 @@ concurrency:
   group: linux-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   plan:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # it takes seconds, and everything waits for it
     permissions:
       contents: read
       pull-requests: read
@@ -48,7 +58,22 @@ jobs:
       bundle: ${{ steps.plan.outputs.bundle }}
       native: ${{ steps.plan.outputs.native }}
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
       - id: plan
         run: .github/scripts/plan.sh
         env:
@@ -64,46 +89,68 @@ jobs:
       group: linux-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}
       cancel-in-progress: false
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       NURB_REQUIRE_FONTS: "1"
       # Crash reports, as in the Mac release build. Empty (PRs, forks) sends nothing.
       NURB_SENTRY_DSN: ${{ secrets.NURB_SENTRY_DSN }}
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
       - name: Install the Tauri Linux prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: actions/setup-node@v4
-        with:
+        run: .github/scripts/apt.sh libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - id: node
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: "24"
           cache: npm
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           version: "0.12.1"
           enable-cache: true
-      - uses: dtolnay/rust-toolchain@stable
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
+      - id: rust
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.rust.outcome == 'failure'
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 3
       - uses: Swatinem/rust-cache@v2
+        timeout-minutes: 3
+        continue-on-error: true  # without it everything is compiled, which only takes longer
         with:
           workspaces: desktop/src-tauri
           # Its own key: objects cached from a newer Ubuntu link against a newer glibc.
           key: ubuntu-22.04
           cache-on-failure: true
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
       - name: Build the UI and the workbench page the engine wheel carries
         run: |
           npm run build --workspace packages/ui
           npm run build --workspace packages/workbench
       - name: Stage the locked engine and uv sidecar
-        run: npm run stage --workspace desktop
+        run: python3 .github/scripts/again.py 120 npm run stage --workspace desktop
       - name: Test the native Rust desktop core
         working-directory: desktop/src-tauri
         run: cargo test --locked
       - name: Test a secret in a real keyring
         working-directory: desktop/src-tauri
         run: |
-          sudo apt-get install -y gnome-keyring libsecret-tools dbus
+          "$GITHUB_WORKSPACE/.github/scripts/apt.sh" gnome-keyring libsecret-tools dbus
           dbus-run-session -- bash -euo pipefail -c '
             printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
             cargo test --locked --lib credentials::tests::linux_credentials_round_trip_and_delete -- --ignored --exact | tee "$RUNNER_TEMP/keyring.txt"'
@@ -113,10 +160,19 @@ jobs:
         if: needs.plan.outputs.bundle == 'true'
         run: npm run tauri --workspace desktop -- build --bundles deb,appimage
       - name: Upload the Linux bundles
+        id: upload
         if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
-        with:
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &upload
           name: nurb-linux-x64
           path: |
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             desktop/src-tauri/target/release/bundle/deb/*.deb
+          overwrite: true
+      - name: Upload the Linux bundles, second try
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 3
+        with: *upload

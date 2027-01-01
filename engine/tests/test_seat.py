@@ -5,6 +5,7 @@ import pathlib
 
 import manifold3d
 import numpy as np
+import once
 import pytest
 import trimesh
 
@@ -125,7 +126,7 @@ def test_lights_that_look_to_the_side_shine_on_the_picture():
 
 
 def built(name, folder):
-    found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
+    found = once.build(WIRED / folder, name)
     assert found["error"] is None, found["error"]
     return found, circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 
@@ -141,17 +142,8 @@ def test_each_step_into_a_box_shows_the_spot_and_the_thing_in_it():
     assert all(instructions.picture(step, n, 200, 220).shape == (220, 200, 4) for step in into[:2] for n in (0, 1))
 
 
-def test_the_agent_hears_of_a_board_that_nothing_holds():
-    found, record = built("street_light", "street")
-    loose = [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "board_loose"]
-    assert [one["plain"] for one in loose] == ["Nothing holds the Pico in the tub: it can slide about or fall out."]
-    assert "board_loose" in circuit.WAYS_OUT
-    found, record = built("freezer_alarm", "magnet")
-    assert not [one for one in reach.shut(found["glb_bytes"], found["stats"].get("hardware") or [], record)[0] if one["rule"] == "board_loose"]
-
-
 def jar(folder="jar", name="cookie_jar_alarm", **values):
-    found = engine_run._build_in_process(WIRED / folder, name, values, defer_render=True)
+    found = once.build(WIRED / folder, name, values)
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Cookie jar alarm", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
@@ -211,3 +203,10 @@ def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
     order = [at("Put the box on your table"), at("Put the spacer on the load cell."), at("Screw the tray to the load cell and the spacer with 2"), at("Stand your cookie jar on the tray")]
     assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
     assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]
+
+
+def test_a_sign_on_its_own_sensor_is_pushed_into_the_soil():
+    """Potting soil is no pot, and a sign that stands on its sensor hangs on nothing."""
+    found, record = built("plant_face", "soil_face")
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "plant_face", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]
+    assert "Push the soil sensor into the potting soil." in said and not any("Hang" in text for text in said), said

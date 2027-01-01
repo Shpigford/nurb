@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_book, electronics, learned, own_board, part_face, raster, step_tools
+from . import board_book, circuit, electronics, learned, own_board, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -229,17 +229,35 @@ def _lengths(text):
     return {float(a or c) * {"cm": 10, "m": 1000}.get((unit or "").lower(), 1) for a, unit, c in LONG.findall(text)}
 
 
+# What people call it, and what a shop does: {how nurb draws both}.
+SOCKET_ROW, PIN_STRIP = (re.compile(words, re.I) for words in (r"\brows? of 20 sockets\b|\bfemale header\b", r"\bstrips? of 40 pins\b|\bpin header\b"))
+
+
 def _alike(one, name):
     """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
+    if any(kind.search(one["name"]) and kind.search(name) for kind in (SOCKET_ROW, PIN_STRIP)):
+        return 1.0
     text, into = f"{one['name']} {one['note']}", _words(_plain(name))
     if one.get("known") not in (None, "cable"):  # the cable comes in lengths, each with a number of its own
         text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
+    if re.search(r"\bcable\b", name, re.I) and "charger" not in name.lower() and "charger" in text.lower() and not re.search(r"\bcable\b", text, re.I):
+        return 0.0  # who has a charger may still need the cable
     numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
     if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
         return 2.0
     mine = {w for w in _words(_plain(MANY.sub("", one["name"]).split(",")[0])) if not w[0].isdigit()}
     share = len(mine & into) / len(mine) if mine else 0.0
     return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
+
+
+def theirs(first, rows):
+    """Those bought rows with `have` on each that the list says somebody has already, under whatever name the design
+    has for it. Nobody is sent to buy the board they started from."""
+    def has(name):
+        one = max(first, key=lambda one: _alike(one, name))
+        return one["where"] == HAVE and _alike(one, name) > 0
+
+    return [{**row, "have": True} if row["how"] == "bought" and has(row["name"]) else row for row in rows]
 
 
 def changes(first, stats, tools=None):
@@ -299,6 +317,11 @@ def lost(conn, part, stats, record):
     ]
 
 
+def not_needed(record, names):
+    """What the design left out on purpose, without anything that it does take: its words would have somebody leave it in the shop."""
+    return [one for one in record.get("left_out", ()) if not any(_alike({**one, "note": ""}, name) for name in names)]
+
+
 def _wrong_length(thing):
     """The small cable comes in the lengths nurb knows, and an agent knows another from habit."""
     text = f"{thing['name']} {thing['note']}"
@@ -338,6 +361,8 @@ def _drawing(thing):
     if "face" in thing:
         return None
     name = electronics.known(thing["known"]).record["name"] if thing.get("known") else thing["name"]
+    if RESISTOR.search(thing["name"]):
+        return _by_name(f"{thing['name']} {thing.get('note', '')}")
     return next((what for pattern, what in ENDS if re.search(pattern, name, re.I)), None) or DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
 
 
@@ -455,6 +480,15 @@ def _battery_box(c, dark):
         c.line([("m", (61, y)), ("c", (70, y, 68, y + 9, 78, y + 9))], color, 1.7)
 
 
+def _cell(c, dark):
+    """One AA battery, lying."""
+    c.fill(box(56, 6.4, 2.6, 6.2, 0.8), METAL)
+    c.fill(box(1, 1, 55, 17, 2.4), "#3a9a4a")
+    c.fill(box(45, 1, 11, 17, 2.4), "#c9a45c")
+    c.fill(box(1.6, 3, 53.6, 3, 1.4), "#ffffff", 0.22)
+    c.text(38, 13.4, "+", 11, "#ffffff")
+
+
 def _power_bank(c, dark):
     c.fill(box(1, 1, 64, 34, 6), "#dfe4ea")
     c.line(box(1, 1, 64, 34, 6), "#a4adb6", 0.6)
@@ -561,6 +595,26 @@ def _led(c, dark):
     c.fill(box(2.6, 15, 14.8, 3.2, 0.7), "#c42d22")
 
 
+STRIPES = ("#1b1b1b", "#7a4a21", "#d23a2a", "#ee8a1d", "#f0cf2f", "#3c9a4e", "#2f6fd0", "#8a4fb5", "#8d949c", "#f4f4f0")  # 0 to 9, black to white
+RESISTOR = re.compile(r"^(?!.*\bled\b).*\bresistors?\b", re.I)
+
+
+def stripes(name):
+    """The three colors that say how many ohms a resistor has, 330 as orange, orange, brown, or none when its name doesn't tell."""
+    return tuple(STRIPES[n] for n in circuit.stripes(name))
+
+
+def _resistor(c, dark, colors=()):
+    """With its stripes, which are how somebody finds the right one in a drawer: a gold one at the end stands a little apart."""
+    c.line(poly([(0, 10), (60, 10)], False), METAL_EDGE, 1.3, flat=True)
+    c.fill(box(16, 5, 28, 10, 4.4), "#dcc59a")
+    c.line(box(16, 5, 28, 10, 4.4), "#a88f5f", 0.4)
+    for x, color in zip((21, 25.5, 30), colors):
+        c.fill(box(x, 5.3, 2.4, 9.4), color)
+    if colors:
+        c.fill(box(37, 5.3, 2.4, 9.4), "#c39a3a")
+
+
 def _button(c, dark):
     for x in (2, 17):
         for y in (4.4, 15.6):
@@ -604,7 +658,7 @@ DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.
     "glass": ((2.5, 3, 37, 50), _glass), "saucer": ((1, 1, 74, 19), _dish), "charger": ((0.5, 0.5, 27, 35), _charger),
     "battery_box": ((0.5, 0.5, 78, 35), _battery_box), "power_bank": ((0.5, 0.5, 65, 35), _power_bank), "wires": ((1.5, 1.5, 63, 28), _wires),
     "plug_to_sockets": ((2, 2, 69, 20), _plug_to_sockets), "plug_to_plug": ((2, 5, 68, 19), _plug_to_plug), "jumper_wires": ((-4, 2, 75, 20), _jumper_wires),
-    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "button": ((0, 2, 23, 19), _button),
+    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "resistor": ((0, 2, 60, 16), _resistor), "button": ((0, 2, 23, 19), _button),
     "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
 }
 
@@ -749,18 +803,20 @@ def _strip(c, dark):
 
 
 BY_NAME = [
-    (r"\brows? of 20 sockets\b|\bfemale header\b", ((0, 0, 52, 12.8), _sockets)), (r"\bstrips? of 40 pins\b|\bpin header\b", ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
+    (SOCKET_ROW.pattern, ((0, 0, 52, 12.8), _sockets)), (PIN_STRIP.pattern, ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
     (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bwire cutter", ((0, 1, 48, 22), _cutter)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
     *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),
     (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
-    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"^(?!.*(holder|box|case|pack)).*\bAAA?\b.*\bbatter(y|ies)\b", ((0.5, 0.5, 58.6, 18), _cell)), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
     (r"\btape\b", DRAWINGS["tape"]),
 ]
 
 
 def _by_name(name):
+    if RESISTOR.search(name):
+        return (0, 2, 60, 16), lambda c, dark: _resistor(c, dark, stripes(name))
     return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
 
 

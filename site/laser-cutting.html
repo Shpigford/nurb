@@ -109,6 +109,7 @@
   .night { background: #0e1218; color: #fff; }
   .night .wrap { display: flex; align-items: center; justify-content: space-between; gap: 44px; padding-top: 110px; padding-bottom: 110px; }
   .night h2 { font-size: 64px; line-height: 68px; letter-spacing: -.035em; color: #fff; }
+  .night .plans { margin-top: 14px; color: inherit; }
   .night p { max-width: 480px; margin-top: 18px; font-size: 19px; line-height: 29px; color: #c2cad5; text-wrap: pretty; }
   .night picture { display: flex; flex: 0 1 660px; justify-content: center; background: radial-gradient(closest-side, rgba(240, 180, 80, .17), rgba(240, 180, 80, .06) 60%, transparent); }
   .night img { width: 470px; height: auto; }
@@ -160,8 +161,10 @@
       <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
         <a href="/changelog">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
       </nav>
       <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -179,7 +182,7 @@
     </div>
     <figure>
       <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="(max-width: 700px) 85vw, min(71vw, 1020px)"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="(max-width: 700px) 85vw, min(71vw, 1020px)" width="2040" height="1034" fetchpriority="high" alt="An arched wall light made of layers: a walnut frame, black pines, a cabin, teal and blue ridges, snowy peaks and an orange sky with a cratered moon"></picture>
-      <figcaption><b>For example: “A layered mountain landscape that glows at night.”</b>A wall light made of eight laser-cut sheets of birch, with a 3D-printed moon. If you only have a laser, nurb designs for that.</figcaption>
+      <figcaption><b>For example: “A layered mountain landscape that glows at night.”</b>A wall light made of eight laser-cut sheets of birch, with a 3D-printed moon. If you only have a laser, nurb designs for that. <a class="plans" href="/plans/mountain-light">Get the plans</a></figcaption>
     </figure>
   </section>
 </div>
@@ -293,6 +296,7 @@
     <div>
       <h2>You can make<br>things that glow.</h2>
       <p>Say what should shine through, and nurb cuts it out of the sides. This lantern, for example, shows a forest. It’s made of ten pieces, and a small battery light goes inside.</p>
+      <a class="plans" href="/plans/forest-lantern">Get the plans</a>
     </div>
     <picture><img src="pictures/lantern.webp" width="940" height="1260" loading="lazy" alt="A square wooden lantern, lit from inside, with a stag, a cabin, tall pines and birds cut out of its sides"></picture>
   </div>
@@ -316,7 +320,10 @@
       <a href="/changelog">What’s new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>

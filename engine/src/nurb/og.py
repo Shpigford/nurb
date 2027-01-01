@@ -44,8 +44,8 @@ def _lines(draw, text, font, width, most):
     return lines
 
 
-def card(glb, title, size_mm=None):
-    """PNG bytes, 1200 by 630."""
+def card(glb, title, size_mm=None, idea=None):
+    """PNG bytes, 1200 by 630. `idea` says who had it, for a system built on somebody else's."""
     from PIL import Image, ImageDraw
 
     from . import raster
@@ -74,6 +74,9 @@ def card(glb, title, size_mm=None):
     if size_mm:
         dims = " × ".join(str(round(n)) for n in size_mm) + " mm"
         draw.text((inset, y + 14), dims, font=_font(26, b"Medium"), fill=MUTED)
+    elif idea:
+        for n, line in enumerate(_lines(draw, idea, _font(26, b"Medium"), room, 2)):
+            draw.text((inset, y + 14 + 34 * n), line, font=_font(26, b"Medium"), fill=MUTED)
 
     button = (inset, bottom - 40 - 68, right - 40, bottom - 40)
     draw.rounded_rectangle(button, radius=5, fill=ACCENT)

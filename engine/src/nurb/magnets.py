@@ -20,7 +20,7 @@ anything a print closes over.
 
 from build123d import Align, Box, Cylinder, Pos, extrude
 
-from .holes import HARDWARE, LEAD, _bore, _local_up
+from .holes import HARDWARE, LEAD, _bore, _local_up, _placed
 
 _SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
 
@@ -88,10 +88,7 @@ def magnet(at, size, method="press", cover=COVER, slack=None):
       magnet so it drops in. It has to face straight up or down, because the print pauses
       over it; the part's hardware list says at what height.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "magnet()")
     if method not in METHODS:
         raise ValueError(f"magnet() has no method {method!r}. Pick \"press\" or \"embed\".")
     shape, numbers = parse(size)
@@ -127,10 +124,7 @@ def weight(at, size, cover=COVER, slack=EMBED_SLACK):
     to face straight up or down; the part's hardware list says at what height to pause,
     and the 3MF carries the pause. Returns the placed cutter to subtract.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "weight()")
     shape, numbers = parse(size)
     spec = dict(kind="weight", size=normal(size), method="embed")
     embedded(spec, _local_up(at), cover, slack, numbers[-1] + DEPTH_SLACK, "Turn the pocket to face up or down.")
@@ -151,10 +145,7 @@ def nfc_tag(at, size="25x1", cover=TAG_COVER, slack=EMBED_SLACK):
     other metal sits within 10mm of it, because metal stops a phone reading it. Returns
     the placed cutter to subtract.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "nfc_tag()")
     _, numbers = parse(size)
     spec = dict(kind="nfc_tag", size=normal(size), method="embed")
     embedded(spec, _local_up(at), cover, slack, numbers[-1] + DEPTH_SLACK, "Turn the pocket to face up or down.")

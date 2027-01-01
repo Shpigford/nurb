@@ -102,17 +102,6 @@ def machine_of(have):
     return {"name": row["name"], "mat": tuple(v * sheets.INCH for v in mat), "said": None, "guess": True, "model": model, "cricut": bool(model or re.search("cricut", row["name"], re.I))}
 
 
-def writing(have, said):
-    """What the person has, with the units they write in when they never chose any: `said` is their messages."""
-    if have.get("units"):
-        return have
-    text = " ".join(said)
-    # "2 in white" is a color and "4 in wide" is a size.
-    inches = len(re.findall(r"\d[\s-]*(?:inch|inches|ft|feet)\b|\d[\s-]*in\b(?=\W*$|\s*[.,;:)x×]|\s+(?:wide|tall|high|deep|long|thick|across|square|round|by|and|on|for|from|diameter|vinyl|mat|sheet)\b)|\d[\"″]", text, re.I))
-    metric = len(re.findall(r"\d[\s-]*(?:mm|cm)\b", text, re.I))
-    return {**have, "units": "in" if inches > metric else "mm"} if inches != metric else have
-
-
 def stocks_of(rows, have):
     """(unit, the machine, [stock, ...]): each material the pieces are cut from, with what is known about it."""
     from . import owned

@@ -33,6 +33,9 @@ KERNEL = ("Failed creating a chamfer", "BRep_API")
 # shape that would drop the attribute. None outside a build, where nothing listens.
 LOG = contextvars.ContextVar("nurb_polish", default=None)
 
+# The kernel died on an edge of this build, which no `except` can catch. So it runs once more with every edge left as it is.
+SHARP = False
+
 
 # The viewer draws each dropped edge, so a list past this is a part where polish mostly
 # failed, and the count says that better than two hundred lines on screen.
@@ -242,7 +245,7 @@ def polish(shape, edges, size):
         kept = [ordered[i] for i in _LANDED[key]]
         best = _chamfer(kept, size) if kept else shape
         _LANDED.move_to_end(key)
-    else:
+    elif not SHARP:
         take(ordered)
         if key is not None:
             _LANDED[key] = tuple(i for e in kept for i, o in enumerate(ordered) if o is e)

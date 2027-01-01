@@ -1,4 +1,5 @@
 import clsx from "clsx"
+import { useSizeSaid } from "@nurb/ui"
 import type { SnapRow } from "./api"
 
 /** How far a snap's strain is past its limit: the checks fail one past what the
@@ -22,14 +23,17 @@ function grouped(snaps: SnapRow[]): [SnapRow, number][] {
   return [...rows.values()]
 }
 
-function title(snap: SnapRow, count: number): string {
+type Said = ReturnType<typeof useSizeSaid>
+
+function title(snap: SnapRow, count: number, said: Said): string {
   const what = snap.kind === "arm" ? "snap arm" : "snap ring"
-  const size = snap.kind === "arm" ? `${snap.size} mm long` : `${snap.size} mm across`
+  const size = snap.kind === "arm" ? `${said(snap.size)} long` : `${said(snap.size)} across`
   return count > 1 ? `${count} ${what}s, ${size}` : `${what[0].toUpperCase()}${what.slice(1)}, ${size}`
 }
 
 // Each snap the part carries, with how far it bends against how far its plastic stretches.
 export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
+  const said = useSizeSaid()
   const material = snaps[0]?.material ?? "PLA"
   return (
     <div className="flex flex-col">
@@ -45,9 +49,9 @@ export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
             <li key={i} className="flex flex-col gap-1.5 py-1.5">
               <span className="flex items-start gap-2">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] leading-[18px] text-ink-soft">{title(snap, count)}</span>
+                  <span className="text-[13px] leading-[18px] text-ink-soft">{title(snap, count, said)}</span>
                   <span className="text-[12px] leading-4 text-muted">
-                    {snap.depth} mm {snap.kind === "arm" ? "hook" : "bead"} · {snap.often ? "opens often" : "opens rarely"} ·{" "}
+                    {said(snap.depth)} {snap.kind === "arm" ? "hook" : "bead"} · {snap.often ? "opens often" : "opens rarely"} ·{" "}
                     {snap.release ? "pulls apart" : "holds until pressed"}
                   </span>
                   {state !== "pass" ? (

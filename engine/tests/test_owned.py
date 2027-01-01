@@ -9,7 +9,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, ordered, owned, sandbox, serve, share, sheets, workshop
+from nurb import checks, cnc, cutter, db, engine_run, inches, laser, mcp_server, ordered, owned, sandbox, serve, share, sheets, workshop
 
 CLIP = """from nurb import *
 
@@ -155,7 +155,7 @@ def test_a_bad_row_saves_nothing(conn, project):
     for bad in ({"name": "Table saw", "blade": "10 in"}, {"name": "3D printer"}, {"name": " "}, {"name": "Saw", "takes": "big"}):
         result = mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}, bad]}, "")
         assert result.is_error
-    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None}
+    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None, "router": None}
 
 
 @pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
@@ -251,6 +251,8 @@ def test_every_model_on_the_list_is_the_one_make_uses(conn):
     seen = 0
     for tool in owned.common():
         for model in tool.get("models", ()):
+            if model["name"] == owned.ORIGIN:
+                continue  # it is only there to be found, and has a tile of its own
             [row] = owned.shown({**owned.read(), "tools": [{"name": model["name"]}]})["tools"]
             assert row == {"name": model["name"], "is": tool["name"], "model": model["name"], "reach": model["reach"], "sure": model["sure"]}
             found = readers[tool["name"]]({"tools": [{"name": model["name"]}]})
@@ -259,7 +261,22 @@ def test_every_model_on_the_list_is_the_one_make_uses(conn):
                 # What the box shows can be typed back in, and is what the machine reaches to 1/8 in.
                 assert all(-1 < has - says < 3.2 for has, says in zip(found.get("area") or found["mat"], owned.sizes(said)[1], strict=True)), (model["name"], said)
             seen += 1
-    assert seen == 57 + sum(1 + len(m.get("also", ())) for module in (laser, cutter) for m in module.known()["machines"])
+    assert seen == 56 + sum(1 + len(m.get("also", ())) for module in (laser, cutter) for m in module.known()["machines"])
+
+
+def test_a_shaper_origin_is_a_tool_of_its_own_with_a_bit_and_no_area(conn):
+    """Also one that an older nurb saved as a CNC machine, beside a real one, and one somebody only typed."""
+    saved = [{"name": "Shapeoko 4 XL"}, {"name": "Shaper Origin", "bit": "8 mm", "room": "0.2 mm"}]
+    owned._file().parent.mkdir(parents=True, exist_ok=True)
+    owned._file().write_text(json.dumps({"tools": saved, "materials": [], "asked": True}), encoding="utf-8")
+    cnc_row, origin = owned.shown(owned.read())["tools"]
+    assert cnc_row["is"] == "CNC machine" and origin == {**saved[1], "is": "Shaper Origin"}
+    assert "2440" not in json.dumps([owned.shown(owned.read())["tools"], owned.for_agent(owned.read()), owned.common()])
+    assert owned.arrange(["Shaper Origin"])["tools"] == [saved[1]] and cnc.machine_of(owned.read())["origin"]
+    tile = next(tool for tool in owned.common() if tool["name"] == "Shaper Origin")
+    assert tile["usual_bit"] == {"in": "1/4 in", "mm": "6.35 mm"} and "models" not in tile and "takes" not in tile
+    for typed in ("shaper", "Origin", "my Shaper Origin", "shaper-origin"):
+        assert [row["name"] for row in owned.arrange([], f"sander, {typed}")["tools"]] == ["Sander", "Shaper Origin"]
 
 
 def test_the_setup_saves_what_was_ticked_and_asks_nobody_again(conn, project):
@@ -484,7 +501,7 @@ def test_the_setups_unit_says_nothing_without_a_list(conn):
 
 def test_what_they_write_in_the_chat_wins_over_the_setup():
     have = {"tools": [CRICUT], "materials": [], "shown_in": "in"}
-    assert sheets.unit_of(cutter.writing(have, ["make it 80 mm wide"])) == "mm" and sheets.unit_of(cutter.writing(have, ["make it red"])) == "in"
+    assert sheets.unit_of(inches.having(have, ["make it 80 mm wide"])) == "mm" and sheets.unit_of(inches.having(have, ["make it red"])) == "in"
     assert ordered.unit_of([{"size": [228.6, 114.3]}], ["brass"], {**have, "shown_in": "mm"}) == "mm"
 
 
@@ -517,3 +534,22 @@ def test_the_library_chat_never_gets_a_card(conn, project):
     assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0 and not owned.read()["asked"]
     call(conn, "ask_tools", project_id=project, they_said="")
     assert len(cards(conn, project)) == 1
+
+
+@pytest.mark.parametrize("said, profile", [
+    ("Bambu Lab A1", "bambu_a1"), ("my Ender 3", "creality_ender_3"), ("Ender-3 S1 Pro", "creality_ender_3_s1"), ("Prusa MK4", "prusa_mk4s"), ("P1S with AMS", "bambu_p1s"),
+    ("Table saw", None), ("xTool S1", None), ("Prusa", None),
+])
+def test_a_printer_is_known_by_what_people_call_it(said, profile):
+    assert workshop.printer_called(said) == profile
+
+
+def test_a_printer_named_in_the_chat_is_taken_over_and_never_a_tool(conn, project):
+    """One was kept as a tool called "Bambu Lab A1", another refused as creality_ender_3, and Print said "No printer chosen"."""
+    call(conn, "save_tools", project_id=project, printer=True, tools=[{"name": "Bambu Lab A1"}, {"name": "Drill"}])
+    assert workshop.workshop_printers() == ["bambu_a1"] and [row["name"] for row in owned.read()["tools"]] == ["Drill"]
+    assert owned.has_printer(owned.read())
+    workshop.remove_workshop_printer("bambu_a1")
+    call(conn, "set_printer", project_id=project, profile="Ender 3")
+    assert workshop.workshop_printers() == ["creality_ender_3"]
+

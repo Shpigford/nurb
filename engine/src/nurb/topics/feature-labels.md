@@ -37,7 +37,7 @@ For “keep the width fixed”, set `locked: true` on the matching numeric dimen
 
 ## Save a view
 
-A saved view is a name in the camera menu beside the part. Choosing it moves the camera there. Save one when the part has a detail the person has to look at closely and would not find by turning the part: a latch, a hinge, a cable exit, the hook that takes the load. A plain part needs none.
+A saved view is a name in the list behind the small arrow beside **Home**, at the lower left of the design. People don't know that list, so say where it is when you name a view. Choosing it moves the camera there. Save one when the part has a detail the person has to look at closely and would not find by turning the part: a latch, a hinge, a cable exit, the hook that takes the load. A plain part needs none.
 
 Call `save_view` after a build passes, with the detail's middle as `at`, in the part's own coordinates. `from` is the way from that spot to the camera. Walk outward from the detail along it and check that no wall stands in the way. For a detail in the front wall, look from the front: a negative y. `across` is how many mm the picture spans, about two to three times the detail's size.
 

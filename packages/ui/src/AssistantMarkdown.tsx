@@ -3,6 +3,7 @@ import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import clsx from "clsx"
 import { ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS } from "./assistantMarkdownPolicy"
+import { MessageLink, messageOf, remarkMessages } from "./MessageLink"
 
 // Assistant replies are GitHub-flavored markdown (the intake model bolds its
 // questions and numbers them, and size comparisons come as tables). react-markdown escapes raw HTML by default, so model output
@@ -41,10 +42,14 @@ const COMPONENTS: Components = {
   td: ({ node: _node, ...props }) => (
     <td className="border-b border-line px-2 py-1.5 align-top first:pl-0" {...props} />
   ),
-  a: ({ node: _node, ...props }) => <a className="underline decoration-1 underline-offset-[3px] hover:text-accent-ink" target="_blank" rel="noreferrer" {...props} />,
+  a: ({ node: _node, ...props }) => {
+    const number = messageOf(props.href)
+    if (number) return <MessageLink number={number}>{props.children}</MessageLink>
+    return <a className="underline decoration-1 underline-offset-[3px] hover:text-accent-ink" target="_blank" rel="noreferrer" {...props} />
+  },
 }
 
-const REMARK_PLUGINS = [remarkGfm]
+const REMARK_PLUGINS = [remarkGfm, remarkMessages]
 
 export default function AssistantMarkdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
   // A long chat renders again with every word that streams in, and reading the markdown of all of it is most of that.

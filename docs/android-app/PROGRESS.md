@@ -13,9 +13,13 @@ cd android
 ./gradlew connectedDebugAndroidTest -Pfresh  the on-device smoke test
 ```
 
-`bin/release` builds the signed bundle for Google Play (see Phase 3).
+Where several checkouts share a computer, put `../scripts/queue.sh build` before the first, and `../scripts/queue.sh test` before the other two. `bin/release` builds the signed bundle for Google Play (see Phase 3) and does that by itself.
 
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
+
+### In main and in no released app yet: the building steps
+
+The same as on the iPhone (`docs/ios-app/PROGRESS.md`), in `ui/StepScreen.kt` and `model/Bench.kt`. The steps and their pictures lie in the app's own files (`noBackupFilesDir`), because Android may empty the cache, where the shapes of parts are, whenever it needs room.
 
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
@@ -72,7 +76,7 @@ The phone hears when a part is ready or needs an answer, when a print finished o
 A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>` with `am start`, after `adb reverse`, and keeps both. Then `adb shell am broadcast -f 32 -n app.nurb.android/.TestAlerts --es kind print_finished --es ref <32 hex>` is a message from Google. The relay takes `FCM_URL` for a stand-in on its side.
 
 ### Phase 3: Release
-**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google usually answers within 7 days. The same build is meant to become the public version
+**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google granted it on 2026-12-29. The same build is meant to become the public version
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -87,8 +91,8 @@ A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>
 
 #### Left
 - Done on 2026-12-28: the service that takes reports about a reply (#1008) runs, and 1.0.0 shows Report under each reply by itself. `relay/README.md` says how to read them and how to turn them off.
-- Google's answer to the application, then the owner's OK for the public version. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
-- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". That last change is in Google's review.
+- The owner's OK for the public version. Production has no countries yet (Play Console, Production, Countries / regions), and a first release goes to everybody at once: Google has staged rollouts only for updates. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
+- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". Google published that on the same day.
 
 #### What 1.0.0 fixed
 - A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.

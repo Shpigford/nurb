@@ -191,6 +191,7 @@ def test_what_the_design_of_a_freezer_alarm_brings(monkeypatch):
     pico, air, beeper = device("pico"), device("air"), device("beeper")
     assert any(says in air["name"] and is_ == "air" for says, is_ in weeks.KNOWN.items()) and any(says in beeper["name"] and is_ == "beeper" for says, is_ in weeks.KNOWN.items())
     record = {"devices": {"pico": pico}, "joins": [], "programs": {"pico": "freezer"}, "talks": {"pico": [going_online.RELAY]}, "tells": {"pico": WARM}}
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert weeks.plan(record, "pico") is None, "closed"
     monkeypatch.setattr(going_online, "OPEN", True)
     planned, cases = weeks.plan(record, "pico")

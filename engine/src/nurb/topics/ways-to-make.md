@@ -1,5 +1,5 @@
 functions: made, glued
-rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping, glue
+rules: hardware_shown, how_made, panel_flat, panel_thickness, panel_overlap, panels_meet, panel_loose, screw_hole, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_reach, screw_size, screws_meet, hole_edge, tipping, glue
 covers: choosing and combining ways to make a thing: printed, cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
 ## Choosing how to make it
@@ -21,14 +21,17 @@ def stool(plywood=18.0):
     return [top, *legs, *screws, *(at * use("foot") for at in corners)]
 ```
 
-- `"sheet"`: flat and one thickness, cut from sheet with their tools or at the lumber yard. The thickness is the solid's own, so model the real one: 3/4 in plywood often measures under 18 mm. Make it a parameter, start from the thickness on the list, or ask them to measure theirs and keep it with `save_tools`.
-- `"cnc"`: flat, from thicker sheet, with slots, curves or pockets, cut on their own CNC router. Only when one is on their list and it suits the job. Read the topic `cnc-router` first.
+- `"sheet"`: flat and one thickness, cut from sheet with their tools or at the lumber yard. The thickness is the solid's own, so model the real one: 3/4 in plywood often measures under 18 mm. Make it a parameter, start from the thickness on the list, or ask them to measure theirs and keep it with `save_tools`. A board is `"sheet"` too: call it what the shop does, `material="2×4 pine"`, and draw it as thick and as wide as it really is, 1-1/2 by 3-1/2 in. nurb then says how many to buy and how long, so leave that to Make.
+- `"cnc"`: flat, from thicker sheet, with slots, curves or pockets, cut on their own CNC router. Only when one is on their list and it suits the job. Read the topic `cnc-router` first, and `shaper-origin` for that one.
 - `"laser"`: thin, flat and cut on their own laser. Only when one is on their list and it suits the job. Read the topic `laser-cutting` first.
 - `"cutter"`: vinyl, iron-on, card, felt and other thin sheet, cut on their own Cricut or a machine like it. Only when one is on their list. Read the topic `cutting-machine` first.
+- `"leather"`: anything made of leather, however it is cut. Read the topic `leather` first.
 - `"bought"`: a finished thing from a shop. The name is what to ask for there. Screws, bolts, casters, hinges.
 - `"ordered"`: cut from flat metal or plastic by a service they pay. The last resort: never because it is easier or nicer, and never for what a print, their tools or a bought part can do. See below.
 
 Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes, edges and color: a cut after it is refused. Pieces with one name are one row with a count, so give the same name only to the same piece.
+
+**A bolt, screw, rod or pin that holds something together is never scenery,** also through one single print: steel through a printed arm, an axle, a clamp. Put the print in a part file, and return it from an `@assembly` with every bolt, washer and nut as `made(..., "bought", ...)` where it sits. `show_with()` and `obstacle()` are for what is there already or what the part holds, and get no step.
 
 Draw each screw where it goes, head first through one piece and into the next, at the length in its name: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Think of who drives it: a screw from behind goes in before the thing hangs on the wall. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
 

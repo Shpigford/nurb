@@ -76,6 +76,10 @@ class Place:
         kind = self.face.ends[pin]
         return ("screw" if self.screwed else "hole") if kind == "edge" else kind
 
+    def sunk(self, pin):
+        """Whether this is a hole in a row of black sockets, like an Uno has, where other boards have a pin."""
+        return self.kind(pin) == "post" and self.device["pins"].get(self.face.stands_for.get(pin, pin), {}).get("end") == "socket"
+
     def leaves(self, pin):
         return self.away(*self.face.outs[pin])
 
@@ -106,6 +110,9 @@ class Place:
     def height(self, pin):
         top = self.base + self.face.thick
         return {"screw": top + 0.9, "clamp": top + 2.2, "terminal": top + 3.5, "socket": top + 2.4, "lead": 1.5, "post": top + 8, "cable": 6}.get(self.kind(pin), top + 1)
+
+
+BOARDS = 6  # this many pins that plug in at once are a board pushed onto another, and never so many wires
 
 
 def _left(way):
@@ -217,7 +224,8 @@ class Map:
                 self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
                 return
         if join["kind"] == "plug":
-            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and self._fits(ends):
+            rows = {k for pair in kinds for k in pair} <= {"post", "hole"} and len(ends) >= BOARDS
+            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and (self._fits(ends) or rows):
                 under = self._under(b)
                 if a not in under:
                     self.stacked[n] = a, b
@@ -321,6 +329,10 @@ class Map:
             out.append(on[out[-1]])
         return out
 
+    def fits(self, n):
+        """Whether each pin lies over its hole on the picture. One of two boards may be drawn from its other side."""
+        return self._fits(self.pairs[n])
+
     def _fits(self, ends):
         """Do the pins of the one lie as the pins of the other, so that it sits on it?"""
         (ax, ay), (bx, by) = (self.places[d].pin(p) for d, p in ends[0])
@@ -339,7 +351,8 @@ class Map:
                 joined[home[called]] += len(wire.colors)
         runs = lambda root: any("runs" in self.places[c].device for c in clusters[root])  # noqa: E731
         # The middle is the board that runs the code, unless something else has more than three times its wires, like a servo board.
-        self.hub = max(clusters, key=lambda root: joined[root] * (3 if runs(root) else 1))
+        # Without a single wire it is the board too, and not the charger.
+        self.hub = max(clusters, key=lambda root: (joined[root] * (3 if runs(root) else 1), runs(root)))
         for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
             pairs = next(self.pairs[n] for n, two in self.stacked.items() if two == (a, b))
             over, under = self.places[a], self.places[b]
@@ -651,44 +664,54 @@ class _Grid:
         """(its price, the way as points) from a to b, leaving and arriving straight."""
         # A wire leaves its pin and comes to the other one in a straight line for a bit.
         start, goal = (self.col(a[0] + out_a[0] * STRAIGHT[0]), self.row(a[1] + out_a[1] * STRAIGHT[0])), (self.col(b[0] + out_b[0] * STRAIGHT[1]), self.row(b[1] + out_b[1] * STRAIGHT[1]))
-        cost, (along, down) = self.cost, self.taken
         ways = [(1, 0), (0, 1), (-1, 0), (0, -1)]
         first, last = ways.index(tuple(round(v) for v in out_a)), ways.index(tuple(round(-v) for v in out_b))
-        near = lambda i, j: max(abs(i - start[0]), abs(j - start[1])) * self.step < 3.2 or max(abs(i - goal[0]), abs(j - goal[1])) * self.step < 3.2  # noqa: E731
+        # What each square costs is worked out for the whole table first, and a square with the way into it is one number:
+        # a wire looks at tens of thousands of them, and a picture waits for every wire.
+        w, h, (gi, gj) = self.w, self.h, goal
+        far_i, far_j = np.arange(w), np.arange(h)[:, None]
+        near = np.minimum(*(np.maximum(abs(far_i - i), abs(far_j - j)) * self.step for i, j in (start, goal))) < 3.2
+        cost = np.where(near, 1.0, self.cost)
         # The names round the pin it goes to are in its close-up, and somebody finds the pin by them.
-        hides = lambda i, j: self.names[j, i] and math.dist((self.x + i * self.step, self.y + j * self.step), b) < CLOSE  # noqa: E731
-        seen, back = {(start, first): 0}, {}
-        heap = [(0, 0, start, first)]
+        for j, i in np.argwhere(self.names):
+            if math.dist((self.x + i * self.step, self.y + j * self.step), b) < CLOSE:
+                cost[j, i] = HIDES
+        along, down = self.taken
+        flat, steep = (((cost + NEAR * mine) + CROSS / 3 * other).T.ravel().tolist() for mine, other in ((along, down), (down, along)))
+        prices = flat, steep, flat, steep
+        turns = (TURN + NEAR * (along | down)).T.ravel().tolist()
+        left = (abs(far_i - gi)).tolist(), (abs(far_j - gj)).ravel().tolist()
+        begin, end = (start[0] * h + start[1]) * 4 + first, (gi * h + gj) * 4 + last
+        seen, back = [math.inf] * (w * h * 4), {}
+        seen[begin] = 0
+        heap = [(0, 0, begin)]
         while heap:
-            _, paid, at, way = heapq.heappop(heap)
-            if at == goal and way == last:
+            _, paid, state = heapq.heappop(heap)
+            if state == end:
                 break
-            if paid > seen.get((at, way), math.inf):
+            if paid > seen[state]:
                 continue
-            for k in (way, (way + 1) % 4, (way + 3) % 4):
+            here, way = state >> 2, state & 3
+            i0, j0 = divmod(here, h)
+            for k in (way, (way + 1) & 3, (way + 3) & 3):
                 di, dj = ways[k]
-                i, j = at[0] + di, at[1] + dj
-                if not (0 <= i < self.w and 0 <= j < self.h) or (at == start and k == (first + 2) % 4):
+                i, j = i0 + di, j0 + dj
+                if not (0 <= i < w and 0 <= j < h) or (here == begin >> 2 and k == (first + 2) & 3):
                     continue
-                price = HIDES if hides(i, j) else 1.0 if near(i, j) else float(cost[j, i])
-                flat = k % 2 == 0
-                if (along if flat else down)[j, i]:
-                    price += NEAR
-                if (down if flat else along)[j, i]:
-                    price += CROSS / 3
+                there = i * h + j
+                price = prices[k][there]
                 if k != way:
-                    price += TURN + (NEAR if along[at[1], at[0]] or down[at[1], at[0]] else 0)
-                total = paid + price
-                key = (i, j), k
-                if total < seen.get(key, math.inf):
+                    price += turns[here]
+                total, key = paid + price, there << 2 | k
+                if total < seen[key]:
                     seen[key] = total
-                    back[key] = at, way
-                    heapq.heappush(heap, (total + abs(i - goal[0]) + abs(j - goal[1]), total, (i, j), k))
+                    back[key] = state
+                    heapq.heappush(heap, (total + left[0][i] + left[1][j], total, key))
         else:
             return 1e6, [a, b]
-        price, state, cells = paid, (goal, last), []
-        while state:
-            cells.append(state)
+        price, state, cells = paid, end, []
+        while state is not None:
+            cells.append((divmod(state >> 2, h), state & 3))
             state = back.get(state)
         cells.reverse()
         for (i, j), k in cells:

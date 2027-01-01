@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import clsx from "clsx";
 import { Button, ConfirmDialog, Icon, PRINTER, useModal } from "@nurb/ui";
 import { dismissTools, removePrinter, type Owned, type PrinterProfile } from "@nurb/workbench/api";
-import { parts, saveTools, unsaved, type Draft } from "@nurb/workbench/toolsDraft";
+import { otherOf, parts, saveTools, unsaved, type Draft } from "@nurb/workbench/toolsDraft";
 import { both } from "@nurb/workbench/toolKinds";
-import { MachineRows, ToolTiles } from "./ToolWall";
+import { hasRows, MachineRows, ToolTiles } from "./ToolWall";
 
 /** What somebody makes things with: every tool on one wall, and the model of a machine once it is ticked. */
 export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter, onFind, onManage, take, close }: {
@@ -31,7 +31,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
   // What it was opened on. A printer found from here doesn't turn it into another dialog.
   const [again] = useState(() => owned.tools.length > 0 || printers.length > 0 || owned.has_printer === true);
   const ticked = (name: string) => draft.ticked.includes(name);
-  const count = draft.ticked.length + parts(draft.other).length;
+  const count = draft.ticked.length + parts(otherOf(draft)).length;
 
   useEffect(() => {
     if (atPrinter) printerPicker.current?.focus();
@@ -71,7 +71,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
       ref={dialog}
       aria-labelledby="tools-title"
       data-tauri-drag-region="false"
-      className="modal panel m-auto max-h-[calc(100vh-32px)] w-[720px] max-w-[calc(100vw-32px)] flex-col overflow-hidden p-0 text-ink shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] open:flex in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] backdrop:bg-scrim/25 in-data-[theme=dark]:backdrop:bg-scrim/50"
+      className="modal panel m-auto max-h-[calc(100vh-32px)] w-[852px] max-w-[calc(100vw-32px)] flex-col overflow-hidden p-0 text-ink shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] open:flex in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] backdrop:bg-scrim/25 in-data-[theme=dark]:backdrop:bg-scrim/50"
       onCancel={(event) => {
         event.preventDefault();
         leave();
@@ -84,9 +84,9 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
         </div>
         {/* The content keeps its own width, so a scrollbar beside it moves nothing. */}
         <div className="tools-scroll min-h-0 overflow-y-auto pb-2 pl-[27px]">
-          <fieldset disabled={busy} className="w-[664px] min-w-0">
+          <fieldset disabled={busy} className="w-[796px] min-w-0">
             <ToolTiles owned={owned} draft={draft} change={change} />
-            <div className="pt-2">
+            <div className={hasRows(owned, draft) ? "pt-2" : "pt-[18px]"}>
               <MachineRows owned={owned} printers={printers} draft={draft} change={change} onFind={onFind} onManage={onManage} printerPicker={(button) => { printerPicker.current = button; }} />
             </div>
           </fieldset>

@@ -29,14 +29,14 @@ def night_light():
     runs(pico, "glow", says={"glowing": "Somebody moved, so the light is on.", "waiting": "Nobody has moved.",
                              "check_motion_wire": "The motion sensor doesn't answer. Its plug may be loose."},
          tries=("Walk past.", "The front glows.", "glowing"))
-    return [use("case"), pico, motion, lights]
+    return [use("case"), pico, motion, lights, power_cable(charger, pico)]
 ```
 
-`true_shape(MOTION)` lies flat, its front up, with its real holes: `Rot(90, 0, 0)` stands it up, facing `-Y`. Each page ends with where its holes, plugs and heights are on that shape, so never build a part only to measure one.
+**Always `true_shape()`, never a block you draw.** It lies flat, its front up, with its real holes: `Rot(90, 0, 0)` stands it up, facing `-Y`. Each page ends with where its holes, plugs and heights are on that shape, so never build one only to measure it. On a screen: `screen=[(Circle(4), "#ffffff")]`.
 
 **On the list** for `show_things_needed` a part brings its picture: `{"name": "Motion sensor", "note": "SparkFun SEN-17374", "known": "motion", "where": "get"}`. The first part is soldered, topic `soldering`, and each one after it takes a cable.
 
-**In the program** each part has a ready piece of the same name. Take it with `save_code(name="motion", source="ready")`, before your own program, and `import motion`. Never write another one for it, and don't change it: yours says when and what, and the pieces say how. A loose plug gives None and never stops the program. Of `button`, `motion` and `beeper` a CLUE's cable takes two and a Pico's all three. Two of the same part never go on one cable.
+**In the program** each part has a ready piece of the same name. Take it with `save_code(name="motion", source="ready")`, before your own program, and `import motion`. Never write another one for it, and don't change it: yours says when and what, and the pieces say how. A loose plug gives None. Of `button`, `motion` and `beeper` a CLUE's cable takes two and a Pico's all three. Two of the same part never go on one cable.
 
 Sound: a Pico hears with `microphone`, and a CLUE by itself. Nothing here sends anything through the air, see `electronics-start`.
 

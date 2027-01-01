@@ -1,11 +1,16 @@
 """Finding other people's projects, looking at one and opening it, with the pretend site behind a real address."""
 
+import base64
 import contextlib
+import io
+import json
+import pathlib
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import people_server
 import pytest
+from PIL import Image
 from test_plate import conn  # noqa: F401  (a fixture)
 
 from nurb import db, others, owned, plain, private_line, share
@@ -32,6 +37,7 @@ def titles(found):
 def test_the_newest_come_first_and_only_what_fits_the_tools_and_the_words(site, monkeypatch):
     for folder, by in (("hook", "tom"), ("box", "ines"), ("bench", "ruth"), ("riser", "ruth")):
         site.put_up(folder, by, by.capitalize())
+    site.give_photo("ruth", (people_server.FIXTURES / "bench" / "photos" / "1.jpg").read_bytes())
     asked = []
     real = others._ask
     monkeypatch.setattr(others, "_ask", lambda host, path: (asked.append(path), real(host, path))[1])
@@ -39,7 +45,9 @@ def test_the_newest_come_first_and_only_what_fits_the_tools_and_the_words(site, 
     find = lambda **more: others.find({"host": site.host, **more})  # noqa: E731
     every = find()
     assert titles(every) == ["Desk riser", "Hall bench", "Bolt box", "Coat hook 🧥"] and every["next"] is None
-    assert every["projects"][1]["by"] == {"name": "ruth", "shown": "Ruth"} and every["projects"][1]["photo"] is True
+    ruth = every["projects"][1]["by"]
+    assert (ruth["name"], ruth["shown"], every["projects"][1]["photo"], every["projects"][2]["by"]["picture"]) == ("ruth", "Ruth", True, None)
+    assert others.picture(every["projects"][1]["id"], ruth["picture"])[1] == "image/jpeg"
     assert others.picture(every["projects"][0]["id"], every["projects"][0]["picture"])[1] == "image/png"
     assert others.picture("nobody0000", every["projects"][0]["picture"]) is None
     # A table saw is a saw, and somebody without tools finds nothing with that box ticked.
@@ -150,3 +158,45 @@ def test_pictures_come_only_from_a_safe_address():
         others._get("https://nurb.app", "http://127.0.0.1:80/x", 10)
     with pytest.raises(private_line.No):
         others._get("https://nurb.app", "file:///etc/hosts", 10)
+
+
+def test_how_it_went_is_said_in_nurbs_window_and_once(site):
+    """The app's end is played here. What was typed stays when the site says no, and the same words again are one thing said."""
+    id = site.put_up("bench", "ruth", "Ruth Adair")
+    site.person("ann", "laptop")
+    said, sent, offline = {}, [], []
+
+    def hears(line):
+        _, back, told = line.split(" ", 2)
+        if "ask" not in (told := json.loads(told)):
+            return said.update({back: told})
+        asks = told["ask"]
+        sent.append(f"{asks['method']} {asks['path']}")
+        body = pathlib.Path(asks["file"]).read_bytes() if "file" in asks else asks.get("json", b"")
+        status, answer = (None, None) if offline else site.ask("laptop", f"{asks['method']} {asks['path']}" + (f"?key={asks['key']}" if asks["key"] else ""), body)
+        threading.Thread(target=line_.answer, args=(json.dumps({"what": "answer", "n": told["n"], "status": status, "answer": answer}),)).start()
+
+    line_ = private_line.Line(others.windows(), hears)
+
+    def ask(**request):
+        line_.answer(json.dumps({"back": "one", **request}))
+        return said.pop("one")
+
+    def look():
+        return ask(what="look", kind="made", about={"id": id, "host": site.host, "shown": "Ann", "page": "nurb.app/@ann"})
+
+    seen = look()
+    assert seen["shows"]["about"]["address"] == "Designed by Ruth Adair" and seen["shows"]["buttons"][1]["label"] == "Put it on Ruth’s page"
+    assert "goes public with it" in json.dumps(seen["shows"]["after"]) and not site.builds, "nothing is said before the press"
+    shot = io.BytesIO()
+    Image.new("RGB", (90, 60), "green").save(shot, "JPEG")
+    words = {"how": "worked", "note": "The dog likes it too.", "photo": base64.b64encode(shot.getvalue()).decode()}
+    offline.append(1)
+    seen = ask(what="do", act="yes", ticket=seen["ticket"], words=words)
+    assert seen["shows"]["problem"] and [field["value"] for field in seen["shows"]["fields"]] == list(words.values())
+    offline.clear()
+    assert ask(what="do", act="yes", ticket=seen["ticket"], words=words)["shows"]["title"] == "Thank you!"
+    assert ask(what="do", act="yes", ticket=look()["ticket"], words=words)["shows"]["title"] == "Thank you!"
+    (build,) = site.builds.values()
+    assert (build["by"], build["waiting"]["state"], build["waiting"]["note"]) == ("ann", "checking", words["note"]) and sum(one.startswith("PUT /builds/") for one in sent) == 1
+    assert "empty" in ask(what="do", act="yes", ticket=look()["ticket"], words=words | {"how": ""})["no"]

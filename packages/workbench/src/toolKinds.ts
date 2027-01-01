@@ -5,6 +5,9 @@ export const CUTTER = /cricut|silhouette|cameo|scan ?n ?cut|cutting machine|viny
 export const CNC = /\bcnc\b|x-?\s?carve|shapeoko|\bnomad\b|onefinity|longmill|altmill|genmitsu|bobscnc|maslow|shaper origin|stepcraft|millright|foxalien|\b30(18|20)\b|\b40(30|40)\b|\b6040\b/i;
 export const LASER = /laser|glowforge|xtool|\bk40\b|omtech|ortur|atomstack|sculpfun|falcon|gweike/i;
 
+/** The router held in the hand: a tile of its own, and a CNC router for everything that is made with it. */
+export const ORIGIN = "Shaper Origin";
+
 /** The tools with a drawing of their own. Everything else gets the toolbox. */
 const DRAWN: Record<string, string> = {
   "3D printer": "3d-printer",
@@ -17,6 +20,7 @@ const DRAWN: Record<string, string> = {
   "Laser cutter": "laser-cutter",
   Cricut: "cricut",
   "CNC machine": "cnc-machine",
+  "Shaper Origin": "shaper-origin",
 };
 
 /** A name for a narrow row. The drawing beside it already says Cricut. */
@@ -26,6 +30,7 @@ export function drawingOf(name: string): string {
   const exact = Object.keys(DRAWN).find((tool) => tool.toLowerCase() === name.trim().toLowerCase());
   if (exact) return DRAWN[exact];
   if (CUTTER.test(name)) return "cricut";
+  if (/shaper\W*origin/i.test(name)) return "shaper-origin";
   if (CNC.test(name)) return "cnc-machine";
   if (LASER.test(name)) return "laser-cutter";
   // As the engine reads them for Make, in sheets.saw_of.
@@ -69,7 +74,7 @@ export function tileOf(tool: OwnedTool, common: CommonTool[]): string | undefine
 }
 
 /** What says most about somebody first: their machines, then the big tools, then what most people have, then what they typed. */
-const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw"];
+const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Shaper Origin", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw"];
 
 export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
   const place = (tool: OwnedTool) => {
@@ -78,6 +83,9 @@ export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
   };
   return [...tools].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 }
+
+/** "a 1/4 in bit" and "an 8 mm bit". */
+export const cutsWith = (bit: string) => `Cuts with ${/^(8|11|18)(?!\d)/.test(bit) ? "an" : "a"} ${bit} bit`;
 
 /** The drawing of a sheet, by its name. */
 export function materialOf(name: string): string {

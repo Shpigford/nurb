@@ -12,6 +12,7 @@ UNKNOWN = "The shape can't be made this way. A size may be too big or too small 
 SILENT = "This did not build, and the part gave no reason."
 MISTAKE = "There's a mistake in this part's design."
 FAULT = "nurb hit a problem of its own and couldn't build this. Your design is saved."
+HELD = "Another program is using this design's files, so nurb couldn't build it. Your design is saved. Ask nurb to build it again."
 # For the agent, in the stored traceback, and how `said` knows whose fault it was.
 OURS = (
     "This failed inside nurb, not in the part's code. Do not change the part to work around it: "
@@ -35,6 +36,9 @@ _KNOWN = (
     (r"^2D offset failed|^Unexpected result type", "An outline can't be offset this far. It needs a smaller offset, or a flat outline."),
     (r"^\[Errno 1\] Operation not permitted|^\[Errno 13\] Permission denied: '(?:/|[A-Za-z]:)|^\[WinError 5\]|A part can only read files in its own project", "This part tried to open a file outside its project. Attach the file to the chat, so the part can use it."),
     (r"build exceeded the", "This took too long to build, so it was stopped."),
+    (r"CAD engine stopped.*exit code -(?:9|15)\)", "Your computer stopped this build, maybe because it ran out of memory. Your design is saved. Ask nurb to build it again."),
+    (r"CAD engine stopped.* in \w+\.fillet", "A rounded edge doesn't fit. It needs a smaller radius, or more room around it."),
+    (r"CAD engine stopped.* in \w+\.chamfer", "A beveled edge doesn't fit. It needs a smaller bevel, or more room around it."),
     (r"CAD engine stopped", "The shape crashed the build."),
 )
 

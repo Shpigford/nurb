@@ -22,7 +22,7 @@ import re
 
 from build123d import Axis, Plane, Polygon, Pos, Torus, revolve
 
-from .holes import HARDWARE, LEAD, _local_up
+from .holes import HARDWARE, LEAD, _local_up, _placed
 
 SEALS = ("face", "piston", "bore")
 
@@ -254,10 +254,7 @@ def oring_groove(at, diameter, seal="face", size=None):
     the static gland tables. Returns the placed cutter to subtract; the ring is drawn in
     the viewer and counted in the part's hardware list.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "oring_groove()")
     if seal not in SEALS:
         raise ValueError(f"oring_groove() has no seal {seal!r}. Pick \"face\", \"piston\" or \"bore\".")
     if diameter <= 0:

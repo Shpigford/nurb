@@ -64,7 +64,7 @@ def _changed(then, now):
     if then:
         old, new = _titles(then), _titles(now)
         more, gone = [name for name in new if name not in old], [name for name in old if name not in new]
-        plugs = lambda names: "plugs in here" if len(names) == 1 else "plug in here"  # noqa: E731
+        plugs = lambda names: "goes in here" if len(names) == 1 else "go in here"  # noqa: E731
         if more or gone:
             return (f"No place for {said(more)}" if more else f"{first(said(gone))} {plugs(gone)}"), (f"{first(said(more))} {plugs(more)}" if more else f"No place for {said(gone)}")
         a, b = then["own_board"]["size"], now["own_board"]["size"]
@@ -92,7 +92,7 @@ def told(conn, part, record, title):
         "words": [row["title"] for row in places] + [own_board._short(record["devices"][record["own_board"]["module"]]["runs"])],
         "corners": len(laid.screws), "holes": len(board_picture.holes(_file(record, title, state["number"]))), "thick": own_board.THICK,
         "rows": ["2 long rows"] + [f"{many} {'group' if many == 1 else 'groups'} of {pins}" for pins, many in sorted(groups.items())],
-        "pins": sorted(len(row["pins"]) for row in places), "missing": _titles(record)[-1] if len(places) > 1 else None,
+        "pins": sorted(own_board.pins(record)), "wires": [row["title"] for row in places if "solder" in row], "missing": _titles(record)[-1] if len(places) > 1 else None,
         "makers": board_makers.told(size),
     }
 
@@ -124,13 +124,18 @@ def draw(page, board, width, height):
     board.draw(page, (width - board.w * scale) / 2, (height - board.h * scale) / 2, scale)
 
 
+# How somebody gets the files: with nurb, and from the files of a project. Those can lack them, so nurb stays the other way.
+IN_NURB = "Open this step in nurb. It saves the ZIP and leads you through the order."
+BY_HAND = "Upload circuit-board.zip from the project’s files to a company that makes circuit boards. If it isn’t there, open this step in nurb, which saves it."
+
+
 def on_paper(record):
     """What somebody checks on the company's page, for the page they print."""
     if _refused(record):
         return "This board can't be made as it is. nurb says why in this step."
-    size, many = record["own_board"]["size"], sum(len(row["pins"]) for row in record["own_board"]["rows"])
-    return (f"Open this step in nurb. It saves the ZIP and leads you through the order. On the company's page, compare the picture with this one and check {size[0]:g} × {size[1]:g} mm, 2 layers, "
-            f"{len(board_picture.holes(_file(record, '', 1)))} holes and {own_board.THICK:g} mm thick. The board comes bare: you also need 2 rows of 20 sockets and {many} pins.")
+    size, many = record["own_board"]["size"], sum(own_board.pins(record))
+    return (f"{IN_NURB} On the company's page, compare the picture with this one and check {size[0]:g} × {size[1]:g} mm, 2 layers, "
+            f"{len(board_picture.holes(_file(record, '', 1)))} holes and {own_board.THICK:g} mm thick. The board comes bare: you also need 2 rows of 20 sockets{f' and {many} pins' if many else ''}.")
 
 
 def said(conn, part, number):

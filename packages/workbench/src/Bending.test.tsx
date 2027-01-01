@@ -10,7 +10,7 @@ const setup = {
 it("summarizes the outcome, with the load to try until there is a figure", () => {
   const waiting = { message: "Awaiting validation.", setup }
   const known = { message: "Agent explanation", setup, deflection_mm: [1.2, 1.8] as [number, number] }
-  expect([waiting, known, { message: "Clamp the first 20 mm." }, { message: "More details?", question: "weight" as const }].map(bendingSaid)).toEqual(["500 g at the tip", "1.20–1.80 mm", "Unsupported", "Needs input"])
+  expect([waiting, known, { message: "Clamp the first 20 mm." }, { message: "More details?", question: "weight" as const }].map((report) => bendingSaid(report))).toEqual(["500 g at the tip", "1.20–1.80 mm", "Unsupported", "Needs input"])
   const view = render(<Bending report={waiting} />)
   expect(screen.getByText("Test setup")).toBeVisible()
   expect(screen.getByText(/500 g at the tip · 100 mm past the clamp/)).toBeVisible()

@@ -23,6 +23,8 @@ def test_a_board_the_tests_cover_is_whole(kind):
 def test_every_record_holds_together():
     assert len(BOARDS) > 600 and tuple(itertools.islice(BOARDS, 5)) == ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico2", "raspberry_pi_pico2_w", "raspberry_pi_pico_w")
     for kind, known in BOARDS.items():
+        if known.get("language") == "arduino":
+            continue  # test_board_arduino.py
         names = board_book.names(kind)
         assert len(names) == sum(len(pin) for pin in known["pins"].values()), f"{kind}: one name is one pin"
         assert all(board_book.CODE.fullmatch(f"board.{name}") for name in names), kind

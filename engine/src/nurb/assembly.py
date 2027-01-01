@@ -49,7 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import making, progress, robot_stand
+from . import changed, making, progress, robot_stand
 from .inplace import MOVING
 from .platform_support import portable_component
 from .registry import PartDef, declared, param_docs, parameter_controls
@@ -120,7 +120,11 @@ class Scene:
     tabs: bool = False  # and that where they touch in small spots, those break off
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
+    cut: dict = field(default_factory=dict, repr=False)  # id(a part's solid) -> its pieces for the bed: see `pieces.apply`
+    unshown: tuple = ()  # what show_with() asked for and an assembly can't do, in words
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
+    name: str = ""  # the assembly's own, for what it draws and nobody named
+    alone: str = ""  # the same when its one piece is drawn in it and prints, which is called that then
     stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
@@ -141,6 +145,9 @@ class PrintInstance:
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
     ctx: object = field(default=None, compare=False, repr=False)  # an assembly printed in place says its own side
+    changed: int = 0  # a number of its own when the assembly changed it after use(): see changed.py
+    piece: str = ""  # which piece of its part it is, when that comes in several
+    cut: bool = False  # and that it was cut for the bed, so it lies as it was cut
 
 
 @dataclass
@@ -149,6 +156,8 @@ class _Recorder:
     hinges: dict = field(default_factory=dict)  # id(solid) -> Hinge
     drive: tuple | None = None  # (param, lo, hi, step) as drive() declared it
     obstacles: dict = field(default_factory=dict)  # id(solid) -> name
+    beside: list = field(default_factory=list)  # what show_with() put beside a piece in the assembly itself
+    unshown: list = field(default_factory=list)  # (rule's sentence for the agent, for the person) about what is not shown or not checked
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
@@ -497,6 +506,16 @@ def use(name, **overrides):
     return shape
 
 
+def again(solid):
+    """One more print of a part that use() placed, for a helper that needs several of one."""
+    rec = _recorder("again()")
+    start = len(rec.instances)
+    rec.instances.extend([rec.instances[n] for n in solid._nurb_instances])
+    more = copy.copy(solid)
+    more._nurb_instances = range(start, len(rec.instances))
+    return more
+
+
 def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
     """Declare that this solid rotates about `axis`, and pose it at `at` degrees.
 
@@ -567,6 +586,8 @@ def obstacle(solid, name="an obstacle"):
     keeps the intent readable in the file.
     """
     rec = _recorder("obstacle()")
+    if not hasattr(solid, "bounding_box") or isinstance(solid, (list, tuple)):
+        raise ValueError(f"obstacle({name!r}) needs one solid, not a {type(solid).__name__}. Join several with Compound(children=[...]), or call it for each")
     if making.of(solid) is not None:
         raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
@@ -586,7 +607,20 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
     For open supports, map the exact section name to a recorded size at that station.
     Insertion and pocket axes use the final part coordinates. Call it last, on
     the part you return: anything done to its result rebuilds the shape and drops it.
+    In an assembly it is an obstacle() that goes along with its piece, and what can't be shown or checked there is a finding.
     """
+    solids = _flatten(solids)
+    for solid in solids:
+        if not hasattr(solid, "bounding_box"):
+            raise ValueError(f"show_with(part, object) shows solids or a scanned object, not a {type(solid).__name__}")
+    if (rec := drawing()) is not None:
+        if insert is not None or access is not None or spans is not None:
+            rec.unshown.append(("insert, access and spans are not checked in an assembly. Check insertion and access on the individual part that holds the object.",
+                                "Whether the object goes in and out isn't checked where several parts are together. Ask to check it on the part that holds it."))
+        rec.beside += solids
+        if hasattr(part, "location"):
+            part._nurb_beside = [*getattr(part, "_nurb_beside", []), *((solid, part.location) for solid in solids)]
+        return part
     if insert is not None or access is not None or spans is not None or hasattr(part, "_nurb_fit"):
         if getattr(part, "_nurb_scene", None) is not None:
             raise ValueError("Check insertion and access on the individual part that holds the object.")
@@ -611,6 +645,64 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
         part._nurb_fit = (insert, access, spans or {})
     part._nurb_shown = [*getattr(part, "_nurb_shown", []), *solids]
     return part
+
+
+def _returned(rec, result):
+    """(the solids an assembly returned, what show_with() put beside them). What is returned itself stays what it is: a piece that prints, or
+    something to buy. The rest are obstacles, each where its piece went since, or where it was put when its piece was cut or joined after
+    that and is a new shape. What can't be drawn is left out, and `rec.unshown` says so: a design never fails over its scenery."""
+    from .builder import _put
+
+    own, shown, seen = [], [], set()
+    for solid in _flatten(result):
+        if hasattr(solid, "wrapped") or id(solid) not in rec.obstacles:
+            own.append(solid)
+        else:
+            rec.unshown.append(_no_scenery(solid))
+    mine = {id(solid) for solid in own}
+    put = [(thing, solid.location * was.inverse() if solid.location != was else None) for solid in own for thing, was in getattr(solid, "_nurb_beside", ())]
+    carried = {id(thing) for thing, _ in put}
+    for thing, move in [*put, *((thing, None) for thing in rec.beside if id(thing) not in carried)]:
+        if id(thing) in mine or (move is None and id(thing) in seen):
+            continue
+        if why := _no_scenery(thing):
+            if id(thing) not in seen:
+                rec.unshown.append(why)
+            seen.add(id(thing))
+            continue
+        if move is None:
+            seen.add(id(thing))
+        thing = thing if move is None else _put(thing, move)
+        # Nobody knows what to get by "Object 144 × 72 × 60 mm", and it was on no list while show_with() did nothing here.
+        thing._nurb_nameless = not getattr(thing, "label", "")
+        rec.obstacles[id(thing)] = thing.label = getattr(thing, "label", "") or "an obstacle"
+        shown.append(thing)
+    return own, shown
+
+
+def _only_piece(rec, own):
+    """The one solid an assembly returns, when it draws that itself and has nothing but stand-ins beside it: then it is the print, lying as it
+    was drawn. Beside another piece a solid can be a lamp somebody only wanted to see, so there it has to be said: see `making.findings`."""
+    pieces = [s for s in own if id(s) not in rec.obstacles]
+    if len(pieces) != 1 or getattr(pieces[0], "wrapped", None) is None or making.of(pieces[0]) is not None:
+        return None
+    (piece,) = pieces
+    return None if any(hasattr(piece, mark) for mark in ("_nurb_scene", "_nurb_posed", "_nurb_lost")) or len(piece.solids()) != 1 else piece
+
+
+def _no_scenery(thing):
+    """Why an assembly can't show this beside a piece, for the agent and for the person, or None when it can."""
+    name = " ".join(str(getattr(thing, "label", "") or getattr(thing, "name", "") or "the object").replace("_", " ").split())
+    name = name[:1].upper() + name[1:]
+    if (made := making.of(thing)) is not None:
+        return (f"{made.name} is not shown: made() says that it is something to get. Return it like any other piece, or leave made() out when it is already there.",
+                f"{made.name} isn't shown, because it is also something to get. Ask to put it in as a piece of its own.")
+    if not hasattr(thing, "wrapped"):
+        return (f"{name} is not shown: an assembly can't show a scan or a mesh. Draw the object there in a few plain solids, and show the scan in the part that holds it.",
+                f"{name} isn't shown, because a scan can't be shown where several parts are together. Ask to draw it there in plain shapes.")
+    if not getattr(thing, "volume", 0) > 0:
+        return (f"{name} is not shown: it has no thickness. Draw it as a solid.", f"{name} isn't shown, because it has no thickness. Ask to draw it as a solid thing.")
+    return None
 
 
 def _flatten(result):
@@ -657,10 +749,12 @@ def assembly(fn):
         finally:
             _active.pop()
 
-        solids = _flatten(result)
+        own, shown = _returned(rec, result)
+        solids = own + shown
         for s in solids:
             if id(s) not in rec.obstacles:
                 making.settled(s)
+        changed.claim(rec, solids)
         if any(making.of(s) for s in solids):
             from . import wood
 
@@ -681,6 +775,8 @@ def assembly(fn):
         # Once per returned solid, not once per use(): one use() placed three times is
         # three shelves to print.
         scene = Scene(
+            name=fn.__name__,
+            unshown=tuple(dict.fromkeys(rec.unshown)),
             uses=tuple(sorted(rec.uses)),
             instances=tuple(
                 rec.instances[n]
@@ -696,13 +792,13 @@ def assembly(fn):
                 other = _Recorder(draft=draft)
                 _active.append(other)
                 try:
-                    return other.hinges, _flatten(fn(**{**kwargs, name: value}))
+                    return other.hinges, sum(_returned(other, fn(**{**kwargs, name: value})), [])
                 finally:
                     _active.pop()
 
             scene.again, scene.steers = again, _steers(fn)
         if rec.drive is not None:
-            scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
+            scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(own), solids)
             scene.drive.rest = solids
         for s in solids:
             if id(s) in rec.hinges:
@@ -718,6 +814,10 @@ def assembly(fn):
             if id(s) not in rec.obstacles and getattr(s, "_nurb_instances", ())
             for place in _places(s, str(at[id(s)]))
         )
+        if not scene.instances and (piece := _only_piece(rec, own)) is not None:
+            values = tuple(sorted((k, v) for k, v in kwargs.items() if k != "draft"))
+            scene.alone = fn.__name__
+            scene.instances, scene.places = (PrintInstance(rec.file or fn.__name__, values, piece),), ("0",)
         for pieces, glue in rec.glued:
             if lost := next((s for s in pieces if id(s) not in at), None):
                 raise ValueError(f"glued() names {getattr(lost, 'label', '') or 'a piece'!r}, and that is not one of the pieces returned. Call it last, with the pieces exactly as you return them, after every cut, Pos() and Rot(). An obstacle() can't be glued")
@@ -754,7 +854,7 @@ def assembly(fn):
     return wrapped
 
 
-def _declare_drive(fn, kwargs, draft, declared_drive, count):
+def _declare_drive(fn, kwargs, draft, declared_drive, count, rest):
     """The Drive a scene carries, with a way to rebuild the mechanism at any value."""
     param, lo, hi, step = declared_drive
     if param not in kwargs:
@@ -773,7 +873,7 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
         rec = _Recorder(draft=draft)
         _active.append(rec)
         try:
-            out = _flatten(fn(**{**kwargs, param: value}))
+            out, shown = _returned(rec, fn(**{**kwargs, param: value}))
         finally:
             _active.pop()
         if len(out) != count:
@@ -781,7 +881,9 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
                 f"the assembly returns {len(out)} solids at {param}={value:g} and {count} "
                 f"at {param}={at:g}: return the same solids, in the same order, at every value"
             )
-        return out
+        out += shown
+        # Something that is only shown in some positions stands still in the others.
+        return (out + rest[len(out):])[:len(rest)]
 
     return Drive(param, lo, hi, float(at), step, repose)
 

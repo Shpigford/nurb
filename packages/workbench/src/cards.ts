@@ -1,8 +1,8 @@
-import { words, type PartCardPart } from "@nurb/ui"
+import { partWords, type PartCardPart } from "@nurb/ui"
 import { absolute, type CardPart, type Part } from "./api"
 
-/** rail_bracket is Rail bracket wherever a part is spoken of. */
-export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? words(part.name)
+/** What a part is called wherever a person reads it: usb_hub_mount is USB hub mount. */
+export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? partWords(part.name)
 
 /** Print time as people say it: "2 h 10 min", "35 min". */
 export function printTime(seconds: number): string {
@@ -46,7 +46,7 @@ export function cardStatus(part: CardPart): PartCardPart["status"] {
 /** A part as a card draws it, in the library and on a folder's overview. */
 export function partCard(
   part: CardPart,
-  { folder = null, designing = false, pieces = 0, mark }: { folder?: string | null; designing?: boolean; pieces?: number; mark?: PartCardPart["mark"] } = {}
+  { folder = null, designing = false, pieces = 0, mark, printed }: { folder?: string | null; designing?: boolean; pieces?: number; mark?: PartCardPart["mark"]; printed?: boolean } = {}
 ): PartCardPart {
   const build = part.build
   const status = cardStatus(part)
@@ -62,6 +62,7 @@ export function partCard(
     folder,
     designing,
     mark,
+    printed,
     pieces: pieces || undefined,
     mixed: !!build?.stats?.making,
   }

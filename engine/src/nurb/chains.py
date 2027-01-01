@@ -279,4 +279,6 @@ def bend_chain(chain, travel=0.0):
         straight = Pos(r * info.row_links * p, r * info.row_step, 0)
         posed.append(place * straight * body)
     posed[0]._nurb_instances = getattr(chain, "_nurb_instances", ())
+    for body in posed[1:]:
+        body._nurb_posed = True  # it prints with the first
     return posed

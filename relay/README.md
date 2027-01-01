@@ -42,11 +42,11 @@ npm run reports delete 12     deletes number 12
 npx wrangler secret delete REPORTS_KEY     takes no more reports, and changes nothing else
 ```
 
-Cloudflare can't roll the relay back to a version from before `Reports` was added. After that first deploy, the way back is to delete the key, or to deploy a fix.
+Cloudflare can't roll the relay back to a version from before `Things` was added on December 29, 2026, nor to one from before `Reports` was added. After that first deploy, the way back is to delete the key, or to deploy a fix.
 
 ## Things somebody made
 
-`THINGS` in `wrangler.jsonc` is the switch, and it is `off`. To turn it on, write the moment you do, like `2027-01-01T12:00:00Z`: silence counts from there at the earliest, so nobody is told that their freezer fell silent when it was the relay. Write a new moment after each time `THINGS` or `RELAY` was off. With it on, the relay keeps a phone's push token for each thing that phone said yes to, so the privacy page has to say so first. `off` takes nothing new and sends nothing. What is there stays until the phone, the computer or 180 days of silence take it away, and a phone can still say no.
+`THINGS` in `wrangler.jsonc` is the switch, on since December 29, 2026, and `off` ends it. To turn it on again, write the moment you do, like `2027-01-01T12:00:00Z`: silence counts from there at the earliest, so nobody is told that their freezer fell silent when it was the relay. Write a new moment after each time `THINGS` or `RELAY` was off. With it on, the relay keeps a phone's push token for each thing that phone said yes to, so the privacy page has to say so first. `off` takes nothing new and sends nothing. What is there stays until the phone, the computer or 180 days of silence take it away, and a phone can still say no.
 
 The limits are in `src/limits.ts`. `THING_EVERY` is how often a board speaks, which is most of what this costs, and boards follow a new value by themselves.
 

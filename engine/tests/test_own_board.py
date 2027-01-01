@@ -3,6 +3,7 @@
 import functools
 import pathlib
 
+import once
 import pytest
 
 from nurb import Box, Cylinder, Pos, Rot, answers, assembly, circuit, engine_run, footprints, mount_board, own_board as boards, reach
@@ -75,6 +76,64 @@ def test_what_is_on_the_board_is_no_loose_wire_any_more():
         ("plug", "soil", "board"), ("wire", "pump", "driver"), ("wire", "pump", "driver"), ("plug", "charger", "pico"),
     ]
     assert len(joins[5]["pairs"]) == 3 and joins[5]["signals"] == {"AOUT": "soil"}
+
+
+def test_no_loose_wire_is_left_for_a_pin_that_sits_in_the_board():
+    """Somebody would have the board, and no place for the pump's wires."""
+    from nurb.board_offer import _plugs
+
+    with pytest.raises(ValueError, match="'cable' is wired to the Pico and not in own_board"):
+        plant(onto=("soil",))
+    assert _plugs(record(onto=())) == [3, 3]
+
+
+@functools.cache
+def night_light(size=(62, 44)):
+    """A motion sensor and lights, soldered in by their wires, on the same two pins of the Pico."""
+
+    @assembly
+    def light():
+        pico = device(known("pico"), Pos(0, 0, 20) * Box(21, 51, 1), called="pico", front="+Z", top="+Y")
+        things = [device(known(name, soldered=True), called=name) for name in ("motion", "lights")]
+        for thing in things:
+            for to, pin, color in (("GND", "GND", "black"), ("3V3", "3V3", "red"), ("GP4", "SDA", "blue"), ("GP5", "SCL", "yellow")):
+                wire((pico, to), (thing, pin), color, **({"signal": pin.lower()} if pin[0] == "S" else {}))
+        plug(device(known("charger"), called="charger"), pico, {"USB": "USB", "GND": "USB GND"})
+        return [pico, own_board(pico, *things, size=size)]
+
+    return circuit.clean(light()._nurb_scene.circuit)
+
+
+def test_what_has_no_plug_is_soldered_in_wire_by_wire():
+    from nurb import board_files, board_page
+    from nurb.wiring_steps import Table
+
+    one = night_light()
+    assert said(one)[0] == [] and [row.get("solder") for row in one["own_board"]["rows"]] == [True, True]
+    assert board_files.saved(one, "Night light", 1), "the reader follows every wire to its pin"
+    assert footprints.PINS not in circuit.supplies(one) and circuit.supplies(one)[footprints.SOCKETS] == 2
+    assert "2 rows of 20 sockets." in board_page.on_paper(one)
+    steps = Table(one).before({})
+    assert [step.get("joints") for step in steps if step.get("joints")] == [40, 8, 8]
+    assert "Black and red wires: circuit board to motion sensor." in [step["text"] for step in steps]
+
+
+def test_what_feeds_the_board_carries_everything():
+    """A battery's two wires get traces for all that hangs on them, and not for the little it takes itself."""
+    from nurb import board_files
+
+    @assembly
+    def light():
+        pico = device(known("pico_on_batteries"), Pos(0, 0, 20) * Box(21, 51, 1), called="pico", front="+Z", top="+Y")
+        lights, box = device(known("lights", soldered=True), called="lights"), device(known("batteries_with_wires"), called="batteries")
+        for to, pin, color in (("GND", "GND", "black"), ("3V3", "3V3", "red"), ("GP4", "SDA", "blue"), ("GP5", "SCL", "yellow")):
+            wire((pico, to), (lights, pin), color, **({"signal": pin.lower()} if pin[0] == "S" else {}))
+        wire((box, "red"), (pico, "VSYS"), "red")
+        wire((box, "black"), (pico, "GND"), "black")
+        return [pico, own_board(pico, lights, box, size=(60, 46))]
+
+    one = circuit.clean(light()._nurb_scene.circuit)
+    assert said(one)[0] == [] and boards.loud(one)["batteries"] >= 110 and board_files.saved(one, "Night light", 1)
 
 
 def test_the_pico_sits_in_it_on_the_picture_too():
@@ -165,20 +224,7 @@ def test_a_board_that_is_too_small_says_which_size_would_do():
         record(size=(least[0], least[1] - 1))
 
 
-def test_what_nobody_checked_is_refused_by_its_name():
-    @assembly
-    def thing():
-        pico = device(known("pico"), Box(21, 51, 1), called="pico", front="+Z", top="+Y")
-        door = device(known("door"), called="door")
-        wire((door, "A"), (pico, "GP14"), "white", signal="door")
-        wire((door, "B"), (pico, "GND"), "white")
-        return [pico, own_board(pico, door, size=(60, 45))]
-
-    with pytest.raises(ValueError, match="Magnetic door switch.*hasn't checked"):
-        thing()
-
-
-def test_a_cable_nobody_checked_twice_keeps_its_wires():
+def test_no_wire_goes_in_that_still_has_its_plug():
     @assembly
     def thing():
         pico = device(known("pico"), Box(21, 51, 1), called="pico", front="+Z", top="+Y")
@@ -186,7 +232,7 @@ def test_a_cable_nobody_checked_twice_keeps_its_wires():
         wire((cable, "red"), (pico, "3V3"), "red")
         return [pico, own_board(pico, cable, size=(60, 45))]
 
-    with pytest.raises(ValueError, match="hasn't checked the order of its pins with two sources"):
+    with pytest.raises(ValueError, match="no solder goes there"):
         thing()
 
 
@@ -210,7 +256,7 @@ def cased():
     """The whole plant with the board in its box, built as the app does and read as the serve does."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(boards, "OPEN", True)
-        found = engine_run._build_in_process(pathlib.Path(__file__).parent / "wired" / "own_board", "waterer", {}, defer_render=True)
+        found = once.build(pathlib.Path(__file__).parent / "wired" / "own_board", "waterer")
         assert found["error"] is None, found["error"]
         return answers.checked(found, [])
 
@@ -255,14 +301,3 @@ def test_room_beside_the_pico_turns_with_it():
     assert boards.room_turned(corner)["at"] == [11.6, 14.5]
     assert boards.room_turned({"side": "above", "at": [5]}) == {"side": "left", "at": [16]}
     assert boards.room_turned({"side": "right", "at": [40]}) == {"side": "above", "at": [40]}
-
-
-def test_the_word_is_closed(monkeypatch):
-    from nurb import electronics
-
-    monkeypatch.setattr(boards, "OPEN", False)
-    assert "own_board" not in electronics.__all__
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        plant()
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        mount_board(Box(80, 60, 2), (60, 45))

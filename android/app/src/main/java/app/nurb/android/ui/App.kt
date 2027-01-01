@@ -80,6 +80,7 @@ fun App(ui: Ui) {
     Surface(Modifier.fillMaxSize(), color = palette.stage, contentColor = palette.ink) { Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when {
             ui.things != null -> ThingsScreen(ui)
+            model.bench.shown != null -> StepScreen(ui, model.bench.shown!!)
             model.chat != null -> key(model.chat, model.surfaceRevision, model.demo) { PartScreen(ui) }
             model.demo || model.paired -> LibraryScreen(ui)
             else -> WelcomeScreen(ui)
@@ -91,10 +92,10 @@ fun App(ui: Ui) {
     ui.pairing?.let { PairingSheet(ui, it) }
     if (ui.computerSheet) ComputerSheet(ui)
     // Asked where nothing else is going on, and never over a conversation.
-    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
+    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && model.bench.shown == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
     asked?.let { key(it) { ThingQuestion(ui, it) { ui.thingAsked = null } } }
     }
-    BackHandler(enabled = model.chat == null && (model.demo || ui.project != null)) {
+    BackHandler(enabled = model.chat == null && model.bench.shown == null && (model.demo || ui.project != null)) {
         if (ui.project != null) ui.project = null else model.leaveDemo()
     }
 }

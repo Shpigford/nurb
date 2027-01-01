@@ -12,6 +12,8 @@ from system import (
     span,
 )
 
+TITLE = "Basic shelf"
+
 
 @part
 def shelf_basic(

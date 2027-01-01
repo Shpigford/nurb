@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import type { WireCheck } from "./api"
-import AssemblySteps from "./AssemblySteps"
+import AssemblySteps, { clock } from "./AssemblySteps"
 import { heldAt } from "./useServo"
 import { askAbout } from "./useWay"
 
@@ -32,9 +32,54 @@ it("has the next steps drawn while this one is read, one at a time, and says whe
   rerender(at(3))
   expect(asked.at(-1)!.src).toBe("/s/4/0.png")
 
-  expect(container.querySelector(".animate-spin, [class*=animate-spin]")).not.toBeNull()
+  // Not for the half second that most take.
+  expect(container.querySelector(".animate-spin, [class*=animate-spin]")).toBeNull()
+  await vi.waitFor(() => expect(container.querySelector(".animate-spin, [class*=animate-spin]")).not.toBeNull())
   fireEvent.load(screen.getByAltText("Step 4"))
   expect(container.querySelector("[class*=animate-spin]")).toBeNull()
+})
+
+it("shows a picture at once, and then one with as many pixels as its window has on this screen", async () => {
+  const asked: { src: string; done: () => void }[] = []
+  vi.stubGlobal("Image", class {
+    onload = () => {}
+    set src(src: string) {
+      if (src) asked.push({ src: src.replace(/.*\?theme=light/, ""), done: () => this.onload() })
+    }
+  })
+  vi.stubGlobal("devicePixelRatio", 2)
+  let wide = 640
+  let grew = () => {}
+  vi.stubGlobal("ResizeObserver", class { constructor(seen: () => void) { grew = seen } observe() {} disconnect() {} })
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => wide)
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500)
+  const { container } = render(<AssemblySteps projectId="p1" steps={[step(1)]} at={0} onStep={() => {}} onRetry={() => {}} />)
+  // What is seen: all but the ones that wait to be loaded or have faded away.
+  const seen = () => [...container.querySelectorAll("figure img:not(.opacity-0)")].map((one) => one.getAttribute("src")!.replace(/.*\?theme=light/, ""))
+  const load = () => container.querySelectorAll("figure img").forEach((one) => fireEvent.load(one))
+  const finish = () => act(async () => asked.at(-1)!.done())
+  load()
+  expect(seen()).toEqual([""])
+  await finish()
+  expect(asked.at(-1)!.src).toBe("&room=1280x1024")
+  await finish()
+  // The soft one stays until the sharp one is loaded.
+  expect(seen()).toEqual([""])
+  load()
+  expect(seen()).toEqual(["&room=1280x1024"])
+  // A larger window keeps the one it has until the next is here.
+  wide = 1270
+  act(() => grew())
+  await vi.waitFor(() => expect(asked.length).toBe(3))
+  await finish()
+  expect(asked.at(-1)!.src).toBe("&room=2560x1024")
+  expect(seen()).toEqual(["&room=1280x1024"])
+  await finish()
+  expect(seen()).toEqual(["&room=1280x1024"])
+  load()
+  expect(seen()).toEqual(["&room=2560x1024"])
+  expect(container.querySelector("[class*=animate-spin]")).toBeNull()
+  vi.restoreAllMocks()
 })
 
 it("shows the box with its cable in or out, whichever it is, and never both", async () => {
@@ -266,4 +311,8 @@ it("waits for the test of a page that was just left, and takes that for no fault
   } finally {
     vi.useRealTimers()
   }
+})
+
+it("says minutes for a film that is longer than one", () => {
+  expect([5, 59.5, 89.99999999, 90].map(clock)).toEqual(["0:05", "0:59", "1:30", "1:30"])
 })

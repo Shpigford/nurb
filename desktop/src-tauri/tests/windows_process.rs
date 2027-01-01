@@ -178,3 +178,20 @@ fn a_missing_owner_fails_before_starting_the_command() {
     );
     assert!(!wait(&mut child.0).success());
 }
+
+/// Another program may set SSLKEYLOGFILE for the whole computer, and the engine then can't start (#1444).
+#[test]
+fn a_child_gets_no_key_log_and_no_certificates_that_are_gone() {
+    let here = std::env::current_exe().unwrap();
+    let mut command = managed(std::process::id(), system_tool("cmd.exe"));
+    command
+        .args(["/D", "/C", "set"])
+        .env("SSLKEYLOGFILE", r"C:\locked\keys.log")
+        .env("SSL_CERT_FILE", r"C:\gone\company.pem")
+        .env("REQUESTS_CA_BUNDLE", &here);
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(!said.contains("SSLKEYLOGFILE=") && !said.contains("SSL_CERT_FILE="), "{said}");
+    assert!(said.contains("REQUESTS_CA_BUNDLE="), "{said}");
+}

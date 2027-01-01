@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+import warnings
 
 import pytest
 
@@ -50,7 +51,8 @@ def pieces(monkeypatch):
 def again(conn, part):
     """The same part built from nothing."""
     conn.execute("DELETE FROM build_runs")
-    engine_run.run_build(conn, part)
+    _, made = engine_run.run_build(conn, part)
+    assert made["error"] is None
     return result(conn, part)
 
 
@@ -216,6 +218,18 @@ def seen(conn, project, part):
     return next(p for p in serve._project(conn, project)["parts"] if p["id"] == part)
 
 
+def get_ready(conn):
+    """What nurb does with the assembly somebody opened: again, until there is nothing left to do."""
+    engine_run._missed, turns = None, 0
+    while engine_run.warm_open(conn):
+        turns += 1
+        assert turns < 9, "it never comes to an end"
+    if engine_run._missed:
+        # Seen on GitHub's Windows machines about once in thirty rounds, and nobody knows why yet. This says it.
+        warnings.warn(f"a build ahead of time came to nothing the first time: {engine_run._missed[2]}", stacklevel=2)
+    return turns
+
+
 def test_a_newer_nurb_says_what_the_older_one_missed_and_nothing_else_moves(stored, monkeypatch):  # noqa: F811
     conn, project, part = stored
     first, _ = engine_run.run_build(conn, part)
@@ -225,7 +239,7 @@ def test_a_newer_nurb_says_what_the_older_one_missed_and_nothing_else_moves(stor
     was, revisions = seen(conn, project, part), conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0]
     events = []
     monkeypatch.setattr(db, "listeners", [lambda *event: events.append(event)])
-    assert engine_run.warm_open(conn)
+    assert get_ready(conn)
     now = seen(conn, project, part)
     assert [f["rule"] for f in now["build"]["findings"]] == [f["rule"] for f in json.loads(missed)] and was["build"]["findings"][0]["rule"] == "gone"
     # The page loads no picture anew, and nothing says that something was built or changed.
@@ -239,7 +253,7 @@ def test_a_newer_nurb_says_what_the_older_one_missed_and_nothing_else_moves(stor
     # Once is enough.
     engine_run._warmed = None
     engine_run.want_warm(part)
-    engine_run.warm_open(conn)
+    get_ready(conn)
     assert len(events) == 1 and conn.execute("SELECT COUNT(*) FROM build_runs WHERE revision_id=(SELECT current_revision_id FROM parts WHERE id=?)", (part,)).fetchone()[0] == 2
 
 
@@ -252,9 +266,32 @@ def test_another_shape_is_drawn_anew_and_priced_anew(stored, monkeypatch):  # no
         conn.execute("DELETE FROM build_runs WHERE stats LIKE '%_again%'")
         older(conn, part, project, monkeypatch, glb=glb[:at] + bytes([glb[at] ^ 1]) + glb[at + 1:])
         was = seen(conn, project, part)["build"]
-        assert engine_run.warm_open(conn)
+        assert get_ready(conn)
         now = seen(conn, project, part)["build"]
         assert now["glb_url"] != was["glb_url"] and now["finished_at"] == was["finished_at"] and (now["slice"] is not None) == priced
+
+
+@pytest.mark.parametrize("came", [
+    {"unwanted": True, "glb_bytes": None},
+    {"glb_bytes": None, "error": "the CAD engine stopped during the build"},
+    {"outside": True},
+    {"findings": [{"rule": "check", "label": "the check itself failed", "severity": "fail", "message": "it broke", "where": None, "face": None}]},
+])
+def test_what_comes_to_nothing_once_does_not_leave_the_older_answer(stored, monkeypatch, capfd, came):  # noqa: F811
+    conn, project, part = stored
+    engine_run.run_build(conn, part)
+    older(conn, part, project, monkeypatch, findings='[{"rule": "gone", "severity": "fail", "message": "only the older one says this"}]')
+    real, asked = engine_run._on_worker, []
+
+    def once(*a):
+        asked.append(1)
+        return {**real(*a), **(came if len(asked) == 1 else {})}
+
+    monkeypatch.setattr(engine_run, "_on_worker", once)
+    while engine_run.warm_open(conn):
+        pass
+    assert len(asked) == 2 and "gone" not in [f["rule"] for f in seen(conn, project, part)["build"]["findings"]]
+    assert ("so once more" in capfd.readouterr().err) != ("unwanted" in came)
 
 
 def test_what_changed_meanwhile_or_does_not_build_is_left_alone(stored, monkeypatch):  # noqa: F811
@@ -264,7 +301,8 @@ def test_what_changed_meanwhile_or_does_not_build_is_left_alone(stored, monkeypa
     real = engine_run._on_worker
     older(conn, part, project, monkeypatch)
     monkeypatch.setattr(engine_run, "_on_worker", lambda *a: {**real(*a), "glb_bytes": None, "error": "it broke"})
-    assert engine_run.warm_open(conn) and runs() == 1
+    # Once more, and then no more.
+    assert [engine_run.warm_open(conn) for _ in range(3)] == [True, True, False] and runs() == 1
 
     def edited(*a):
         result = real(*a)
