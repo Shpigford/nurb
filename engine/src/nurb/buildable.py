@@ -246,12 +246,12 @@ def findings(shape, stop=None):
             "no_way_in", WARN,
             f"{named(stuck)}: once together, none of these comes out of the others in any direction, so nobody can put it together either. Leave an opening as big as the piece, or split one of them and join it with screws. "
             "If one of them bends, snaps in or goes in at a tilt, leave it",
-            plain=f"These can’t be put together as they are drawn: {named(stuck)}", value=float(len(stuck)),
+            plain=f"These can’t be put together as they are drawn: {named(stuck)}", value=float(len(stuck)), pieces=(tuple(one.place for one in stuck),),
         ))
     if loose := hanging(pieces, solids, scene.obstacles):
         out.append(Finding(
             "hangs_in_air", WARN,
             f"{named(loose)}: touches nothing, so nothing holds it and the steps show it in the air. Move it until it meets what holds it, or draw what it hangs on, as a piece or with obstacle()",
-            plain=f"Nothing touches {named(loose)}, so nothing holds it", value=float(len(loose)),
+            plain=f"Nothing touches {named(loose)}, so nothing holds it", value=float(len(loose)), pieces=tuple((one.place,) for one in loose),
         ))
     return out

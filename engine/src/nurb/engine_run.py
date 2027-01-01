@@ -501,6 +501,7 @@ def _build_in_process(
                     "where": list(f.where) if f.where else None,
                     "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
                     **({"for_person": True} if f.for_person else {}),
+                    **({"pieces": [list(some) for some in f.pieces]} if f.pieces else {}),
                 }
                 for f, row in zip(found, rows)
             ]

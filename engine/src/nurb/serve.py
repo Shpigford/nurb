@@ -492,7 +492,7 @@ def _build_event(conn, run, project_id, part_name, summary):
             }
         ],
         # The card lists findings; the face is geometry only the viewer uses.
-        "findings": [{k: v for k, v in f.items() if k != "face"} for f in findings],
+        "findings": [{k: v for k, v in f.items() if k not in ("face", "pieces")} for f in findings],
         "stats": _build_stats(stats),
         "error": None if ok else failures.said(run["error"]),
         "glb_url": _glb_url(project_id, part_name, run["id"]) if ok else None,
@@ -3949,7 +3949,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
+                **{k: step[k] for k in ("more", "wrong", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 **({"feels": step["feels"]} if "feels" in step else {}),

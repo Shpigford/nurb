@@ -6,7 +6,7 @@ stays here with its reason. All of it as it was designed, without anybody's own 
 import re
 from dataclasses import dataclass, field, replace
 
-from . import engine_run, failures, project_files, variants
+from . import engine_run, failures, part_names, project_files, variants
 
 MOST = 10  # of one part. Each takes a second or two to make and some hundred KB
 
@@ -65,6 +65,7 @@ def added(design, files, sizes, wide):
         sizes = [one for one in sizes if one[1] is None or one in keep]
     for name, values in sizes:
         name, file, fits = name or f"{' × '.join(f'{round(n):g}' for n in wide)} mm", now, None
+        name = part_names.spoken(name) if "_" in name else name  # an agent saves one as "thin_hook"
         if values is not None:
             file, why, fits = _made(design, now, values)
             if why:

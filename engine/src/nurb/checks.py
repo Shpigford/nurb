@@ -157,6 +157,7 @@ class Finding:
     where: tuple | None = None
     plain: str | None = None
     for_person: bool = False  # an agent isn't told: another finding says it to them already
+    pieces: tuple = ()  # ((a place in the assembly, ...), ...) for each time it is found. What lies on a screw is (the screw, that piece)
 
     @property
     def label(self):

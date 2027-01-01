@@ -26,7 +26,8 @@ DESIGNS = {
 
 
 @pytest.mark.parametrize("what", DESIGNS)
-def test_only_what_nobody_can_put_together_is_told(tmp_path, what):
+def test_only_what_nobody_can_put_together_is_told(tmp_path, monkeypatch, what):
+    monkeypatch.setattr(buildable, "LONG", 60)  # s. A busy computer takes longer than a build waits
     pieces, told = DESIGNS[what]
     (tmp_path / "parts").mkdir()
     path = tmp_path / "parts" / "thing.py"

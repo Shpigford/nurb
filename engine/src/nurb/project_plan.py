@@ -203,7 +203,7 @@ def _steps(design, draw, names):
             continue
         title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
         title, rest = _headed(title.rstrip("."), rest)
-        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper")]))
+        say = " ".join(filter(None, [step.get("wrong"), rest, step.get("more"), step.get("on_paper")]))
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
             say = once(say, wiring_words.captions(shot.table.map, shot.n)[0])

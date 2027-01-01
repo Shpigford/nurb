@@ -162,7 +162,7 @@ def say(text, unit="in"):
 
 
 # The keys of what nurb sends that hold sentences, and not a name, a source or a number.
-SENTENCES = {"message", "plain", "error", "refused", "trouble", "text", "more", "say", "says", "why", "note", "notes", "detail", "question", "criterion",
+SENTENCES = {"message", "plain", "error", "refused", "trouble", "text", "more", "wrong", "say", "says", "why", "note", "notes", "detail", "question", "criterion",
              "reason", "tell", "asks", "measure", "description", "change", "group_change"}
 _ROLL = re.compile(r", (\d+) cm$")  # wire off a roll, by its length
 _OBJECT = re.compile(r"\bObject (?=\d+ × \d+ × \d+ mm\b)")  # what nurb calls a thing shown beside a design that has no name

@@ -99,14 +99,14 @@ def _grid(count, compact=False):
     return columns, 2
 
 
-def page(heading, text, pictures, footer, hardware=(), compact=False):
+def page(heading, text, pictures, footer, hardware=(), compact=False, wrong=""):
     """One page as an RGB image.
 
     `pictures` is a list of (glb bytes, view, label): a view is a name from raster.VIEWS
     or an x,y,z direction, and a label (may be empty) is written under its picture. A pair
     of GLBs draws the second over the first, faded. `compact` draws a few pictures small.
     `hardware` is (glb bytes, count, name) for each kind of screw or insert the page
-    uses, boxed at the top right the way flat-pack instructions do it.
+    uses, boxed at the top right the way flat-pack instructions do it. `wrong` is a warning under the words.
     """
     canvas = Image.new("RGB", PAGE, PAPER)
     draw = ImageDraw.Draw(canvas)
@@ -130,7 +130,15 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
     step = 46
     for i, line in enumerate(lines):
         _put(draw, text_x, top + 10 + i * step + body.getmetrics()[0], line, body)
-    band = max(110 if heading else 0, 10 + len(lines) * step if text else 0, box.height if box else 0)
+    if wrong:
+        y = top + 10 + len(lines) * step + 14
+        draw.polygon([(text_x, y + 33), (text_x + 19, y), (text_x + 38, y + 33)], outline=INK, width=3)
+        draw.line((text_x + 19, y + 11, text_x + 19, y + 21), fill=INK, width=4)
+        draw.line((text_x + 19, y + 25, text_x + 19, y + 28), fill=INK, width=4)
+        warned = _wrap(draw, wrong, _bold(34), width - MARGIN - text_x - 56 - (box.width + 48 if box else 0))
+        for i, line in enumerate(warned):
+            _put(draw, text_x + 56, y - 6 + i * step + body.getmetrics()[0], line, _bold(34))
+    band = max(110 if heading else 0, 10 + len(lines) * step + (14 + len(warned) * step if wrong else 0) if text else 0, box.height if box else 0)
 
     small = _regular(letterhead.SIZE * DPI / 72)
     foot_y = height - MARGIN + 20

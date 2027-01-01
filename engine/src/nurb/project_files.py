@@ -157,6 +157,7 @@ class Together:
     wires: dict = None
     hides: dict = None
     source: str = None
+    findings: list = ()
     needs: str = None  # what else somebody prints, because it can't be used without
 
     def steps(self):
@@ -166,7 +167,7 @@ class Together:
         with progress.heard(engine_run._telling(self.waiting)):
             plan = instructions.assembly_plan(
                 glb, self.title, lambda name: self.names.get(name, part_names.spoken(name)), hardware=self.hardware,
-                source=self.source, sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
+                source=self.source, findings=self.findings, sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
             )
         if self.needs and plan:  # the page has them in its own list
             plan[0]["on_paper"] = " ".join(filter(None, [plan[0].get("on_paper"), self.needs]))
@@ -186,7 +187,7 @@ def together(conn, part, run, **plans):
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
         (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=(kept := json.loads(run["stats"] or "{}").get("_leather")) and {**kept, "laser": laser.machine_of(have) is not None},
-        source=(row := conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()) and row["source"],
+        findings=json.loads(run["findings"] or "[]"), source=(row := conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()) and row["source"],
         needs=goes_with.too((needs := goes_with.Needs(conn, part["project_id"])).told(needs.of(part["name"], json.loads(run["stats"] or "{}").get("fits") or []))) if systems.OPEN else None,
     )
 
@@ -210,7 +211,7 @@ def without_nurb(steps, boards):
 
     out, powered = [], False
     for step in steps:
-        step, test = dict(step), (step.get("check") or {}).get("test")
+        step, test = {k: v for k, v in step.items() if k != "ask"}, (step.get("check") or {}).get("test")
         if test and test != "unplug" or test == "unplug" and not powered:
             continue
         if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that

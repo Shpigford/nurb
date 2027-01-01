@@ -2,9 +2,10 @@
 
 import json
 
+import pypdfium2
 import pytest
 
-from nurb import builder, engine_run, instructions, places, step_moves
+from nurb import buildable, builder, cutlist, engine_run, instructions, places, sheets, step_moves
 
 WOOD = '''from nurb import *
 
@@ -57,6 +58,11 @@ def thing():
         riser, front, back = riser - s, front - s, back - s
     return [cut(riser, "Riser"), cut(front, "Front side"), cut(back, "Back side"), *to_back, *to_front]
 '''
+# A piece in a case without an opening.
+SHUT = '''@assembly
+def thing():
+    return [made(Box(100, 100, 100) - Box(80, 80, 80), "bought", "Steel case"), cut(Pos(0, 0, -35) * Box(50, 50, 10), "Divider")]
+'''
 
 
 @pytest.fixture
@@ -100,3 +106,27 @@ def test_screws_that_no_order_can_reach_are_told(tmp_path, design, told):
     (tmp_path / "parts" / "thing.py").write_text(WOOD + design)
     found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing", defer_render=True)["findings"] if f["rule"] == "screw_reach"]
     assert bool(found) == told and all("Front side" in one and "Back side" in one for one in found)
+
+
+@pytest.mark.parametrize("design, last", [
+    (CIRCLE, "You can’t get a screwdriver to the screws: the front side covers their heads."), (SHUT, "The divider can’t get in here: the steel case is in the way."), (BEHIND, None), (SHELF, None), (BOX, None),
+])
+def test_a_step_that_cant_be_done_says_so_there_and_no_other_does(tmp_path, monkeypatch, design, last):
+    monkeypatch.setattr(buildable, "LONG", 60)  # s. A busy computer takes longer than a build waits
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "thing.py").write_text(WOOD + design)
+    found = engine_run._build_in_process(tmp_path, "thing", defer_render=True)
+    plan = [step for step in instructions.assembly_plan(found["glb_bytes"], "Thing", str.capitalize, findings=found["findings"]) if step["heading"].isdigit()]
+    assert [step.get("wrong") for step in plan] == [None] * (len(plan) - 1) + [last]
+    assert last is None or "turn or tilt" not in plan[-1]["text"]
+
+
+def test_the_cut_list_warns_at_the_piece_it_is_about(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "thing.py").write_text(WOOD + CIRCLE)
+    found = engine_run._build_in_process(tmp_path, "thing", defer_render=True)
+    plan = sheets.made(found["stats"], found["findings"], found["glb_bytes"], {"units": "mm"})
+    at, about = cutlist._warned(plan, {"A": 1, "B": 1, "C": 1}, True)
+    assert about == {"B", "C"} and any("cover each other’s screws" in text for text in at["B"]) and not at.keys() - {"B"}
+    with pypdfium2.PdfDocument(cutlist.pdf(plan, "Thing")) as pdf:  # which reads its own sizes back, and a warning can have sizes too
+        assert "cover each other’s screws" in " ".join(" ".join(page.get_textpage().get_text_bounded() for page in pdf).split())
