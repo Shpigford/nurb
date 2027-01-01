@@ -269,7 +269,7 @@ def gather(conn, part, run, scan=None):
     # Only for a part of a system: people choose there without nurb, and the page has a button for each.
     sizes = print_sizes.saved(row["card_md"], json.loads(run["params"] or "[]"), design.values) if systems.OPEN and design.stats.get("fits") else []
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"]), sizes, needs)
+        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"], run["glb"]), sizes, needs)
         gathered.scan = scans
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)

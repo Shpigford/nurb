@@ -1135,7 +1135,7 @@ def _floor(end):
     return out
 
 
-ROOM = 0.8  # as in `in_use`, which isn't part of what names a kept answer
+ROOM = 4.0  # as in `in_use`, which isn't part of what names a kept answer
 
 
 def _round(before, group):

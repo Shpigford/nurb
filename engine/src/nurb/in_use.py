@@ -5,8 +5,8 @@ plain constant, so a nurb from before builds the same design and shows it as it 
 never read it. Without that line, or when it doesn't say which side is against the wall, the shape does (`back.py`): nobody wants
 a picture of the slots a holder hangs by.
 
-What the design only shows is gray and never leads: the picture keeps to the made thing, the rest is cut off at its edge, and
-what covers the made thing is see-through. A stand-in with a color of its own belongs to the thing, as it always did. Everything
+What the design only shows is gray and never leads: it is whole, so that people know it, unless the made thing would be a speck
+beside it, and what covers the made thing is see-through. A stand-in with a color of its own belongs to the thing, as it always did. Everything
 is worked out here once and written into the GLB (`asset.extras.in_use`), for the pictures of `raster.py`, the page of a published
 project (view/model.js of the site) and the app."""
 
@@ -27,7 +27,7 @@ EYE = np.array((0.7, -0.75, 0.6))  # raster.VIEWS["iso"]
 GRAY = "#a8b2c0"
 PATCH = "#64748b"
 PATCH_SHARE, CLEAR_SHARE = 0.2, 0.42
-ROOM = 0.8  # how much further than the made thing a picture may reach, as a share of its longer side there
+ROOM = 4.0  # how much further than the made thing a picture may reach, as a share of its longer side there: a drill is in it whole, and a long pole isn't
 COVERED = 0.5  # less of the made thing than this shows: what covers it is see-through
 FLAT = 0.25  # a wall or a desk is thin: at most this share of its next side
 
@@ -63,10 +63,15 @@ def turn(up):
     return np.stack([np.cross(back, z), back, z])
 
 
-def size(bbox, source):
-    """The three sizes the way it is used."""
+def size(bbox, source, glb=None):
+    """The three sizes the way it is used: across, away from whoever stands in front of it, and up. `glb` is the build, whose shape can say
+    which side is against the wall."""
     line = said(source)
-    return bbox if not line or not bbox else [float(v) for v in np.abs(turn(line["up"])) @ np.asarray(bbox, dtype=float)]
+    if not bbox:
+        return bbox
+    wide, deep, tall = [float(v) for v in np.abs(turn(line["up"])) @ np.asarray(bbox, dtype=float)] if line else bbox
+    use = of(glb, source)
+    return [deep, wide, tall] if use is not None and use.back is not None and use.back[0] == 0 else [wide, deep, tall]
 
 
 def told(glb):

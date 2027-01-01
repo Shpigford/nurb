@@ -1444,8 +1444,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     bring = ["1.75 mm filament"] * ("pins" in joints) + ["glue"] * bool(joints)
     kinds = [row["named"] or _inside_a_sentence(row["glue"]) for leaf in every.values() for row in leaf.get("glued", ())]
     bring = list({name.lower(): name for name in reversed(bring + kinds)}.values())[::-1] if kinds else bring
+    # A design that says how it's used or where it hangs marks with made() what somebody has to get, and the rest is theirs already.
+    used = in_use.said(source) or "fit_at(" in (source or "")
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
-             "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
+             "things": [{"name": _spoken(label), "count": beside.count(label), **({"there": True} if used else {})} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title, hides)
         needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]

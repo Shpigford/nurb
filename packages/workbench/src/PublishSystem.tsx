@@ -118,6 +118,7 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
               ) : found ? (
                 <Exposed found={found} title={part.title} onAgent={onAgent} onLeaveIn={onLeaveIn} />
               ) : null}
+              {goes(part, words) ? ready[part.id]?.missing.map((one) => <p key={one.what} className="pt-1 pl-[29px] text-[13px] leading-[18px] text-pretty text-ink-soft"><span className="font-semibold text-ink">Without {one.what}.</span> {one.why}</p>) : null}
             </li>
           )
         })}

@@ -5,7 +5,7 @@ from test_print_view import conn  # noqa: F401
 from test_systems import HERE
 from test_wholes import opened  # noqa: F401
 
-from nurb import db, engine_run, folder, goes_with, plate, project_files, system_desk, wholes
+from nurb import db, engine_run, folder, goes_with, plate, project_files, project_pages, system_desk, wholes
 
 # Two arms hang on a bracket each, and a board lies on them.
 ARM = (HERE / "panel/parts/holder.py").read_text().replace("def holder(count=2", "def arm(count=1")
@@ -101,3 +101,12 @@ def test_a_bracket_drawn_into_the_view_stays_a_part(conn, panel):  # noqa: F811
     assert engine_run.run_build(conn, its["shelf"])[1]["error"] is None
     assert its["bracket"] in wholes.told(conn, panel)["parts"]
     assert goes_with.Needs(conn, panel).of("holder") == {"bracket": 2}
+
+
+def test_what_it_is_for_is_on_no_list_to_buy(conn, panel):  # noqa: F811
+    its = ids(conn, panel)
+    db.add_revision(conn, its["shelf"], SHELF.replace(" if HANGS else whole", "").replace("    return fit_at", "    whole.append(obstacle(Pos(38, -20, 30) * Box(20, 20, 15), 'Roll of paper towels'))\n    return fit_at"))
+    assert engine_run.run_build(conn, its["shelf"])[1]["error"] is None
+    row = next(row for row in db.parts_of(conn, panel) if row["name"] == "shelf")
+    design = project_files.for_anybody(project_files.read(conn, row, db.latest_ok_run(conn, row["id"])))
+    assert "towels" in str(design.steps()[0]["needs"]) and "towels" not in str([group["rows"] for group in project_pages.shopping(design)])
