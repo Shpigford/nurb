@@ -325,9 +325,10 @@ def _shared(items, wide):
 
 
 def _wall(items, steps, gap, tile, size):
-    """[(item, x, y)] and the corners of the wall under them. The rules: as many rows as make a small wall with a good shape, all about as
-    wide, with the widest thing of each in the middle. The parts of a row have their upper edges on one line, as far as the steps allow. One
-    step stays free at every edge, and what else is free is shared out evenly. What a part is shown with counts as much as the part."""
+    """[(item, x, y)] and the corners of the wall under them. The rules: as many rows as take the fewest tiles, or make a small wall with a good
+    shape, all about as wide, with the widest thing of each in the middle. The parts of a row have their upper edges on one line, as far as
+    the steps allow. One step stays free at every edge, and what else is free is shared out evenly. What a part is shown with counts as much
+    as the part."""
     step = np.array([steps.x or 1.0, steps.y or 1.0])
     edge = [steps.x or BESIDE, steps.y or BESIDE]
     gaps = [gap, min(gap, edge[1])]
@@ -344,9 +345,11 @@ def _wall(items, steps, gap, tile, size):
         # Slanted steps start elsewhere in each row, which can cost each thing one more.
         need = [max(_least(row, step[0], edge[0], gaps[0]) + (len(row) * step[0] if steps.lean else 0) for row in across), _least(tall[::-1], step[1], edge[1], gaps[1])]
         sides = [max(math.ceil(need[k] / unit[k] - 1e-3), int(size[k] // unit[k]) if size and tile else 1) * unit[k] for k in (0, 1)]
-        # A small wall says more about the system than one in the best shape for its picture, so that counts half.
-        score = _off(np.zeros(3), np.array([*sides, 0.0]), "wall") / 2 + math.log(sides[0] * sides[1])
-        if best is None or score < best[0] - 1e-9:
+        # The fewest tiles win, because somebody prints them all, but never as a tower. Then a small wall, and the shape of its picture counts
+        # half as much.
+        tiles = round(sides[0] * sides[1] / (unit[0] * unit[1])) if tile else 0
+        score = sides[1] > 2 * sides[0], tiles, round(_off(np.zeros(3), np.array([*sides, 0.0]), "wall") / 2 + math.log(sides[0] * sides[1]), 6)
+        if best is None or score < best[0]:
             best = score, rows, off, tall, across, sides
     _, rows, off, tall, across, sides = best
     placed = []

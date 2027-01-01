@@ -410,6 +410,7 @@ def test_a_wall_is_tidy(sizes, lean):
         held.append((a, b))
         rows.setdefault(round(ends[0, 1, 1]), []).append((a[0], b[0]))
     assert len(held) == len(sizes) and len(rows) <= (len(sizes) + 1) // 2
+    assert high[1] - low[1] <= 2 * (high[0] - low[0]) + 0.1
     for row in rows.values():
         row = sorted(row)
         free = [after - before for before, after in zip([low[0], *(b for _, b in row)], [*(a for a, _ in row), high[0]])]
