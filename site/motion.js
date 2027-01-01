@@ -1,5 +1,5 @@
 // The drawings that move: on the home page the lamp that puts itself together while the page scrolls,
-// and the whale somebody can crank; on a design's own page the design, to turn and pull apart. All draw what scripts/site_models.py packed, in the
+// the tiles that put themselves together once, and the whale somebody can crank; on a design's own page the design, to turn and pull apart. All draw what scripts/site_models.py packed, in the
 // tones and strokes of nurb.raster, so the still picture and the moving one are the same drawing.
 
 const VERTEX = `#version 300 es
@@ -165,6 +165,42 @@ export async function lamp(box) {
   addEventListener('scroll', ask, { passive: true });
   new ResizeObserver(() => { measure(); ask(); }).observe(document.documentElement);
   dark.addEventListener('change', () => { drawn = -1; ask(); });
+}
+
+/** The tiles: apart until they are in view, then they close up and each thing drops onto them, once. After that the picture is back. */
+export async function tiles(box) {
+  const LAST = 3400, FALL = .16, WALL = .06;
+  const { canvas, draw, rest, dark } = await drawing(box, 'models/tiles.model', WALL);
+  const seen = box.getBoundingClientRect();
+  // Somebody who is already looking at the finished set keeps it.
+  if (seen.top < innerHeight && seen.bottom > 0) return;
+  // The words about the headphone stand come with it.
+  const words = box.nextElementSibling;
+  let since = 0;
+  const show = (now) => {
+    const at = since ? (now - since) / LAST : 0;
+    if (at >= 1) {
+      // The still picture is the same drawing, but for a few fine lines, so one fades into the other.
+      box.querySelector('picture').style.visibility = '';
+      canvas.animate({ opacity: [1, 0] }, 250).finished.then(rest, rest);
+      return;
+    }
+    words.style.opacity = at < .78 ? 0 : '';
+    draw(({ apart: [x, y, z], moves: start }) => {
+      const left = (1 - Math.min(1, Math.max(0, (at - start) / (start ? FALL : .2)))) ** 3;
+      return [1, 0, 0, x * left, 0, 1, 0, y * left, 0, 0, 1, z * left];
+    });
+    if (since) requestAnimationFrame(show);
+  };
+  show();
+  const again = () => { if (!since) show(); };
+  dark.addEventListener('change', again);
+  new ResizeObserver(again).observe(box);
+  new IntersectionObserver((all, watch) => {
+    if (!all.some((one) => one.isIntersecting)) return;
+    watch.disconnect();
+    requestAnimationFrame((now) => { since = now; show(now); });
+  }, { threshold: .45 }).observe(box);
 }
 
 /** The whale: turns while somebody drags the crank or holds it down, and rests where they let go. */

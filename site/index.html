@@ -89,6 +89,9 @@
   .ways img { display: block; width: 100%; height: auto; }
   .own .ask-ways { margin-bottom: 12px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); }
   .own .set { position: relative; align-self: center; }
+  .own { overflow: hidden; }
+  #tiles { position: relative; }
+  .own .joins { transition: opacity .3s; }
   .own .set picture img { display: block; width: 100%; height: auto; }
   .own .joins { position: absolute; right: 0; bottom: 0; width: 184px; font-size: 15px; line-height: 21px; color: var(--on-stage-muted); }
   .own .joins b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
@@ -656,16 +659,16 @@
   bulb.addEventListener('click', () => bulb.setAttribute('aria-pressed', bulb.getAttribute('aria-pressed') === 'false'));
   lamp.querySelector('picture').before(bulb, Object.assign(document.createElement('span'), { className: 'glow' }));
 
-  // The two drawings that move wait until the page is done and they come into view. Without them,
+  // The three drawings that move wait until the page is done and they come into view. Without them,
   // with reduced motion or to save data, the pictures stay as they are and nothing is missing.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
-    const near = (id, start) => new IntersectionObserver((seen, watch) => {
+    const near = (id, start, room = 200) => new IntersectionObserver((seen, watch) => {
       if (!seen.some((one) => one.isIntersecting)) return;
       watch.disconnect();
       const box = document.getElementById(id);
       import('/motion.js').then((motion) => motion[start](box)).catch(() => {});
-    }, { rootMargin: '200px' }).observe(document.getElementById(id));
-    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); };
+    }, { rootMargin: `${room}px` }).observe(document.getElementById(id));
+    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); near('tiles', 'tiles', 900); };
     if (document.readyState === 'complete') begin(); else addEventListener('load', begin);
   }
 </script>
