@@ -293,6 +293,35 @@ def topic_text(slug):
     )
 
 
+# ChatGPT's own program (Codex) cuts what a script prints at 10,000 tokens (40,000 letters), and its models keep only the beginning and the end of an
+# answer they find long. So it gets the guide in parts that come whole, and each says first what it is.
+PART = 33_000
+
+
+def parts_of(text):
+    """The guide in parts of at most PART letters, cut at its headings."""
+    out = [""]
+    for section in re.split(r"(?m)^(?=#{1,3} [A-Za-z])", text):
+        if out[-1] and len(out[-1]) + len(section) > PART:
+            out.append("")
+        out[-1] += section
+    return out
+
+
+def part(number):
+    """One of them, with what to do with it at both ends."""
+    every = parts_of(text())
+    if not 1 <= number <= len(every):
+        raise LookupError(f"The guide has {len(every)} parts.")
+    body, more = every[number - 1].strip(), number < len(every)
+    then = f"call read_guide with part={number + 1} before you design" if more else "that is all of it"
+    return (
+        f"READ ALL OF THIS: part {number} of {len(every)} of nurb's guide, {len(body):,} letters. Each of its rules decides whether the design works, and nothing repeats them later. "
+        f"Print it whole, text(all of it) in a script of its own, never its beginning and end or a search in it. It fits in one answer. Then {then}.\n\n{body}\n\n"
+        f"End of part {number} of {len(every)}. If you printed less than all of it, print the rest now. Then {then}."
+    )
+
+
 def text():
     from . import api
 

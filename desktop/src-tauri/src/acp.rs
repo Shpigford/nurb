@@ -161,9 +161,12 @@ fn configured_agent(
     }
     if kind == AgentKind::Codex && !alone {
         // Whatever the person's own Codex is set to: a board nobody knows is only on its maker's page.
-        // The limit reaches only models that call tools directly, like GPT-5.5. Newer ones call them in scripts
-        // with a limit of their own, and read_guide and get_project tell them what to allow.
-        config = config.env("CODEX_CONFIG", r#"{"web_search":"live","tool_output_token_limit":40000}"#);
+        // Newer models call tools in scripts and print as much of an answer as they like. The guide isn't theirs to
+        // shorten, so its entry (`mcp::entries`) is called directly, and the limit lets it through whole.
+        config = config.env("CODEX_CONFIG", serde_json::json!({
+            "web_search": "live", "tool_output_token_limit": 40000,
+            "features": { "code_mode": { "direct_only_tool_namespaces": [format!("mcp__{}", mcp::GUIDE)] } },
+        }).to_string());
     }
     if !alone && works_through_tools(kind, cwd) {
         config = config.env(grok::WHOLE_ANSWERS.0, grok::WHOLE_ANSWERS.1);
@@ -547,7 +550,7 @@ async fn run_prompt(
                         }
                     }
                     if let Some(entry) = entry {
-                        opening = opening.mcp_servers(vec![entry]);
+                        opening = opening.mcp_servers(mcp::entries(kind, entry));
                     }
                     let session = cx.send_request(opening).block_task().await?;
                     let options = session.config_options.as_deref().unwrap_or_default();
@@ -881,7 +884,7 @@ async fn agent_sessions(
                     // user never runs in.
                     let mut opening = NewSessionRequest::new(project.clone());
                     if let Some(entry) = entry.clone() {
-                        opening = opening.mcp_servers(vec![entry]);
+                        opening = opening.mcp_servers(mcp::entries(kind, entry));
                     }
                     // A history listing can still succeed when the picker needs sign-in.
                     let config = match cx.send_request(opening).block_task().await {
@@ -2591,7 +2594,7 @@ async fn run_chat(
                                 let mut request =
                                     LoadSessionRequest::new(requested.clone(), cwd.clone());
                                 if let Some(entry) = entry.clone() {
-                                    request = request.mcp_servers(vec![entry]);
+                                    request = request.mcp_servers(mcp::entries(kind, entry));
                                 }
                                 if let Some(meta) = open_meta.clone() {
                                     request = request.meta(meta);
@@ -2647,7 +2650,7 @@ async fn run_chat(
                         }
                         let mut request = NewSessionRequest::new(cwd);
                         if let Some(entry) = entry {
-                            request = request.mcp_servers(vec![entry]);
+                            request = request.mcp_servers(mcp::entries(kind, entry));
                         }
                         if let Some(meta) = open_meta {
                             request = request.meta(meta);
