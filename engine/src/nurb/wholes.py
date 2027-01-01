@@ -44,7 +44,7 @@ def _parts(conn, project_id):
         stats = json.loads(run["stats"] or "{}") if run else {}
         if not stats.get("fits") and (stats.get("assembles") or shared.placed(row["source"] or "")):
             continue
-        out.append({"id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or [], "bbox": stats.get("bbox")})
+        out.append({"id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or [], "bbox": stats.get("bbox"), "asks": systems.asks(row["source"])})
     first = {name: n for n, name in enumerate(system["first"])}
     out.sort(key=lambda part: first.get(part["name"], len(first)))
     return system, out, hashlib.sha256(json.dumps([VERSION, sorted(sources.items()), sorted(numbers.items())]).encode()).hexdigest()
@@ -220,15 +220,16 @@ def bought(conn, project_id):
 
 
 def rest(conn, project_id):
-    """{part id: how many} of what isn't printed, with what those parts hang on in the right number, and as much of a printed base as they
+    """{part id: how many} of what isn't printed, with what those parts can't be used without in the right number, and as much of a printed base as they
     stand on while there is none yet."""
     system, parts, files = _parts(conn, project_id)
     printed, ids = _printed(conn, project_id, parts), {part["name"]: part["id"] for part in parts}
     needs, holders = arrange.needs(system, parts), {}
     left = [part for part in parts if part["name"] not in printed and part["run"]]
-    for part in left:
+    for part in parts:
         for name, many in needs.get(part["name"], {}).items():
-            holders[name] = holders.get(name, 0) + many
+            if part in left or name not in printed:  # a holder is printed, and its pins aren't
+                holders[name] = holders.get(name, 0) + many
     out = {part["id"]: holders.get(part["name"], 1) for part in left} | {ids[name]: many for name, many in holders.items()}
     base = arrange.base_part(system, parts)
     if base is not None and base in left:

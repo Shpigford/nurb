@@ -172,6 +172,43 @@ def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
     assert whole.left == [] and sorted((piece.at[:3, 3] - hung).round(3).tolist() for piece in whole.pieces if piece.part == "pin") == [[-20, -20, 6], [20, -20, 6]]
 
 
+def test_a_part_names_what_it_can_not_be_used_without():
+    steps = [{"way": (1, 0), "long": 20}, None]
+    system = {"base": {"name": "Board", "how": "bought"}, "fits": {"hook": {"steps": steps, "follows": None}, "pin": {"steps": [None, None], "follows": None}, "stack": {"steps": steps, "follows": None}}}
+
+    def one(name, *rows, asks=None):
+        return {"name": name, "bbox": [1, 1, 1], "fits": [{"fit": fit, "added": added, "count": many} for fit, added, many in rows], "asks": asks}
+
+    pin = one("pin", ("pin", True, 1))
+    holder = one("holder", ("hook", True, 5), ("pin", False, 2))
+    # Another thing can go on top of a bin, and the bin is good without it.
+    bin_ = one("bin", ("hook", True, 2), ("stack", False, 2))
+    lid = one("lid", ("stack", True, 2))
+    with_its_own = one("with_its_own", ("hook", True, 5), ("pin", False, 2), ("pin", True, 2))
+    assert arrange.needs(system, [pin, holder, bin_, lid, with_its_own]) == {"holder": {"pin": 2}}
+    assert arrange.needs(system, [one("two_pins", ("pin", True, 2)), one("holder", ("hook", True, 5), ("pin", False, 3))]) == {"holder": {"two_pins": 2}}
+    # A bracket that is tilted into its slot says nothing of the way it goes on. The holder needs it, and not the other way round.
+    assert arrange.needs(system, [one("bracket", ("pin", False, 1)), one("cup", ("pin", True, 1))]) == {"cup": {"bracket": 1}}
+    # What the part says itself counts first, and only for parts that are there.
+    deck = one("deck", ("hook", True, 2), ("pin", False, 2), asks={"support": 2, "pin": 0, "gone": 1})
+    assert arrange.needs(system, [pin, deck, one("support", ("hook", True, 1))]) == {"deck": {"support": 2}}
+    assert systems.asks('NEEDS = {"support": 2, "cap": 0, "much": 2.5}') == {"support": 2, "cap": 0}
+    assert systems.asks("NEEDS = made_up()") == systems.asks("NEEDS = [1]") == systems.asks(None) == {}
+
+
+def test_pins_are_counted_for_every_holder_also_for_a_printed_one(conn, monkeypatch):  # noqa: F811
+    parts = [{"id": name, "name": name, "run": "r", "fits": []} for name in ("pin", "a", "b")]
+    printed = set()
+    monkeypatch.setattr(wholes, "_parts", lambda *_: ({"base": None}, parts, ""))
+    monkeypatch.setattr(wholes, "_printed", lambda *_: printed)
+    monkeypatch.setattr(arrange, "needs", lambda *_: {"a": {"pin": 2}, "b": {"pin": 2}})
+    assert wholes.rest(conn, "p") == {"pin": 4, "a": 1, "b": 1}
+    printed.add("a")
+    assert wholes.rest(conn, "p") == {"pin": 4, "b": 1}
+    printed.add("pin")
+    assert wholes.rest(conn, "p") == {"pin": 2, "b": 1}
+
+
 @pytest.mark.parametrize("tilted", [False, True])
 def test_a_project_with_brackets_opens_and_counts_them(conn, tmp_path, tilted):  # noqa: F811
     project, _ = importing.import_folder(conn, slotless(tmp_path) if tilted else HERE / "panel")

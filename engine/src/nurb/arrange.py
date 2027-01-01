@@ -55,7 +55,8 @@ class _Item:
 
 
 def needs(system, parts):
-    """{part: {the part it hangs on: how many}}, for each part whose fit follows the one of a part between it and the base."""
+    """{part: {another part it can't be used without: how many}}: what it hangs on between it and the base, the pins and keys that go into
+    it, and what its own line `NEEDS` says (`asks`), which counts before the rest: 0 is for a place that can stay empty."""
     out = {}
     for part in parts:
         for row in part["fits"]:
@@ -63,7 +64,30 @@ def needs(system, parts):
             if carrier is not None and carrier is not part:
                 out.setdefault(part["name"], {}).setdefault(carrier["name"], 0)
                 out[part["name"]][carrier["name"]] += row["count"]
-    return out
+    # What hangs on a bracket in one place is no pin of that bracket.
+    locks = [part for part in parts if part["name"] not in out and is_lock(system, part["fits"])]
+    for part in parts:
+        for row in part["fits"]:
+            lock = None if row["added"] else _smallest(one for one in locks if _count(one, row["fit"]))
+            # One that prints with its own pin beside it brings that along.
+            empty = row["count"] - _count(part, row["fit"])
+            if lock is not None and empty > 0:
+                out.setdefault(part["name"], {})[lock["name"]] = math.ceil(empty / _count(lock, row["fit"]))
+        known = {one["name"] for one in parts} - {part["name"]}
+        if asks := {name: many for name, many in (part.get("asks") or {}).items() if name in known}:
+            out[part["name"]] = {name: many for name, many in (out.get(part["name"], {}) | asks).items() if many}
+    return {name: one for name, one in out.items() if one}
+
+
+def _count(part, fit):
+    """In how many places it goes into another one with this fit."""
+    return sum(row["count"] for row in part["fits"] if row["fit"] == fit and row["added"])
+
+
+def is_lock(system, fits):
+    """Whether a part only goes into others and holds them, like a pin: into one place, and never on the base."""
+    known = [system["fits"][row["fit"]] for row in fits if row["fit"] in system["fits"]]
+    return bool(known) and all(row["added"] for row in fits) and not any(fit["follows"] or any(fit["steps"] or ()) for fit in known)
 
 
 def _carrier(system, parts, fit):
@@ -78,8 +102,12 @@ def _carrier(system, parts, fit):
         if any(row["fit"] == fit and not row["added"] for row in part["fits"])
         and (any(row["fit"] == above and row["added"] for row in part["fits"]) if above else not any(row["added"] for row in part["fits"]))
     ]
+    return _smallest(has)
+
+
+def _smallest(parts):
     # Whoever only counts has no shapes, and goes by the numbers of the build.
-    return min(has, key=lambda part: (float(np.prod(np.ptp(_points(part), axis=0) if "meshes" in part else part.get("bbox") or 0)), part["name"]), default=None)
+    return min(parts, key=lambda part: (float(np.prod(np.ptp(_points(part), axis=0) if "meshes" in part else part.get("bbox") or 0)), part["name"]), default=None)
 
 
 def base_part(system, parts):

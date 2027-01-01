@@ -22,7 +22,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, requirements, share, system_on, systems, typed
+from . import __version__, arrange, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, requirements, share, system_on, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
@@ -146,16 +146,10 @@ def _core(rows, system, fits):
     base = system["base"]
     main = [base["part"]] if base and base["how"] == "printed" else [name for name in system["first"] if not _is_test(name)]
     if not (base and base["how"] == "printed"):
-        locks = list(itertools.takewhile(lambda name: _locks(system, fits.get(name) or ()), main)) if base else []
+        locks = list(itertools.takewhile(lambda name: arrange.is_lock(system, fits.get(name) or ()), main)) if base else []
         main = locks or main[:1]
     test = [row["name"] for row in rows if _is_test(row["name"])]
     return [name for name in main if name in there], sorted(test, key=lambda name: name != TEST)[:1]
-
-
-def _locks(system, fits):
-    """Whether a part only goes into others and holds them, like a pin: into one place, and never on the base."""
-    known = [system["fits"][row["fit"]] for row in fits if row["fit"] in system["fits"]]
-    return bool(known) and all(row["added"] for row in fits) and not any(fit["follows"] or any(fit["steps"]) for fit in known)
 
 
 def _is_test(name):

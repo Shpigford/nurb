@@ -70,6 +70,8 @@ Write only what you know or have looked up, and leave out a link or a license yo
 
 **nurb checks each build** and the finding says what is in the way, where, and by how much. Fix the part or the shared shape, and never drop the `fit_at` to get rid of a finding. `check_fit` holds the two shapes against each other before any part is there. A finding about the model says nothing about strength, feel or wear: say that the test print settles those. A tile edge that clicks in sideways can't close a gap between three neighbors, and nurb doesn't check that, so say it when you offer one.
 
+**What a part can't be used without** is counted with it in "Print all of it". nurb reads it off the fits: what a part hangs on, and the pins and keys that go into it. A fit is for a pin when it has `"steps": {}` and the pin goes on nothing else, so each holder leaves as many places as it takes. For parts that belong together in another way, like a shelf and its two supports, the part's own file has a line of its own beside `IN_USE`, with their file names: `NEEDS = {"shelf_support": 2}`. It counts before the fits, so `NEEDS = {"cap": 0}` is for a place that can stay empty.
+
 A flat bottom on pegs hangs in the air while it prints. Let the part widen from each peg at 45 degrees until they meet.
 
 **A system that stands on another person's.** Then its shared file is here as `base_cobble.py`, and nobody edits it. The new system has a `system.py` of its own for what is new, and nurb writes its `base`. Their fits have a name in front, `cobble.foot`. The part that connects both stands on theirs with their own function, `from base_cobble import STEP, stand`, or with `fit_at(body, "cobble.foot", "gives", ...)`, and gives or takes the new fit on top.

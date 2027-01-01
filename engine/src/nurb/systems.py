@@ -342,6 +342,18 @@ def _steps(steps, number, wrong):
     return out
 
 
+def asks(source):
+    """What a part says in its line `NEEDS = {"shelf_support": 2}`: the parts of its project it can't be used without, and how many. Read and
+    never run, and anything else there says nothing."""
+    if "NEEDS" not in (source or ""):
+        return {}
+    try:
+        said = next((ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign) and any(isinstance(one, ast.Name) and one.id == "NEEDS" for one in node.targets)), {})
+    except (SyntaxError, ValueError):
+        return {}
+    return {name: many for name, many in said.items() if isinstance(name, str) and type(many) is int and 0 <= many <= 100} if isinstance(said, dict) else {}
+
+
 def used_in(source):
     """Does this source take the words for a fit, which an older nurb doesn't have? Read and never run."""
     if "systems" not in (source or ""):
