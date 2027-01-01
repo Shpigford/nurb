@@ -1059,10 +1059,7 @@ def _by_itself(blocks, joins, wall):
             seen |= set(groups[-1])
     if len(groups) < 2 or all(len(some) < 2 for some in groups):
         return blocks
-    # What everything else goes on or in: the heaviest that stands on the ground.
-    low = {i: _span(blocks[i]["meshes"])[0][2] for i in pieces}
-    ground = min(low.values()) + TOUCH
-    base = max(groups, key=lambda some: (min(low[i] for i in some) < ground, sum(_weight(blocks[i]) for i in some)))
+    base = max(groups, key=lambda some: sum(_weight(blocks[i]) for i in some))  # what the rest goes on or in, also when it stands on loose feet
     out, made = dict(blocks), []
     for some in groups:
         rest = [i for i in pieces if i not in some]
