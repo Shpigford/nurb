@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field, replace
 
-from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, part_names, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, goes_with, going_online, laser, leather_files, making, moving, ordered, origin, own_board, part_names, progress, programs, sheets, sketches, systems, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -157,16 +157,20 @@ class Together:
     wires: dict = None
     hides: dict = None
     source: str = None
+    needs: str = None  # what else somebody prints, because it can't be used without
 
     def steps(self):
         from . import instructions, wiring_steps  # trimesh and the page fonts, only when asked
 
         glb = engine_run.picture_geometry(*self.again) if instructions.outdated(self.glb) else self.glb
         with progress.heard(engine_run._telling(self.waiting)):
-            return instructions.assembly_plan(
+            plan = instructions.assembly_plan(
                 glb, self.title, lambda name: self.names.get(name, part_names.spoken(name)), hardware=self.hardware,
                 source=self.source, sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
             )
+        if self.needs and plan:  # the page has them in its own list
+            plan[0]["on_paper"] = " ".join(filter(None, [plan[0].get("on_paper"), self.needs]))
+        return plan
 
 
 def names_in(conn, project_id):
@@ -183,6 +187,7 @@ def together(conn, part, run, **plans):
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
         (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=(kept := json.loads(run["stats"] or "{}").get("_leather")) and {**kept, "laser": laser.machine_of(have) is not None},
         source=(row := conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()) and row["source"],
+        needs=goes_with.too((needs := goes_with.Needs(conn, part["project_id"])).told(needs.of(part["name"], json.loads(run["stats"] or "{}").get("fits") or []))) if systems.OPEN else None,
     )
 
 

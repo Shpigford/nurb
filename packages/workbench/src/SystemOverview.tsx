@@ -123,6 +123,8 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
   const all = Object.values(system.parts)
   const none = all.every((one) => !one.printed)
   const broken = brokenOf(parts).filter((part) => rest?.[part.id])
+  // Without a shape there is nothing to put on the plate, and that is said.
+  const empty = rest ? parts.filter((part) => !system.parts[part.id].printed && !rest[part.id] && !part.build?.thumbnail_url) : []
   const print = () => {
     setBusy(true)
     setFailure(null)
@@ -138,6 +140,7 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
       <h2 className={heading}>{none ? "Print all of it" : "Print the rest"}</h2>
       <p className={clsx(soft, "min-h-[18px] text-pretty")}>{rest ? restSaid(rest, parts, system) : null}</p>
       {broken.length ? <p className={clsx(soft, "flex items-start gap-1.5")}><Icon name="warning" className="mt-[3px] shrink-0 text-warn" /><span>{broken.length === 1 ? <>{spokenName(broken[0])} needs a fix first. <button type="button" className={link} onClick={() => onOpen(broken[0])}>Open part</button></> : `${broken.length === Object.keys(rest ?? {}).length ? "All " : ""}${broken.length}${broken.length === Object.keys(rest ?? {}).length ? "" : " of them"} need a fix first`}</span></p> : null}
+      {empty.length ? <p className={clsx(soft, "text-pretty")}>{empty.length > 2 ? `${empty.length} parts have` : `${upper(listed(empty.map((part) => `the ${low(spokenName(part))}`)))} ${empty.length > 1 ? "have" : "has"}`} no shape yet, so {empty.length > 1 ? "they aren’t" : "it isn’t"} on the plate.</p> : null}
       {printer || !onAddPrinter ? onPlate ? <Button variant="accent" disabled={busy || !rest} onClick={print}>Print plate</Button> : null : <Button onClick={onAddPrinter}>Add a printer</Button>}
       {failure ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failure}</p> : null}
     </section>
@@ -203,7 +206,7 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
   const place = (part: Part) => { const n = system.first.indexOf(part.name); return n < 0 ? system.first.length : n }
   // The ones somebody needs first, then the newest. The test print and scenes of its parts come last.
   const own = active.filter((part) => system.parts[part.id]).sort((a, b) => place(a) - place(b) || (b.build?.finished_at ?? "").localeCompare(a.build?.finished_at ?? ""))
-  const besides = active.filter((part) => !system.parts[part.id])
+  const besides = active.filter((part) => !system.parts[part.id] && !system.pieces?.includes(part.id))
   const printed = own.filter((part) => system.parts[part.id].printed)
   const wanted = query.trim().toLowerCase()
   const fits = (part: Part) => [part.name, spokenName(part)].some((name) => name.toLowerCase().includes(wanted))

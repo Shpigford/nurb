@@ -3840,7 +3840,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         cut, beam, blade, bit = its.cut, its.beam, its.blade, its.bit
         # Another sheet or saw is another plan, though the build is the same.
         basis = its.names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
-        basis = *basis, its.wires and json.dumps(its.wires, sort_keys=True)
+        basis = *basis, its.wires and json.dumps(its.wires, sort_keys=True), its.needs
         async with one_plan:
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
