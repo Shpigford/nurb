@@ -52,6 +52,8 @@ class Ui(val model: NurbModel) {
     var things by mutableStateOf<String?>(null)
     /** One the person tapped to be asked about again. */
     var thingAsked by mutableStateOf<Thing?>(null)
+    /** A thing opened from its row in the library, so the way back leads there and not to the list of things. */
+    var thingFromLibrary by mutableStateOf(false)
     private val onChange: () -> Unit = { tick++ }
     private val onNotice: (String) -> Unit = { notice = it }
     private val onAlert: (String?) -> Unit = { things = it; computerSheet = false; project = null }

@@ -36,4 +36,28 @@ class BuildStepsTest {
             assertEquals(listOf("p", true, null, steps.place(1), untold, 1), listOf(again.part, again.whole, again.shape, again.place, again.untold, again.index))
         }
     }
+
+    /** The button is there whenever the steps can come, and never leads to a refusal by an older computer. */
+    @Test fun `the way to the steps is there whenever they can come`() {
+        fun way(more: String, state: String = "built", verdict: String = "pass", piece: Boolean = false, job: Bench.Job? = null, reach: Assembling.Reach = Assembling.Reach.NEAR, builds: Boolean = true, busy: Boolean = false): Assembling? {
+            val part = Part.from(JSONObject("""{"id":"p","name":"Desk clock","slug":"clock","project":{"id":"p","name":"Clock","folder":false},"state":"$state","verdict":"$verdict","checks":0,"assembles":true$more}"""))
+            return Assembling.to(part, piece, job, reach, builds, "Sam’s MacBook", busy)
+        }
+        val new = ""","steps":true"""
+        assertEquals(Assembling.Look.LOUD, way(new)?.look)
+        assertEquals("Assemble Desk clock", way(new, piece = true)?.title)
+        assertEquals(Assembling.Look.QUIET, way(new, verdict = "fail")?.look)
+        assertEquals(Assembling.Look.QUIET, way(new, state = "failed", verdict = "fail")?.look)
+        assertEquals(Assembling.Look.QUIET, way(new, busy = true)?.look)
+        assertEquals(Assembling.Look.QUIET, way(new, state = "building", verdict = "none")?.look)
+        assertEquals("Undo the new size on Sam’s MacBook first", way(""","steps":false""")?.words)
+        for (reach in listOf(Assembling.Reach.AWAY, Assembling.Reach.OFFLINE, Assembling.Reach.OUTDATED)) assertEquals(Assembling.Look.OFF, way(new, reach = reach)?.look)
+        // An older computer doesn't say, and may refuse what isn't built and fine.
+        assertEquals(Assembling.Look.LOUD, way("")?.look)
+        assertEquals(listOf(null, null, null), listOf(way("", verdict = "fail"), way("", state = "failed", verdict = "fail"), way("", builds = false)))
+        // With the steps on the phone nobody else is needed.
+        val job = Bench.Job("p", steps, place = StepPlace("wire-4", 1, 3, null))
+        assertEquals(Assembling.Look.QUIET, way("", verdict = "fail", job = job, reach = Assembling.Reach.AWAY)?.look)
+        assertEquals("You’re at step 1 of 3", way(new, job = job, reach = Assembling.Reach.OFFLINE, busy = true)?.words)
+    }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import app.nurb.android.model.Assembling
 import app.nurb.android.model.Bench
 import app.nurb.android.model.BuildStep
 import app.nurb.android.model.BuildSteps
@@ -118,9 +120,10 @@ private fun Page(model: NurbModel, job: Bench.Job, steps: BuildSteps, at: Int, c
                 // The picture takes what the words leave, and never less than it needs: then the page scrolls and the buttons stay.
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val room = maxHeight
+                    val fills = step.groups.isEmpty() && shown.pictures.size <= 2 && step.notes.isEmpty()
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        FillLast(room, least = if (step.groups.isNotEmpty()) 0.dp else if (shown.pictures.size > 1) 300.dp else 220.dp, { Words(step, shown) }) {
-                            Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { Pictures(model, job.part, step, shown, comparing, enlarge, fills = step.groups.isEmpty() && shown.pictures.size <= 2 && step.notes.isEmpty()) }
+                        FillLast(room, least = if (step.groups.isNotEmpty()) 0.dp else if (shown.pictures.size > 1) 300.dp else 220.dp, fills, { Words(step, shown) }) {
+                            Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { Pictures(model, job.part, step, shown, comparing, enlarge, fills) }
                         }
                     }
                 }
@@ -134,13 +137,13 @@ private fun Page(model: NurbModel, job: Bench.Job, steps: BuildSteps, at: Int, c
 @Composable
 private fun Modifier.verticalScrollIf(on: Boolean) = if (on) verticalScroll(rememberScrollState()) else this
 
-/** [first], and under it [rest] in the room that is left of [room], at least [least]. */
+/** [first], and under it [rest] in the room that is left of [room], at least [least]. Unless it [fills] that, it can be higher, and the page scrolls. */
 @Composable
-private fun FillLast(room: Dp, least: Dp, first: @Composable () -> Unit, rest: @Composable () -> Unit) {
+private fun FillLast(room: Dp, least: Dp, fills: Boolean, first: @Composable () -> Unit, rest: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout({ Box { first() }; Box { rest() } }, Modifier.fillMaxWidth()) { (top, under), limits ->
         val above = top.measure(limits.copy(minHeight = 0))
         val left = maxOf(room.roundToPx() - above.height, least.roundToPx())
-        val below = if (least > 0.dp) under.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, left)) else under.measure(limits.copy(minHeight = 0))
+        val below = if (least > 0.dp) under.measure(androidx.compose.ui.unit.Constraints(limits.maxWidth, limits.maxWidth, left, if (fills) left else androidx.compose.ui.unit.Constraints.Infinity)) else under.measure(limits.copy(minHeight = 0))
         layout(limits.maxWidth, above.height + below.height) { above.place(0, 0); below.place(0, above.height) }
     }
 }
@@ -189,9 +192,9 @@ private fun ColumnScope.Pictures(model: NurbModel, id: String, step: BuildStep, 
     if (step.groups.isNotEmpty() && !comparing) step.groups.forEach { GroupRow(model, id, it) }
     else if (shown.pictures.size > 2) {
         // What goes where comes first and large, and where its screws go in stands under it.
-        one(shown.pictures[0], Modifier.padding(bottom = 16.dp))
+        one(shown.pictures[0], (if (fills) Modifier.weight(1.6f) else Modifier).padding(bottom = 16.dp))
         shown.pictures.drop(1).chunked(2).forEach { two ->
-            Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f), 130.dp) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
+            Row((if (fills) Modifier.weight(1f) else Modifier).padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f), 130.dp) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
         }
     } else shown.pictures.forEach { one(it, (if (fills) Modifier.weight(1f) else Modifier).padding(bottom = if (shown.pictures.size > 1) 12.dp else 0.dp)) }
     step.notes.forEach { (title, say) ->
@@ -307,9 +310,39 @@ fun GoOnCard(model: NurbModel, part: Part, job: Bench.Job, pictures: List<String
             Box(Modifier.size(84.dp, 72.dp)) { image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(part.name, style = MaterialTheme.typography.titleLarge)
-                Text(if (place?.n != null && place.of != null) "You’re at step ${place.n} of ${place.of}" else "You’re getting things ready", style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
+                Text(place?.words.orEmpty(), style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
             }
         }
-        MainButton("Go on building", fill = palette.ink, label = palette.tile) { model.bench.open(part) }
+        MainButton(place?.n?.let { "Go to step $it" } ?: "Go on", fill = palette.ink, label = palette.tile) { model.bench.open(part) }
+    }
+}
+
+/** The way to the steps on a part's screen, drawn like the two buttons under a step. */
+@Composable
+fun AssembleButton(way: Assembling, modifier: Modifier = Modifier, open: () -> Unit) {
+    val palette = LocalPalette.current
+    val (fill, title, words) = when (way.look) {
+        Assembling.Look.LOUD -> Triple(palette.ink, palette.sheet, palette.sheet)
+        Assembling.Look.QUIET -> Triple(palette.sheet, palette.ink, palette.inkSoft)
+        Assembling.Look.OFF -> Triple(palette.raised, palette.muted, palette.inkSoft)
+    }
+    Surface(open, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = way.look != Assembling.Look.OFF, shape = RoundedCornerShape(12.dp), color = fill,
+        border = if (way.look == Assembling.Look.QUIET) BorderStroke(1.dp, palette.edge) else null) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(way.title, style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center), color = title)
+            Text(way.words, style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center), color = words)
+        }
+    }
+}
+
+/** Straight to the steps from a card in the library. While they can't come it leads to the part, which says why. */
+@Composable
+fun CardSteps(model: NurbModel, part: Part) {
+    observe()
+    val palette = LocalPalette.current
+    val way = model.assembling(part) ?: return
+    Surface({ if (way.look == Assembling.Look.OFF) model.openPart(part) else model.bench.open(part) }, Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = "Assemble ${part.name}" },
+        shape = RoundedCornerShape(12.dp), color = palette.tile, border = BorderStroke(1.dp, palette.edge)) {
+        Box(contentAlignment = Alignment.Center) { Text("Assemble", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge, color = palette.ink) }
     }
 }

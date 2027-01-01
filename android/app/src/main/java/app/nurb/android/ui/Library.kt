@@ -70,6 +70,9 @@ fun LibraryScreen(ui: Ui) {
                     if (project == null && !model.demo) ComputerChip(ui) { ui.computerSheet = true }
                 }
             }
+            if (project == null && !model.demo) {
+                items(model.things.all(), key = { "thing:" + it.thing.id }, span = { GridItemSpan(maxLineSpan) }) { one -> ThingRow(one) { ui.thingFromLibrary = true; ui.things = one.thing.id } }
+            }
             if (project == null && !model.demo && model.ready) {
                 items(model.printers, key = { "printer:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { PrinterRow(it) }
             }
@@ -100,11 +103,18 @@ fun LibraryScreen(ui: Ui) {
                     if (model.libraryRead) Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
                 }
             }
+            // What somebody is in the middle of has its card on top, with the way back.
+            val going = if (project == null) model.bench.jobs.filter { it.place?.begun == true }.map { it.part } else emptyList()
             items(tiles, key = { it.key }) { tile ->
-                when (tile) {
-                    is Tile.One -> PartTile(model, picture(tile.part), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
-                    is Tile.Many -> PartTile(model, tile.parts.map { picture(it) }.firstOrNull { it.isNotEmpty() } ?: emptyList(), tile.parts.first().projectName,
-                        "${tile.parts.size} ${if (tile.parts.size == 1) "part" else "parts"}", mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
+                Column {
+                    when (tile) {
+                        is Tile.One -> PartTile(model, picture(tile.part), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
+                        is Tile.Many -> PartTile(model, tile.parts.map { picture(it) }.firstOrNull { it.isNotEmpty() } ?: emptyList(), tile.parts.first().projectName,
+                            "${tile.parts.size} ${if (tile.parts.size == 1) "part" else "parts"}", mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
+                    }
+                    // On a project it's clear which one is meant only when one has steps.
+                    val whole = when (tile) { is Tile.One -> tile.part; is Tile.Many -> tile.parts.filter { it.assembles }.singleOrNull() }
+                    if (whole?.assembles == true && whole.id !in going) CardSteps(model, whole)
                 }
             }
         }

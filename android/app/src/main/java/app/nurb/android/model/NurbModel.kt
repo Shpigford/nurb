@@ -102,9 +102,9 @@ class NurbModel(private val context: Context) {
             status = message
             ready = state == CompanionClient.State.READY
             when (state) {
-                CompanionClient.State.AWAY, CompanionClient.State.REFUSED -> away = message
+                CompanionClient.State.AWAY, CompanionClient.State.OUTDATED, CompanionClient.State.REFUSED -> { away = message; outdated = state == CompanionClient.State.OUTDATED }
                 CompanionClient.State.CONNECTING -> {}
-                else -> away = null
+                else -> { away = null; outdated = false }
             }
             if (!ready) { bench.lost(); clearPrinters(); needsWholeHistory = true; chatNow = null }
             when (state) {
@@ -289,8 +289,17 @@ class NurbModel(private val context: Context) {
     val busy get() = chatNow?.optString("phase") in setOf("starting", "working", "stopping", "restoring")
     /** The computer has the steps of its parts for this phone. */
     val builds get() = supports("steps.get")
-    /** There is something to put together, and its steps are here or can come. */
-    fun canBuild(part: Part) = !demo && part.assembles && part.state == "built" && part.verdict != "fail" && (builds || bench.job(part.id)?.steps != null)
+    /** This phone's nurb is too old for the one on the computer. */
+    private var outdated = false
+    /** nurb works on the part that is open, or waits for a size it needs. */
+    val unsettled get() = busy || history.optJSONArray("asks")?.objects()?.any { it.optBoolean("open") } == true
+    /** The way to a part's steps. A piece without steps of its own leads to those of what it belongs to. */
+    fun assembling(part: Part, busy: Boolean = false): Assembling? {
+        if (demo) return null
+        val whole = if (part.assembles) part else parts.find { it.projectId == part.projectId && part.assembly != null && it.slug == part.assembly } ?: return null
+        val reach = if (ready) Assembling.Reach.NEAR else if (outdated) Assembling.Reach.OUTDATED else if (!online) Assembling.Reach.OFFLINE else if (away != null) Assembling.Reach.AWAY else Assembling.Reach.CONNECTING
+        return Assembling.to(whole, whole.id != part.id, bench.job(whole.id), reach, builds, client.computerName(), busy)
+    }
     /** Opens the part's conversation with a question about its step begun. */
     fun askAbout(id: String, words: String) {
         val part = parts.find { it.id == id } ?: return

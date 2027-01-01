@@ -37,8 +37,12 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
     val mixed: Boolean = false,
     /** It has something to put together, so it has steps. An older computer does not say. */
     val assembles: Boolean = false,
+    /** The computer has its steps for the shape on screen. False while a size isn't saved there, null from an older computer. */
+    val steps: Boolean? = null,
     /** Where somebody is who is building it. */
-    val place: StepPlace? = null) {
+    val place: StepPlace? = null,
+    /** What its pieces name in `assembly`. */
+    val slug: String = "") {
     val size: String get() = if (dimensions.size == 3) dimensions.joinToString(" × ") {
         String.format(Locale.getDefault(), "%.1f", it).removeSuffix(".0").removeSuffix(",0")
     } + " mm" else ""
@@ -59,7 +63,7 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
                 (0 until sizes.length()).map { sizes.optDouble(it) }.filter { it.isFinite() }, value.stringOrNull("built_at") ?: value.optString("builtAt"),
                 value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"),
                 value.stringOrNull("picture_dark") ?: value.stringOrNull("pictureDark"),
-                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"), value.optBoolean("assembles"), StepPlace.read(value.optJSONObject("place")))
+                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"), value.optBoolean("assembles"), if (value.isNull("steps")) null else value.optBoolean("steps"), StepPlace.read(value.optJSONObject("place")), value.optString("slug"))
         }
         fun library(value: JSONObject): List<Part> = (value.optJSONArray("parts") ?: JSONArray()).objects().map(::from)
             .sortedWith(compareByDescending<Part> { it.state == "draft" }.thenByDescending { it.builtAt }.thenBy { it.name.lowercase() })

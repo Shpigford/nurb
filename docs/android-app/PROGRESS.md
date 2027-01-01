@@ -21,6 +21,8 @@ Where several checkouts share a computer, put `../scripts/queue.sh build` before
 
 The same as on the iPhone (`docs/ios-app/PROGRESS.md`), in `ui/StepScreen.kt` and `model/Bench.kt`. The steps and their pictures lie in the app's own files (`noBackupFilesDir`), because Android may empty the cache, where the shapes of parts are, whenever it needs room.
 
+The way to them is always in one place and always called "Assemble": first under the name and size of a part, and under its card in the library. Its second line says how things stand or what has to happen first. `model/Assembling.kt` has the rules, the same as `Assemble.swift`. Two things differ from the iPhone: opening the slicer stays in the menu here, and there is no line for a phone the computer removed, because its saved parts go with it.
+
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
 **Verified:** Yes, on a Galaxy A54 (Android 17) paired with a real Mac over the production relay, in light and dark. Every screen was driven by hand and captured; the smoke test passes on the phone
@@ -105,6 +107,6 @@ A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>
 An emulator without a window (`-no-window -gpu host`) runs everything but the code scanner. Pair it with a debug build of the desktop app that has its own `HOME`, `XDG_CONFIG_HOME` and `NURB_DESKTOP_DATA`: `phones_offer` and `phones_state` through the test hook give the code and the link, and `ios/bin/stub-claude` stands in for the AI. Set `ANDROID_SERIAL` to the emulator, or Gradle may install on a phone that is plugged in.
 
 #### Releasing a version
-1.0.1 (7) is ready on main and not uploaded: it is (6) with what the phone keeps and how it pairs again put right, and with alerts, which show only once the relay has them. 1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+1.1.0 (7) is prepared and not uploaded: it is (6) with the building steps, with what the phone keeps and how it pairs again put right, and with alerts, which show only once the relay has them. A thing that may write to the phone has a row at the top of Parts with its last message. It goes to Google only after the first public version is through, because sending it earlier calls that one back. Tried on 2026-12-29 with the signed build and nurb 1.51.2 on Android 9, 15 and 17: the update from (6) while paired, and the building steps, also without a signal. 1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
 The `/release-android` skill has the steps, and `android/bin/play` talks to Google: `status` changes nothing, and the others send only with `--send`.

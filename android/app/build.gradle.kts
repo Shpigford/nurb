@@ -13,7 +13,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 7
-        versionName = "1.0.1"
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -80,6 +80,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The scanner brings version 1.0.0 of this along, which Google Play calls outdated.
+    constraints { implementation("androidx.fragment:fragment:1.8.9") }
     // Alerts. Without its plugin: the four public numbers it needs are in res/values/firebase.xml.
     implementation("com.google.firebase:firebase-messaging:26.0.3")
 

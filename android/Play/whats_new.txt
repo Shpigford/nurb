@@ -1,3 +1,5 @@
-If a computer removed this phone, the app says so and lets you scan a new code right away.
+Build it with your phone beside you. Something with pieces to put together now has its steps here: a large picture, what you need, and two big buttons. Tap "Assemble" on its page or under its picture.
 
-Parts saved on this phone stay when a connection drops or the app needs an update. They go only when you disconnect, or when the computer removes this phone.
+Your phone and your computer stay at the same step. The steps are saved on your phone, so they work without a signal. They need nurb 1.51 on your computer.
+
+Also: parts saved on this phone stay when a connection drops, and a phone your computer removed can scan a new code right away.

@@ -10,6 +10,7 @@ data class StepPlace(val step: String, val n: Int?, val of: Int?, val end: Strin
                      val moved: Long = 0) {
     /** In the middle of it, so there is something to go on with. */
     val begun get() = end == null
+    val words get() = if (n != null && of != null) "You’re at step $n of $of" else "You’re getting things ready"
     fun json(): JSONObject = json("step" to step, "n" to n, "of" to of, "end" to end, "computer" to computer.takeIf { it }).also { if (coded) it.put("coded", true); if (moved > 0) it.put("moved", moved) }
     companion object {
         fun read(value: JSONObject?): StepPlace? = value?.stringOrNull("step")?.let { step ->
