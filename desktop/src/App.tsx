@@ -1455,6 +1455,7 @@ function App() {
       id: status.id,
       label: AGENT_LABEL[status.id] ?? status.label,
       loggedIn: status.loggedIn,
+      warning: status.warning,
     }));
 
   const addAgent =
