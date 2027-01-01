@@ -36,7 +36,7 @@ The limits follow the printer you chose, its nozzle and its bed.
 
 `pieces_overlap` names two pieces of an assembly that cut into each other, how deep and where. What goes together on purpose stays quiet: screws, press fits, snaps, threads, glued pieces, plugs, and pieces that print in place.
 
-`not_printed` names a printed part that an assembly mirrored, scaled, made again or joined to another part. It is shown, but nurb can't tell how it prints, so it isn't on the plate. Everything else an assembly does to a part, like a cut, prints in its changed shape.
+`not_printed` names a printed part that an assembly mirrored, scaled, made again or joined to another part. It is shown, but nurb can't tell how it prints, so it isn't on the plate. Everything else an assembly does to a part, like a cut, prints in its changed shape. It also names a solid that an assembly draws itself beside other pieces, by its own name and the assembly it is from, because nothing says whether that is printed or only there. An assembly whose only piece is such a solid prints it, and so does one that returns its pieces through `print_in_place()`.
 
 `not_shown` names something `show_with()` was asked for in an assembly that only a part can do: showing a scan or a mesh, or checking `insert`, `access` and `spans`. The design builds without it. Draw the object there in a few plain solids, and keep the scan and its checks in the part that holds it.
 

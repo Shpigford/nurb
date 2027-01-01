@@ -123,6 +123,8 @@ class Scene:
     cut: dict = field(default_factory=dict, repr=False)  # id(a part's solid) -> its pieces for the bed: see `pieces.apply`
     unshown: tuple = ()  # what show_with() asked for and an assembly can't do, in words
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
+    name: str = ""  # the assembly's own, for what it draws and nobody named
+    alone: str = ""  # the same when its one piece is drawn in it and prints, which is called that then
     stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
@@ -678,6 +680,16 @@ def _returned(rec, result):
     return own, shown
 
 
+def _only_piece(rec, own):
+    """The one solid an assembly returns, when it draws that itself and has nothing but stand-ins beside it: then it is the print, lying as it
+    was drawn. Beside another piece a solid can be a lamp somebody only wanted to see, so there it has to be said: see `making.findings`."""
+    pieces = [s for s in own if id(s) not in rec.obstacles]
+    if len(pieces) != 1 or getattr(pieces[0], "wrapped", None) is None or making.of(pieces[0]) is not None:
+        return None
+    (piece,) = pieces
+    return None if any(hasattr(piece, mark) for mark in ("_nurb_scene", "_nurb_posed", "_nurb_lost")) or len(piece.solids()) != 1 else piece
+
+
 def _no_scenery(thing):
     """Why an assembly can't show this beside a piece, for the agent and for the person, or None when it can."""
     name = " ".join(str(getattr(thing, "label", "") or getattr(thing, "name", "") or "the object").replace("_", " ").split())
@@ -763,6 +775,7 @@ def assembly(fn):
         # Once per returned solid, not once per use(): one use() placed three times is
         # three shelves to print.
         scene = Scene(
+            name=fn.__name__,
             unshown=tuple(dict.fromkeys(rec.unshown)),
             uses=tuple(sorted(rec.uses)),
             instances=tuple(
@@ -801,6 +814,10 @@ def assembly(fn):
             if id(s) not in rec.obstacles and getattr(s, "_nurb_instances", ())
             for place in _places(s, str(at[id(s)]))
         )
+        if not scene.instances and (piece := _only_piece(rec, own)) is not None:
+            values = tuple(sorted((k, v) for k, v in kwargs.items() if k != "draft"))
+            scene.alone = fn.__name__
+            scene.instances, scene.places = (PrintInstance(rec.file or fn.__name__, values, piece),), ("0",)
         for pieces, glue in rec.glued:
             if lost := next((s for s in pieces if id(s) not in at), None):
                 raise ValueError(f"glued() names {getattr(lost, 'label', '') or 'a piece'!r}, and that is not one of the pieces returned. Call it last, with the pieces exactly as you return them, after every cut, Pos() and Rot(). An obstacle() can't be glued")

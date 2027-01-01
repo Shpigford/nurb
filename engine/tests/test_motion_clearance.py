@@ -194,7 +194,7 @@ def test_a_drive_poses_each_step_once_per_sweep(project):
     drive.repose = record
     for _ in range(2):
         calls.clear()
-        assert [f.rule for f in checks.run(shape)] == ["motion"]
+        assert [f.rule for f in checks.run(shape) if f.rule != "not_printed"] == ["motion"]
         assert set(range(1, 21)) <= set(calls)
         assert len(calls) == len(set(calls))
 

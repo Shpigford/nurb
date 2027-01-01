@@ -497,7 +497,7 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
     assert [("Mac mini" in text, "Headphones" in text) for text in said] == [(False, False), (True, False), (False, False), (False, True)]
     assert told("shut_in")[1][2] == ["Mac mini"]
     glb, hardware = glb_of(folder, "shut_in")
-    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini"]
+    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini", "Piece"]  # the lid is drawn in the assembly, so nothing prints it
 
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):

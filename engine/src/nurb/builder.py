@@ -422,7 +422,7 @@ def _leaves(solid, piece, name, at=None):
     at = solid.location if at is None else at * solid.location
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, inner in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts), at)
+        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts) or scene.alone, at)
 
 
 def printed_parts(shape):
@@ -431,7 +431,7 @@ def printed_parts(shape):
     scene = shape._nurb_scene
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(solid, str(i), _part_name(solid, parts))
+        yield from _leaves(solid, str(i), _part_name(solid, parts) or scene.alone)
 
 
 def printing(scene):
@@ -452,7 +452,9 @@ def printing(scene):
             ] if cut else [(instance, place)]
         elif (sets[whole], whole) not in out:
             out.append((sets[whole], whole))
-    return out
+    # Pieces drawn in a smaller assembly itself have no instance to stand for them, and print together all the same.
+    drawn = [(whole, at) for at, whole in sets.items() if (whole, at) not in out]
+    return sorted(out + drawn, key=lambda one: [] if one[1] == "stand" else [int(n) for n in one[1].split(".")]) if drawn else out
 
 
 def in_place(scene, at=""):
@@ -945,6 +947,9 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
+    if not pieces and printing(scene):
+        # Beside something that prints, the steps don't say to print what is only drawn. Where nothing prints, they go by the shapes alone.
+        marked = {place: {"drawn": row["called"]} for place, row in making.told(making.drawn(shape)).items()}
     gluing = making.gluing(shape)
     glued = making.glue_told(shape, gluing) if gluing else {}
     sets = in_place(scene)
