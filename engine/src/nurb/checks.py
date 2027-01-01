@@ -79,6 +79,8 @@ LABELS = {
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
+    "panel_thickness": "other thickness",
+    "screw_hole": "no screw hole",
     "screw_hold": "screw misses",
     "screw_through": "screw too long",
     "screw_bite": "short screw",
@@ -202,7 +204,7 @@ RULES = {}
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
-WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
+WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_thickness", "panel_overlap", "panels_meet", "panel_loose", "screw_hole", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
 LEATHER = ("leather_edge", "leather_holes", "leather_fold", "leather_hardware", "leather_forming", "leather_plain")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.

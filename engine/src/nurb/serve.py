@@ -4313,6 +4313,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_row(conn, run_id)
         return part, values, run
 
+    def worth_knowing(run, plan):
+        """What the checks found that doesn't stop the cutting, on every sheet of the plan: nobody reads two lists before they cut."""
+        for sheet in plan["sheets"]:
+            sheet["notes"] = [*sheets.worth_knowing(json.loads(run["findings"] or "[]")), *sheet["notes"]]
+        return plan
+
     async def part_sheets(request):
         """The panels laid out on sheets, or why there is no cut list and what to do about it."""
         sent = await body_of(request)
@@ -4327,7 +4333,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, have), sheets.saw_of(have))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut from sheet.")
-            return {"plan": cutlist.shown(plan)}
+            return {"plan": worth_knowing(run, cutlist.shown(plan))}
 
         return await acted(work)
 
@@ -4344,7 +4350,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return {"refused": str(why).split("\n"), **laser.sizes_shown(*laser.stocks_of(rows, units.of_part(conn, request.path_params["part_id"])))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut on a laser.")
-            return {"plan": laser.shown(plan)}
+            return {"plan": worth_knowing(run, laser.shown(plan))}
 
         return await acted(work)
 
@@ -4459,7 +4465,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return {"refused": str(why).split("\n"), **cnc.sizes_shown(*cnc.stocks_of(rows, units.of_part(conn, request.path_params["part_id"])))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut on a CNC router.")
-            return {"plan": cnc.shown(plan)}
+            return {"plan": worth_knowing(run, cnc.shown(plan))}
 
         return await acted(work)
 
