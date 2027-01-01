@@ -43,7 +43,7 @@ def picture(conn, project_id, ids):
     from . import wholes
 
     runs = {id: run for id in ids if (run := db.latest_ok_run(conn, id)) is not None}
-    key = "public-" + hashlib.sha256(json.dumps([system_desk._shared(conn, project_id), sorted((id, run["id"]) for id, run in runs.items())], sort_keys=True).encode()).hexdigest()[:32]
+    key = "public-" + hashlib.sha256(json.dumps([wholes.VERSION, system_desk._shared(conn, project_id), sorted((id, run["id"]) for id, run in runs.items())], sort_keys=True).encode()).hexdigest()[:32]
     if png := saved_sizes.kept(key, False):
         return png
     glb, _ = wholes.public(conn, project_id, list(runs))

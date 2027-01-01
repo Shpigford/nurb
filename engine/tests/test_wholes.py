@@ -328,6 +328,69 @@ def test_what_goes_public_says_nothing_about_prints(conn, cobble):  # noqa: F811
     assert "pen_cup" not in "".join(in_use._open(fewer).geometry)
 
 
+def with_tool(part, low, high, name="", **look):
+    """The same part as a build with a tool in it, a plain box."""
+    scene = in_use._open(part["glb"])
+    tool = trimesh.creation.box(bounds=[low, high])
+    tool.metadata.update(placed=[{"kind": "shown", "name": name, "faces": len(tool.faces)}], **({"look": look} if look else {}))
+    scene.add_geometry(tool, node_name="context@@9" if look else "context", geom_name="context@@9" if look else "context")
+    return wholes.with_meshes(part | {"glb": scene.export(file_type="glb"), "source": ""})
+
+
+def built(name, **sizes):
+    shape = builder.build(folder("panel") / "parts" / "holder.py", overrides=sizes)[0]
+    return {"name": name, "glb": builder.to_glb(shape), "fits": goes_on.check(shape, systems.placed(shape))[1]}
+
+
+def test_a_tool_hangs_in_its_holder_and_covers_no_other():
+    system, shapes = system_of("panel")
+    plain = [built(f"h{n}", count=2) for n in range(6)]
+    low, high = (ends(np.concatenate([mesh.vertices for _, mesh in wholes.with_meshes(plain[0])["meshes"]]), axis=0) for ends in (np.min, np.max))
+    row = next(row for row in plain[0]["fits"] if row["added"])
+    down = arrange._frame(row["places"][0])[1, :3]  # up on the wall, in the design's own frame
+    # A handle that hangs down twice as far as the holder is high.
+    long = 2 * float(np.ptp(np.array([low, high]) @ np.abs(down))) * -down
+    tool = np.minimum(low, low + long), np.maximum(high, high + long)
+    parts = [with_tool(one, *tool) for one in plain]
+    whole = arrange.arrange(system, [part("panel", "bracket"), *parts], shapes)
+    assert whole.left == [] and all(piece.beside for piece in whole.pieces if piece.role == "part")
+    apart(whole)
+
+    # Everywhere it is gray, in a picture with printed parts only in those, and a click on it is one on its holder.
+    grays = lambda drawn: sum(name == "color-a8b2c0-0" for name, _ in drawn.meshes)  # noqa: E731
+    everything, some = arrange.shot(whole)[0], arrange.shot(whole, {"h0", "h1"})[0]
+    assert (grays(everything), grays(some)) == (6, 2) and some.used == everything.used
+    seen, names, _ = arrange.where(whole)
+    fewer, _, _ = arrange.where(whole, {"h0"})
+    at = names.index("h1") + 1
+    assert (seen == at).sum() > 1.5 * (fewer == at).sum() > 0 and (seen == names.index("h0") + 1).sum() == pytest.approx((fewer == names.index("h0") + 1).sum(), rel=0.05)
+
+    # In the public file they can be taken away, and the size is that of what gets made.
+    glb, size = arrange.glb(whole)
+    tools = {name: mesh for name, mesh in in_use._open(glb).geometry.items() if mesh.metadata.get("beside")}
+    assert len(tools) == 6 and all(name.startswith("context@") and mesh.metadata["beside"] == "thing" and mesh.metadata["look"] == {"color": in_use.GRAY} for name, mesh in tools.items())
+    made = np.concatenate([mesh.vertices for mesh in in_use._open(glb).geometry.values() if not mesh.metadata.get("beside")])
+    assert np.allclose(size, np.ptp(made, axis=0), atol=0.1)
+
+
+def test_only_what_goes_in_a_part_is_shown_with_it():
+    def shown(low, high, name="", **look):
+        return [color for color, _ in with_tool(built("one"), low, high, name, **look)["beside"]]
+
+    assert shown((0, 0, 0), (20, 20, 20)) == ["a8b2c0"] and shown((0, 0, 0), (20, 20, 20), color="#aa3300") == ["aa3300"]
+    assert shown((-200, -200, -3), (200, 200, 0), "Wall") == []
+    # A pole so long that everything on the wall would be a speck.
+    assert shown((0, 0, 0), (20, 20, 3000)) == []
+    # Somebody's scan never leaves this computer.
+    one = built("one")
+    scene = in_use._open(one["glb"])
+    cup = trimesh.creation.box((20, 20, 20))
+    cup.metadata["placed"] = [{"kind": "shown", "name": "cup", "faces": 12, "scan": True}]
+    scene.add_geometry(cup, node_name="context", geom_name="context")
+    one |= {"glb": scene.export(file_type="glb"), "source": ""}
+    assert len(wholes.with_meshes(one)["beside"]) == 1 and wholes.with_meshes(one | {"public": True})["beside"] == []
+
+
 def test_while_systems_are_closed_nothing_is_there(conn, client, cobble, monkeypatch):  # noqa: F811
     project, _ = cobble
     monkeypatch.setattr(systems, "OPEN", False)

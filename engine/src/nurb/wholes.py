@@ -11,7 +11,7 @@ import numpy as np
 
 from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, making, plate, refit, saved_sizes, shared, systems
 
-VERSION = 4  # of how a whole is arranged and drawn, for the pictures that are kept
+VERSION = 5  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
 
 
@@ -164,9 +164,9 @@ def _sound(points, faces):
     return points, faces
 
 
-def _whole(conn, project_id, parts, system, files):
+def _whole(conn, project_id, parts, system, files, public=False):
     shapes = _bought_shapes(conn, project_id, system, files)
-    parts = [with_glb(conn, part) for part in parts]
+    parts = [with_glb(conn, part) | {"public": public} for part in parts]
     with engine_run.store_released():
         whole = arrange.arrange(system, [with_meshes(part) for part in parts], shapes)
     whole.bare = shapes == {}  # good enough to look at now, and nothing to keep
@@ -186,7 +186,8 @@ def with_meshes(part):
 
     loaded = in_use._open(part["glb"])
     names = [(node, loaded.graph[node][1]) for node in loaded.graph.nodes_geometry]
-    return {"name": part["name"], "fits": part["fits"], "meshes": [(name, in_use._triangles(loaded, node)) for node, name in names if name.split("@")[0] != "context"]}
+    meshes = [(name, in_use._triangles(loaded, node)) for node, name in names if name.split("@")[0] != "context"]
+    return {"name": part["name"], "fits": part["fits"], "meshes": meshes, "beside": in_use.beside(part)}
 
 
 def _runs(found):
@@ -224,11 +225,11 @@ def where(conn, project_id):
     how many pixels in a row, …] for every second pixel, a number being its part's from 1 and 0 nothing}. None without a picture."""
     if (now := _now(conn, project_id)) is None:
         return None
-    system, files, built, _, key = now
+    system, files, built, printed, key = now
     if key not in _maps:
         whole = _whole(conn, project_id, built, system, files)
         with engine_run.store_released():
-            found, names, _ = arrange.where(whole)
+            found, names, _ = arrange.where(whole, _mostly(built, printed))
         ids = {part["name"]: part["id"] for part in built}
         while len(_maps) > 32:
             _maps.pop(next(iter(_maps)), None)
@@ -254,7 +255,7 @@ def public(conn, project_id, part_ids=None, runs=None):
     parts = [part for part in parts if ("glb" in part or part["run"]) and (part_ids is None or part["id"] in part_ids)]
     if not any(part["fits"] for part in parts):
         return None, None
-    whole = _whole(conn, project_id, parts, system, files)
+    whole = _whole(conn, project_id, parts, system, files, public=True)
     with engine_run.store_released():
         return arrange.glb(whole) if whole.pieces else (None, None)
 
