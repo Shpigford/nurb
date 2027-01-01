@@ -45,7 +45,8 @@ export default function PartTexts({ parts, text, found, thumb, writer, writing, 
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-3">
         <p role="status" className="min-w-0 text-[13px] leading-[19px] text-pretty text-ink-soft">
           {writing ? `nurb is writing them. ${writing.done} of ${writing.of} are done.`
-            : missing.length ? <>nurb couldn’t write {missing.length === parts.length ? "any of them" : `the ${missing.length === 1 ? "one" : "ones"} for ${listed(missing.map((part) => part.title))}`}. {failed!.why ?? "You can try again or write it yourself."}</>
+            : missing.length ? <>nurb couldn’t write {missing.length === parts.length ? "any of them" : missing.length > 3 ? `${missing.length} of the ${parts.length} texts` : `the ${missing.length === 1 ? "one" : "ones"} for ${listed(missing.map((part) => part.title.split(",")[0]))}`}. {failed!.why ?? "You can try again or write it yourself."}</>
+            : empty.length && empty.length < parts.length ? `${empty.length} of ${parts.length} parts ${empty.length === 1 ? "has" : "have"} no text yet. You can leave ${empty.length === 1 ? "it" : "them"} empty.`
             : wrote ? "nurb wrote these from your designs. Change what you like, or leave one empty."
             : "People read this on the part’s page, in search and in the download. You can leave one empty."}
         </p>
@@ -66,6 +67,7 @@ export default function PartTexts({ parts, text, found, thumb, writer, writing, 
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[14px] leading-5"><span className="min-w-0 font-semibold text-ink">{part.title}</span>{part.say ? <span className="shrink-0 text-[13px] text-muted">{part.say}</span> : null}</span>
                   <textarea value={text(part)} maxLength={2000} rows={2} onChange={(event) => onChange(part.id, event.target.value)} className={clsx(input, "field-sizing-content max-h-[180px] min-h-[62px] resize-none py-2")} />
                 </label>
+                {missing.includes(part) ? <p className="mt-1.5 text-[13px] leading-[18px] text-ink-soft">nurb couldn’t write this one.</p> : null}
                 {warned ? (
                   <div className="mt-2 flex flex-col items-start gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-ink">
                     <p>There’s {exposedSaid(warned.what)} in here: <b className="font-semibold break-all">{warned.text}</b>. Everybody could read it.</p>

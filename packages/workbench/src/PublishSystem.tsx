@@ -267,6 +267,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
     marked ? { id: "text", said: "one text has something in it that you may not want to show" } : null,
     !update && !theirs && words.built === undefined ? { id: "built", said: "say whether you’ve built it" } : null,
     !words.license ? { id: "license", said: "say what others may do with it" } : null,
+    texts.writing ? { id: "texts", said: "nurb is still writing the texts" } : null,
+    texts.failed && view !== "texts" && along.some((part) => texts.failed!.parts.includes(part.id) && !texts.text(part).trim()) ? { id: "texts", said: "nurb couldn’t write some of the texts" } : null,
     // Nothing goes up that nobody has read, and the first time everybody has seen that there are texts.
     along.length && (along.some((part) => part.unseen) || (!update && !theirs && !words.read)) ? { id: "texts", said: "look through the texts once" } : null,
   ].filter((one) => one !== null)

@@ -79,18 +79,20 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
 
 pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> Option<String> {
     let (program, args) = command(launcher, kind, prompt)?;
-    answer(launcher, kind, program, args, None, Duration::from_secs(45)).await
+    let (fine, text) = answer(launcher, kind, program, args, None, Duration::from_secs(45)).await?;
+    fine.then_some(text)
 }
 
 /// The same for Claude with a long question. It goes in through stdin, because Windows
-/// takes about 32,000 characters on a command line.
-pub(crate) async fn long_answer(launcher: &crate::env::Launcher, who: &str, prompt: String, limit: Duration) -> Option<String> {
+/// takes about 32,000 characters on a command line. Whether it worked, and what came: a limit
+/// or a missing sign-in says so there too.
+pub(crate) async fn long_answer(launcher: &crate::env::Launcher, who: &str, prompt: String, limit: Duration) -> Option<(bool, String)> {
     let program = AgentKind::Claude.native_bin()?.to_string_lossy().into_owned();
     let args = ["-p", "--model", "sonnet", "--tools", "", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--system-prompt", who];
     answer(launcher, AgentKind::Claude, program, args.map(String::from).to_vec(), Some(prompt), limit).await
 }
 
-async fn answer(launcher: &crate::env::Launcher, kind: AgentKind, program: String, mut args: Vec<String>, said: Option<String>, limit: Duration) -> Option<String> {
+async fn answer(launcher: &crate::env::Launcher, kind: AgentKind, program: String, mut args: Vec<String>, said: Option<String>, limit: Duration) -> Option<(bool, String)> {
     let key = crate::gemini::configure(kind, &mut args).ok()?;
     // A scratch folder to stand in, under the same sandbox every agent runs in.
     let cwd = std::env::temp_dir().join("nurb-naming");
@@ -109,10 +111,7 @@ async fn answer(launcher: &crate::env::Launcher, kind: AgentKind, program: Strin
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     let output = tokio::time::timeout(limit, said_to(&mut command, said)).await.ok()?.ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8(output.stdout).ok()
+    Some((output.status.success(), String::from_utf8(output.stdout).ok()?))
 }
 
 /// What a program answers. It may start to answer before it has read everything.

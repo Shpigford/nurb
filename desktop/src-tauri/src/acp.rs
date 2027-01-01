@@ -119,7 +119,7 @@ pub(crate) const IN_CHAT: &str = " The chat signs your messages \"nurb\", the na
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.
 fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) -> Result<AcpAgentConfig, String> {
-    configured_agent(launcher, kind, cwd, None)
+    configured_agent(launcher, kind, cwd, None, false)
 }
 
 /// Grok, unless it can't reach nurb's tools: then it works on a copy of the parts, with its own file tools.
@@ -128,10 +128,10 @@ fn works_through_tools(kind: AgentKind, cwd: &Path) -> bool {
 }
 
 fn configured_agent(
-    launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path, inspection_model: Option<&str>,
+    launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path, inspection_model: Option<&str>, alone: bool,
 ) -> Result<AcpAgentConfig, String> {
     let (program, mut args) = launcher.adapter(kind);
-    if inspection_model.is_some() {
+    if alone {
         inspection::restrict_args(kind, &mut args);
     } else if works_through_tools(kind, cwd) {
         grok::args(cwd, &mut args)?;
@@ -159,13 +159,13 @@ fn configured_agent(
         config = config.env("CODEX_PATH", script.to_string_lossy())
             .env("NURB_CODEX_CLI", cli.to_string_lossy());
     }
-    if kind == AgentKind::Codex && inspection_model.is_none() {
+    if kind == AgentKind::Codex && !alone {
         // Whatever the person's own Codex is set to: a board nobody knows is only on its maker's page.
         // The limit reaches only models that call tools directly, like GPT-5.5. Newer ones call them in scripts
         // with a limit of their own, and read_guide and get_project tell them what to allow.
         config = config.env("CODEX_CONFIG", r#"{"web_search":"live","tool_output_token_limit":40000}"#);
     }
-    if inspection_model.is_none() && works_through_tools(kind, cwd) {
+    if !alone && works_through_tools(kind, cwd) {
         config = config.env(grok::WHOLE_ANSWERS.0, grok::WHOLE_ANSWERS.1);
     }
     if kind == AgentKind::Own {
@@ -367,10 +367,13 @@ pub(crate) async fn single_answer(
     single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))], Purpose::Probe).await
 }
 
+pub(crate) type Trouble = Arc<Mutex<Option<String>>>;
+
 pub(crate) enum Purpose {
     Probe,
-    /// A long question whose answer is a page of text.
-    Write,
+    /// A long question whose answer is a page of text: no tools, no connections and little thought. What the
+    /// agent says went wrong is left in here.
+    Write(Trouble),
     Inventory(Option<String>),
     Inspect(String),
 }
@@ -388,7 +391,8 @@ pub(crate) async fn single_prompt(
         Purpose::Inspect(model) => Some(model.as_str()),
         _ => None,
     };
-    let config = configured_agent(launcher, kind, &cwd, model).ok()?;
+    let alone = matches!(purpose, Purpose::Inspect(_) | Purpose::Write(_));
+    let config = configured_agent(launcher, kind, &cwd, model, alone).ok()?;
     run_prompt(config, kind, cwd, serve, blocks, purpose).await
 }
 
@@ -402,12 +406,17 @@ async fn run_prompt(
 ) -> Option<(String, String, bool)> {
     let inspect = matches!(purpose, Purpose::Inspect(_));
     let probe = matches!(purpose, Purpose::Probe);
-    let writes = matches!(purpose, Purpose::Write);
+    let trouble = match &purpose {
+        Purpose::Write(trouble) => Some(trouble.clone()),
+        _ => None,
+    };
+    let writes = trouble.is_some();
+    let refused = trouble.clone();
     let photo_model = match purpose {
         Purpose::Inspect(model) if serve.is_none() && !model.is_empty() => Some(model),
         Purpose::Inspect(_) => return None,
         Purpose::Inventory(model) => model,
-        Purpose::Probe | Purpose::Write => None,
+        Purpose::Probe | Purpose::Write(_) => None,
     };
     let (stdin, stdout, stderr, child) = crate::process::agent(&config).ok()?;
     let pgid = child.id() as i32;
@@ -440,7 +449,7 @@ async fn run_prompt(
     let probing = serve.is_some();
     let photos = blocks.iter().any(|block| matches!(block, ContentBlock::Image(_)));
     let asked = tokio::time::timeout(
-        Duration::from_secs(if photos || writes { 180 } else { 60 }),
+        Duration::from_secs(if writes { 300 } else if photos { 180 } else { 60 }),
         Client
             .builder()
             .on_receive_notification(
@@ -488,6 +497,11 @@ async fn run_prompt(
                             }
                             if update.fields.status == Some(ToolCallStatus::Completed) && calls.contains(&update.tool_call_id) {
                                 finished.notify_one();
+                            }
+                        }
+                        SessionUpdate::SessionInfoUpdate(info) => {
+                            if let (Some(trouble), Some(why)) = (&refused, codex::failure(info.meta.as_ref())) {
+                                *trouble.lock().unwrap() = Some(why);
                             }
                         }
                         _ => {}
@@ -561,10 +575,17 @@ async fn run_prompt(
                                 return Ok(());
                             }
                         }
-                    } else if let Some(stale) = &stale {
+                    } else {
                         let mut choices = Vec::new();
-                        stale.replace_in(&mut choices, &config);
-                        apply_choices(&cx, &session.session_id, config, choices, kind, &[]).await;
+                        if let Some(stale) = &stale {
+                            stale.replace_in(&mut choices, &config);
+                        }
+                        if writes {
+                            // A few sentences need no long thought. At its usual level Grok took three minutes for eight.
+                            choices.push(("thought_level".into(), "low".into()));
+                        }
+                        let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
+                        apply_choices(&cx, &session.session_id, config, choices, kind, &menus).await;
                     }
                     if rejected.load(Ordering::Relaxed) {
                         return Ok(());
@@ -590,7 +611,17 @@ async fn run_prompt(
     reap(pgid, child).await;
     // A probe that timed out or errored answers for nothing, so it is not
     // remembered; the next chat asks again.
-    asked.ok()?.ok()?;
+    let ended = match asked {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(error.message),
+        Err(_) => Some("It took too long.".into()),
+    };
+    if ended.is_some() {
+        if let Some(trouble) = trouble {
+            *trouble.lock().unwrap() = ended;
+        }
+        return None;
+    }
     let reply = said.lock().unwrap().clone();
     if invalid.load(Ordering::Relaxed) || (inspect && reply.is_empty()) {
         return None;
