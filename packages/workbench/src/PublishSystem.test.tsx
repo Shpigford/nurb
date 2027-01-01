@@ -252,3 +252,10 @@ test("another text alone makes a public part one that goes up again", async () =
   await press(/^Publish 1/)
   await waitFor(() => expect(onAsk).toHaveBeenCalledWith({ parts: ["Tray"], whole: false, stamp: "stamp" }))
 })
+
+test("an update with nothing to send says so, and has no empty list", async () => {
+  parts = [part("Cup")]
+  open(here({ project: up, parts: { Cup: up }, texts: { Cup: "" } }))
+  expect(await screen.findByText("Nothing is different from the page yet.")).toBeTruthy()
+  expect(screen.queryByText("0 of 0 parts")).toBeNull()
+})

@@ -1,5 +1,7 @@
 """A put-together view that says where it hangs is one part of its system, and its pieces are made for it."""
 
+import json
+
 import pytest
 from test_print_view import conn  # noqa: F401
 from test_systems import HERE
@@ -101,6 +103,20 @@ def test_a_bracket_drawn_into_the_view_stays_a_part(conn, panel):  # noqa: F811
     assert engine_run.run_build(conn, its["shelf"])[1]["error"] is None
     assert its["bracket"] in wholes.told(conn, panel)["parts"]
     assert goes_with.Needs(conn, panel).of("holder") == {"bracket": 2}
+
+
+def test_what_hangs_in_it_takes_no_holes_and_is_in_nobodys_way(conn, panel):  # noqa: F811
+    """A roll that reaches far below its arms, and behind them to where the wall is."""
+    its = ids(conn, panel)
+
+    def covers():
+        run = db.latest_ok_run(conn, its["shelf"])
+        return [one["message"] for one in json.loads(run["findings"]) if one["rule"].startswith("fit_")], [row["covers"] for row in json.loads(run["stats"])["fits"]]
+
+    before = covers()
+    db.add_revision(conn, its["shelf"], SHELF.replace(" if HANGS else whole", "").replace("    return fit_at", "    whole.append(obstacle(Pos(38, -20, 30) * Box(20, 200, 15), 'Roll of paper towels'))\n    return fit_at"))
+    assert engine_run.run_build(conn, its["shelf"])[1]["error"] is None
+    assert covers() == before
 
 
 def test_what_it_is_for_is_on_no_list_to_buy(conn, panel):  # noqa: F811

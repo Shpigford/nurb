@@ -320,7 +320,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const since = project && publicSince(project)
   const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.apart.includes(part.id) ? "Public already. Its address stays." : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
   const fixed = (part: SystemPart) => together && !part.why && !!publication?.changed.includes(part.id)
-  const list = draft ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
+  const list = draft && offered.length ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
   function setAndKeep(parts: SystemPart[], on: boolean) {
     change(ticked(words, parts, on))
   }
@@ -420,7 +420,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
           ) : (
             <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length || offline ? "text-ink" : "text-muted")}>
               {trouble ?? (asking ? "Nothing is public yet. nurb asks once more."
-                : nothing ? "Tick at least one part."
+                : nothing ? (offered.length ? "Tick at least one part." : "Nothing is different from the page yet.")
                 : open.length ? `${making ? "Meanwhile" : "Still open"}: ${open[0].said}.`
                 : offline ? "You’re offline. You can publish it once you’re back."
                 : `${summary}. nurb asks once more.${update && since ? ` Until then, everybody keeps seeing the one from ${since}.` : ""}`)}
