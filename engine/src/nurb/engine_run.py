@@ -439,7 +439,7 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, stop=_unwanted, triangles=triangles)
-            found += unsaid.findings(shape, path, ctx.bed, ctx.accepted.get("how_made", 0))
+            found = unsaid.added(found, shape, path, ctx.bed, ctx.accepted.get("how_made", 0))
             if tuple(ctx.up) != orient.Z_UP and getattr(shape, "_nurb_scene", None) is None and not orient.fixed(shape):
                 found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
@@ -500,11 +500,12 @@ def _build_in_process(
                     "message": f.said,
                     "where": list(f.where) if f.where else None,
                     "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
+                    **({"for_person": True} if f.for_person else {}),
                 }
                 for f, row in zip(found, rows)
             ]
             try:
-                result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
+                result["inspect"] = probe.report(part_name, shape, ctx, [f for f in found if not f.for_person], limit=12)
                 if tracks:
                     from .motion import said
 

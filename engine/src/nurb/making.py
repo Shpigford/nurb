@@ -586,14 +586,7 @@ def findings(shape):
         return [*out, *_unglued(shape, pieces or gluing(shape) or ())]
     names = _named(shape, found)
     if not pieces:
-        said = ", ".join(names)
-        return [*out, Finding(
-            "not_printed", WARN,
-            f"{said}: drawn in the assembly itself, so shown and not on the print plate. What is printed needs a part file and use(), or print_in_place() around "
-            "every piece when they print together. What is only there goes in obstacle(), and what is bought, cut or ordered in made()",
-            plain=f"Only shown, not printed: {said}. To print it, ask to make it a part of its own",
-            value=float(len(found)),
-        ), *_unglued(shape, gluing(shape) or ())]
+        return [*out, only_shown(shape, found), *_unglued(shape, gluing(shape) or ())]
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     return [*out, Finding(
         "how_made", WARN,
@@ -601,6 +594,20 @@ def findings(shape):
         plain=f"nurb doesn't know how these are made yet: {said}",
         value=float(len(found)),
     ), *_unglued(shape, pieces)]
+
+
+def only_shown(shape, rows, for_person=False):
+    """That these rows of `leaves` don't print, though nothing in the design says how they are made."""
+    from .checks import WARN, Finding
+
+    said = ", ".join(_named(shape, rows))
+    return Finding(
+        "not_printed", WARN,
+        f"{said}: drawn in the assembly itself, so shown and not on the print plate. What is printed needs a part file and use(), or print_in_place() around "
+        "every piece when they print together. What is only there goes in obstacle(), and what is bought, cut or ordered in made()",
+        plain=f"Only shown, not printed: {said}. To print it, ask to make it a part of its own",
+        value=float(len(rows)), for_person=for_person,
+    )
 
 
 def _lost(shape):

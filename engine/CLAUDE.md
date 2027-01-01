@@ -34,6 +34,7 @@ engine/src/nurb/changed.py       a part that an assembly cut, joined or took apa
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/inches.py        which unit a person reads a project in, by their own words, and nurb's sentences said in inches on their way out: `written_in` is the one place that decides, and everything else in the engine stays in mm
 engine/src/nurb/panels.py        what to cut for a flat piece, read off its solid and made again from what was read, or why nurb can't say
+engine/src/nurb/buildable.py     pieces that can't be put together in any order, and one that hangs in the air: the finished thing taken apart with `way_in`'s quick looks, in each build of an assembly, for 1.5 s at most. What gives way or takes too long is never told, unlike `step_moves`, which says "blocked" when it only found no way
 engine/src/nurb/unsaid.py        wood and bought things in a design that never calls made(), which would count as prints: a warning only when a piece also looks like a board, or is a screw that nothing prints
 engine/src/nurb/wood.py          the checks for wood: panels that meet and never overlap, screws that hold, edges that don't split, and tipping
 engine/src/nurb/sheets.py        the panels laid out on real sheets in cuts a saw can make, how a size is rounded and said, and `check`, which works every number out again from the model
