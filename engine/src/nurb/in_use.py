@@ -160,7 +160,10 @@ def _window(own, beside, eye):
 
 
 class Use:
-    """How one build is used. `turn` is a rotation or None. `solids` are the gray stand-ins, [(row, points, faces)]."""
+    """How one build is used. `turn` is a rotation or None. `solids` are the gray stand-ins, [(row, points, faces)], and `worn` those with a
+    color of their own, [(color, row, points, faces)]."""
+
+    worn = ()
 
     def __init__(self, turned, own, colored, solids, patch, back=None):
         self.turn, self.patch, self.back = turned, patch, back
@@ -182,6 +185,25 @@ class Use:
         return {"from": [round(float(v), 4) for v in self.eye], "window": [round(float(v), 3) for v in self.window], "cut": self.cut, "placed": self.patch is not None}
 
 
+def beside(part):
+    """What a part of a system is shown with, [(color, mesh)] in the design's own frame: the hammer in its holder, and no wall or desk. What
+    would make its holder a speck stays out. `part` has "glb", "source" and, for somebody else's eyes, "public", which leaves scans out."""
+    import trimesh
+
+    use = _worked_out(bytes(part["glb"]), json.dumps(said(part.get("source"))), part.get("public", False))
+    if use is None:
+        return []
+    back, out = np.eye(3) if use.turn is None else use.turn, []
+    for color, row, points, faces in [*((GRAY, *one) for one in use.solids), *use.worn]:
+        reach = np.maximum(points.max(0), use.ends[1]) - np.minimum(points.min(0), use.ends[0])
+        if max(reach) <= (1 + ROOM) * max(use.ends[1] - use.ends[0]):
+            mesh = trimesh.Trimesh(points @ back, faces, process=False)
+            if row.get("scan"):
+                mesh.metadata["sculpted"] = True
+            out.append((color.lstrip("#"), mesh))
+    return out
+
+
 def _open(glb):
     import trimesh
 
@@ -194,18 +216,19 @@ def _triangles(loaded, node):
 
 
 def of(glb, source, public=False):
-    """`Use` of a finished build, or None for one that nurb shows as it is drawn. `public` leaves scans out."""
+    """`Use` of a finished build, or None for one that nurb shows as it is drawn (`plain`). `public` leaves scans out."""
     line = said(source)
     if not glb:
         return None
-    return _worked_out(bytes(glb), json.dumps(line), public)
+    use = _worked_out(bytes(glb), json.dumps(line), public)
+    return None if use is None or use.plain else use
 
 
 @functools.lru_cache(maxsize=16)
 def _worked_out(glb, line, public):
     line, loaded = json.loads(line), _open(glb)
     turned = turn(line["up"]) if line else np.eye(3)
-    own, metal, colored, solids, places, screws = [], [], [], [], [], []
+    own, metal, colored, solids, places, screws, worn = [], [], [], [], [], [], []
     for node in loaded.graph.nodes_geometry:
         mesh = _triangles(loaded, node)
         paint = loaded.graph[node][1].split("@")[0]
@@ -229,6 +252,8 @@ def _worked_out(glb, line, public):
             side = side or place
         elif place is None and not (public and row.get("scan")):
             colored.append(points[faces]) if look else solids.append((row, points, faces))
+            if look:
+                worn.append((look.get("color") or GRAY, row, points, faces))
     back = side if side and side[0] != 2 else None
     if line and "back" in line:
         back = next(one for one in SIDES if np.allclose(turned @ WAYS[line["back"]], _way(one)))
@@ -238,11 +263,14 @@ def _worked_out(glb, line, public):
         back = back_of(own, screws) or ((1, 1) if line and line["on"] == "wall" else None)
     if line and line["on"]:
         side = back if line["on"] == "wall" else (2, -1)
+    plain = False
     # The usual side already looks at most fronts.
     if (back is None or EYE @ _way(back) < 0) and side is None and not solids and np.array_equal(turned, np.eye(3)):
-        return None
+        plain = True
     colored = np.concatenate(colored) if colored else np.empty((0, 3, 3))
-    return Use(None if np.array_equal(turned, np.eye(3)) else turned, own, colored, solids, _patch(corners, *side) if side else None, back)
+    use = Use(None if np.array_equal(turned, np.eye(3)) else turned, own, colored, solids, _patch(corners, *side) if side else None, back)
+    use.worn, use.ends, use.plain = worn, (corners.min(0), corners.max(0)), plain
+    return use
 
 
 def scene(glb, source, public=False):
