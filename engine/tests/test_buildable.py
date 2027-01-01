@@ -5,6 +5,9 @@ import pytest
 from nurb import buildable, builder
 
 BOX = "Box(80, 60, 40) - Box(74, 54, 34)"
+LEAN = "Pos(0, 0, 60) * Rot(-20, 0, 0)"
+SLOT = f"Pos(0, 10, 20) * Box(140, 90, 40) - {LEAN} * Box(100.6, 6.6, 101)"
+SIGN = f"{LEAN} * (Box(100, 6, 90) - [Pos(x, 0, z) * Rot(90, 0, 0) * Cylinder(3, 9) for x in range(-40, 41, 10) for z in range(0, 41, 10)])"
 DESIGNS = {
     "a board in a shut box": (f"[{BOX}, made(Box(50, 40, 2), 'bought', 'Circuit board')]", ["no_way_in"]),
     "a panel in a frame of one piece": ("[Box(300, 200, 20) - Box(260, 160, 30) - Box(272, 172, 6.4), Box(270, 170, 6)]", ["no_way_in"]),
@@ -14,6 +17,9 @@ DESIGNS = {
     "a board behind a catch": ("[Box(60, 50, 20) - Pos(0, 0, 5) * Box(51, 41, 20) + Pos(25, 0, 9) * Box(3, 8, 2), made(Box(50, 40, 2), 'bought', 'Circuit board')]", []),
     "a key that goes in and along": ("[Pos(0, 0, 15) * Box(110, 40, 30) - Pos(20, 0, 27) * Box(24, 24, 40) - Pos(-8, 0, 12) * Box(80, 24, 10) - Pos(-8, 0, 25) * Box(80, 10, 30), "
                                      "Pos(-34, 0, 0) * (Pos(0, 0, 12) * Box(22, 23, 9.2) + Pos(0, 0, 26) * Box(9, 9, 24) + Pos(0, 0, 40) * Cylinder(11, 6))]", []),
+    "a sign in a slot that leans": (f"[{SLOT}, {SIGN}]", []),
+    "a sign in a slot that goes through": (f"[{SLOT.replace('101)', '300)')}, {SIGN}]", []),
+    "a coin in a slot that leans": (f"[{SLOT}, {LEAN} * Rot(90, 0, 0) * Cylinder(50, 6)]", []),
     "a lid shown lifted": ("[Box(60, 60, 20), Pos(0, 0, 15) * Box(20, 20, 10), Pos(0, 0, 60) * Box(60, 60, 3)]", []),
     "one that hangs on a wall": ("[Box(20, 20, 200), Pos(30, 0, 0) * Box(40, 20, 20), Pos(70, 0, 60) * Box(10, 20, 10), obstacle(Pos(0, 15, 0) * Box(400, 10, 400), 'Wall')]", []),
 }
