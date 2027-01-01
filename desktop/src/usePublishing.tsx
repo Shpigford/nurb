@@ -74,9 +74,10 @@ export function usePublishing(): {
     });
     // No answer counts as closed, and somebody can be offline when nurb starts. So it asks again until it knows, and at once
     // when they come back to nurb: every nurb that is open does, also before there is a site.
+    // The same while the site takes no whole systems yet: that is switched on after this version is out.
     let answered = false;
     const once = () => readPerson().then((next) => {
-      if (live && next) { answered = next.offers !== null; setPerson(next); }
+      if (live && next) { answered = next.offers !== null && next.systems !== false; setPerson(next); }
       return answered;
     });
     const stop = untilAnswered(() => (answered ? Promise.resolve(true) : once()));

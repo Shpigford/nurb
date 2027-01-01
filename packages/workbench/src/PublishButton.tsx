@@ -114,7 +114,7 @@ export default function PublishButton({ publication, failure, here, says, assemb
         {lacks ? <button type="button" className={quiet} onClick={leave(actions.open)}>{lacks}</button> : null}
         {publication?.left_scan && at === "public" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.addScan, () => setOpen(false))}>Add the scan…</button> : null}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
-        <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
+        <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button>
       </p>
     </>
   ) : null
@@ -128,7 +128,7 @@ export default function PublishButton({ publication, failure, here, says, assemb
     : at === "down" ? <Card title="You took it down" say="The page is gone. People may still have copies. On this computer nothing has changed."><div><Button onClick={again}>Publish it again</Button></div></Card>
     : at === "removed" ? <Card title="nurb took it down" say={`${reasonSaid(reason, true)}${part === null ? "" : ` Leave that ${part === "video" ? "video" : "photo"} out and you can publish it again.`}`}><div className="flex gap-2">{part === null ? <Button onClick={again}>Publish it again</Button> : without("Publish without it", "accent")}{write}</div></Card>
     : at === "refused" ? <Card title="It wasn’t published" say={`${reasonSaid(reason, true)}${project?.shown ? " Everybody still sees the old one." : " Nobody else has seen it."}`}><div className="flex gap-2">{part === null ? <Button variant="accent" onClick={again}>Change it</Button> : without("Publish without it", "accent")}{write}</div></Card>
-    : at === "hidden" ? <Card title="Nobody can see it right now" say={reasonSaid(reason, true) || "nurb is looking at it. It may come back."}><div className="flex gap-2">{write}<button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button></div></Card>
+    : at === "hidden" ? <Card title="Nobody can see it right now" say={reasonSaid(reason, true) || "nurb is looking at it. It may come back."}><div className="flex gap-2">{write}<button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button></div></Card>
     : (
       <div className="flex flex-col p-1.5">
         {actions.sendLink ? <Item icon="link" title={actions.shared ? "Your shared link" : "Send a link"} say={actions.shared ? "Copy it, update it or turn it off." : "Anybody with the link can open it. No name, no account."} onClick={leave(actions.sendLink)} /> : null}

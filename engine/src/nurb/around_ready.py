@@ -10,6 +10,7 @@ import math
 LABELS = {
     "slot_width": "How wide one hole is", "slot_length": "How tall one hole is", "slot_spacing": "From hole to hole", "slot_spacing_up": "From hole to hole, upward",
     "sheet_thickness": "How thick the panel is", "room_behind": "Room behind it", "room_below": "Room underneath",
+    "drawer_width": "How wide it is inside", "drawer_depth": "How deep it is inside", "drawer_height": "How high it is inside",
 }
 
 # The hook of the guide that is tried on each, for `offer_joints`.

@@ -12,6 +12,7 @@ import json
 import shutil
 import sqlite3
 import threading
+import time
 import uuid
 
 from . import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, project_files, publish_desk, published, requirements, share, system_desk, system_joined, systems
@@ -493,6 +494,8 @@ def answers(library):
                     here |= {one["id"] for one in packing._asked(private_line.ask, "GET", f"/systems/{told['id']}")["parts"]}
                     apart = [part for part, one in its.items() if one["id"] not in here and one["state"] == "public" and not one.get("waiting")]
                 its = {part: one for part, one in its.items() if part not in apart}
+            if not own:
+                its = {part: one | _same_as(host, one) for part, one in its.items()}
             # Parts by other people since they last looked at the page.
             others = ((known.get(told["id"]) or {}).get("system") or {}).get("new") or 0 if told else 0
             up = bool(told and told.get("latest")) or not own and not theirs["gone"] and not theirs["behind"]  # first with how it holds now
@@ -541,6 +544,25 @@ def answers(library):
         return publish_desk._card(title, None, share.cutout(glb)) if glb else None
 
     return {"system-card": card, "system-videos": videos, "system": state, "system-go": on, "system-stop": stop, "systems-going": waits, "system-add": add, "system-renew": lambda about: system_joined.renew(library, about)}
+
+
+_same = {}  # {(a project, its version): (when, what the site said)}
+
+
+def _same_as(host, one):
+    """{"same_as": the part that the system's page shows in place of this very same one}, or {}. Only the project itself says it, not the
+    list of one's own, and it isn't asked again for a while."""
+    key = one["id"], one.get("latest")
+    if not one.get("latest") or one["state"] != "public":
+        return {}
+    if key not in _same or time.monotonic() - _same[key][0] > 300:
+        try:
+            said = packing._asked(private_line.ask, "GET", f"/projects/{one['id']}").get("same_as")
+        except packing.No:
+            return {}
+        _same[key] = time.monotonic(), said if isinstance(said, dict) and str(said.get("address", "")).startswith(("https://", host)) else None
+    there = _same[key][1]
+    return {"same_as": {field: there.get(field) for field in ("id", "address", "title", "by")}} if there else {}
 
 
 def _theirs(link, system):
