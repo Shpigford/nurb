@@ -33,6 +33,7 @@ mod login;
 mod naming;
 mod on_hand;
 mod export_settings;
+mod texts;
 mod hardware;
 mod gemini;
 mod own_model;
@@ -733,6 +734,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
+            texts::write_texts,
             hardware::scan_hardware,
             downloads::downloads_folder,
             show_snap_layouts,

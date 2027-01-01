@@ -200,6 +200,7 @@ engine/src/nurb/others.py        other people's published projects: finding one 
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
 engine/src/nurb/system_desk.py   a whole system on its way out: which parts go and why one can't, what somebody needs first, the words, each part made ready, and `system_links`, which remembers whose system a project is or makes parts for
+engine/src/nurb/system_texts.py  the text under each part of a system: the part's own `about`, which of them nurb wrote and nobody has read (`unseen`), what the person's AI gets to write them, in portions and without addresses, and what is public now, so that another text alone counts as changed
 engine/src/nurb/system_sending.py  the one yes for all of it, and sending it project by project from what the yes wrote to disk, so it goes on after nurb was closed and nothing is there twice
 engine/src/nurb/system_open.py   somebody's published system in the library: all of it, or only what a part of one's own for it needs
 engine/src/nurb/system_routes.py  what the screen that publishes a system asks for, under `/api/projects/{id}/publishing`

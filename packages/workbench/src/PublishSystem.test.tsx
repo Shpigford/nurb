@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import type { Invented } from "./api"
+import type { Writer } from "./PartTexts"
 import PublishSystem from "./PublishSystem"
 import SystemButton, { type SystemActions } from "./SystemButton"
 import { partSaid } from "./SystemPart"
@@ -21,7 +22,7 @@ let missing: Record<string, { what: string; why: string }[]> = {}
 let invented: Invented | null = null
 beforeEach(() => {
   parts = [part("Cup"), part("Tray"), part("Hook", { why: "One foot misses its hole.", ask: "Please fix the hook.", on: false })]
-  words = { built: true, license: "CC-BY-4.0" }
+  words = { built: true, license: "CC-BY-4.0", read: true }
   asked = []
   lost = {}
   found = {}
@@ -36,6 +37,9 @@ beforeEach(() => {
     asked.push({ path, body })
     const say = (said: unknown, status = 200) => new Response(JSON.stringify(said), { status })
     if (path === "/words") return say({ found: [] })
+    if (path === "/texts/seen") return say({})
+    if (path === "/texts/asked") return say({ portions: (body.parts as string[]).map((id) => ({ parts: { [id.toLowerCase()]: id }, input: id })) })
+    if (path.startsWith("/texts/")) return say({ found: /@/.test(body.about) ? [{ what: "email", text: "a@example.com", where: "about" }] : [] })
     if (path === "/pack") return say({ stamp: "stamp" })
     if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0, sizes: sizes[body.part] ?? [], missing: missing[body.part] ?? [] })
     return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented })
@@ -43,8 +47,8 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const open = (publication: SystemPublication | null, onAsk = vi.fn(async () => {})) => {
-  render(<PublishSystem projectId="p" state="1" by="Maya" publication={publication} thumb={() => null} onAsk={onAsk} onAgent={() => {}} onLeave={() => {}} />)
+const open = (publication: SystemPublication | null, onAsk = vi.fn(async () => {}), writer?: Writer) => {
+  render(<PublishSystem projectId="p" state="1" by="Maya" publication={publication} thumb={() => null} writer={writer} onAsk={onAsk} onAgent={() => {}} onLeave={() => {}} />)
   return onAsk
 }
 const press = async (name: RegExp) => {
@@ -177,4 +181,74 @@ test("the sizes to choose from are on the page, and one that stays here says why
   expect(await page.findByText("5 × 5")).toBeTruthy()
   fireEvent.click(await screen.findByRole("button", { name: "Look at the files" }))
   expect(screen.getByText("Without 9 × 9. It doesn’t fit on one bed of 256 × 256 mm.")).toBeTruthy()
+})
+
+const box = (name: RegExp) => within(screen.getByRole("list", { name: "Texts" })).getByRole("textbox", { name }) as HTMLTextAreaElement
+const texts = () => asked.filter(({ path }) => /^\/texts\/(?!seen|asked)/.test(path)).map(({ path, body }) => [path.slice(7), body.about, body.drafted])
+
+test("the first publish opens the texts once, and the next press asks", async () => {
+  words = { ...words, read: undefined }
+  const onAsk = open(null)
+  await press(/^Publish Cobble…/)
+  expect(await screen.findByText("What people read about each part")).toBeTruthy()
+  expect(onAsk).not.toHaveBeenCalled()
+  // Without an AI the boxes are there all the same.
+  expect(screen.queryByRole("button", { name: /Write/ })).toBeNull()
+  fireEvent.change(box(/^Cup/), { target: { value: "Holds a cup." } })
+  await press(/^Publish Cobble…/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalled())
+  expect(texts()).toEqual([["Cup", "Holds a cup.", false]])
+  expect(asked.findIndex(({ path }) => path === "/texts/Cup")).toBeLessThan(asked.findIndex(({ path }) => path === "/pack"))
+})
+
+test("one press fills the empty boxes, keeps what came when one fails, and never touches what somebody typed", async () => {
+  parts = [part("Cup"), part("Tray"), part("Bowl", { about: "My own words." }), part("Hook")]
+  let typed = false
+  const writer: Writer = { write: vi.fn(async (input) => {
+    if (input === "Tray") throw new Error("No answer came from Claude.")
+    if (input === "Hook" && !typed) { typed = true; fireEvent.change(box(/^Hook/), { target: { value: "For coats." } }) }
+    return { [input.toLowerCase()]: `Holds a ${input}.` }
+  }) }
+  open(null, undefined, writer)
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  await press(/^Write the empty ones/)
+  await screen.findByText(/couldn’t write the one for Tray\. No answer came from Claude\./)
+  expect([box(/^Cup/).value, box(/^Tray/).value, box(/^Bowl/).value, box(/^Hook/).value]).toEqual(["Holds a Cup.", "", "My own words.", "For coats."])
+  expect(writer.write).not.toHaveBeenCalledWith("Bowl")
+  // Again asks for the missing one only.
+  vi.mocked(writer.write).mockClear()
+  vi.mocked(writer.write).mockResolvedValue({ tray: "Holds keys." })
+  await press(/^Try again/)
+  await waitFor(() => expect(box(/^Tray/).value).toBe("Holds keys."))
+  expect(writer.write).toHaveBeenCalledTimes(1)
+})
+
+test("without a connected AI the button says so and opens where one is connected", async () => {
+  const connect = vi.fn()
+  open(null, undefined, { write: vi.fn(), connect })
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Connect an AI to write them" }))
+  expect(connect).toHaveBeenCalled()
+  expect(box(/^Cup/).disabled).toBe(false)
+})
+
+test("a draft nobody has read holds the next update up once, and a private thing in a text too", async () => {
+  parts = [part("Cup", { about: "Write to a@example.com", exposed: [{ what: "email", text: "a@example.com", where: "about" }], unseen: true })]
+  const onAsk = open(here({ project: up, parts: { Cup: up }, texts: { Cup: "Holds a cup." } }))
+  await press(/^Publish 1 changed part…|^Publish/)
+  expect(await screen.findByText(/There’s an email address in here/)).toBeTruthy()
+  await waitFor(() => expect(asked.some(({ path }) => path === "/texts/seen")).toBe(true))
+  fireEvent.click(screen.getByRole("button", { name: "Leave it in" }))
+  await press(/^Publish/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalledWith({ parts: ["Cup"], whole: false, stamp: "stamp" }))
+})
+
+test("another text alone makes a public part one that goes up again", async () => {
+  parts = [part("Cup", { about: "Holds a cup." }), part("Tray")]
+  const onAsk = open(here({ project: up, parts: { Cup: up, Tray: up }, texts: { Cup: "Holds a cup.", Tray: "Holds keys." } }))
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  expect(box(/^Tray/).value).toBe("Holds keys.")
+  fireEvent.change(box(/^Tray/), { target: { value: "Holds keys and coins." } })
+  await press(/^Publish 1/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalledWith({ parts: ["Tray"], whole: false, stamp: "stamp" }))
 })

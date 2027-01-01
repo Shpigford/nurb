@@ -393,7 +393,7 @@ def questions(library):
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
             one = _held.get(part_id)
             left = {"scan": "out"} if one and one.gathered.scan and one.gathered.kind == "fixed" else {}
-            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": design_of(conn, part), "comes": comes(conn, part), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
+            _write(part_id, "sent.json", {"host": host, "project": that["project"], "version": that["version"], "design": design_of(conn, part), "comes": comes(conn, part), **({"about": json.loads(one.packed.raw).get("about") or ""} if one and one.packed else {}), **({"film": True} if one and one.packed and "film.mp4" in one.packed.files else {}), **left})
         _write(part_id, "words.json", {key: value for key, value in draft(part_id).items() if key not in ("news", "scan")})
         one = _held.get(part_id)
         if one and one.packed and one.packed.mark == that["mark"]:

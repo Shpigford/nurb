@@ -9,6 +9,8 @@ export interface SystemWords extends PublishWords {
   back?: string[]
   /** Up to three things they'd like other people to make. */
   wishes?: Wish[]
+  /** They had the texts of the parts in front of them once. */
+  read?: boolean
 }
 export interface Wish { name?: string; say?: string }
 export const WISHES = 3
@@ -27,6 +29,12 @@ export interface SystemPart {
   /** Ticked while nobody said anything about it. */
   on: boolean
   built: boolean
+  /** What people read about it, once somebody said something here. */
+  about?: string | null
+  /** nurb wrote that, and nobody has read it yet. */
+  unseen?: boolean
+  /** What in it they may not want to show. */
+  exposed?: Exposed[]
 }
 export interface SystemDraft {
   title: string
@@ -94,6 +102,8 @@ export interface SystemPublication {
   rest: string[]
   /** Parts that are another now than what everybody sees. */
   changed: string[]
+  /** What everybody reads now about the parts that are public. */
+  texts?: Record<string, string>
   /** The system itself has to go again. */
   whole: boolean
   /** Fits that no longer go together with what is public. */
@@ -119,6 +129,12 @@ async function said<T>(answer: Promise<Response>): Promise<T> {
 const send = <T,>(url: string, body: unknown, method = "POST") => said<T>(fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))
 export const fetchSystemDraft = (project: string) => said<SystemDraft>(fetch(at(project)))
 export const keepSystemWords = (project: string, words: SystemWords) => send<{ found: Exposed[] }>(at(project, "/words"), words, "PUT").then((kept) => kept.found)
+export const keepText = (project: string, part: string, about: string, drafted = false) => send<{ found: Exposed[] }>(at(project, `/texts/${encodeURIComponent(part)}`), { about, drafted }, "PUT").then((kept) => kept.found)
+export const textsSeen = (project: string) => send<unknown>(at(project, "/texts/seen"), {})
+/** What the AI gets to write the texts of these parts, in portions, and which part each of its keys is. */
+export const textsAsked = (project: string, parts: string[]) => send<{ portions: { parts: Record<string, string>; input: string }[] }>(at(project, "/texts/asked"), { parts }).then((asked) => asked.portions)
+/** The bin, the rail and the hook */
+export const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`)
 export const makeReady = (project: string, part: string) => send<ReadyPart>(at(project, "/ready"), { part })
 export const packSystem = (project: string, parts: string[], whole: boolean) => send<{ stamp: string }>(at(project, "/pack"), { parts, whole }).then((packed) => packed.stamp)
 export async function keepSystemVideo(project: string, part: string, dark: boolean, title: string, video: Blob): Promise<void> {
