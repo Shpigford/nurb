@@ -11,7 +11,7 @@ import numpy as np
 
 from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, making, plate, refit, saved_sizes, shared, systems
 
-VERSION = 5  # of how a whole is arranged and drawn, for the pictures that are kept
+VERSION = 6  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
 
 
