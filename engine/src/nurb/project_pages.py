@@ -39,7 +39,7 @@ def shopping(design):
 
     for thing in steps[0]["needs"]["things"] if steps else [{"name": r["name"], "count": r["count"]} for r in (stats.get("making") or {}).get("rows", ()) if r["how"] == "bought"]:
         if CAME_WITH in thing["name"] or thing.get("there"):
-            continue  # nobody buys it by itself, or it's what the thing is for: an obstacle() is there already
+            continue  # nobody buys it by itself, or it's what the thing is for
         if wired and step_tools.IS.search(thing["name"]):
             tools.append(thing["name"])
         else:
