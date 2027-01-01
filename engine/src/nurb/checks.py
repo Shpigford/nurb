@@ -65,6 +65,8 @@ LABELS = {
     "not_printed": "won't print",
     "not_shown": "isn't shown",
     "how_made": "how it is made",
+    "no_way_in": "no way in",
+    "hangs_in_air": "hangs in air",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
     "cnc_flat": "no router file",
@@ -153,6 +155,7 @@ class Finding:
     value: float | None = None
     where: tuple | None = None
     plain: str | None = None
+    for_person: bool = False  # an agent isn't told: another finding says it to them already
 
     @property
     def label(self):
@@ -215,6 +218,8 @@ ACROSS = (
     "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
     "not_printed",  # A printed part that an assembly changed past recognition: `changed`.
     "not_shown",  # What show_with() asked for in an assembly that only a part can do: `assembly._returned`.
+    "no_way_in",  # Pieces that can't be put together in any order: `buildable`.
+    "hangs_in_air",  # A piece of an assembly that touches nothing.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
@@ -357,6 +362,10 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
         found.extend(_leather(shape, only))
+        if not only or {"no_way_in", "hangs_in_air"} & set(only):
+            from .buildable import findings as buildable
+
+            found.extend(f for f in buildable(shape, stop) if not only or f.rule in only)
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()

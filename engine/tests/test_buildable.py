@@ -1,0 +1,28 @@
+"""What nobody can put together is told, and what only looks hard isn't: a false alarm sends an agent to repair a design that works."""
+
+import pytest
+
+from nurb import buildable, builder
+
+BOX = "Box(80, 60, 40) - Box(74, 54, 34)"
+DESIGNS = {
+    "a board in a shut box": (f"[{BOX}, made(Box(50, 40, 2), 'bought', 'Circuit board')]", ["no_way_in"]),
+    "a panel in a frame of one piece": ("[Box(300, 200, 20) - Box(260, 160, 30) - Box(272, 172, 6.4), Box(270, 170, 6)]", ["no_way_in"]),
+    "something in the air": ("[Box(80, 80, 10), Pos(0, 0, 55) * Box(10, 10, 100), Pos(25, 0, 60) * Box(20, 20, 20)]", ["hangs_in_air"]),
+    # The same box in two halves, in an order that nobody has to find.
+    "a board in a box of two": (f"[({BOX}) & Pos(0, 0, -10) * Box(90, 90, 20), ({BOX}) & Pos(0, 0, 10) * Box(90, 90, 20), made(Box(50, 40, 2) + Box(4, 4, 34), 'bought', 'Circuit board')]", []),
+    "a board behind a catch": ("[Box(60, 50, 20) - Pos(0, 0, 5) * Box(51, 41, 20) + Pos(25, 0, 9) * Box(3, 8, 2), made(Box(50, 40, 2), 'bought', 'Circuit board')]", []),
+    "a key that goes in and along": ("[Pos(0, 0, 15) * Box(110, 40, 30) - Pos(20, 0, 27) * Box(24, 24, 40) - Pos(-8, 0, 12) * Box(80, 24, 10) - Pos(-8, 0, 25) * Box(80, 10, 30), "
+                                     "Pos(-34, 0, 0) * (Pos(0, 0, 12) * Box(22, 23, 9.2) + Pos(0, 0, 26) * Box(9, 9, 24) + Pos(0, 0, 40) * Cylinder(11, 6))]", []),
+    "a lid shown lifted": ("[Box(60, 60, 20), Pos(0, 0, 15) * Box(20, 20, 10), Pos(0, 0, 60) * Box(60, 60, 3)]", []),
+    "one that hangs on a wall": ("[Box(20, 20, 200), Pos(30, 0, 0) * Box(40, 20, 20), Pos(70, 0, 60) * Box(10, 20, 10), obstacle(Pos(0, 15, 0) * Box(400, 10, 400), 'Wall')]", []),
+}
+
+
+@pytest.mark.parametrize("what", DESIGNS)
+def test_only_what_nobody_can_put_together_is_told(tmp_path, what):
+    pieces, told = DESIGNS[what]
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "thing.py"
+    path.write_text(f"from nurb import *\n\n@assembly\ndef thing():\n    return {pieces}\n")
+    assert [f.rule for f in buildable.findings(builder.build(path)[0])] == told

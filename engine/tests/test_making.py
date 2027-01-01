@@ -549,6 +549,9 @@ UNSAID = {
     "a plywood shelf": ('@part\ndef thing(length=600.0, plywood=18.0):\n    return Box(length, 200, plywood)\n', "Thing"),
     "a short one, as thick as its plywood": ('@part\ndef thing(ply=18.0):\n    return Box(200, 150, ply)\n', "Thing"),
     "a stool": ('@assembly\ndef thing(ply=18.0):\n    top = Pos(0, 0, 100) * Box(200, 200, ply)\n    top.label = "Top"\n    screw = Pos(0, 0, 140) * Cylinder(2, 40)\n    screw.label = "wood screw"\n    return [top, screw]\n', "Top, Wood screw"),
+    "a thick one that only says it in words": ('@part\ndef thing():\n    """A small shelf made of 3/4 in plywood."""\n    return Box(200, 150, 18)\n', "Thing"),
+    "one inline board": ('@assembly\ndef thing(plywood=18.0):\n    board = Box(200, 150, plywood)\n    board.label = "Seat"\n    return board\n', "Seat"),
+    "a drilling guide": ('@part\ndef thing(plywood=18.0):\n    """A drilling guide for plywood, 3/4 in thick."""\n    return Box(150, 60, 12)\n', None),
     "a clip for plywood": ('@part\ndef thing(plywood=18.0):\n    """With wood screws under a plywood desk."""\n    return Box(30, plywood + 6, 20) - Pos(5, 0, 0) * Box(30, plywood, 20)\n', None),
     "a spacer": ('@part\ndef thing(plywood=18.0):\n    return Box(60, 30, plywood)\n', None),
     "an ornament": ('@part\ndef thing():\n    """A maple leaf with wood grain, for the pine tree."""\n    return Box(180, 70, 3)\n', None),
@@ -563,3 +566,15 @@ def test_wood_and_screws_without_made_are_named_and_prints_hear_nothing(tmp_path
     (tmp_path / "parts" / "thing.py").write_text("from nurb import *\n\n" + source)
     found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing", defer_render=True)["findings"] if f["rule"] == "how_made"]
     assert found == ([f"nurb doesn't know how these are made yet: {named}"] if named else [])
+
+
+def test_a_loose_screw_is_one_thing_to_do_for_an_agent_and_still_told_above_the_plate(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "base.py").write_text("from nurb import *\n\n@part\ndef base():\n    return Box(40, 40, 10) - Cylinder(2.2, 20)\n")
+    (tmp_path / "parts" / "rig.py").write_text(
+        'from nurb import *\n\n@assembly\ndef rig():\n    bolt = Cylinder(2, 20)\n    bolt.label = "M4 x 20 bolt"\n    phone = Pos(60, 0, 0) * Box(30, 30, 8)\n    phone.label = "Phone"\n    return [use("base"), bolt, phone]\n')
+    found = engine_run._build_in_process(tmp_path, "rig", defer_render=True)
+    said = [(f["message"].split(".")[0], f.get("for_person", False)) for f in found["findings"] if f["rule"] == "not_printed"]
+    assert said == [("Only shown, not printed: M4 x 20 bolt", True), ("Only shown, not printed: Phone", False)]
+    told = "\n".join(found["inspect"])
+    assert told.count("drawn in the assembly itself") == 1 and "M4 x 20 bolt: this is on no list" in told and "Phone: drawn in the assembly itself" in told
