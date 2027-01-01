@@ -39,6 +39,12 @@ pub(super) fn own_words(kind: AgentKind, chunk: &ContentChunk) -> Option<Said> {
         .then_some(Said::ModelRefused)
 }
 
+/// What ended a turn, in Codex's own words, like a used-up limit. While it tries again by itself nothing has ended.
+pub(super) fn failure(meta: Option<&agent_client_protocol::schema::v1::Meta>) -> Option<String> {
+    let error = meta?.get("codex")?.get("error")?;
+    (error["willRetry"] != true).then(|| error["message"].as_str().map(String::from))?
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct Stale {
     pub(super) id: String,
@@ -133,6 +139,14 @@ mod tests {
 
         stale.drop_from(&mut rows);
         assert_eq!((rows[0].value.as_str(), rows[0].options.len()), ("gpt-6.3-astra", 2));
+    }
+
+    #[test]
+    fn only_what_ended_the_turn_is_a_failure() {
+        let said = |retry: bool| serde_json::from_value::<agent_client_protocol::schema::v1::Meta>(serde_json::json!({"codex": {"error": {"message": "You've hit your usage limit.", "willRetry": retry}}})).unwrap();
+        assert_eq!(failure(Some(&said(false))).as_deref(), Some("You've hit your usage limit."));
+        assert_eq!(failure(Some(&said(true))), None);
+        assert_eq!(failure(Some(&serde_json::from_value(serde_json::json!({"codex": {"threadStatus": {"type": "idle"}}})).unwrap())), None);
     }
 
     #[test]

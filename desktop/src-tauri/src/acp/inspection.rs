@@ -120,3 +120,20 @@ async fn each_acp_reader_restricts_the_session_before_prompting() {
     }
     std::fs::remove_dir_all(cwd).unwrap();
 }
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_writer_thinks_little_and_says_what_went_wrong() {
+    let cwd = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&cwd).unwrap();
+    for (scenario, answer, why) in [("writer", Some("low"), None), ("limit", None, Some("You have hit your limit."))] {
+        let log = cwd.join(scenario);
+        let config = AcpAgentConfig::new("node").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/inspection.mjs"), scenario, log.to_str().unwrap()]);
+        let trouble = Trouble::default();
+        let blocks = vec![ContentBlock::Text(TextContent::new("write"))];
+        let said = run_prompt(config, AgentKind::Antigravity, cwd.clone(), None, blocks, Purpose::Write(trouble.clone())).await;
+        assert_eq!(said.as_ref().map(|said| said.0.as_str()), answer);
+        assert_eq!(trouble.lock().unwrap().as_deref(), why);
+    }
+    std::fs::remove_dir_all(cwd).unwrap();
+}

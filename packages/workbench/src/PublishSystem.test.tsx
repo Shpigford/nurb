@@ -274,3 +274,40 @@ test("parts shown empty are offered to be drawn all at once, and one that stays 
   fireEvent.click(screen.getByRole("button", { name: "Draw what goes in" }))
   expect(ask).toHaveBeenCalledWith("Draw what goes in “Hammer holder, up to 700 g” and “Small bin, up to 500 g”, for the pictures only and as one change. What can stay empty, like a bin, stays empty.")
 })
+
+test("nothing goes up while texts are still being written, and a list with gaps never looks finished", async () => {
+  parts = [part("Cup"), part("Tray")]
+  let answer!: (said: Record<string, string>) => void
+  const writer: Writer = { write: vi.fn((input) => (input === "Cup" ? new Promise<Record<string, string>>((done) => { answer = done }) : Promise.reject(new Error("Grok says: You have hit your limit.")))) }
+  const onAsk = open(null, undefined, writer)
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  await press(/^Write them for me/)
+  await press(/^Publish Cobble…/)
+  expect(onAsk).not.toHaveBeenCalled()
+  expect(screen.getByText("Still open: nurb is still writing the texts.")).toBeTruthy()
+  fireEvent.click(screen.getByRole("radio", { name: "Phone" }))
+  answer({ cup: "Holds a cup." })
+  // They looked elsewhere meanwhile, so the next press shows them what is missing and why.
+  await screen.findByText("Still open: nurb couldn’t write some of the texts.")
+  await press(/^Publish Cobble…/)
+  expect(await screen.findByText(/couldn’t write the one for Tray\. Grok says: You have hit your limit\./)).toBeTruthy()
+  expect(onAsk).not.toHaveBeenCalled()
+  await press(/^Publish Cobble…/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalled())
+})
+
+test("how many parts have no text stands there when the list is opened again", async () => {
+  parts = [part("Cup", { about: "Holds a cup." }), part("Tray")]
+  open(null)
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  expect(screen.getByText("1 of 2 parts has no text yet. You can leave it empty.")).toBeTruthy()
+})
+
+test("many missing texts are counted, and each empty box says it", async () => {
+  parts = ["Cup", "Tray", "Bowl", "Hook", "Rail"].map((id) => part(id))
+  open(null, undefined, { write: vi.fn(async (input) => { if (input !== "Cup") throw new Error("Grok says: You have hit your limit."); return { cup: "Holds a cup." } }) })
+  fireEvent.click(await screen.findByRole("radio", { name: "Texts" }))
+  await press(/^Write them for me/)
+  await screen.findByText("nurb couldn’t write 4 of the 5 texts. Grok says: You have hit your limit.")
+  expect(screen.getAllByText("nurb couldn’t write this one.")).toHaveLength(4)
+})
