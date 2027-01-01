@@ -410,3 +410,10 @@ def test_the_bought_thing_under_it_is_drawn_by_the_build_worker(conn, kind, name
     system, parts, files = wholes._parts(conn, project)
     whole = wholes._whole(conn, project, [part for part in parts if part["run"]], system, files)
     assert not whole.bare and any(piece.role == sees and piece.meshes for piece in whole.pieces)
+
+
+def test_a_hole_of_a_board_is_drawn_with_few_triangles():
+    """A wall has hundreds of them, and a phone loads no heavy model by itself."""
+    round_ = trimesh.creation.cylinder(3.2, 8, sections=400)
+    hole = arrange._outline((round_.vertices, round_.faces))
+    assert len(hole.faces) < 150 and np.allclose(np.ptp(hole.vertices, axis=0)[:2], 6.4, atol=0.1)

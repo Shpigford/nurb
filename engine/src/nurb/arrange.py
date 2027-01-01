@@ -529,6 +529,7 @@ def _outline(hole):
     cut = solid.slice(-0.5)
     if cut.is_empty():
         cut = solid.project()
+    cut = cut.simplify(0.05)  # mm: a board has hundreds of them, and together they were most of its 3D file
     made = manifold3d.Manifold.extrude(cut, 0.1).to_mesh()
     points = np.asarray(made.vert_properties)[:, :3]
     return trimesh.Trimesh(points - (0, 0, 0.05), np.asarray(made.tri_verts), process=False) if len(points) else None
