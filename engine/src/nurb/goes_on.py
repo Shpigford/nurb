@@ -298,11 +298,16 @@ def _same_room(held):
 
 
 def _part(shape):
-    """The part's triangles, the very ones it is drawn with, or None for one that isn't closed. The rule `mesh` says that."""
+    """The part's triangles, the very ones it is drawn with, or None for one that isn't closed. The rule `mesh` says that. What a put-together
+    part only shows, like the roll on its holder, is none of it."""
     import manifold3d
 
+    scene = getattr(shape, "_nurb_scene", None)
+    pieces = [*(hinge.solid for hinge in scene.hinges), *scene.statics] if scene is not None and scene.obstacles else [shape]
     try:
-        solid = _solid(*_triangles(shape, 0.1))
+        points, faces = zip(*(_triangles(piece, 0.1) for piece in pieces))
+        starts = np.cumsum([0, *(len(one) for one in points[:-1])])
+        solid = _solid(np.concatenate(points), np.concatenate([one + start for one, start in zip(faces, starts)]))
     except Exception:
         return None
     return None if solid.status() != manifold3d.Error.NoError or solid.is_empty() else solid
