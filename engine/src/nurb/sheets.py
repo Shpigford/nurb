@@ -883,7 +883,7 @@ def refused_by(findings, own="panel_flat"):
 
 def worth_knowing(findings):
     """What doesn't stop anybody from cutting, and is better known before the first cut, in the words a person reads."""
-    return list(dict.fromkeys(f["message"].rstrip(".") + "." for f in findings if f.get("rule") in ("panel_thickness", "screw_hole", "panel_loose")))
+    return list(dict.fromkeys(f["message"].rstrip(".") + "." for f in findings if f.get("rule") in ("panel_thickness", "screw_hole", "screw_reach", "panel_loose")))
 
 
 def made(stats, findings, glb, have):

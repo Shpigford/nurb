@@ -447,6 +447,7 @@ def _screws(here):
         length = float(np.linalg.norm(screw["tip"] - screw["head"]))
         through = here.through(screw)
         screw["through"] = [piece for piece, *_ in through]
+        screw["holds"] = [piece for piece, start, end in through if end - start > 0.5]  # and not one that its head only touches
         _named(screw, length, add)
         wall = into_wall(screw, here.walls)
         if len(through) < 2 and not (through and wall):
@@ -476,7 +477,38 @@ def _screws(here):
             if mark and mark.how == "bought" and piece not in here.held and piece not in here.loose_metal and piece not in screw["through"] and _covers(here.solids[piece], box, screw):
                 add("screw_hidden", _warn(), screw, f"{here.say(piece)} covers part of the head of a {name}. Move the screw or the {here.say(piece)}", f"{here.say(piece)} covers part of a {name}, so you can’t drive that screw")
     out += _met(here)
-    return out
+    return out + _circle(here)
+
+
+def _circle(here):
+    """Screws that nobody can drive, whatever goes on first: each of two pieces lies on the heads of the screws that hold the other. One that
+    only covers a screw, like a plug or the next board, goes on after it, and the steps say so (`instructions._covered`)."""
+    from .instructions import reached
+
+    over = []  # (a piece, what lies on the head of a screw in it, that screw)
+    for screw in here.screws:
+        for q, box in here.boxes.items():
+            if screw["holds"] and q not in here.held and q not in here.loose_metal and q not in screw["holds"] and _covers(here.solids[q], box, screw):
+                over += [(p, q, screw) for p in screw["holds"]]
+    edges = {(p, q) for p, q, _ in over}
+    # Only a screw that is in the circle itself: what it holds is waited for by what covers it, which waits for that.
+    bad = [(p, q, screw) for p, q, screw in over if reached(edges, q, p)]
+    if not bad:
+        return []
+    heads = {}
+    for _, q, screw in bad:
+        heads.setdefault(here.say(q), {})[id(screw)] = screw
+    names = list(heads)
+    many = len({n for some in heads.values() for n in some})
+    first = bad[0][2]
+    said = "; ".join(f"{name} covers the head of {len(some)} screw{'s' * (len(some) > 1)} in {_listed(dict.fromkeys(here.say(p) for s in some.values() for p in s['holds']))}" for name, some in list(heads.items())[:4])
+    return [_say("screw_reach", _warn(), f"whichever goes on first, {many} screws can't be driven: {said}. Move the screws so that no piece lies on a head, drive them from the other side, or hold one of the pieces with glue alone",
+                 f"{many} screws can't be reached, whichever piece goes on first: {_listed(names)} cover each other’s screws", first["head"], float(many))]
+
+
+def _listed(names):
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _named(screw, length, add):
