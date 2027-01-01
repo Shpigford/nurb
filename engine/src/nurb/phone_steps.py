@@ -57,7 +57,7 @@ class _Pictures:
 
 def _step(step, id_, pictures, some):
     title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
-    say, shots, check = " ".join(filter(None, [rest, step.get("more")])), list(step["pictures"]), step.get("check")
+    say, shots, check = " ".join(filter(None, [step.get("wrong"), rest, step.get("more")])), list(step["pictures"]), step.get("check")
     # That the cable comes out is something to do, and what nurb sees of it is only a help.
     where = "code" if step.get("code") else "computer" if check and check["test"] != "unplug" or any(step.get(key) for key in AT_THE_COMPUTER) else "here"
     if check:
