@@ -407,6 +407,8 @@ def _tiles(whole, base, fit, tile, steps, low, high, size):
         inner = [first[0] - 1.5, first[1] - 1.5], [first[0] + many[0] * tile[0] + 1.5, first[1] + many[1] * tile[1] + 1.5]
         floor = float(points[:, 2].min())
         whole.pieces.append(Piece([("wood", _drawer(*inner, floor, max(35.0, 0.12 * (inner[1][0] - inner[0][0]))))], np.eye(4), None, "wood"))
+        # An open grid is only thin ridges. On wood its empty places look like stray lines over the drawer, and on its own color like a plate.
+        whole.pieces.append(Piece([("floor", _box((*inner[0], floor - 1), (*inner[1], floor - 0.2)))], np.eye(4), None, "floor"))
 
 
 def _box(low, high):
@@ -429,7 +431,7 @@ def _drawer(low, high, floor, tall):
     (x0, y0), (x1, y1), t = low, high, 10.0
     top = floor + tall
     return _joined([
-        _box((x0 - t, y0 - t, floor - 5), (x1 + t, y1 + t, floor - 0.2)), _box((x0 - t, y0 - t, floor - 5), (x0, y1 + t, top)), _box((x1, y0 - t, floor - 5), (x1 + t, y1 + t, top)),
+        _box((x0 - t, y0 - t, floor - 5), (x1 + t, y1 + t, floor - 1)), _box((x0 - t, y0 - t, floor - 5), (x0, y1 + t, top)), _box((x1, y0 - t, floor - 5), (x1 + t, y1 + t, top)),
         _box((x0 - t, y0 - t, floor - 5), (x1 + t, y0, top)), _box((x0 - t, y1, floor - 5), (x1 + t, y1 + t, top)),
     ])
 
@@ -606,7 +608,7 @@ def shot(whole, printed=None, dark=False):
     import trimesh
 
     turned, meshes, whose = whole.turned(), [], []
-    tint = {"base": BASE[dark], "holder": BASE[dark], "hole": HOLE[dark], "wood": WOOD[dark]}
+    tint = {"base": BASE[dark], "holder": BASE[dark], "floor": BASE[dark], "hole": HOLE[dark], "wood": WOOD[dark]}
     for piece in whole.pieces:
         at = turned @ piece.at[:3]
         for name, mesh in piece.meshes:
