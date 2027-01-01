@@ -79,7 +79,7 @@ LABELS = {
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
-    "panel_thickness": "other thickness",
+    "panel_thickness": "thickness off",
     "screw_hole": "no screw hole",
     "screw_hold": "screw misses",
     "screw_through": "screw too long",
