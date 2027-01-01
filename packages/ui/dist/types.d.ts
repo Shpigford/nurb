@@ -392,7 +392,8 @@ export type MessagePayload = {
         says: string;
     }[];
     undone: boolean;
-    undo: boolean;
+    undo: boolean; /** Nothing but what goes in them was drawn, for the pictures. */
+    shown?: boolean;
     tool?: string;
 } | {
     type: "ask";
