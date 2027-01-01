@@ -881,13 +881,25 @@ def refused_by(findings, own="panel_flat"):
     return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in rules]
 
 
+# What doesn't stop anybody from cutting, and is better known before the first cut, with what to do where the finding doesn't say it.
+BEFORE = {"panel_thickness": "", "screw_hole": "", "panel_loose": "", "screw_reach": " Change that before you cut.", "no_way_in": " Change that before you cut.", "how_made": " So they aren't on the cut list."}
+
+
+def warned(findings):
+    """{that, in the words a person reads: the pieces it is about}"""
+    out = {}
+    for f in findings:
+        if (more := BEFORE.get(f.get("rule"))) is not None:
+            out.setdefault(f"{f['message'].rstrip('.')}.{more}", set()).update(place for some in f.get("pieces", ()) for place in some)
+    return out
+
+
 def worth_knowing(findings):
-    """What doesn't stop anybody from cutting, and is better known before the first cut, in the words a person reads."""
-    return list(dict.fromkeys(f["message"].rstrip(".") + "." for f in findings if f.get("rule") in ("panel_thickness", "screw_hole", "screw_reach", "panel_loose")))
+    return list(warned(findings))
 
 
 def made(stats, findings, glb, have):
     """The checked plan for one build, or Refused with everything that is in the way."""
     if wrong := refused_by(findings):
         raise Refused("\n".join(dict.fromkeys(wrong)))
-    return check(plan(stats.get("_cut") or [], stats.get("_joined"), have), glb)
+    return {**check(plan(stats.get("_cut") or [], stats.get("_joined"), have), glb), "warned": warned(findings)}

@@ -592,7 +592,7 @@ def findings(shape):
         "how_made", WARN,
         f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. If nobody has to make it, it is an obstacle()",
         plain=f"nurb doesn't know how these are made yet: {said}",
-        value=float(len(found)),
+        value=float(len(found)), pieces=(tuple(one["piece"] for one in found),),
     ), *_unglued(shape, pieces)]
 
 

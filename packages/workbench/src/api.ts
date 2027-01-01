@@ -1506,6 +1506,8 @@ export interface AssemblyStep {
   text: string
   /** A second, smaller sentence: how the hands do it. */
   more?: string
+  /** Why this step can't be done as the thing is designed. */
+  wrong?: string
   /** `fits` for one that is drawn to the room it gets: ask for it with `w` and `h`. */
   pictures: { url: string; label: string; fits?: boolean }[]
   /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */

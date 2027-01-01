@@ -268,18 +268,18 @@ def test_saved_sizes_go_along_and_whoever_had_the_idea_is_named(desk):
     db.add_revision(desk.conn, rows["system"]["id"], rows["system"]["source"].replace('"nurb": 1,', f'"nurb": 1, "invented": {idea!r},', 1))
     own = {one["name"]: one["default"] for one in json.loads(db.latest_ok_run(desk.conn, rows["tray"]["id"])["params"])}
     name, value = next((name, value) for name, value in own.items() if type(value) is int)
-    card = variants.save(rows["tray"]["card_md"] or "", "Wide", own | {name: value + 1})
+    card = variants.save(rows["tray"]["card_md"] or "", "extra_wide", own | {name: value + 1})
     card = variants.save(variants.save(card, "Usual", own), "Huge", own | {name: value + 30})
     db.add_revision(desk.conn, rows["tray"]["id"], rows["tray"]["source"], card)
     for part in ("tile", "fit_test", "tray"):
         assert engine_run.run_build(desk.conn, rows[part]["id"])[1]["error"] is None
     made = system_desk.ready(desk.conn, desk.project, rows["tray"]["id"])
-    assert made["sizes"] == ["Wide", "Usual"] and [one["what"] for one in made["missing"]] == ["Huge"] and made["missing"][0]["why"]
+    assert made["sizes"] == ["Extra wide", "Usual"] and [one["what"] for one in made["missing"]] == ["Huge"] and made["missing"][0]["why"]
     desk.press(desk.ask_for("tray"))
     desk.through()
     system, tray = said_of(desk, "Cobble"), said_of(desk, "Tray")
     assert system["system"]["invented"] == idea and all("sizes" not in one for one in system["system"]["first"])
-    assert [(one["path"], one["label"]) for one in tray["files"] if one["kind"] == "3mf"] == [("files/wide.3mf", "Tray, Wide"), ("files/usual.3mf", "Tray, Usual")]
+    assert [(one["path"], one["label"]) for one in tray["files"] if one["kind"] == "3mf"] == [("files/extra-wide.3mf", "Tray, Extra wide"), ("files/usual.3mf", "Tray, Usual")]
 
 
 def test_taking_all_of_it_down(desk):

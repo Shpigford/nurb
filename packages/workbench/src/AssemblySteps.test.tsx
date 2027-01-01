@@ -316,3 +316,14 @@ it("waits for the test of a page that was just left, and takes that for no fault
 it("says minutes for a film that is longer than one", () => {
   expect([5, 59.5, 89.99999999, 90].map(clock)).toEqual(["0:05", "0:59", "1:30", "1:30"])
 })
+
+it("says at a step why it can't be done, and writes the request for a fix", () => {
+  const onAsk = vi.fn()
+  const steps = [step(1), { ...step(2), wrong: "The divider can’t get in here: the case is in the way." }]
+  const at = (n: number) => <AssemblySteps projectId="p1" steps={steps} at={n} onStep={() => {}} onRetry={() => {}} onAsk={onAsk} />
+  const { rerender } = render(at(0))
+  expect(screen.queryByRole("button", { name: "Ask for a fix" })).toBeNull()
+  rerender(at(1))
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a fix" }))
+  expect(onAsk).toHaveBeenCalledWith("Fix this so I can put it together. At step 2: The divider can’t get in here: the case is in the way.")
+})

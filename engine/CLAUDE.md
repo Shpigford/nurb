@@ -38,7 +38,7 @@ engine/src/nurb/buildable.py     pieces that can't be put together in any order,
 engine/src/nurb/unsaid.py        wood and bought things in a design that never calls made(), which would count as prints: a warning only when a piece also looks like a board, or is a screw that nothing prints
 engine/src/nurb/wood.py          the checks for wood: panels that meet and never overlap, screws that hold, edges that don't split, and tipping
 engine/src/nurb/sheets.py        the panels laid out on real sheets in cuts a saw can make, how a size is rounded and said, and `check`, which works every number out again from the model
-engine/src/nurb/cutlist.py       that plan as the page for the saw, opened again and compared before anybody gets it, and as what Make shows
+engine/src/nurb/cutlist.py       that plan as the page for the saw, opened again and compared before anybody gets it, and as what Make shows. What is better known before the first cut (`sheets.BEFORE`) stands under the piece it is about, by the `pieces` of the finding
 engine/src/nurb/outlines.py      closed loops of lines and round arcs: area, gaps, widths, and a free curve as arcs, for whatever cuts along a line
 engine/src/nurb/dxf.py           those loops as a DXF, and a reader of our own that says what a finished file holds
 engine/src/nurb/ordered.py       a flat piece a cutting service makes: its outline from the build, its file held against the model, and why there is none

@@ -278,7 +278,7 @@ def findings(shape, accepted=0, stop=None):
             f"{one} cuts {deep:.2f} mm into {into} {where}. They share {x:.1f} x {y:.1f} x {z:.1f} mm there, so they can't go together; {fix}. "
             f"Move one, shorten it, or cut room for it.{more}",
             plain=f"{one} cuts {_mm(deep)} into {into} {where}, so they won't go together",
-            value=round(deep, 2), where=tuple(round(float(v), 2) for v in deepest[1]),
+            value=round(deep, 2), where=tuple(round(float(v), 2) for v in deepest[1]), pieces=tuple((h[2].place, h[3].place) for h in same),
         ))
     if left := ranked[SAID:]:
         found.append(Finding(RULE, FAIL, f"{len(left)} more pairs of pieces cut into each other: " + ", ".join(f"{a} and {b}" for (a, b), _ in left[:SAID]), plain=f"{len(left)} more pairs of pieces cut into each other"))

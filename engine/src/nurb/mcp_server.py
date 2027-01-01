@@ -482,7 +482,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         run_id, result = run["id"], engine_run._result_of(run)
     else:
         run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
-    findings = [{k: v for k, v in f.items() if k != "face"} for f in result["findings"] if not f.get("for_person")]
+    findings = [{k: v for k, v in f.items() if k not in ("face", "pieces")} for f in result["findings"] if not f.get("for_person")]
     status = "ok" if result["glb_bytes"] is not None else "error"
     payload = {
         "status": status,
@@ -3813,7 +3813,7 @@ def read_findings(conn, args, base_url, waited=False):
 
     offset = max(int(args.get("offset") or 0), 0)
     limit = min(int(args.get("limit") or DEFAULT_FINDINGS), MAX_FINDINGS)
-    findings = [{k: v for k, v in f.items() if k != "face"} for f in json.loads(run["findings"]) if not f.get("for_person")]
+    findings = [{k: v for k, v in f.items() if k not in ("face", "pieces")} for f in json.loads(run["findings"]) if not f.get("for_person")]
     stats = json.loads(run["stats"])
     results = requirements.current(conn, row, run, stats)
     page = findings[offset : offset + limit]
