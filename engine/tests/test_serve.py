@@ -496,6 +496,9 @@ def test_the_websocket_announces_builds_and_messages(home):
             assert {"build", "message"} <= kinds
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        # Each answer says which changes it has seen, so a page reads once for all that came together.
+        for answer in (detail, *(json.loads(get(f"{url}/api/{path}")[2]) for path in ("projects", "parts?view=cards", f"projects/{project_id}/refit"))):
+            assert answer["at"] >= event["at"]
         last = detail["messages"][-1]
         assert last["content"] == "thicker wall"
         assert last["payload"]["type"] == "build"
@@ -3560,7 +3563,7 @@ def test_library_transcript_never_starts_a_part(home):
             post(route, {"role": "user", "content": "clip", "new_part": True})
         assert bad.value.code == 400
         assert json.loads(get(f"{url}/api/projects")[2])["projects"] == []
-        assert json.loads(get(f"{url}/api/parts?view=cards")[2]) == {"parts": []}
+        assert json.loads(get(f"{url}/api/parts?view=cards")[2])["parts"] == []
     with serving(home, free_port()) as url:
         assert [m["content"] for m in json.loads(get(f"{url}/api/library/messages")[2])] == ["Which printers?", "Two A1s"]
     with contextlib.closing(db.connect()) as conn:
@@ -3582,7 +3585,7 @@ def test_library_handoff_identifies_only_its_own_creation(home):
             for _ in range(8):
                 event = json.loads(socket.recv(timeout=3))
                 if event["kind"] == "library_project":
-                    assert event == {"kind": "library_project", "id": origin, "project_id": created}
+                    assert event == {"kind": "library_project", "id": origin, "project_id": created, "at": event["at"]}
                     return
             pytest.fail("no library handoff")
 

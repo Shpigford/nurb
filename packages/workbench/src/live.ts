@@ -7,6 +7,8 @@ export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
   kind: "project" | "part" | "build" | "message" | "workshop" | "tools" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress" | "board" | "inside" | "place"
   id: string
+  /** The engine's number of this change. An answer that says the same number or a higher one has seen it. */
+  at?: number
   status?: PrinterStatus | null
   project_id: string
   /** With "shape": geometry whose checks are still running, or null when its build ended without a result. */
@@ -19,6 +21,31 @@ export interface LiveEvent {
   board?: BoardState | null
   /** With "place": where somebody is now in the steps of the part whose id this is. */
   place?: Place | null
+}
+
+/**
+ * Reads something again after every change, as few times as it takes. `read` gives the number its answer has seen changes
+ * up to. What changes together is in the one answer that is on its way, so only a change newer than that answer asks
+ * again. One without a number, from a new connection or an older engine, always asks at once.
+ */
+export function rereading(read: () => Promise<number | undefined | void>): (at?: number) => void {
+  let turn = 0
+  let reading = false
+  let newest = 0
+  const go = () => {
+    const mine = ++turn
+    reading = true
+    newest = 0
+    void read().catch(() => {}).then((seen) => {
+      if (mine !== turn) return
+      reading = false
+      if (newest > (seen ?? 0)) go()
+    })
+  }
+  return (at) => {
+    if (reading && at !== undefined) newest = Math.max(newest, at)
+    else go()
+  }
 }
 
 type Listener = (event: LiveEvent) => void

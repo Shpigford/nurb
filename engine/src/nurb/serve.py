@@ -6232,7 +6232,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(await anyio.to_thread.run_sync(lambda: around._png(*drawn, dark)), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     async def projects(request):
-        return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
+        return JSONResponse({**await query(lambda conn: {"at": db.announced(), "projects": _projects(conn)}), **({"systems": True} if systems.OPEN else {})})
 
     def shown_whole(find):
         """A route about a system's whole. While systems are closed there is none."""
@@ -6271,8 +6271,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
         def work(conn):
+            at = db.announced()
             found = _all_parts(conn, cards=cards)
-            return {"parts": found, **({} if cards else {"projects": _for_phones(conn, found)})}
+            return {"at": at, "parts": found, **({} if cards else {"projects": _for_phones(conn, found)})}
 
         found = await query(work)
         LIBRARY_SHOWN.set()
@@ -6283,11 +6284,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         part = request.query_params.get("part") or None
 
         def detail(conn):
+            at = db.announced()
             payload = inches.told(_project(conn, project_id, part), units.project(conn, project_id))
             # The GLB may already be in the webview's cache. The project read
             # still happens, and gives the kernel a head start on the first edit,
             # or on the first build of a part somebody is about to describe.
             if payload:
+                payload["at"] = at
                 engine_run.warm(project_id)
                 on_hand.warm()
             return payload
@@ -6337,7 +6340,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         loop = running["loop"]
         if loop is None:
             return
-        event = {"kind": kind, "id": row_id, "project_id": project_id}
+        event = {"kind": kind, "id": row_id, "project_id": project_id, "at": db.announced()}
         if kind == "shape":
             event["shape"] = _early_shape(row_id)
         if kind == "progress":
@@ -6500,6 +6503,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request) if request.method == "POST" else {}
 
         def work(conn):
+            at = db.announced()
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
             message = word(sent, "id", "id must say which change") or None
@@ -6512,7 +6516,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(409, str(exc)) from None
             if isinstance(sent.get("closed"), bool) and message:
                 refit.close(conn, project_id, message, sent["closed"])
-            return {"refit": refit.of(conn, project_id)}
+            return {"at": at, "refit": refit.of(conn, project_id)}
 
         return await acted(work)
 

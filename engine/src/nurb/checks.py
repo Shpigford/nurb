@@ -10,6 +10,7 @@ see each other, and `run` gathers them.
 import atexit
 import contextlib
 import contextvars
+import functools
 import hashlib
 import os
 import pathlib
@@ -2370,8 +2371,10 @@ def profile_choice(root):
     return None, None
 
 
+@functools.lru_cache(maxsize=1)
 def shipped_profiles():
-    """The shipped printer profiles: machine facts, keyed by name."""
+    """The shipped printer profiles: machine facts, keyed by name. Read once, because nothing writes that file while
+    nurb runs, and never changed by who asks."""
     import tomllib
 
     return tomllib.loads(PRINTERS.read_text(encoding="utf-8"))
