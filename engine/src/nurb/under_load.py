@@ -46,6 +46,7 @@ class Bent(NamedTuple):
     counts: np.ndarray  # (loads, places): whether that says something about the part, see `CLEAR`
     back: np.ndarray  # (loads, 3): what the supports push back with
     bows: list | None  # for each load, how many times it takes until something bows out
+    drawn: tuple | None  # of the corners that were asked for: (loads, corners, 3) how far they move, (loads, corners) how hard it is pulled there
 
     def sag(self, load, places, way):
         """How far these places move along `way` under one of the loads."""
@@ -99,9 +100,10 @@ class Part:
         _, _, _, whole, filling = self.cells.size
         return whole - filling * (1 - density)
 
-    def bend(self, held, loads, *, weak=0.6, bows=False, hands=0):
+    def bend(self, held, loads, *, weak=0.6, bows=False, hands=0, draw=None):
         """`loads` are lists of `Load`: each list is one case, and they are as good as free after the first. `weak` is how much the plastic takes across
-        its layers, as a share of along them. ValueError says that nothing holds the part."""
+        its layers, as a share of along them. `draw` is (corners, ways): any places on the surface and how it looks there, to draw it bent.
+        ValueError says that nothing holds the part."""
         at, ways, firm, pushes, of = [], [], [], [], []
         for one in held:
             places = _numbered(one.places)
@@ -126,19 +128,30 @@ class Part:
         on, forces, of = np.concatenate(on), np.concatenate(forces), np.concatenate(of)
         hands = hands or min(8, os.cpu_count() or 1)
         springs = _array(self._at[at]), _array(ways), _array(firm), _array(pushes, np.uint8)
-        moves, pulls, push, out, _ = self.cells.bend(springs, (_array(self._at[on]), _array(forces), _array(of, np.int64)), len(loads), _array(self._at), hands, bows)
+        own, corners = len(self._at), _along(np.asarray(draw[0], float), self.turn) if draw else np.zeros((0, 3))
+        ask = _array(np.concatenate([self._at, corners]))
+        moves, pulls, push, out, _ = self.cells.bend(springs, (_array(self._at[on]), _array(forces), _array(of, np.int64)), len(loads), ask, hands, bows)
         moves, pulls = _numbers(moves, len(loads), -1, 3), _numbers(pulls, len(loads), -1, 6)
+        moves, pulls, drawn = moves[:, :own], pulls[:, :own], moves[:, own:]
         push = np.frombuffer(push, np.uint8).reshape(len(loads), -1)
-        back, pull, counts = [], [], []
+        back, pull, counts, shades = [], [], [], []
         for n in range(len(loads)):
             give = np.einsum("ij,ij->i", moves[n, at], ways)
             back.append(-(give * firm * push[n]) @ ways)
             tension = _native.tensions(_array(pulls[n]), weak)
             tension = _numbers(tension, -1, 1)
             pull.append(_numbers(_native.round_about(_array(self._at), _array(self.area), _array(self._way), _array(tension), ROUND), -1))
+            if draw:
+                shades.append(self._shades(corners, _along(np.asarray(draw[1], float), self.turn), tension))
             touched = np.concatenate([at[push[n] > 0], on[of == n]])
             counts.append(~self._near(touched))
-        return Bent(_along(moves, self.turn.T), np.array(pull), np.array(counts), _along(np.array(back), self.turn.T), out if bows else None)
+        return Bent(_along(moves, self.turn.T), np.array(pull), np.array(counts), _along(np.array(back), self.turn.T), out if bows else None, (_along(drawn, self.turn.T), np.array(shades)) if draw else None)
+
+    def _shades(self, corners, ways, tension):
+        """What the places round each corner say, which has none of its own."""
+        every = np.concatenate([self._at, corners]), np.concatenate([self.area, np.full(len(corners), 1e-9)]), np.concatenate([self._way, ways])
+        values = np.concatenate([tension, np.zeros((len(corners), 1))])
+        return _numbers(_native.round_about(*map(_array, every), _array(values), 1.5 * ROUND), -1)[len(self._at) :]
 
     def _near(self, places):
         """Which places are within `CLEAR` of these."""

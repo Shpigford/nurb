@@ -18,7 +18,8 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through", "slides"]
+__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through", "slides",
+           "hang", "weight", "pull", "screw_hole", "clamped", "against_wall", "on_table"]
 
 MOST_JOBS = 4  # on one design
 
@@ -376,3 +377,60 @@ def slides(piece, along, to, by=None, inside=None):
     if not isinstance(piece, str) and inside is None:
         raise ValueError("slides() needs the name of a piece of the assembly, or the solid that slides and, as inside=, the one it slides in")
     return Plan("sliding", {"piece": piece, "along": _spot(along, "along"), "to": _number(to, "to", 1, 2000), "by": by, "inside": inside})
+
+
+# ---------------------------------------------------------------- what hangs on it, and what holds it
+
+
+def weight(kg, on, called="the weight"):
+    """Something of so many kg that hangs on, stands on or lies on the surface in the place `on`, a solid that reaches over it. An honest guess of
+    the most it will be: nurb compares shapes with it and says nothing of what the part holds."""
+    return {"what": str(called)[:40], "kg": _number(kg, "kg", 0.005, 300), "way": None, "place": _corners(on)[1]}
+
+
+def pull(kg, on, way, called="the pull"):
+    """A hand or a strap that pulls or presses as hard as so many kg weigh, on the surface in the place `on`, towards `way`, (x, y, z). Every
+    weight() of the job is there while it does."""
+    way = _spot(way, "way")
+    if not any(way):
+        raise ValueError("way= is where it pulls to, like (0, 0, 1) for up")
+    return {**weight(kg, on, called), "way": way}
+
+
+def screw_hole(at, head=9.0):
+    """A screw with its head, `head` mm across, at `at`, the middle of its hole on the side the head is on."""
+    return {"how": "screw", "at": list(_spot(at, "at")), "head": _number(head, "head", 3, 60)}
+
+
+def clamped(place):
+    """Everything of the part in this solid is held still: glued, taped, gripped, or hooked into a pegboard."""
+    return {"how": "clamped", "place": _corners(place)[1]}
+
+
+def against_wall(place):
+    """The flat side of the part in this solid lies against a wall, which pushes and never pulls."""
+    return {"how": "wall", "place": _corners(place)[1]}
+
+
+def on_table(place):
+    """What of the part is in this solid stands on a table or another level thing, and doesn't slide."""
+    return {"how": "table", "place": _corners(place)[1]}
+
+
+def hang(*loads, held, least="sag", no_more=("pull", "plastic"), down=(0.0, 0.0, -1.0)):
+    """Looks for sizes that bend less under each of these loads, for the same plastic. `held` is a list of what holds the part: screw_hole(),
+    clamped(), against_wall(), on_table(). `least` is "sag" or "pull", how hard the plastic is pulled, and `no_more` what may not get worse
+    than in the design as it is. `down` is where down is when it is used, which isn't how it is printed."""
+    flat = []
+    for one in loads:
+        flat += one if isinstance(one, (list, tuple)) else [one]
+    if not flat or len(flat) > 6 or not all(isinstance(one, dict) and "kg" in one for one in flat):
+        raise ValueError("hang() starts with one to six loads: weight(kg=5, on=a solid) or pull(kg=5, on=a solid, way=(1, 0, 0))")
+    held = list(held) if isinstance(held, (list, tuple)) else [held]
+    if not held or not all(isinstance(one, dict) and "how" in one for one in held):
+        raise ValueError("held= is what holds the part: screw_hole(...), clamped(...), against_wall(...) or on_table(...)")
+    down = _spot(down, "down")
+    if not any(down):
+        raise ValueError("down= is where down is when it is used, like (0, -1, 0)")
+    no_more = [no_more] if isinstance(no_more, str) else list(no_more)
+    return Plan("carrying", {"loads": flat, "held": held, "least": least, "no_more": no_more, "down": down})

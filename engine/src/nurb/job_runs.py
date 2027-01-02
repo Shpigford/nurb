@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-KINDS = ("playing", "touching", "watering", "sliding")
+KINDS = ("playing", "touching", "watering", "sliding", "carrying")
 
 
 @dataclass
@@ -117,13 +117,15 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             with builder.recording(path):
                 plan = job.plan(SimpleNamespace(**sizes))
             if not hasattr(plan, "kind"):
-                raise ValueError(f"{job.name}() has to return play(...)")
+                raise ValueError(f"{job.name}() has to return play(...) or another word for a job")
             kind = kind_of(plan.kind)
             said |= {"kind": plan.kind, "version": kind.VERSION}
             plan = said["plan"] = kind.plain(plan.said)
             stage = kind.shape(build, plan, fine)
             worth = kind.worth(plan, stage)
-            if worth["state"] != "run":
+            # What is only better or worse than the first design has to run to say so, also where it is on the safe side by itself.
+            settled = worth["state"] != "run"
+            if settled and not (worth["state"] != "cant" and getattr(kind, "COMPARES", False) and (overrides or show)):
                 said |= worth
                 continue
             if check and (wrong := kind.known(stage, plan)):
@@ -141,5 +143,5 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             continue
         if outcomes is None:
             return {"unwanted": True}
-        said |= {"state": "ran", "outcomes": outcomes}
+        said |= {"state": "ran", "outcomes": outcomes, **({"settled": True, "why": worth.get("why", "")} if settled else {})}
     return {"jobs": answers, "sizes": {k: v for k, v in sizes.items() if type(v) in (int, float)}, "built": built, "took": time.perf_counter() - began}
