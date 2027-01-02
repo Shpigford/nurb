@@ -152,6 +152,7 @@ engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found 
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
+engine/native/                   the compiled part, `nurb._native`, in Rust: see "The compiled part" below
 engine/src/nurb/zbuffer.py       which triangle is in front in each pixel, for `raster.py` to draw and for `between.py` to measure
 engine/src/nurb/tints.py        the colors that pieces wear when nobody chose any, for pictures, steps, plates and phones: the biggest slate, the other big ones light gray, the small ones orange, worked out from the shape. A chosen color changes only its own piece, and what is bought has no say. The 3D views have the same rule in packages/ui/src/viewer/tints.ts, and tests/tints.json holds them together. A print file never names them
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
@@ -287,6 +288,21 @@ It reports and does not rewrite, because choosing which free names become parame
 
 Scaffolders traditionally emit commented placeholder blocks. That is fine for humans skimming and actively bad for an agent, where it is context to read past. A new part is a working part and a card with headings only.
 
+## The compiled part
+
+`engine/native/` is one small Rust library, `nurb._native`, for loops over pixels, triangles and points that numpy can't do fast. There is no second version of them in Python, because two versions drift apart.
+
+`uv sync` and `uv run` build it into `src/nurb/`, the first time in 15 seconds, and again only after a change to its files. Somebody without Rust gets it for the build, from maturin. `npm run py`, `npm run look` and `check:changed` look after it too, but the Python in `.venv` started by hand takes what is there. The wheel in the app holds the finished library for one system, made by `desktop/scripts/stage.mjs`, and on a Mac release `sign_wheel.py` signs it.
+
+To add a function:
+
+1. Write the loop in a file of its own in `native/src/`, as plain safe Rust on slices. An index past the end stops with an error in Python, so it can't read beside an array.
+2. Add it to `native/src/lib.rs`, a few lines: `border::shape` checks the sides, the types are in its signature, and the loop runs without the GIL, so threads of Python run side by side. All `unsafe` stays in `border.rs`. Check every index that comes from Python once against the length it points into, and say in the error which argument is wrong.
+3. Call it as `_native.<name>` from the module that needs it, with arrays in one piece (`np.ascontiguousarray`).
+4. Put what it must refuse into `tests/test_native.py`, and what it must answer beside the tests of that module.
+
+An answer of it that is kept on disk has to know which version it came from: `_native.SOURCES` names that, and `kept_answers.code` takes it in for every file that uses `_native`. It runs on each 64-bit processor nurb does, so anything beyond the basic instructions is chosen at run time (`is_x86_feature_detected!`). A new crate is a new dependency, with the same question as one of Python's.
+
 ## What the package promises
 
 - **Public API is `engine/src/nurb/__init__.py`.** Anything exported there is a promise. Everything else is internal and free to change. Keep the surface small.
@@ -295,5 +311,5 @@ Scaffolders traditionally emit commented placeholder blocks. That is fine for hu
 - **Errors are the interface.** Most users will meet this tool through a failure. Tracebacks get trimmed to the user's own file; messages say what went wrong and what to do, never just "invalid input".
 - **The doctrine ships in the package**, reached by an agent through the `read_guide` tool. One source of truth, assembled at call time so an upgrade cannot leave a stale copy teaching the wrong rules.
 - **A new feature's how-to goes in a topic file, not doctrine.md.** `doctrine.md` is the core: only what every part needs before its first build, under 60k characters. Everything else is a topic in `engine/src/nurb/topics/<slug>.md`, claimed one of two ways. Its `functions:` line names the helpers it documents, so the vocabulary points the agent there before it writes a part. Its `rules:` line names the checks whose findings it answers, so a build that reports one returns `guides` pointing at the topic. A new print rule ships as a check plus the topic that answers it, and the core does not grow.
-- **The workbench works offline.** Everything it *needs* is local: three.js and the fonts are bundled into `engine/src/nurb/workbench/` by the workbench build, because a CAD tool that needs a CDN is broken on a plane. Anything new the workbench imports is bundled too, and `pyproject.toml`'s `source-include` has to carry the output. Network is allowed for nudges that degrade silently, like the daily update check, which also stays out of headless renders.
+- **The workbench works offline.** Everything it *needs* is local: three.js and the fonts are bundled into `engine/src/nurb/workbench/` by the workbench build, because a CAD tool that needs a CDN is broken on a plane. Anything new the workbench imports is bundled too, and `include` in `pyproject.toml` has to carry the output. Network is allowed for nudges that degrade silently, like the daily update check, which also stays out of headless renders.
 - **Examples are tests.** `engine/examples/` holds real parts that the suite builds, so a broken example is a red build rather than a stale README.
