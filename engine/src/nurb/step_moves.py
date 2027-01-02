@@ -25,7 +25,7 @@ import traceback
 import numpy as np
 
 from . import between, crew, drawers, kept_answers, raster, way_in, with_engine
-from .zbuffer import _rasterize
+from .zbuffer import depths
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
 MOST = 400_000  # triangles that a page draws sixty times a second. A thing with more is drawn with fewer (`_Lighter`)
@@ -960,7 +960,8 @@ class _Eyes:
             right = right / np.linalg.norm(right)
             at = np.asarray(mesh.vertices) - self.middle
             pts = np.stack([at @ right, at @ np.cross(side, right)], axis=1) * (LOOK * 0.62 / self.size) + LOOK / 2
-            whole = _rasterize(pts, at @ side, np.asarray(mesh.faces), np.ones(len(mesh.faces), dtype=bool), LOOK, LOOK)[0]
+            faces = np.asarray(mesh.faces)
+            whole = depths(pts[faces, 0], pts[faces, 1], (at @ side)[faces], LOOK, LOOK)[1].reshape(LOOK, LOOK)
             a, b, c, d = between._extent(np.isfinite(whole))
             self.kept[key] = whole[a:b, c:d].astype(np.float32), (slice(a, b), slice(c, d))
         return self.kept[key]
