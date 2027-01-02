@@ -28,10 +28,11 @@ def frame(way):
     return np.stack([side, np.cross(way, side), way])
 
 
-def native(solid):
-    """This solid for the compiled part, with a tree over its triangles."""
+def native(solid, less=0.0):
+    """This solid for the compiled part, with a tree over its triangles. With `less` every side of it is moved in by that many mm."""
     mesh = solid.to_mesh()
-    return _native.Solid(np.array(mesh.vert_properties, dtype=np.float64, order="C")[:, :3].copy(), np.array(mesh.tri_verts, dtype=np.uint32, order="C"))
+    points, faces = np.array(mesh.vert_properties, dtype=np.float64, order="C")[:, :3].copy(), np.array(mesh.tri_verts, dtype=np.uint32, order="C")
+    return _native.Solid.shrunk(points, faces, less) if less else _native.Solid(points, faces)
 
 
 class Shadows:

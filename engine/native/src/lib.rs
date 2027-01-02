@@ -15,8 +15,10 @@ mod hands;
 mod inside;
 mod lines;
 mod locked;
+mod moves;
 mod order;
 mod picture;
+mod push;
 mod scene;
 mod shadows;
 mod skin;
@@ -35,7 +37,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{apart, blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
+    use crate::{apart, blend, border, depth, front, lines, locked, moves, picture, push, scene, shadows, skin, solid, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -387,12 +389,7 @@ mod _native {
     impl Solid {
         #[new]
         fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Solid> {
-            let points = border::rows::<f64, 3>(py, &points, "points")?;
-            let faces = border::rows::<u32, 3>(py, &faces, "faces")?;
-            if let Some(face) = faces.iter().position(|face| face.iter().any(|n| *n as usize >= points.len())) {
-                return Err(no_corner(face));
-            }
-            places(points.as_flattened(), "points")?;
+            let (points, faces) = corners(py, &points, &faces)?;
             Ok(Solid { solid: py.detach(|| solid::Solid::new(&points, &faces)), halls: Mutex::default() })
         }
 
@@ -404,6 +401,80 @@ mod _native {
                     out.copy_from_slice(&self.solid.depth(*p).to_ne_bytes());
                 }
             })
+        }
+
+        /// It with every side moved in by this many mm, or less where it is thin.
+        #[staticmethod]
+        fn shrunk(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>, much: f64) -> PyResult<Solid> {
+            let (points, faces) = corners(py, &points, &faces)?;
+            if !(0.0..1e3).contains(&much) {
+                return Err(PyValueError::new_err(format!("{much} mm is no step inward")));
+            }
+            Ok(Solid { solid: py.detach(|| moves::shrunk(&points, &faces, much)), halls: Mutex::default() })
+        }
+
+        /// How far this gets on straight moves from a place, (1, 3, 4), before it meets something of what `stands` there: float64 in bytes, one for each row of
+        /// `moves`, which is which way it goes, one long, and how far, (n, 4). 0 when it meets something where it starts. With `whole` it is 0 too when it
+        /// doesn't get all of the way, which is known sooner.
+        fn slides<'py>(
+            &self,
+            py: Python<'py>,
+            stands: Vec<Py<Solid>>,
+            at: PyBuffer<f64>,
+            moves: PyBuffer<f64>,
+            whole: bool,
+        ) -> PyResult<Bound<'py, PyByteArray>> {
+            let moves = border::rows::<f64, 4>(py, &moves, "moves")?;
+            places(moves.as_flattened(), "moves")?;
+            border::shape(&at, "at", [Some(1), Some(3), Some(4)])?;
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            let from = place(&at.as_chunks::<12>().0[0]);
+            let moves: Vec<_> = moves.iter().map(|m| moves::Move { way: [m[0], m[1], m[2]], far: m[3].max(0.0) }).collect();
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, &stands, &from, &moves, whole, out))
+        }
+
+        /// How much air there is round this at each place of `at`, (n, 3, 4), among what `stands` there: `within` at the most, and 0 when it meets something.
+        /// float64 in bytes.
+        fn gaps<'py>(&self, py: Python<'py>, stands: Vec<Py<Solid>>, at: PyBuffer<f64>, within: f64) -> PyResult<Bound<'py, PyByteArray>> {
+            border::shape(&at, "at", [None, Some(3), Some(4)])?;
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            places(&[within], "within")?;
+            let at: Vec<_> = at.as_chunks::<12>().0.iter().map(place).collect();
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, at.len() * 8, |out| apart::gaps(&self.solid, &stands, &at, within.max(0.0), out))
+        }
+
+        /// All of these as one. Where two of them lie on each other both surfaces stay.
+        #[staticmethod]
+        fn joined(py: Python<'_>, some: Vec<Py<Solid>>) -> Solid {
+            let some: Vec<&solid::Solid> = some.iter().map(|one| &one.get().solid).collect();
+            Solid { solid: py.detach(|| solid::Solid::joined(&some)), halls: Mutex::default() }
+        }
+
+        /// From each of `poses`, which are the rows of a turn about `middle` and a move after it, (n, 12), to the nearest one in which this is in nothing of
+        /// what `stands` there, or None when that isn't found in so many `rounds`.
+        #[allow(clippy::type_complexity)]
+        fn pushed(
+            &self,
+            py: Python<'_>,
+            stands: PyRef<'_, Solid>,
+            middle: [f64; 3],
+            poses: PyBuffer<f64>,
+            rounds: usize,
+        ) -> PyResult<Vec<Option<[[f64; 3]; 4]>>> {
+            let rows = border::rows::<f64, 12>(py, &poses, "poses")?;
+            places(rows.as_flattened(), "poses")?;
+            places(&middle, "middle")?;
+            let poses: Vec<_> = rows
+                .iter()
+                .map(|m| push::Pose { turn: [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]], off: [m[9], m[10], m[11]] })
+                .collect();
+            let stands = &stands.solid;
+            let found = py.detach(|| push::push(&self.solid, stands, middle, &poses, rounds.min(1000)));
+            Ok(found.into_iter().map(|pose| pose.map(|pose| [pose.turn[0], pose.turn[1], pose.turn[2], pose.off])).collect())
         }
 
         /// Whether all of `other` is in a hollow of this that has no opening.
@@ -443,8 +514,7 @@ mod _native {
             let (Some(a), Some(b)) = (solid(ask[0]), solid(ask[1])) else {
                 return Err(PyIndexError::new_err(format!("row {row} of asks names a solid that isn't there")));
             };
-            let turn = [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]);
-            all.push((a, b, apart::Place { turn, off: [at[3], at[7], at[11]] }));
+            all.push((a, b, place(at)));
         }
         border::bytes(py, all.len() * 8, |out| apart::all(&all, within.max(0.0), close, touch, out))
     }
@@ -517,6 +587,23 @@ mod _native {
             });
         }
         border::bytes(py, all.len(), |out| shadows::blocked(&all, shadows::Rules { covers, first, finer, enough }, out))
+    }
+
+    /// The corners of a shape and which of them each triangle has.
+    #[allow(clippy::type_complexity)]
+    fn corners(py: Python<'_>, points: &PyBuffer<f64>, faces: &PyBuffer<u32>) -> PyResult<(Vec<[f64; 3]>, Vec<[u32; 3]>)> {
+        let points = border::rows::<f64, 3>(py, points, "points")?;
+        let faces = border::rows::<u32, 3>(py, faces, "faces")?;
+        if let Some(face) = faces.iter().position(|face| face.iter().any(|n| *n as usize >= points.len())) {
+            return Err(no_corner(face));
+        }
+        places(points.as_flattened(), "points")?;
+        Ok((points, faces))
+    }
+
+    /// Three rows of a turn, each with how far it is moved after it.
+    fn place(at: &[f64; 12]) -> apart::Place {
+        apart::Place { turn: [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]), off: [at[3], at[7], at[11]] }
     }
 
     /// Says no to a number that no place in a design has.

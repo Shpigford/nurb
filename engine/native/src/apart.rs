@@ -11,12 +11,19 @@ pub struct Place {
 
 impl Place {
     #[inline(always)]
-    fn of(&self, p: V) -> V {
+    pub fn of(&self, p: V) -> V {
         [0, 1, 2].map(|k| dot(self.turn[k], p) + self.off[k])
     }
 
+    /// A box round all that is in this one, once it stands there.
+    pub fn round(&self, node: &Node) -> Node {
+        let (middle, half) = (self.of(by(add(node.low, node.high), 0.5)), by(sub(node.high, node.low), 0.5));
+        let wide = self.turn.map(|row| dot(row.map(f64::abs), half));
+        Node { low: sub(middle, wide), high: add(middle, wide), ..*node }
+    }
+
     /// The same seen from the other one.
-    fn back(&self) -> Place {
+    pub fn back(&self) -> Place {
         let turn = [0, 1, 2].map(|k| [self.turn[0][k], self.turn[1][k], self.turn[2][k]]);
         Place { turn, off: turn.map(|row| -dot(row, self.off)) }
     }
@@ -33,9 +40,24 @@ pub fn all(asks: &[Two], within: f64, close: f64, touch: f64, out: &mut [u8]) {
     });
 }
 
+/// How much air there is round a piece at each of these places, `within` at the most and 0 when it meets something.
+pub fn gaps(piece: &Solid, stands: &[&Solid], at: &[Place], within: f64, out: &mut [u8]) {
+    let size = at.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len()) * 4).sum::<usize>();
+    hands::share(at.iter().zip(out.chunks_exact_mut(8)), size, |(place, out)| {
+        let mut best = within;
+        for one in stands {
+            best = apart(one, piece, place, best, 0.0, 0.0);
+            if best == 0.0 {
+                break;
+            }
+        }
+        out.copy_from_slice(&best.to_ne_bytes());
+    });
+}
+
 /// The distance of `a` and `b`, which stands at this place seen from `a`, or `within` when it is more. 0 when they meet, also for one inside the
 /// other. Between `touch` and `close` nobody needs it exactly, and then it is `touch`, which they have at least.
-fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
+pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
     if a.nodes.is_empty() || b.nodes.is_empty() {
         return within;
     }
