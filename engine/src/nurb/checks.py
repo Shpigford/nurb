@@ -683,12 +683,20 @@ def _wall_checks(shape, ctx, only, blank, cosmetic):
     return found + thin
 
 
-def inside(piece, shape):
-    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one."""
+def inside(piece, shape, hollow=None):
+    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one. `hollow` is the room in the middle
+    of a ring, where something bought goes: its radius, or how far a square one reaches to each side."""
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):
         piece = Mesh(piece)
+    else:
+        from .skin import of
+
+        box = piece.moved(piece.location.inverse()).bounding_box()
+        sure = of(shape).fills(piece.location.wrapped, tuple(box.min), tuple(box.max), hollow)
+        if sure is not None:
+            return sure
     return (piece & shape).volume / piece.volume
 
 
