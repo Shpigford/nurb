@@ -104,6 +104,119 @@ def rack():
     assert family.version(conn, rails) == before
 
 
+def test_an_old_failure_does_not_veto_a_shared_edit(conn, rails):
+    db.create_part(conn, rails, "stuck", """from nurb import *
+from rail import PITCH
+
+@assembly
+def stuck():
+    return Box(10, 10, 10), Pos(5, 0, 0) * Box(10, 10, 10)
+""")
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 22.0")
+    assert [e["part"] for e in said["still_failing"]] == ["stuck"] and "overlap" in said["still_failing"][0]["reason"]
+
+
+def test_shared_settings_still_want_every_part_to_pass(conn, rails):
+    db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    before = family.version(conn, rails)
+    assert "aaa: No room at 22" in message(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert family.version(conn, rails) == before
+
+
+def test_an_old_failure_of_a_saved_variant_is_named(conn, rails):
+    bin_a = next(p for p in db.parts_of(conn, rails) if p["name"] == "bin_a")
+    db.create_part(conn, rails, "aaa", bin_a["source"].replace("def bin(", "def aaa("), variants.save("", "Tiny", {"limit": 10.0}))
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["still_failing"] == [{"part": "aaa", "variant": "Tiny", "reason": "Too wide for the bracket"}]
+    assert "bin_a" in said["inspect"]
+
+
+def test_a_part_that_failed_before_still_refuses_what_an_edit_adds(conn, rails):
+    """Loose pieces are its old failure. Not building any more is a new one."""
+    loose = db.create_part(conn, rails, "loose", """from nurb import *
+from rail import PITCH
+
+@part
+def loose():
+    if PITCH > 23:
+        raise ValueError("Too wide for the shelf")
+    return Box(10, 10, 10) + Pos(PITCH, 0, 0) * Box(10, 10, 10)
+""")
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "loose: Too wide for the shelf" in message(result)
+    assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 20.0")
+    result = call(conn, "edit_shared_source", {**edit, "new_string": "22.0"})
+    assert not result.is_error, message(result)
+    failing = [f["rule"] for f in json.loads(db.latest_run(conn, loose)["findings"]) if f["severity"] == "fail"]
+    assert failing, "the old failure is let through and still said"
+
+
+def test_an_old_failure_does_not_excuse_another_one(conn, rails):
+    """It builds before and after. Too big for the bed is its old failure, and the edit makes it fall in two pieces as well."""
+    long = db.create_part(conn, rails, "long", """from nurb import *
+from rail import PITCH
+
+@part
+def long():
+    bar = Box(2000, 10, 10)
+    return bar + Pos(0, 50, 0) * Box(10, 10, 10) if PITCH > 23 else bar
+""")
+    before = family.version(conn, rails)
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "long: " in message(result) and "2 separate pieces" in message(result), message(result)
+    assert family.version(conn, rails) == before
+    said = payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))
+    assert [e["part"] for e in said["still_failing"]] == ["long"]
+    assert db.latest_run(conn, long)["status"] == "ok"
+
+
+BROKEN = """from nurb import *
+from rail import PITCH
+
+@part
+def {name}(fixed=False):
+    if not fixed or PITCH > 23:
+        raise ValueError(f"No room at {{PITCH}}")
+    return Box(10, 10, 10)
+"""
+
+
+def test_a_part_that_never_built_is_named_and_a_working_one_is_shown(conn, rails):
+    """It comes first by name and has no build to read back, and its failure is recorded all the same."""
+    broken = db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["changed"] and said["passed"] and "bin_a" in said["inspect"]
+    assert said["still_failing"] == [{"part": "aaa", "reason": "No room at 22.0", "before": "No room at 20.0"}]
+    assert "failed before this edit too" in said["note"]
+    assert "No room at 22.0" in db.latest_run(conn, broken)["error"]
+
+
+def test_when_no_part_builds_the_answer_is_the_failure_as_it_is_now(conn, rails):
+    for row in db.parts_of(conn, rails):
+        if row["kind"] == "part":
+            conn.execute("UPDATE parts SET archived=1 WHERE id=?", (row["id"],))
+    broken = db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"))
+    engine_run.run_build(conn, broken)
+    assert "No room at 20.0" in db.latest_run(conn, broken)["error"]
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert said["changed"] and said["status"] == "error" and not said["passed"]
+    assert [e["part"] for e in said["still_failing"]] == ["aaa"] and "No room at 22.0" in said["error"]
+
+
+def test_a_working_variant_of_a_broken_part_still_refuses(conn, rails):
+    db.create_part(conn, rails, "aaa", BROKEN.format(name="aaa"), variants.save("", "Fixed", {"fixed": True}))
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="24.0")
+    result = call(conn, "edit_shared_source", edit)
+    assert result.is_error and "aaa (Fixed): No room at 24.0" in message(result)
+    # A file that fails at its imports names no parameters, and its variant is no second default for that.
+    result = call(conn, "edit_shared_source", {**edit, "old_string": "PITCH = 20.0\nDOUBLE = PITCH", "new_string": "WIDTH = 20.0\nDOUBLE = WIDTH"})
+    assert result.is_error and "aaa (Fixed): " in message(result) and "PITCH" in message(result)
+    assert payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))["changed"]
+
+
 def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
     root = tmp_path / "Notch"
     (root / "parts").mkdir(parents=True)
