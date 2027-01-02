@@ -174,7 +174,7 @@ def _build_in_process(
         finally:
             measurements.READ.reset(token)
         if measurements.OUTSIDE not in used and not check_mates:
-            _keep(root, path, overrides, built, None if comparison else set(used))
+            _keep(root, path, overrides, built, None if comparison or overrides else set(used))
         result["outside"] = measurements.OUTSIDE in used
         used.discard(measurements.OUTSIDE)
         result["params"] = params
@@ -659,7 +659,7 @@ def _whole_key(root, path, overrides):
 
 
 # What was built since the last answer, under the names that assemblies know their parts by: {key: (shape, measurements it
-# read)}. Written to disk after the answer (`built_parts.keep`), so a plate, a file and an assembly start from it in any worker.
+# read)}. Written to disk after the answer (`built_parts.keep`), so a plate and an assembly start from it in any worker.
 _built_now = {}
 
 
@@ -671,19 +671,22 @@ def _part_key(root, path, overrides):
 
 
 def _keep(root, path, overrides, built, read=None):
+    """`read` is for a build that others start from, and not for a size that is only tried."""
     _whole.clear()  # shapes are large, and the page shows one part at a time
     _whole[_whole_key(root, path, overrides)] = built
     shape = built[0]
-    # An assembly names the files it placed and a scan is read from its file later, so those stay where they are.
-    if read is not None and getattr(shape, "_nurb_scene", None) is None and getattr(shape, "_nurb_shown", None) is None:
+    # An assembly names the files it placed and a scan is read from its file later, so those stay where they are. And a cut
+    # for the bed is only made when something is laid on it.
+    if read is not None and not any(getattr(shape, name, None) is not None for name in ("_nurb_scene", "_nurb_shown", "_nurb_split")):
         shape._nurb_params = built[1]
         _built_now[_part_key(root, path, overrides)] = shape, read
 
 
-def _solid(scratch_root, part_name, overrides, profile, database_path, project_id, plate_bed=None):
+def _solid(scratch_root, part_name, overrides, profile, database_path, project_id, plate_bed=None, kept=False):
     """(root, shape, ctx) for the work that needs a shape rather than a picture.
 
-    The shape never crosses the pipe, so anything made of one is made here.
+    The shape never crosses the pipe, so anything made of one is made here. `kept` is for who can start from the solid as it
+    was written down by its build: the same one with the same triangles, which a STEP file still puts into other words.
     """
     if not str(part_name).isidentifier() or str(part_name).startswith("_"):
         raise ValueError(f"not a part name: {part_name!r}")
@@ -694,8 +697,8 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     # Always the polished build, whatever the page is showing: draft is a preview
     # economy, and a file somebody downloads is on its way to a slicer.
     held = _whole.get(_whole_key(root, path, overrides))
-    if held is None and (found := built_parts.find(_part_key(root, path, overrides), root)):
-        held = found[0], getattr(found[0], "_nurb_params", None) or builder.params_of(path, overrides), 0
+    if held is None and kept and (found := built_parts.find(_part_key(root, path, overrides), root)) and hasattr(found[0], "_nurb_params"):
+        held = found[0], found[0]._nurb_params, 0
     if held is None:
         from . import measurements
 
@@ -1083,7 +1086,7 @@ def _plate_in_process(
         try:
             key = profile, tuple(bed), *_part_key(root, root / "parts" / f"{part_name}.py", overrides)
             if key not in _plate_shapes:
-                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None, bed)[1], bed)
+                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None, bed, kept=True)[1], bed)
         except Exception as exc:
             _plate_shapes[key] = failures.said("".join(traceback.format_exception(exc)))
         finally:
@@ -1232,7 +1235,7 @@ def _copies_in_process(
     from .meshpart import Mesh
 
     root = _root_for(scratch_root, database_path, project_id)
-    key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
+    key = *_whole_key(root, root / "parts" / f"{part_name}.py", overrides), repr(checks.printer(root))
     if key not in _copies:
         _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
         whole = getattr(shape, "_nurb_pieces", None) or [shape]
@@ -1449,7 +1452,7 @@ def _print_in_process(
     from .color import bodies, slot, slots
 
     root = _root_for(scratch_root, database_path, project_id)
-    key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
+    key = *_whole_key(root, root / "parts" / f"{part_name}.py", overrides), repr(checks.printer(root))
     if key not in _prints:
         made = _print_rows(root, part_name, overrides)
         _prints.clear()
@@ -3206,7 +3209,7 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
         "plate": plate,
         "name": name,
     }
-    # Each part on the plate is a build of its own the first time it is laid out.
+    # A part that wasn't built yet, or can't be kept, is a build of its own here.
     timeout = BUILD_TIMEOUT_SECONDS * max(1, len(items))
     result = _on_worker(request, timeout)
     if result.get("error"):

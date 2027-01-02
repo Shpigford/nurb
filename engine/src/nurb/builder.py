@@ -505,28 +505,15 @@ def _part_name(solid, parts):
     return name if name in parts else ""
 
 
-def _asked(defn, overrides):
+def _build(path, overrides, draft):
+    fn = load(path)
+    defn = fn._nurb
     kwargs = dict(defn.params)
     if overrides:
         unknown = set(overrides) - set(kwargs)
         if unknown:
             raise UnknownParams(unknown)
         kwargs.update(overrides)
-    return kwargs
-
-
-def params_of(path, overrides=None):
-    """The `params` of `build`, for a part whose shape is there already. A drive's range is only known by a build."""
-    path = pathlib.Path(path).resolve()
-    with recording(path):
-        defn = load(path)._nurb
-        return describe(defn, _asked(defn, overrides))
-
-
-def _build(path, overrides, draft):
-    fn = load(path)
-    defn = fn._nurb
-    kwargs = _asked(defn, overrides)
     call = dict(kwargs)
     if defn.accepts_draft:
         call["draft"] = draft
@@ -623,6 +610,7 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 
 COARSE = 0.1  # mm, what the page is drawn at
+FILE = 0.01  # mm, and a 3MF
 
 def drawn_as(shape, points, faces):
     """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
@@ -1581,7 +1569,7 @@ def _welded(shape):
 
     if isinstance(shape, Mesh):
         return shape.trimesh
-    mesh = to_mesh(shape, 0.01)
+    mesh = to_mesh(shape, FILE)
     # A 3MF indexes shared vertices, while `to_mesh` splits them per face to keep the
     # viewer's edges crisp. Rebuilding welds them, which is both what the format wants
     # and a third off the file size.
