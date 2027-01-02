@@ -6,13 +6,20 @@
 
 mod blend;
 mod border;
+mod boxes;
 mod depth;
+mod field;
 mod front;
 mod hands;
+mod inside;
 mod lines;
+mod locked;
+mod order;
 mod picture;
 mod scene;
+mod shadows;
 mod skin;
+mod solid;
 mod tone;
 mod words;
 
@@ -20,14 +27,14 @@ use pyo3::prelude::*;
 
 #[pymodule]
 mod _native {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use pyo3::buffer::PyBuffer;
     use pyo3::exceptions::{PyIndexError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{blend, border, depth, front, lines, picture, scene, skin, words};
+    use crate::{blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -366,5 +373,126 @@ mod _native {
         let color = border::room(&mut color, "color")?;
         py.detach(|| lines::draw(line, depth, w, h, &tones, cell, edge, color))
             .map_err(|line| PyIndexError::new_err(format!("line {line} has no color")))
+    }
+
+    /// A closed shape with a tree over its triangles, made once and asked often. `points` are (n, 3), and `faces` (m, 3) numbers of them.
+    #[pyclass(frozen)]
+    struct Solid {
+        solid: solid::Solid,
+        halls: Mutex<Vec<locked::Hall>>,
+    }
+
+    #[pymethods]
+    impl Solid {
+        #[new]
+        fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Solid> {
+            let points = border::rows::<f64, 3>(py, &points, "points")?;
+            let faces = border::rows::<u32, 3>(py, &faces, "faces")?;
+            if let Some(face) = faces.iter().position(|face| face.iter().any(|n| *n as usize >= points.len())) {
+                return Err(no_corner(face));
+            }
+            places(points.as_flattened(), "points")?;
+            Ok(Solid { solid: py.detach(|| solid::Solid::new(&points, &faces)), halls: Mutex::default() })
+        }
+
+        /// How deep each of these points is in it, below zero how far outside: float64 in bytes.
+        fn depths<'py>(&self, py: Python<'py>, points: PyBuffer<f64>) -> PyResult<Bound<'py, PyByteArray>> {
+            let points = border::rows::<f64, 3>(py, &points, "points")?;
+            border::bytes(py, points.len() * 8, |out| {
+                for (p, out) in points.iter().zip(out.chunks_exact_mut(8)) {
+                    out.copy_from_slice(&self.solid.depth(*p).to_ne_bytes());
+                }
+            })
+        }
+
+        /// Whether all of `other` is in a hollow of this that has no opening.
+        fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> bool {
+            let other = &other.solid;
+            py.detach(|| self.solid.holds(other))
+        }
+
+        /// Whether it is proven that this can't get out of `stands`: 0 is no, and else why. And how many ranges that took.
+        fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, most: usize) -> (u8, usize) {
+            let stands = &*stands;
+            py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
+        }
+    }
+
+    /// For each of `asks`, rows of (piece, other, the shape of the other, way): is the other one in the way of the piece, when that goes out to the
+    /// end? One byte each. `solids` are the shapes, the pieces first. `frames` are (ways, 3, 3), `low` and `high` the boxes round each piece
+    /// along each way, (ways, pieces, 3), `most` how much may be in the way, (pieces, pieces), and `volumes` one number for each. `off` is how far the pieces were
+    /// moved before, and `rules` are what share has to be covered, and the pixels of the first picture, how much finer each next one is and how many are enough.
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn blocked<'py>(
+        py: Python<'py>,
+        solids: Vec<Py<Solid>>,
+        asks: PyBuffer<i64>,
+        frames: PyBuffer<f64>,
+        low: PyBuffer<f64>,
+        high: PyBuffer<f64>,
+        most: PyBuffer<f64>,
+        volumes: PyBuffer<f64>,
+        off: [f64; 3],
+        rules: (f64, usize, usize, f64),
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let asks = border::rows::<i64, 4>(py, &asks, "asks")?;
+        let [ways, _, _] = border::shape(&frames, "frames", [None, Some(3), Some(3)])?;
+        let [_, pieces, _] = border::shape(&low, "low", [Some(ways), None, Some(3)])?;
+        border::shape(&high, "high", [Some(ways), Some(pieces), Some(3)])?;
+        border::shape(&most, "most", [Some(pieces), Some(pieces)])?;
+        let (frames, low, high, most) = (frames.to_vec(py)?, low.to_vec(py)?, high.to_vec(py)?, most.to_vec(py)?);
+        let volumes = border::list(py, &volumes, "volumes", pieces)?;
+        for (numbers, name) in [(&frames, "frames"), (&low, "low"), (&high, "high"), (&volumes, "volumes"), (&off.to_vec(), "off")] {
+            places(numbers, name)?;
+        }
+        let (covers, first, finer, enough) = rules;
+        if !(1..=4096).contains(&first) || !(2..=64).contains(&finer) || !(enough > 0.0 && enough <= 64.0) || covers.is_nan() {
+            return Err(PyValueError::new_err("rules make no picture"));
+        }
+        let here = |at: &[i64; 4]| {
+            let within = |n: i64, many: usize| usize::try_from(n).ok().filter(|n| *n < many);
+            Some([within(at[0], pieces)?, within(at[1], pieces)?, within(at[2], solids.len())?, within(at[3], ways)?])
+        };
+        let solids: Vec<&solid::Solid> = solids.iter().map(|one| &one.get().solid).collect();
+        if solids.len() < pieces {
+            return Err(PyValueError::new_err(format!("{} solids for {pieces} pieces", solids.len())));
+        }
+        let three = |of: &[f64], at: usize| [of[at], of[at + 1], of[at + 2]];
+        let mut all = Vec::with_capacity(asks.len());
+        for (row, ask) in asks.iter().enumerate() {
+            let Some([piece, other, shape, way]) = here(ask) else {
+                return Err(PyIndexError::new_err(format!("row {row} of asks names something that isn't there")));
+            };
+            let most = most[piece * pieces + other];
+            // A picture gets as fine as this says, so it can't be nothing.
+            if !(1e-3..1e9).contains(&most) {
+                return Err(PyValueError::new_err(format!("{most} mm in the way is no number to ask for")));
+            }
+            let frame = [0, 1, 2].map(|k| three(&frames, (way * 3 + k) * 3));
+            let its = [piece, other].map(|n| (three(&low, (way * pieces + n) * 3), three(&high, (way * pieces + n) * 3)));
+            all.push(shadows::Ask {
+                piece: solids[piece],
+                other: solids[shape],
+                frame,
+                off: frame.map(|axis| solid::dot(axis, off)),
+                its,
+                most,
+                smaller: [piece, other]
+                    .into_iter()
+                    .zip(its)
+                    .map(|(n, (low, high))| volumes[n] / (high[2] - low[2]).max(1e-6))
+                    .fold(f64::INFINITY, f64::min),
+            });
+        }
+        border::bytes(py, all.len(), |out| shadows::blocked(&all, shadows::Rules { covers, first, finer, enough }, out))
+    }
+
+    /// Says no to a number that no place in a design has.
+    fn places(numbers: &[f64], name: &str) -> PyResult<()> {
+        match numbers.iter().find(|x| x.is_nan() || x.abs() > 1e9) {
+            Some(x) => Err(PyValueError::new_err(format!("{name} has {x}, and no place in a design does"))),
+            None => Ok(()),
+        }
     }
 }

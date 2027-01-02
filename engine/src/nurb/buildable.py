@@ -1,23 +1,17 @@
 """Pieces nobody can put together: something inside that no opening lets in, two that hook into each other, or one that hangs in the air.
 
 The finished thing is taken apart, one piece after the other, whichever comes out first. What can be taken apart can be put
-together the other way round, so the order nurb's steps have doesn't matter. Only what is left at the end, when nothing comes
-out any more, is told. A false alarm sends an agent to repair a design that works, so everything that may give way, screw in or
-turn counts as coming out: `step_moves` looks for the real way, much longer, once a page shows it."""
-
-import heapq
-import itertools
+together the other way round, so the order nurb's steps have doesn't matter. Nobody looks for a way round corners or with a tilt here: what
+doesn't come off straight is told only when it's proven that it never comes off another piece, however both are moved and turned
+(`native/src/locked.rs`). Of anything else nobody knows, and nothing is told. A false alarm sends an agent to repair a design that works, so everything that
+may give way, screw in or turn counts as coming out: `step_moves` looks for the real way once a page shows it."""
 
 import numpy as np
 
 from . import clashes, making, shadows, way_in
 
-TIGHT = 0.4  # mm that may be in the way of a piece that goes round a corner or tilts
-FINEST = 0.05  # mm that a curve may be off for that
-WORK = 6000  # how much the pieces that don't come off straight may take, all of a design, in `way_in`'s looks. Past that nobody knows, and nothing is told
-ROUGH = 0.3  # mm that shapes may be off for the proof that something is walled in, which is asked with that much less of it
-ROOM, MOST = 3.0, 400  # mm round a piece that are looked at for that first, and triangles: each of them is grown by the piece
-TILTS = 600  # how much work a tilt may take, in `way_in`'s looks
+RIGID = 1.0  # mm that may be in the way for that proof. `shadows.GIVES` is for a catch that a piece is pulled past straight. With that much on all sides at once a panel would come out of its groove, and a block through a hole that is 4 mm too small
+CLOSE = 20_000  # places and turns that the proof asks about before a piece that sits tight is too close to call
 # mm between two pieces that still touch, like a drawer on its slides, and how near the rest something has to hang to be a mistake
 # and not a second thing beside it, like a lid that is shown lifted.
 NEAR, BESIDE = 3.0, 10.0
@@ -148,32 +142,59 @@ def _apart(solids, stop):
 
 def _taken_out(solids, stop):
     table = _Table(solids)
-    seen, rest, inside = shadows.Shadows(solids, table.ways), set(range(len(solids))), _shut_in(solids)
+    seen, rest = shadows.Shadows(solids, table.ways), set(range(len(solids)))
+    shut = [(i, j) for i in rest for j in rest if i != j and (seen.low[0, j] < seen.low[0, i]).all() and (seen.high[0, j] > seen.high[0, i]).all() and seen.shapes[j].holds(seen.shapes[i])]
+    inside = {i for pair in shut for i in pair}
     rest = _straight(seen, rest, [(i, k) for i in rest - inside for k in table.of[i]], stop)
     # One comes out of another along the sides of either.
     sides = sorted({k for i in rest - inside for k in table.of[i]})
-    straight = lambda some: _straight(seen, some, [(i, k) for i in some - inside for k in sides], stop)  # noqa: E731
-    rest, tried = straight(rest), {}
-    if rest - inside:
-        # Most designs are never here. What is looked at in thousands of places goes without the finest of its curves.
-        solids = [solid.simplify(FINEST) if i in rest else solid for i, solid in enumerate(solids)]
-        seen = shadows.Shadows(solids, table.ways)
-    work = WORK
-    while True:
-        # What is small is asked first. Of two, one comes out of the other just as the other one comes off it.
-        some = sorted(rest - inside, key=lambda i: seen.volumes[i])[: 1 if len(rest) == 2 else None]
-        todo = next(((search, i) for search in (_corner, _tilt) for i in some if tried.get((search, i)) != rest), None)
-        if todo is None:
-            return sorted(rest)
-        try:
-            out, took = _comes_out(*todo, solids, seen, rest, sides, stop, work)
-        except TimeoutError:
-            return sorted(inside)  # of the others nobody knows, and a false alarm is worse than none
-        work -= took
-        if out:
-            rest = straight(rest - {todo[1]})
-        else:
-            tried[todo] = set(rest)
+    rest = _straight(seen, rest, [(i, k) for i in rest - inside for k in sides], stop)
+    return sorted(_locked(seen, rest, shut, sides, stop) if sides else rest)
+
+
+def _locked(seen, rest, shut, sides, stop):
+    """Those of the rest that can never leave another one of them. What holds each other like that is one thing from there on, and may hold more.
+    Three that only hold together as three, like a puzzle, aren't found: there the answer is that nobody knows. `shut` are pairs that are known."""
+    import manifold3d
+
+    from .assembly import Interrupted
+
+    whole = lambda some: seen.solids[some[0]] if len(some) == 1 else manifold3d.Manifold.batch_boolean([seen.solids[i] for i in some], manifold3d.OpType.Add)  # noqa: E731
+    things, new, made = [(i,) for i in sorted(rest)], set(rest), {}
+    while new:
+        holds = {thing: thing for thing in things}  # what each of them is held together with
+
+        def join(a, b):
+            one, other = holds[a], holds[b]
+            holds.update(dict.fromkeys([thing for thing, its in holds.items() if its in (one, other)], min(one, other)))
+
+        for i, j in shut:
+            join((i,), (j,))
+        known, shut = {i for i, _ in shut}, []
+        size = {thing: float(sum(seen.volumes[i] for i in thing)) for thing in things}
+        for a in sorted((thing for thing in things if not known.issuperset(thing)), key=lambda thing: (size[thing], thing)):  # the smaller one of two is the one that is moved
+            for b in _round(seen, a, [b for b in things if (size[b], b) > (size[a], a) and (new.issuperset(a) or new.issuperset(b))], sides):
+                if stop():
+                    raise Interrupted
+                there = whole(b)
+                drawn_in = [seen.solids[j] for j in a for i in b if (seen.solids[i] ^ seen.solids[j]).volume() > 1e-4]
+                for thing, solid in ((a, whole(a)), (b, there)) if not drawn_in else ((a, whole(a)),):
+                    if thing not in made:
+                        made[thing] = shadows.native(solid)
+                stands = shadows.native(there - manifold3d.Manifold.batch_boolean(drawn_in, manifold3d.OpType.Add)) if drawn_in else made[b]
+                if made[a].locked(stands, min(float(seen.most[np.ix_(a, b)].min()), RIGID), CLOSE)[0]:
+                    join(a, b)
+                    break
+        together = [tuple(sorted(i for thing in things if holds[thing] == its for i in thing)) for its in sorted(set(holds.values()))]
+        new = {i for thing in together if thing not in things for i in thing}
+        things = together
+    return {i for thing in things if len(thing) > 1 for i in thing}
+
+
+def _round(seen, a, others, sides):
+    """Which of these could be in the way of `a` on every side, as far as the boxes round them say? Whoever holds it is."""
+    may = np.any([seen.boxes([i] * len(sides), sides) for i in a], axis=0)  # [side, other]
+    return [b for b in others if may[:, list(b)].any(axis=1).all()]
 
 
 def _straight(seen, rest, rows, stop):
@@ -217,150 +238,6 @@ def _straight(seen, rest, rows, stop):
                 shut[row] = j
             else:
                 may[row, j] = False
-
-
-def _hollows(solid):
-    """What is empty inside of a solid and has no opening at all, each as a solid."""
-    import manifold3d
-
-    for part in solid.decompose():
-        if part.volume() < 0:  # the inside of a hollow is a surface of its own, and turned inside out
-            mesh = part.to_mesh()
-            yield manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.array(mesh.vert_properties), tri_verts=np.array(mesh.tri_verts[:, ::-1], order="C")))
-
-
-def _shut_in(solids):
-    """Those of them that are in a hollow of another one, and that other one, which can't come off either."""
-    out = set()
-    for j, other in enumerate(solids):
-        for hollow in _hollows(other):
-            inside = {i for i, one in enumerate(solids) if i != j and one.volume() < hollow.volume() and (one ^ hollow).volume() > 0.9 * one.volume()}
-            out |= {j, *inside} if inside else set()
-    return out
-
-
-def _walled_in(piece, others, gives):
-    """Is it sure that it can't leave the others, however many corners it goes round? Grown by the piece, what stands there is every place that
-    the piece's middle can't be. When the middle is in a hollow of that, it stays there. It is asked with less than the piece and with less than
-    what stands there, so a yes is a yes."""
-    import manifold3d
-
-    core = _core(piece)
-    if core is None:
-        return False
-    low, high = np.reshape(core.bounding_box(), (2, 3))
-    middle, size = (low + high) / 2, high - low
-    back = core.translate(tuple(-middle)).scale(tuple(-np.maximum(1 - 2 * (gives + ROUGH) / size, 0.5)))
-    there = manifold3d.Manifold.batch_boolean(others, manifold3d.OpType.Add).translate(tuple(-middle))
-    for room in (ROOM, None):  # most are held by what is right beside them
-        near = there if room is None else there ^ manifold3d.Manifold.cube(tuple(size + 2 * room), True)
-        near = near.simplify(ROUGH)
-        if near.num_tri() <= MOST and any(not (hollow ^ manifold3d.Manifold.cube((0.01,) * 3, True)).is_empty() for hollow in _hollows(near.minkowski_sum(back))):
-            return True
-    return False
-
-
-def _core(piece):
-    """A piece of it without a dent to speak of, apart from holes: all of it, or its largest layer, like the board of a board with parts on it."""
-    whole = lambda one: one.volume() > 0.6 * one.hull().volume()  # noqa: E731
-    if whole(piece):
-        return piece.hull()
-    mesh = piece.to_mesh()
-    corners = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
-    across = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    area, layers = np.linalg.norm(across, axis=1), []
-    for axis, way in enumerate(np.eye(3)):
-        flat = np.abs(across[:, axis]) > 0.999 * area
-        at, of = np.unique(corners[flat][:, 0, axis].round(2), return_inverse=True)
-        ends = np.sort(at[np.argsort(-np.bincount(of, area[flat], minlength=len(at)))[:6]])
-        for low, high in zip(ends, ends[1:]):
-            layer = piece.trim_by_plane(tuple(way), float(low)).trim_by_plane(tuple(-way), -float(high))
-            layers += [one for one in layer.decompose() if one.volume() > 0]
-    best = max((one for one in layers if whole(one)), key=lambda one: one.volume(), default=None)
-    return best and best.hull()
-
-
-class _Room(way_in.Room):
-    """`way_in`'s, where a bit of overlap is as thick as it is on average: what stands in a wide film may be missed, and then nothing is told."""
-
-    def _thick(self, one):
-        return min(float(np.ptp(np.reshape(one.bounding_box(), (2, 3)), axis=0).min()), 2 * one.volume() / one.surface_area())
-
-
-def _comes_out(search, i, solids, seen, rest, sides, stop, work):
-    """(whether it does, how much work that was), or TimeoutError when that is more than `work`. Nothing gives on the way: sideways, a board that
-    is a millimeter in a wall would go on through it."""
-    import manifold3d
-
-    from .assembly import Interrupted
-
-    def go_on():
-        if stop():
-            raise Interrupted
-
-    others = [j for j in rest if j != i]
-    token = way_in.STOP.set(go_on)
-    try:
-        gives = float(seen.most[i, others].min())
-        if search is _corner and _walled_in(solids[i], [solids[j] for j in others], gives):
-            return False, 0.0
-        room = _Room(solids[i], manifold3d.Manifold.batch_boolean([solids[j] for j in others], manifold3d.OpType.Add), until=work, most=min(TIGHT, gives))
-        return search(room, seen, i, others, sides), room.looks
-    finally:
-        way_in.STOP.reset(token)
-
-
-def _corner(room, seen, i, others, sides):
-    """From place to place along the sides, each place once and the ones with the fewest bends first, until it comes off straight from one. So it ends
-    when it has been everywhere."""
-    step, been, count = max(room.size / 24, 1.0), [shadows.HOME], itertools.count()
-    ways = [way for way in seen.ways[sides] if all(way @ slant < 0.999 for slant in way_in.BALL[6:])]
-    todo = [(0, n, shadows.HOME, way) for n, way in zip(count, ways)]  # bends, where from, which way
-    last = {}  # {a side: who was in the way there last}, most often still is, a step further
-    while todo:
-        bends, _, here, way = heapq.heappop(todo)
-        far = _gets(room, here, way, step)
-        there = here + way * far
-        if np.linalg.norm(np.array(been) - there, axis=1).min() < 0.6 * step:
-            continue
-        been.append(there)
-        may = seen.boxes([i] * len(sides), sides, there)[:, others]
-        shut = set()
-        for known in (True, False):
-            asks = [(i, others[n], k) for row, n in np.argwhere(may) if (k := sides[row]) not in shut and (last.get(k) == others[n]) == known]
-            room._spend(len(asks) / 8)
-            for (_, j, k), hit in zip(asks, seen.blocked(asks, there)):
-                if hit:
-                    shut.add(k)
-                    last[k] = j
-        if len(shut) < len(sides):
-            return True
-        for other in ways:
-            heapq.heappush(todo, (bends + (other is not way), next(count), there, other))
-    return False
-
-
-def _gets(room, here, way, far):
-    """How far it gets from here, `far` at most. Two looks are so near each other that it jumps past nothing."""
-    free = lambda at: room._look(way_in.Pose(way_in.NONE, here + way * at)) <= room.most  # noqa: E731
-    stops = np.linspace(0, far, int(np.ceil(far / max(0.4 * float(np.ptp(room.corners @ way)), 0.8))) + 1)[1:]
-    if (shut := next((n for n, at in enumerate(stops) if not free(at)), None)) is None:
-        return far
-    low, high = stops[shut - 1] if shut else 0.0, stops[shut]
-    while high - low > way_in.FINE:
-        middle = (low + high) / 2
-        low, high = (middle, high) if free(middle) else (low, middle)
-    return low
-
-
-def _tilt(room, seen, i, others, sides):
-    whole, room.until = room.until, min(room.until, TILTS)
-    try:
-        return way_in._tilt(room, list(seen.ways[sides])) is not None
-    except TimeoutError:
-        if room.until == whole:
-            raise
-        return False
 
 
 def findings(shape, stop=None):

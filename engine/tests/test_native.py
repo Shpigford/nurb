@@ -257,3 +257,26 @@ def test_depths_are_the_same_to_the_last_bit_everywhere():
     _native.depths(x, y, z, np.tile([90, 120, 0], (len(x), 1)), low, high)
     assert np.isfinite(low).mean() > 0.9
     assert hashlib.sha256(low.astype("<f8").tobytes() + high.astype("<f8").tobytes()).hexdigest() == "b9e51f55e47135f19f32bfd9babc6b15eb01c998201117ba1211333dfcfb5871"
+
+
+CUBE = np.array([[x, y, z] for x in (0, 9) for y in (0, 9) for z in (0, 9)], float), np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.uint32)
+
+
+@pytest.mark.parametrize("points,faces", [
+    (CUBE[0], CUBE[1] + np.uint32(1)), (CUBE[0], CUBE[1].astype(np.int64)), (CUBE[0], CUBE[1][:, :2]), (CUBE[0][:, :2], CUBE[1]), (CUBE[0] * np.nan, CUBE[1]), (CUBE[0] + np.inf, CUBE[1]), (CUBE[0] * 1e12, CUBE[1]),
+])
+def test_a_solid_of_something_else_is_refused(points, faces):
+    with pytest.raises((ValueError, TypeError, IndexError, BufferError)):
+        _native.Solid(points, faces)
+
+
+def test_a_question_about_a_piece_that_is_not_there_is_refused():
+    solid = _native.Solid(*CUBE)
+    right = dict(solids=[solid, solid], asks=np.array([[0, 1, 1, 0]]), frames=np.eye(3)[None], low=np.zeros((1, 2, 3)), high=np.full((1, 2, 3), 9.0), most=np.ones((2, 2)), volumes=np.full(2, 729.0), off=(0.0, 0.0, 0.0), rules=(0.05, 24, 4, 8.0))
+    assert _native.blocked(**right) == b"\x01"
+    wrong = [dict(asks=np.array([row])) for row in ([2, 1, 1, 0], [0, -1, 1, 0], [0, 1, 2, 0], [0, 1, 1, 1])]
+    wrong += [dict(solids=[solid]), dict(asks=np.zeros((1, 3), np.int64)), dict(low=np.zeros((1, 1, 3))), dict(high=np.zeros((2, 2, 3))), dict(most=np.zeros((2, 2))), dict(most=np.full((2, 2), np.nan)), dict(volumes=np.ones(3))]
+    wrong += [dict(frames=np.full((1, 3, 3), np.nan)), dict(off=(np.nan, 0.0, 0.0)), dict(rules=(0.05, 0, 4, 8.0)), dict(rules=(0.05, 24, 1, 8.0)), dict(rules=(0.05, 24, 4, np.inf))]
+    for one in wrong:
+        with pytest.raises((ValueError, IndexError, TypeError)):
+            _native.blocked(**{**right, **one})

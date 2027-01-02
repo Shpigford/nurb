@@ -9,7 +9,7 @@ An answer depends on the shapes only, and how much work it takes does too: a pic
 
 import numpy as np
 
-from .zbuffer import depths
+from . import _native
 
 # mm that may be in the way and still count as coming out: the catch of a snap, a crush rib, a cable clip. For something thin
 # it is this share of its thickness, or a circuit board would come through any wall.
@@ -28,37 +28,36 @@ def frame(way):
     return np.stack([side, np.cross(way, side), way])
 
 
+def native(solid):
+    """This solid for the compiled part, with a tree over its triangles."""
+    mesh = solid.to_mesh()
+    return _native.Solid(np.array(mesh.vert_properties, dtype=np.float64, order="C")[:, :3].copy(), np.array(mesh.tri_verts, dtype=np.uint32, order="C"))
+
+
 class Shadows:
     """These closed solids, each where it stands in the finished thing, and the ways that any of them may go."""
 
     def __init__(self, solids, ways):
-        self.solids, self.triangles, self.looks, self.cut = list(solids), [], [], {}
-        for solid in solids:
-            self._add(solid)
+        self.solids, self.shapes, self.cut = list(solids), [native(solid) for solid in solids], {}
         hulls = [np.asarray(solid.hull().to_mesh().vert_properties, dtype=float)[:, :3] for solid in solids]
         self.volumes = np.array([solid.volume() for solid in solids])
         thick = 2 * self.volumes / np.maximum([solid.surface_area() for solid in solids], 1e-9)
-        self.most = np.minimum(GIVES, SHARE * np.minimum(thick[:, None], thick))  # [piece, other], mm
-        self.ways, self.frames, self.sides = np.asarray(ways), np.array([frame(way) for way in ways]), {}
+        self.most = np.clip(SHARE * np.minimum(thick[:, None], thick), 1e-3, GIVES)  # [piece, other], mm
+        self.ways, self.frames = np.asarray(ways), np.array([frame(way) for way in ways])
         there = np.einsum("kab,nb->kna", self.frames, np.concatenate(hulls))
         starts = np.cumsum([0] + [len(hull) for hull in hulls[:-1]])
         # The box round each piece as seen along each way: [way, piece, across and across and along].
         self.low, self.high = np.minimum.reduceat(there, starts, axis=1), np.maximum.reduceat(there, starts, axis=1)
 
-    def _add(self, solid):
-        mesh = solid.to_mesh()
-        corners = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
-        self.triangles.append(corners)
-        self.looks.append(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]))
-
     def _without(self, other, piece):
-        """The number under which the triangles of the other one are, without what the piece is drawn into it. Two in one place are told by
+        """The number under which the shape of the other one is, without what the piece is drawn into it. Two in one place are told by
         `clashes`, and nothing else is their fault."""
         if (other, piece) not in self.cut:
             self.cut[other, piece] = other
-            if (self.solids[other] ^ self.solids[piece]).volume() > 1e-4:
-                self.cut[other, piece] = len(self.triangles)
-                self._add(self.solids[other] - self.solids[piece])
+            shared = np.minimum(self.high[0, other], self.high[0, piece]) - np.maximum(self.low[0, other], self.low[0, piece])
+            if (shared > 0).all() and (self.solids[other] ^ self.solids[piece]).volume() > 1e-4:
+                self.cut[other, piece] = len(self.shapes)
+                self.shapes.append(native(self.solids[other] - self.solids[piece]))
         return self.cut[other, piece]
 
     def boxes(self, pieces, ways, off=HOME):
@@ -73,87 +72,17 @@ class Shadows:
 
     def blocked(self, asks, off=HOME):
         """[bool] for each (piece, other, number of the way): is the other one in the way? `off` is how far the pieces were moved before that."""
-        out, size, todo = [False] * len(asks), FIRST, []
-        for n, (i, j, k) in enumerate(asks):
-            by = (self.frames[k] @ off)[:2]
-            todo.append((n, np.maximum(self.low[k, i, :2] + by, self.low[k, j, :2]), np.minimum(self.high[k, i, :2] + by, self.high[k, j, :2])))
-        again = todo
-        while todo:
-            todo, size = self._pictures(asks, off, todo, size, out), size * FINER
+        rows = [(i, j, self.cut.get((j, i), j), k) for i, j, k in asks]
+        out = self._blocked(rows, off)
         # Hardly any two are drawn into each other, so that is asked only when it matters.
-        todo, size = [row for row in again if out[row[0]] and self._without(asks[row[0]][1], asks[row[0]][0]) != asks[row[0]][1]], FIRST
-        while todo:
-            todo, size = self._pictures(asks, off, todo, size, out), size * FINER
+        again = [n for n, (i, j, shape, _) in enumerate(rows) if out[n] and self._without(j, i) != shape]
+        if again:
+            for n, hit in zip(again, self._blocked([(i, j, self._without(j, i), k) for i, j, _, k in (rows[n] for n in again)], off)):
+                out[n] = hit
         return out
 
-    def _pictures(self, asks, off, todo, size, out):
-        """One picture of each of these, all drawn in one go. Says in `out` which are blocked, and returns those that need a finer one."""
-        corners, rows = ([], []), []
-        for n, low, high in todo:
-            i, j, k = asks[n]
-            by, most = self.frames[k] @ off, self.most[i, j]
-            (mine, mine_low, mine_high), (its, its_low, its_high) = self._side(i, k, -1), self._side(self.cut.get((j, i), j), k, 1)
-            back, front = self.low[k, i, 2] + by[2], self.high[k, j, 2]
-            # Only what of the one is behind some of the other, and only where both are.
-            for _ in range(2):
-                a = np.flatnonzero((mine_low[:, 2] + by[2] < front - most) & (mine_low[:, :2] + by[:2] < high).all(axis=1) & (mine_high[:, :2] + by[:2] > low).all(axis=1))
-                b = np.flatnonzero((its_high[:, 2] > back + most) & (its_low[:, :2] < high).all(axis=1) & (its_high[:, :2] > low).all(axis=1))
-                if not len(a) or not len(b):
-                    break
-                low = np.maximum(low, np.maximum(mine_low[a, :2].min(axis=0) + by[:2], its_low[b, :2].min(axis=0)))
-                high = np.minimum(high, np.minimum(mine_high[a, :2].max(axis=0) + by[:2], its_high[b, :2].max(axis=0)))
-                back, front = mine_low[a, 2].min() + by[2], its_high[b, 2].max()
-            if not len(a) or not len(b) or (high - low < most).any():
-                out[n] = False
-                continue
-            best = np.ceil(ENOUGH * (high - low) / most).astype(np.int64)
-            wide, tall = np.minimum(best, size)
-            scale = np.array([wide, tall]) / (high - low)
-            for some, into, move in ((mine[a], corners[0], by), (its[b], corners[1], HOME)):
-                into.append(((some[:, :, 0] + move[0] - low[0]) * scale[0], (some[:, :, 1] + move[1] - low[1]) * scale[1], some[:, :, 2] + move[2], np.full(len(some), len(rows))))
-            smaller = min(self.volumes[p] / max(self.high[k, p, 2] - self.low[k, p, 2], 1e-6) for p in (i, j))
-            rows.append((n, most, low, wide, tall, 1 / scale, COVERS * smaller * scale.prod(), (best > size).any()))
+    def _blocked(self, rows, off):
         if not rows:
             return []
-        wide, tall = (np.array([row[k] for row in rows]) for k in (3, 4))
-        starts = np.cumsum(wide * tall) - wide * tall
-        seen = []
-        for some in corners:
-            x, y, z, of = (np.concatenate(each) for each in zip(*some))
-            seen.append(depths(x, y, z, tall[of], wide[of], starts[of], int((wide * tall).sum())))
-        behind = seen[1][1] - seen[0][0]  # how much of the way is shut in each pixel
-        again = []
-        for (n, most, low, w, h, pixel, least, finer), start in zip(rows, starts):
-            hit = np.zeros((h + 2, w + 2), dtype=bool)
-            hit[1:-1, 1:-1] = behind[start : start + h * w].reshape(h, w) > most
-            out[n], sure = _wide(hit, pixel, most, least, finer)
-            if not sure:
-                size = np.array([w, h]) * pixel
-                if pixel.max() < most / 1.5:  # nothing that matters falls between two pixels any more, so it is where something was hit
-                    at = np.argwhere(hit)[:, ::-1]
-                    low, size = low + (at.min(axis=0) - 2.5).clip(0) * pixel, (np.minimum(at.max(axis=0) + 1.5, (w, h)) - (at.min(axis=0) - 2.5).clip(0)) * pixel
-                again.append((n, low, low + size))
-        return again
-
-    def _side(self, piece, way, sign):
-        """The triangles of a piece that look along this way, or back: in its frame, and the box round each."""
-        if (piece, way, sign) not in self.sides:
-            turn = self.frames[way]
-            some = self.triangles[piece][self.looks[piece] @ turn[2] * sign > 0] @ turn.T
-            self.sides[piece, way, sign] = some, some.min(axis=1), some.max(axis=1)
-        return self.sides[piece, way, sign]
-
-
-def _wide(hit, pixel, most, least, finer):
-    """(is there more than `most` mm of room in what was hit, and is that much of the piece; is that sure). `finer` says that there could be a finer picture."""
-    from scipy.ndimage import distance_transform_edt
-
-    many, coarse = np.count_nonzero(hit), float(pixel.max())
-    if not many:
-        return False, not finer or coarse < most / 1.5
-    room = 2 * float(distance_transform_edt(hit, sampling=pixel[::-1]).max())
-    if not finer:
-        return many >= least and room - coarse > most, True
-    if many > 1.3 * least and room - 2 * coarse > most:
-        return True, True
-    return False, many < 0.7 * least or room + 2 * coarse < most
+        rules = COVERS, FIRST, FINER, float(ENOUGH)
+        return [bool(hit) for hit in _native.blocked(self.shapes, np.array(rows, dtype=np.int64), self.frames, self.low, self.high, self.most, self.volumes, tuple(map(float, off)), rules)]
