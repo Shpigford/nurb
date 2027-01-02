@@ -16,7 +16,7 @@ import numpy as np
 
 from . import _native
 
-VERSION = 1  # of what is played: another one plays everything again
+VERSION = 2  # of what is played: another one plays everything again
 STEP = 1 / 2000  # seconds, and half of it for the finer run
 MOST_THINGS = 60
 SMALL = 1.2  # mm. Under this, static, air and the lines of a print decide, and none of them is in here
@@ -34,6 +34,10 @@ SOLID = (0.35, 1.0)  # how much of a printed piece is plastic
 HEAVIER = 30  # times the weight of a piece on a hinge. What is heavier sinks into it, without an error
 STILL, MOVES, AWAY, TAKEN, WAITS = range(5)
 OFF_TABLE = 400.0  # mm, for what fell away altogether
+# Of so many things and more, one that goes wrong now and then doesn't make a handful useless: a run is good with so many of them wrong,
+# and the design when so many are right on average.
+CROWD, FEW_WRONG, MOSTLY = 10, 0.1, 0.95
+MANY = {"battery": "batteries", "die": "dice", "box": "boxes"}
 
 
 def plain(said):
@@ -58,10 +62,15 @@ def plain(said):
             goal["which"] = sorted({n for one in wanted for n in seen.get(id(one), [])}) if wanted else list(range(len(things)))
             if not goal["which"]:
                 raise ValueError(f"{goal['goal']}() is about a thing that never goes in. Say it once, marble = ball(16), and use marble in both places")
+        # Ten screws that each have to get to the same tray are one goal about ten screws.
+        same = next((one for one in goals if "place" in goal and one["goal"] == goal["goal"] != "hands_out" and one["place"] == goal["place"]), None)
+        if same:
+            same["which"] = sorted({*same["which"], *goal["which"]})
+            continue
         goals.append(goal)
     if sum(goal["goal"] == "hands_out" for goal in goals) > 1:
         raise ValueError("one job has one hands_out(), because a hand takes from one place")
-    return {"things": things, "puts": puts, "goals": goals, "seconds": said["seconds"], "table": said["table"], "hand_turns": said["hand_turns"]}
+    return {"things": things, "puts": puts, "goals": goals, "seconds": said["seconds"], "table": said["table"], "hand_turns": said["hand_turns"], "motor": said.get("motor")}
 
 
 class Shape:
@@ -113,7 +122,7 @@ def _shape(build, plan, size, turn):
 def worth(plan, shape):
     """Everything in here is quick to play, so a run is always worth it, when the plan can be true of this design at all."""
     names = [hinge["name"] for hinge in shape.hinges]
-    for name in [goal["piece"] for goal in plan["goals"] if goal["goal"] == "swings"] + ([plan["hand_turns"][0]] if plan["hand_turns"] else []):
+    for name in [goal["piece"] for goal in plan["goals"] if goal["goal"] == "swings"] + ([plan["hand_turns"][0]] if plan["hand_turns"] else []) + ([plan["motor"]["piece"]] if plan["motor"] else []):
         if name not in names:
             return {"state": "cant", "why": f"no piece called {name!r} is on a hinge() of this design" + (f". There is {', '.join(names)}" if names else "")}
     heavy = max(plan["things"], key=lambda one: one["grams"])
@@ -141,7 +150,7 @@ def cases(plan, when):
     return [{"seed": first + n, "closer": n % CLOSER == 0, **dict(zip(KNOBS, row.round(6).tolist()))} for n, row in enumerate(even)]
 
 
-KNOBS = ("grip", "other_grip", "bounce", "rolling", "level_x", "level_y", "pin", "solid")
+KNOBS = ("grip", "other_grip", "bounce", "rolling", "level_x", "level_y", "pin", "solid", "strong")
 
 
 def _between(part, ends):
@@ -195,14 +204,22 @@ def run(shape, plan, cases, fine, stop=lambda: False, hands=1, show=False):
     turns = None
     if plan["hand_turns"]:
         name, degrees, seconds = plan["hand_turns"]
-        turns = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == name), math.radians(degrees), seconds
+        turns = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == name), math.radians(degrees), seconds, None
     seconds = plan["seconds"] * (1 if takes is None else 1 + len(plan["things"]) / 4)
-    rules = (min(seconds, 120.0), 4, FILMED if show else 0.0, takes, turns)
+    rules = (min(seconds, 120.0), 4, FILMED if show else 0.0, takes)
     things, planes = _things(plan), [[tuple(plane) for plane in place] for place in places]
+
+    def turning(case):
+        """What turns in this case: a hand always the same way, and a motor as strong and as fast as this one is."""
+        if not (motor := plan["motor"]):
+            return turns
+        index = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == motor["piece"])
+        strong, fast = (_between(case["strong"], motor[what]) for what in ("torque", "rpm"))
+        return index, math.radians(motor["degrees"]), abs(motor["degrees"]) / (fast * 6), strong
 
     def one(case):
         closer = fine and case["closer"]
-        return (shape.closer if closer else shape.stage).run(things, planes, _start(plan, case), (STEP / 2 if closer else STEP, *rules))
+        return (shape.closer if closer else shape.stage).run(things, planes, _start(plan, case), (STEP / 2 if closer else STEP, *rules, turning(case)))
 
     if hands == 1 or len(cases) == 1:
         ran = []
@@ -233,7 +250,7 @@ def _outcome(plan, shape, ran, show):
         else:
             index = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == goal["piece"])
             far = abs(math.degrees(turned[index]))
-            goals.append({"ok": far >= goal["least"] - 0.5, "off": max(0.0, goal["least"] - far), "number": round(far, 1), "unit": "°", "why": f"{goal['piece']} didn't swing far enough", "at": None})
+            goals.append({"ok": far >= goal["least"] - 0.5, "off": max(0.0, goal["least"] - far), "number": round(far, 1), "unit": "°", "why": f"the motor couldn't push {goal['piece']} on" if plan["motor"] and plan["motor"]["piece"] == goal["piece"] else f"{goal['piece']} didn't swing far enough", "at": None})
     for goal, asked in zip(goals, plan["goals"]):
         goal.update(name=asked["goal"], kind="must")
         if broken:
@@ -241,6 +258,11 @@ def _outcome(plan, shape, ran, show):
         if goal["ok"] or goal["ok"] is None:
             goal.pop("why")
             goal.pop("at")
+    if crowd := _crowd(plan):
+        arrives = [goal for goal in goals if goal["name"] in ARRIVES]
+        if sum(crowd) - sum(goal["number"] for goal in arrives) <= FEW_WRONG * sum(crowd) and not broken:
+            for goal in arrives:
+                goal["ok"] = True
     out = {"goals": goals, "seconds": round(seconds, 3)}
     if show:
         rows = np.frombuffer(film, np.float32).reshape(-1, len(ends) + len(turned), 7)
@@ -249,9 +271,25 @@ def _outcome(plan, shape, ran, show):
     return out
 
 
+ARRIVES = "settles_in", "passes"
+
+
+def _crowd(plan):
+    """How many things each goal is about that is about getting somewhere, or nothing when they are few."""
+    many = [len(goal["which"]) for goal in plan["goals"] if goal["goal"] in ARRIVES]
+    return many if sum(many) >= CROWD else []
+
+
+def _called(plan):
+    """What goes in, in one word: screws."""
+    names = {plan["things"][n]["called"] for goal in plan["goals"] if goal["goal"] in ARRIVES for n in goal["which"]}
+    return MANY.get(name := names.pop(), f"{name}s") if len(names) == 1 else "things"
+
+
 def _arrived(plan, goal, ends, place, seconds):
-    """Whether all the things a goal is about did what it asks, and about the worst of them why not."""
-    worst, missed, got = None, 0.0, 0
+    """Whether all the things a goal is about did what it asks, and about the worst of them why not. `off` counts those that didn't,
+    each for half and for how far it was off, so that a search sees one more that gets there."""
+    worst, missed, got, each = None, 0.0, 0, []
     for n in goal["which"]:
         at, how, speed, touches, when, visits = ends[n]
         nearest, last, first = visits[place]
@@ -267,10 +305,11 @@ def _arrived(plan, goal, ends, place, seconds):
         if good:
             continue
         off = min(float(off), OFF_TABLE) if how != AWAY or goal["goal"] != "settles_in" else OFF_TABLE
-        missed += off + 1
+        missed += 0.5 + off / OFF_TABLE / 2
+        each.append([_why(plan, goal, ends, n, place, seconds), [round(x, 1) for x in ends[n][0]]])
         if worst is None or off > worst[0]:
             worst = off, n
-    out = {"ok": worst is None, "off": round(missed / len(goal["which"]), 3), "number": got, "unit": f"of {len(goal['which'])}", "why": "", "at": None}
+    out = {"ok": worst is None, "off": round(missed, 4), "number": got, "unit": f"of {len(goal['which'])}", "why": "", "at": None, **({"each": each} if each and _crowd(plan) else {})}
     if worst:
         out.update(why=_why(plan, goal, ends, worst[1], place, seconds), at=[round(x, 1) for x in ends[worst[1]][0]])
     return out
@@ -322,7 +361,7 @@ def known(shape, plan):
             continue
         # One of them, put into the place by hand: it has to count, and to stay there.
         planes, which = np.array(goal["place"]), goal["which"][0]
-        alone = {**plan, "things": [plan["things"][which]], "goals": [{"goal": "settles_in", "which": [0], "place": goal["place"]}], "hand_turns": None, "seconds": 3.0}
+        alone = {**plan, "things": [plan["things"][which]], "goals": [{"goal": "settles_in", "which": [0], "place": goal["place"]}], "hand_turns": None, "motor": None, "seconds": 3.0}
         middle = _middle(planes)
         tries = []
         for lies in ((0, 0, 0), (90, 0, 0), (0, 90, 0)):
@@ -357,27 +396,45 @@ def _worked(outcomes):
     return [None if any(goal["ok"] is None for goal in one["goals"]) else all(goal["ok"] for goal in one["goals"]) for one in outcomes]
 
 
-def _holds(cases, outcomes):
-    """Nearly always, in each third of everything nobody knows, and where it was played closer."""
+def _right(plan, outcomes):
+    """Of a crowd, which part of it got where it has to, in each run."""
+    many = sum(_crowd(plan))
+    return many and [sum(goal["number"] for goal in one["goals"] if goal["name"] in ARRIVES) / many for one in outcomes]
+
+
+def _holds(plan, cases, outcomes):
+    """Nearly always, in each third of everything nobody knows, and where it was played closer. Of a crowd nearly all, on average."""
     good = _worked(outcomes)
     if sum(one is None for one in good) > len(good) / 50:
         return None
     if len(good) < 100:
         return all(good)
-    if sum(map(bool, good)) < 0.98 * len(good):
+    good = [float(bool(one)) for one in good]
+    right = _right(plan, outcomes)
+    if sum(good) < (0.9 if right else 0.98) * len(good):
+        return False
+    share, all_of, part_of = (right, MOSTLY, MOSTLY - 0.03) if right else (good, 0.98, 0.95)
+    if sum(share) < all_of * len(share):
         return False
     groups = [lambda case, knob=knob, third=third: int(case[knob] * 3) == third for knob in KNOBS for third in range(3)]
     for group in (*groups, lambda case: case["closer"]):
-        some = [bool(ok) for ok, case in zip(good, cases) if group(case)]
-        if sum(some) < 0.95 * len(some):
+        some = [one for one, case in zip(share, cases) if group(case)]
+        if sum(some) < part_of * len(some):
             return False
     return True
 
 
 def _told(plan, outcomes):
-    """What went wrong in these runs: for each goal how often, why and where."""
+    """What went wrong in these runs: for each goal how often, why and where. Of a crowd how many things, and not how many runs."""
     wrong = []
     for number, asked in enumerate(plan["goals"]):
+        if each := [pair for one in outcomes for pair in one["goals"][number].get("each", ())]:
+            whys = collections.defaultdict(list)
+            for why, at in each:
+                whys[why].append(at)
+            for why, spots in sorted(whys.items(), key=lambda pair: -len(pair[1]))[:3]:
+                wrong.append({"goal": asked["goal"], "number": number + 1, "a run": round(len(spots) / len(outcomes), 1), "why": why, "at": [round(float(x), 1) + 0.0 for x in np.median(spots, 0)]})
+            continue
         failed = [one["goals"][number] for one in outcomes if one["goals"][number]["ok"] is False]
         whys = collections.defaultdict(list)
         for goal in failed:
@@ -394,7 +451,10 @@ def judge(plan, cases, first, chosen=None):
 
     def one(outcomes):
         good = _worked(outcomes)
-        return {"holds": _holds(cases, outcomes), "worked": sum(map(bool, good)), "of": len(good), "wrong": _told(plan, outcomes),
+        right = _right(plan, outcomes)
+        # Rounded down, so that it only says all when it was all of them.
+        crowd = {"average": f"{math.floor(10 * sum(right) / len(right) * (many := sum(_crowd(plan))) + 1e-6) / 10:g} of {many} {_called(plan)}"} if right else {}
+        return {"holds": _holds(plan, cases, outcomes), **crowd, "worked": sum(map(bool, good)), "of": len(good), "wrong": _told(plan, outcomes),
                 "runs": [pair for pair in (("worked", good.index(True) if True in good else None), ("failed", _plainest(outcomes, good))) if pair[1] is not None]}
 
     said = {"may_say": "number", "first": one(first)}
