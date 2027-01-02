@@ -47,9 +47,17 @@ def own_page(thing):
     return next((page for pattern, page in SUPPLIES if pattern.search(thing["name"]) or pattern.search(f"{thing['name']}, {thing.get('note') or ''}")), None)
 
 
+def _abroad():
+    """Whether the shops of nurb's own pages take another money than theirs."""
+    return region.currency() not in (None, "USD")
+
+
 def _pages(thing):
-    own = own_page(thing)
-    return list(dict.fromkeys([*thing.get("pages", ()), *([own] if own else [])])), ({own} if own else set())
+    """(its pages, those of them nurb chose). At home nurb's own comes first: its price is on the stage at once, and a page that an
+    agent names later doesn't swap it for another. Abroad it is only for what no shop there has."""
+    own, named = own_page(thing), thing.get("pages", ())
+    links = [*named, own] if _abroad() else [own, *named]
+    return list(dict.fromkeys(filter(None, links))), ({own} if own else set())
 
 
 def _bought(thing):
@@ -58,8 +66,7 @@ def _bought(thing):
 
 def unknown(things):
     """The names an agent has to look for: nurb has no page for them, or only one in another country's money."""
-    abroad = region.currency() not in (None, "USD")
-    return [one["name"] for one in things if _bought(one) and not one.get("pages") and (abroad or not own_page(one))]
+    return [one["name"] for one in things if _bought(one) and not one.get("pages") and (_abroad() or not own_page(one))]
 
 
 def read(things, done=None):

@@ -194,7 +194,7 @@ def sells(name, *numbers):
     ("Motor driver, Adafruit 5648", sells("SparkFun MOSFET Power Switch and Buck Regulator (Low-Side)", "com23979", "12v", "10a"), "never names 5648"),
     ("MinewSemi MS50SFB1 module", sells("MinewSemi MS50SFB2 nRF52832 Nordic Ble 5 RF Module", "ms50sfb2", "nrf52832"), "never names MS50SFB1"),
     ("Raspberry Pi Debug Probe", sells("Raspberry Pi Debug Probe Kit for Pico and RP2040", "rp2040"), "a kit"),
-    ("CR2032 coin cell", sells("CR2032 Coin Cell Battery Holder", "cr2032"), "a holder"),
+    ("CR2032 coin cell", sells("CR2032 Coin Cell Battery Holder", "cr2032"), "a holder"), ("CR2032 coin cell", sells("Coin cell, 20 mm", "20mm"), "never names CR2032"), ("CR1220 holder", sells("Coin Cell Battery Holder - 20mm", "20mm"), "never names CR1220"),
     ("Seeed XIAO ESP32C3", sells("Case for Seeed XIAO ESP32C3", "esp32c3"), "a case"),
     ("Raspberry Pi Pico 2 W", sells("Raspberry Pi Pico W"), "another Pico"),
     ("Raspberry Pi Pico 2 W with pins", sells("Raspberry Pi Pico 2 W"), "without its pins"),
@@ -205,7 +205,7 @@ def test_another_product_is_never_the_thing(name, page, why):
 
 
 @pytest.mark.parametrize(("name", "page"), [
-    ("Motor driver, Adafruit 5648", sells("Adafruit MOSFET Driver - For Motors, Solenoids, LEDs, etc - STEMMA JST PH 2mm", "5648")),
+    ("CR2032 holder, low profile", sells("Coin Cell Battery Holder - 20mm (SMD)", "20mm")), ("Motor driver, Adafruit 5648", sells("Adafruit MOSFET Driver - For Motors, Solenoids, LEDs, etc - STEMMA JST PH 2mm", "5648")),
     ("Rotary encoder KY-040", sells("Drehregler / Rotary Encoder mit Breakoutboard", "ky040")),
     ("Level shifter 74AHCT125", sells("74AHCT125N DIP-14 Quad Level-Shifter (3V to 5V)", "74ahct125n", "dip14")),
     ("Seeed XIAO ESP32C3", sells("Cost Effective RISC-V MCU with Wi-Fi, BLE - XIAO ESP32C3", "esp32c3")),

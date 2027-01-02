@@ -174,7 +174,9 @@ def another(thing, record):
     for model in MODEL.findall(thing["name"]):
         if not VALUE.fullmatch(model) or model.isdigit():
             word = model.replace("-", "").lower()
-            if not any(word in one if not word.isdigit() else word == one for one in record["numbers"]):
+            # A shop calls the holder of a CR2032 one for 20 mm cells, which is what the first two digits say.
+            cell = re.fullmatch(r"cr(\d\d)\d\d", word) if re.search(r"\bholder\b", listed, re.I) else None
+            if not any(word in one if not word.isdigit() else word == one for one in [*record["numbers"], *([word] if cell and f"{cell[1]}mm" in record["numbers"] else [])]):
                 return f"its page never names {model}"
     if (mine := PICO.search(listed)) and (theirs := PICO.search(page)):
         which = lambda found: (bool(found["two"] or found["two_"]), bool(found["radio"] or found["radio_"]))  # noqa: E731
