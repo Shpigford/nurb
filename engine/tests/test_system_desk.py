@@ -1,6 +1,7 @@
 """A whole system on its way to the pretend nurb.app: one yes for all of it, and nothing twice however often it is interrupted."""
 
 import contextlib
+import functools
 import json
 import pathlib
 
@@ -8,7 +9,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, system_texts, systems, variants, wholes
+from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, raster, share, system_desk, system_sending, system_texts, systems, variants, wholes
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -37,10 +38,14 @@ def library(tmp_path_factory, worker):
         with contextlib.closing(db.connect()) as conn:
             project = db.create_project(conn, "Cobble", folder=True)
             db.create_part(conn, project, "system", (COBBLE / "system.py").read_text(encoding="utf-8"), kind="module")
-            for name in ("fit_test", "tile", "pen_cup", "tray"):
-                _, told = engine_run.run_build(conn, db.create_part(conn, project, name, (COBBLE / f"parts/{name}.py").read_text(encoding="utf-8")))
+            # All of them are there before the first one is built: a new part in a project has the others built again.
+            for part in [db.create_part(conn, project, name, (COBBLE / f"parts/{name}.py").read_text(encoding="utf-8")) for name in ("fit_test", "tile", "pen_cup", "tray")]:
+                _, told = engine_run.run_build(conn, part)
                 assert told["error"] is None, told["error"]
-    return home, project
+        # The same pictures of the same few shapes in every test, up to a second each.
+        patch.setattr(share, "cutout", functools.cache(share.cutout))
+        patch.setattr(raster, "render", functools.cache(raster.render))
+        yield home, project
 
 
 @pytest.fixture
