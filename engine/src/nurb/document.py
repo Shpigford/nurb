@@ -6,13 +6,12 @@ agent's; the layout is fixed, so every page of a set reads the same. Pillow lays
 page out and writes the PDF itself, so this adds no dependency.
 """
 
-import functools
 import io
 import math
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import drawers, letterhead, raster
+from . import letterhead, raster
 
 # US Letter, landscape, at 150 dpi: big enough to print, small enough to send.
 DPI = 150
@@ -177,8 +176,8 @@ def page(heading, text, pictures, footer, hardware=(), compact=False, wrong=""):
         elif hasattr(glb, "drawn"):
             picture = glb.drawn(cell_w, cell_h - label_h)
         else:
-            draw_glb = functools.partial(drawers.call, "frame") if not isinstance(glb, tuple) else lambda pair, *rest: drawers.call("pointed_out", *pair, *rest)
-            picture = draw_glb(glb, view, cell_w, cell_h - label_h)
+            size = cell_w, cell_h - label_h
+            picture = raster.pointed_out(*glb, view, *size) if isinstance(glb, tuple) else raster.frame(glb, view, *size)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
             line_y = y + cell_h - label_h + 4 + n * step
@@ -200,7 +199,7 @@ def _hardware_box(items, across):
     draw.rounded_rectangle((0, 0, box.width - 1, box.height - 1), radius=14, outline=RULE, width=2)
     for i, ((glb, _, _), lines) in enumerate(zip(items, labels)):
         x, y = (i % columns) * cell_w, (i // columns) * cell_h + pad
-        picture = drawers.call("frame", glb, None, cell_w - 2 * pad, picture_h, shadow=None)
+        picture = raster.frame(glb, None, cell_w - 2 * pad, picture_h, shadow=None)
         box.paste(Image.fromarray(raster._flatten(picture)), (x + pad, y))
         for n, line in enumerate(lines):
             _put(draw, x + (cell_w - _long(draw, line, font)) / 2, y + picture_h + 8 + n * step + font.getmetrics()[0], line, font)

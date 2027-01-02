@@ -3826,14 +3826,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
-    # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
-    one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # A picture for a window as large as a 6K screen takes a gigabyte of memory while it's drawn, so those take turns. All others come
+    # three times sooner side by side.
+    one_plan, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), threading.Lock()
     # The designs that wait until nurb looks for their ways in.
     wanted = []
     # {run id: how the pieces of those steps move, or how far nurb is with working it out}
     step_moving = {}
-    step_pictures = {}
-    PICTURES_KEPT = 400
 
     async def plan_of(request):
         """(run id, title, steps): how this goes together, read off its build at the values
@@ -3895,8 +3894,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
-        for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
-            step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
         for old in [key for key in step_moving if key not in plans]:
             step_moving.pop(old)
         step_moving[run_id] = {"done": 0, "total": 0, "shapes": [], "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
@@ -4049,24 +4046,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             color = request.query_params.get("board")
             look = color if color in board_picture.COLORS else "green", *await query(name)
             step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look, sharp
-        async with one_sharp if sharp > 1 else one_picture:  # the page asks for the next ones ahead, and may ask for one twice
-            body = step_pictures.get(key)
-            if body is None and await request.is_disconnected():
+        async with one_sharp if sharp > 1 else contextlib.nullcontext():
+            if await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
-            if body is None:
-                try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
-                except raster.Unrenderable as exc:
-                    raise _Refused(409, str(exc)) from None
-                if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
-                    step_pictures[key] = body
-                for old in list(step_pictures)[:-PICTURES_KEPT]:
-                    step_pictures.pop(old)
+            try:
+                body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
+            except raster.Unrenderable as exc:
+                raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     # The last few sets of steps for phones, by the name of the set: {a picture's name: what draws it}.
-    phone_sets, one_for_a_phone = {}, asyncio.Lock()
+    phone_sets = {}
 
     async def part_phone_steps(request):
         """The steps as a phone keeps them, with a name for the set that never means another one."""
@@ -4102,8 +4092,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if make is None:
             raise _Refused(404, "those steps are out of date")
         try:
-            async with one_for_a_phone:  # a phone asks for all of them at once, and somebody may be at work here
-                body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
+            body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
         except raster.Unrenderable as exc:
             raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png")
