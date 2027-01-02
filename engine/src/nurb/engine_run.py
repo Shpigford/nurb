@@ -1892,7 +1892,14 @@ def _piece_in_process(scratch_root, part_name, overrides, draft, hinged, **_):
     return {"made": part_name, "kept": any(built_parts._file(key).exists() for key in assemblies._built if key[0] == part_name)}
 
 
+def _job_in_process(**request):
+    from . import job_runs
+
+    return job_runs.run_in_process(**request)
+
+
 OPS["piece"] = _piece_in_process
+OPS["job"] = _job_in_process
 
 
 def _move_in(root, room, fonts):

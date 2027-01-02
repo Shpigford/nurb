@@ -452,3 +452,40 @@ def test_solids_put_together_answer_as_each_of_them_does():
         each = np.array([np.frombuffer(one.depths(points)) for one in some[:many]]).reshape(many, len(points))
         outside = (each < 0).all(axis=0)
         assert whole[outside] == pytest.approx(each[:, outside].max(axis=0) if many else whole[outside]) and ((whole > 0) == ~outside).all()
+
+
+STAGE = np.array([[0, 0, 0], [99, 0, 0], [0, 99, 0]], float), np.array([[0, 1, 2]], np.uint32)
+CORNERS = [0.0, 0.0, 0.0], [99.0, 99.0, 1.0]
+STILL = (0.0, 0.0, 0.0, 1.0)
+BALL = [([("ball", [5.0], [], (0.0, 0.0, 0.0), STILL)], 10.0)]
+PLACE = [[(0.0, 0.0, 1.0, 9.0)]]
+CASE = [((9.0, 9.0, 20.0), STILL, (0.0, 0.0, 0.0), 0.0)], (0.0, 0.0, -9.81), (0.3, 0.3), 0.3, 0.01, 0.1, 1.0
+RULES = 0.0005, 0.1, 4, 0.0, None, None
+
+
+def swap(row, at, value):
+    return (*row[:at], value, *row[at + 1:])
+
+
+@pytest.mark.parametrize("points,faces,pieces,table,low", [
+    (STAGE[0], np.array([[0, 1, 3]], np.uint32), [], 0.0, CORNERS[0]), (STAGE[0], STAGE[1].astype(np.int64), [], 0.0, CORNERS[0]), (STAGE[0] * np.nan, STAGE[1], [], 0.0, CORNERS[0]),
+    (*STAGE, [], float("nan"), CORNERS[0]), (*STAGE, [], 0.0, [0.0, 0.0, float("inf")]),
+    (*STAGE, [(*STAGE, 1.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 1.0))], 0.0, CORNERS[0]), (*STAGE, [(*STAGE, 0.0, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 1.0))], 0.0, CORNERS[0]),
+    (*STAGE, [(*STAGE, 1.0, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0))], 0.0, CORNERS[0]),
+])
+def test_a_stage_that_cannot_be_is_refused(points, faces, pieces, table, low):
+    with pytest.raises((IndexError, ValueError, BufferError)):
+        _native.Stage(points, faces, pieces, table, low, CORNERS[1])
+
+
+@pytest.mark.parametrize("things,places,case,rules", [
+    ([], PLACE, CASE, RULES), (BALL * 61, PLACE, CASE, RULES), ([([("ball", [-1.0], [], (0.0, 0.0, 0.0), STILL)], 10.0)], PLACE, CASE, RULES), ([([("ball", [1.0, 2.0], [], (0.0, 0.0, 0.0), STILL)], 10.0)], PLACE, CASE, RULES),
+    ([([("egg", [1.0], [], (0.0, 0.0, 0.0), STILL)], 10.0)], PLACE, CASE, RULES), ([([("hull", [], [(0.0, 0.0, 0.0)], (0.0, 0.0, 0.0), STILL)], 10.0)], PLACE, CASE, RULES), ([(BALL[0][0], 0.0)], PLACE, CASE, RULES), ([([], 1.0)], PLACE, CASE, RULES),
+    (BALL, [[]], CASE, RULES), (BALL, [[(float("nan"), 0.0, 0.0, 0.0)]], CASE, RULES), (BALL, PLACE, swap(CASE, 0, []), RULES), (BALL, PLACE, swap(CASE, 1, (0.0, 0.0, float("inf"))), RULES), (BALL, PLACE, swap(CASE, 6, 0.0), RULES),
+    (BALL, PLACE, CASE, swap(RULES, 0, 0.0)), (BALL, PLACE, CASE, swap(RULES, 1, 1e9)), (BALL, PLACE, CASE, swap(RULES, 2, 0)), (BALL, PLACE, CASE, swap(RULES, 3, 1e9)), (BALL, PLACE, CASE, swap(RULES, 4, 1)), (BALL, PLACE, CASE, swap(RULES, 5, (0, 1.0, 1.0))),
+])
+def test_things_places_and_rules_that_cannot_be_are_refused(things, places, case, rules):
+    stage = _native.Stage(*STAGE, [], 0.0, *CORNERS)
+    with pytest.raises((IndexError, ValueError)):
+        stage.run(things, places, case, rules)
+    assert len(stage.run(BALL, PLACE, CASE, RULES)[0]) == 1
