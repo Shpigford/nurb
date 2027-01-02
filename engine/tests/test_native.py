@@ -199,6 +199,23 @@ def test_see_through_things_lie_over_what_is_there():
         _native.over(over, under[:, :1].copy())
 
 
+def test_lines_are_written_as_python_writes_them():
+    rng = np.random.default_rng(7)
+    numbers = np.concatenate([rng.normal(0, 400, 5000), rng.normal(0, 0.01, 996), [0, -0.0, 1e-9, -1234567.891]])
+    what = "mlc" * 600
+    said = _native.drawn_lines(what, numbers.copy()).replace("-0.000", "0.000").split()
+    assert [word for word in said if not word.isalpha()] == [f"{v:.3f}".replace("-0.000", "0.000") for v in numbers]
+    assert "".join(word for word in said if word.isalpha()) == what
+    letter = "mlh", np.array([0.5, 1, 0, 0.25])
+    assert _native.drawn_letters([letter, letter], [0, 10], 2) == "1.000 -2.000 m\n0.000 -0.500 l\nh\n11.000 -2.000 m\n10.000 -0.500 l\nh"
+    for what, many in (("x", 2), ("m", 3), ("ml", 2), ("h", 1), ("é", 2)):
+        with pytest.raises(ValueError):
+            _native.drawn_lines(what, np.zeros(many))
+    with pytest.raises(ValueError):
+        _native.drawn_letters([letter], [], 1)
+    assert _native.drawn_lines("m", np.array([np.nan, np.inf])) == "0.000 0.000 m"
+
+
 def test_a_flat_shape_goes_under_what_is_there():
     picture = np.zeros((6, 8, 4), np.uint8)
     picture[2, 2], picture[2, 3] = (9, 9, 9, 255), (200, 0, 0, 51)

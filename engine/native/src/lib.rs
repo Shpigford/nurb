@@ -14,6 +14,7 @@ mod picture;
 mod scene;
 mod skin;
 mod tone;
+mod words;
 
 use pyo3::prelude::*;
 
@@ -26,7 +27,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{blend, border, depth, front, lines, picture, scene, skin};
+    use crate::{blend, border, depth, front, lines, picture, scene, skin, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -312,6 +313,36 @@ mod _native {
 
     fn no_corner(face: usize) -> PyErr {
         PyIndexError::new_err(format!("triangle {face} has a corner that isn't there"))
+    }
+
+    /// The lines of a drawing as a PDF has them, each in a row of its own. `what` says what each does, `m`, `l`, `c` or `h`, and
+    /// `at` has their numbers one after the other.
+    #[pyfunction]
+    fn drawn_lines(py: Python<'_>, what: &str, at: PyBuffer<f64>) -> PyResult<String> {
+        let mut out = Vec::new();
+        let good = words::lines(what.as_bytes(), &at.to_vec(py)?, |_, value| value, &mut out);
+        in_words(good, out)
+    }
+
+    /// The same for letters, `size` high: each has its own lines, one unit high and up from its foot, and in `places` how far to
+    /// the right it is.
+    #[pyfunction]
+    fn drawn_letters(py: Python<'_>, letters: Vec<(String, PyBuffer<f64>)>, places: Vec<f64>, size: f64) -> PyResult<String> {
+        if letters.len() != places.len() {
+            return Err(PyValueError::new_err(format!("{} letters have {} places", letters.len(), places.len())));
+        }
+        let mut out = Vec::new();
+        let mut good = true;
+        for ((what, at), place) in letters.iter().zip(places) {
+            let put = |i: usize, value: f64| if i.is_multiple_of(2) { place + value * size } else { -value * size };
+            good &= words::lines(what.as_bytes(), &at.to_vec(py)?, put, &mut out);
+        }
+        in_words(good, out)
+    }
+
+    fn in_words(good: bool, out: Vec<u8>) -> PyResult<String> {
+        let wrong = || PyValueError::new_err("a line has other numbers than it needs, or isn't m, l, c or h");
+        String::from_utf8(out).ok().filter(|_| good).ok_or_else(wrong)
     }
 
     /// Draws those lines on `color`, (h, w, 4) bytes, in their `tones`, fainter where they crowd in cells of `cell` pixels.
