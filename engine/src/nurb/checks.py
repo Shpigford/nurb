@@ -111,7 +111,7 @@ LABELS = {
     "strip_tab": "strip tab",
     "oring": "o-ring seal",
     "snap_strain": "snap strain",
-    "snap_cracks": "clip will crack",
+    "snap_cracks": "clip cracks",
     "snap_layers": "snap on layers",
     "spring_strain": "spring strain",
     "spring_layers": "spring layers",
