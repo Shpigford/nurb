@@ -263,7 +263,7 @@ function Filled({ name, page, seen, made, parts, onOpen, onProject, older, onOld
       <li key={one.project.id} className="flex min-w-0">
         <Tile
           title={one.title ?? (part ? spokenName(part) : "Your project")}
-          picture={one.picture ? otherPicture(one.project.id, one.picture) : local ? `${local}${dark ? "&theme=dark" : ""}` : null}
+          picture={one.picture ? otherPicture(one.project.id, one.picture) : one.own ? one.own : local ? `${local}${dark ? "&theme=dark" : ""}` : null}
           several={one.pictures?.map(({ of, name }) => otherPicture(of, name))}
           photo={one.photo}
           lines={[one.designs ? `${one.designs} ${one.designs === 1 ? "design" : "designs"}` : "", lineOf(one)].filter(Boolean)}
@@ -385,7 +385,7 @@ function Single({ one, title, page, parts, next, onOpen, onPreview, onCalledOff 
         <h2 className="pb-3 font-display text-[20px] leading-[26px] font-semibold tracking-[-0.01em] text-ink">{shown ? "What everybody sees" : held ? "Waiting for a look" : "Being checked"}</h2>
         <div className="flex items-center gap-7">
           <div className="w-[calc((100%-72px)/4)] min-w-[250px] shrink-0">
-            <Tile title={title} picture={one.picture ? otherPicture(one.project.id, one.picture) : part ? pictureOf(part, dark) : null} photo={one.photo} lines={[shown ? lineOf(one) : held ? "You get an email" : "Usually less than a minute"]} onOpen={() => { if (part) onOpen(part); else if (address) void openUrl(address).catch(() => {}); }} />
+            <Tile title={title} picture={one.picture ? otherPicture(one.project.id, one.picture) : one.own ?? (part ? pictureOf(part, dark) : null)} photo={one.photo} lines={[shown ? lineOf(one) : held ? "You get an email" : "Usually less than a minute"]} onOpen={() => { if (part) onOpen(part); else if (address) void openUrl(address).catch(() => {}); }} />
           </div>
           <div className="max-w-[400px] pb-12">
             <h3 className="text-[16px] leading-6 font-semibold text-ink">{shown ? "Your profile is public now." : "You don’t have to wait here."}</h3>

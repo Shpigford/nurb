@@ -4,6 +4,17 @@ import { Icon, Lockup, useIsDark } from "@nurb/ui"
 import { neededSaid } from "./needs"
 import { listed, many, type SystemDraft, type SystemPart, type SystemWords } from "./systemPublishing"
 
+/** The first six designs of a project with many, each in a cell of the same size. Up to three stand in one row in the middle, larger, and a single one like any other design. */
+export function Several({ pictures, className }: { pictures: string[]; className?: string }) {
+  const some = pictures.slice(0, 6)
+  const size = some.length === 2 || some.length === 3 ? "size-[90%]" : "size-[76%]"
+  return (
+    <span className={clsx("grid", className ?? "size-full")} style={{ gridTemplateColumns: `repeat(${Math.min(some.length, 3)}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(some.length / 3)}, minmax(0, 1fr))` }}>
+      {some.map((one) => <span key={one} className="grid min-h-0 min-w-0 place-items-center"><img src={one} alt="" draggable={false} loading="lazy" className={clsx("min-h-0 object-contain", size)} /></span>)}
+    </span>
+  )
+}
+
 /** A system's page on nurb.app, as others would see it: the site's own order and sizes (its src/pages/system.ts). A picture of the page, so
  *  nothing on it can be pressed. */
 export default function PublishedSystem({ wide, words, draft, parts, by, face, picture, thumb, sizes, tools = [], photos = [] }: {
@@ -57,7 +68,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
               <span className="min-w-0 wrap-anywhere"><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <span className="text-ink underline underline-offset-4">{idea.label}</span></> : null}<br />{by ?? "Your name"} started this page.</span>
             ) : set ? <span>{many(parts.length, "design")} by <span className="font-semibold text-ink">{by ?? "Your name"}</span></span> : <>A system by <span className="font-semibold text-ink">{by ?? "Your name"}</span></>}
           </p>
-          {set ? (wide ? null : <div className="my-4 grid aspect-[3/2] grid-cols-3 grid-rows-2">{parts.slice(0, 6).map((part) => <span key={part.id} className="grid place-items-center">{shot(part.id, "max-h-[76px] max-w-[76%]")}</span>)}</div>) : <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>}
+          {set ? (wide ? null : <Several className="my-4 aspect-[3/2]" pictures={parts.flatMap((part) => thumb(part.id) ?? [])} />) : <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>}
           {set && wide ? null : about}
           <div inert className="mt-6 grid grid-cols-2 gap-2.5">
             <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">{!set ? "Download all" : parts.length === 1 ? "Download" : `Download all ${parts.length}`}</span>

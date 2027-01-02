@@ -361,9 +361,6 @@ MIGRATIONS = [
     lambda conn: _add_printed_fits(conn),
     # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
     lambda conn: _add_system_links(conn),
-    # Nothing in the library changes. Since 1.62 a design can say words to nurb's functions that a nurb before it fails on
-    # (`share.NEW_WORDS`), so a computer that syncs with this one is asked to update first.
-    "SELECT 1;",
 ]
 
 
