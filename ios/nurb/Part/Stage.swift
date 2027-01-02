@@ -55,7 +55,7 @@ struct Stage: View {
                     pinch = value.magnification
                 }
                 .onEnded { _ in pinch = 1 })
-        .onTapGesture(count: 2) { withAnimation { orbit.fit(shape.box, aspect: aspect) } }
+        .onTapGesture(count: 2) { withAnimation { orbit.fit(shape.frame, aspect: aspect, from: shape.stands?.from) } }
         .accessibilityElement()
         .accessibilityLabel("\(name), from all sides")
         .accessibilityHint("Drag to turn it. Swipe up or down to turn it with VoiceOver.")
@@ -65,12 +65,12 @@ struct Stage: View {
 
     private var marks: some View {
         ForEach(Array(spots.enumerated()), id: \.element.id) { at, spot in
-            if let place = orbit.place(of: spot.point, in: size) {
+            if let place = orbit.place(of: shape.turn * spot.point, in: size) {
                 SpotMark(number: at + 1)
                     .padding(3)
                     .background(Theme.ground, in: .circle)
                     // Behind the part, so the number does not seem to be on the near side.
-                    .opacity(shape.hides(spot.point, from: orbit.eye) ? 0.35 : 1)
+                    .opacity(shape.hides(shape.turn * spot.point, from: orbit.eye) ? 0.35 : 1)
                     .position(place)
             }
         }
@@ -81,7 +81,9 @@ struct Stage: View {
     private func pick(_ place: CGPoint) {
         guard let hit = shape.hit(orbit.ray(at: place, in: size)) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        point(Spot(point: hit.point, normal: hit.normal))
+        // In the design's own coordinates, which is what the agent knows.
+        let back = shape.turn.transpose
+        point(Spot(point: back * hit.point, normal: back * hit.normal))
     }
 
     private func show() {
@@ -94,7 +96,7 @@ struct Stage: View {
 
     private func place() {
         guard size.width > 1 else { return }
-        if placed { orbit.follow(shape.box, aspect: aspect) } else { orbit.fit(shape.box, aspect: aspect) }
+        if placed { orbit.follow(shape.frame, aspect: aspect, from: shape.stands?.from) } else { orbit.fit(shape.frame, aspect: aspect, from: shape.stands?.from) }
         placed = true
     }
 

@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1256,6 +1256,26 @@ def _projects(conn):
     # Every active part, the ones inside assemblies included, so a project of ten assemblies
     # does not read as ten parts.
     return [{**dict(row), "folder": bool(row["folder"]), **({"system": whole} if systems.OPEN and row["folder"] and (whole := _whole_card(conn, row["id"])) else {})} for row in rows]
+
+
+def _for_phones(conn, entries):
+    """What a phone's library shows besides the parts: what each project's card shows, and of a system its picture and its members. Each part
+    that can't be used without others says so here (`needs`), in the page's words."""
+    out, held = [], {}
+    for entry in entries:
+        if entry["folder"]:
+            held.setdefault(entry["project_id"], []).append(entry)
+    for project_id, parts in held.items():
+        said = {"id": project_id, "main": [part["id"] for part in main_things.of(parts, parts[0]["project_name"])]}
+        if systems.OPEN and wholes.of(conn, project_id) is not None:
+            told = wholes.told(conn, project_id)
+            said["system"] = {"members": list(told["parts"]), "picture": told["picture"]}
+            names = {part["name"]: part["called"] for part in parts}
+            for part in parts:
+                if wanted := told["parts"].get(part["id"], {}).get("needs"):
+                    part["needs"] = f"Needs {goes_with.said([{'name': names[name], 'count': many} for name, many in wanted.items()])}"
+        out.append(said)
+    return out
 
 
 def _whole_card(conn, project_id):
@@ -6062,9 +6082,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 from . import tints
 
                 data = await anyio.to_thread.run_sync(tints.colored, data)
-            else:
-                source = await query(lambda conn: _run_source(conn, request.path_params["project_id"], name, run_id))
-                data = await anyio.to_thread.run_sync(in_use.for_app, data, source)
+            source = await query(lambda conn: _run_source(conn, request.path_params["project_id"], name, run_id))
+            data = await anyio.to_thread.run_sync(in_use.for_app, data, source)
             return Response(
                 data,
                 media_type="model/gltf-binary",
@@ -6251,9 +6270,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
-        found = await query(lambda conn: _all_parts(conn, cards=cards))
+        def work(conn):
+            found = _all_parts(conn, cards=cards)
+            return {"parts": found, **({} if cards else {"projects": _for_phones(conn, found)})}
+
+        found = await query(work)
         LIBRARY_SHOWN.set()
-        return JSONResponse({"parts": found})
+        return JSONResponse(found)
 
     async def project(request):
         project_id = request.path_params["project_id"]

@@ -56,6 +56,7 @@ function topLevel<T extends Design>(parts: T[]) {
  * one goes first, then the one with the project's name. Another one stands beside it only when it is something else,
  * and not an earlier version made of the same pieces. Without an assembly it is the public ones, or the one
  * with the project's name. When nothing says which part is the main one, they share the picture in the order they came.
+ * The phones get the same from `main_things.py` in the engine, and `engine/tests/main_things.json` holds them together, so change both.
  */
 export function mainThings<T extends Design>(parts: T[], project: string): T[] {
   const { tops, pieces } = topLevel(parts)

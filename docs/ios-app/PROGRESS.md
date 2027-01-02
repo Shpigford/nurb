@@ -7,6 +7,10 @@ Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released i
 ### After 1.10.0, not released yet
 
 - Naming a system takes away the empty part that the first message started. A phone that had that part open said "This part is gone". It now keeps the chat, which is the whole system's from then on, and what is written there goes to that chat and not to one part (`named` in `PartScreen`, and in Android's `NurbModel`).
+- A project's card shows its main thing, and a system's card all of it in place, as on the computer (`projects` in `library.list`; `main_things.py` has the page's rule). A system counts its members, without the test print.
+- A part stands the way it is used, on its bit of wall or desk, with what it holds in gray. The computer writes that into the shape as `stands` (`in_use.for_app`) and leaves the coordinates alone, so the app turns the part itself and a spot still names the design's own place.
+- A part of a system says what it can't be used without, in the computer's words (`needs`).
+- All of it needs the nurb after 1.59.0 on the computer. With an older one the cards show the newest part and the part lies as it is drawn, as before.
 
 ### New in 1.10.0: messages from things somebody made
 

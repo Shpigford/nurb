@@ -29,6 +29,49 @@ func isPrintedOn(_ node: String) -> Bool {
     node.prefix { $0 != "@" }.hasSuffix("-paint")
 }
 
+/// How a part stands when it is used, as the computer wrote it into the GLB. Without it, a part is shown as it is drawn.
+struct Stands: Decodable, Sendable {
+    /// The rotation that stands it up, row by row.
+    let turn: [Float]
+    /// What it holds covers it, so that is see-through.
+    let clear: Bool
+    /// The side to look from, once it stands.
+    let from: [Float]?
+    /// A bit of wall behind it, or of a desk under it, seen from one side only.
+    let patch: Patch?
+
+    struct Patch: Decodable, Sendable {
+        let points: [[Float]]
+        let faces: [[UInt32]]
+        let color: String
+        let share: Float
+    }
+
+    /// Nil for anything that is no rotation.
+    var rotation: simd_float3x3? {
+        guard turn.count == 9 else { return nil }
+        let matrix = simd_float3x3(rows: [0, 3, 6].map { SIMD3(turn[$0], turn[$0 + 1], turn[$0 + 2]) })
+        return abs(matrix.determinant - 1) < 0.01 ? matrix : nil
+    }
+
+    /// Read by itself, so what this app can't read never keeps the part from showing.
+    init?(glb data: Data) {
+        struct Document: Decodable {
+            struct Asset: Decodable {
+                struct Extras: Decodable { let stands: Stands? }
+                let extras: Extras?
+            }
+            let asset: Asset
+        }
+        let data = Data(data)
+        guard data.count > 20 else { return nil }
+        let size = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) })
+        guard data.count >= 20 + size, let read = try? JSONDecoder().decode(Document.self, from: data.subdata(in: 20..<20 + size)),
+            let stands = read.asset.extras?.stands, stands.rotation != nil else { return nil }
+        self = stands
+    }
+}
+
 struct GLBError: Error, Equatable {
     let what: String
 }
