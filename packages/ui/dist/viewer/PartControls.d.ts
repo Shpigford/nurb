@@ -19,6 +19,9 @@ export declare class PartControls extends OrbitControls {
     disconnect(): void;
     pinchAt(x: number, y: number, ratio: number): void;
     push(x: number, y: number, left: number, up: number, ratio: number): void;
+    /** Before the update of a frame that comes this many ms after the last. Three takes the same share of the coast in each
+     * frame, so on a screen with 120 of them it would last half as long. */
+    settle(ms: number): void;
     hasPointer(): boolean;
     hasTouchPair(): boolean;
     stopMotion(): void;
