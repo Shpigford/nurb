@@ -1,13 +1,15 @@
 """Check a shared edit in isolation and publish the checked defaults together."""
 
+import collections
 import contextlib
 import hashlib
 import json
 import pathlib
 import sqlite3
+import threading
 import time
 
-from . import consent, db, engine_run, materialize, part_names, requirements, shared, trials, variants
+from . import checks, consent, crew, db, engine_run, materialize, part_names, requirements, shared, trials, variants
 from .failures import said as failures_said
 
 
@@ -99,19 +101,34 @@ def settings(conn, project, sent, deadline=None):
     return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
 
 
-def _trial(root, part, plan, deadline, before=None, attempt=None, old=None, failed=None):
-    """The part's default build, or None, and whether everything it saves was checked in time. `before` is the project as
-    it is now: what already failed there refuses nothing, and is added to the list `old`, so whoever asked can name it.
-    With the list `failed` nothing is refused: each failure goes in there and the sizes after it are checked too."""
-    name, given = part["name"], []
+def _failures(plan, results, findings):
+    """What is wrong with a build, as (rule, how far off, the sentence for it)."""
+    return (trials._missed(results) if plan else []) + [(f["rule"], 0, f["message"]) for f in findings if f["severity"] == "fail"]
+
+
+def _stood(conn, part, plan):
+    """What failed at the part's own sizes (None) and at each saved one, where a build of them is stored."""
+    params, found = db.params_of(conn, part["id"]), {}
+    for preset in (None, *variants.of(part["card_md"], params)):
+        run = engine_run.stood(conn, part, params, preset and preset["values"])
+        request = run and run["stats"].get("_request") or {}
+        if run and (not plan or {**request.get("plan", {}), "overrides": {}} == plan | {"overrides": {}}):
+            found[preset and preset["name"]] = _failures(plan, request.get("results", []), run["findings"])
+    return found
+
+
+def _trial(root, part, plan, deadline, before=None, attempt=None, stood={}, failed=None):
+    """The part's default build, or None, whether everything it saves was checked in time, and what failed that did so
+    before. `before` is the project as it is now: what already failed there refuses nothing. `stood` is what is known of
+    that from builds that are stored. With the list `failed` nothing is refused: each failure goes in there and the sizes
+    after it are checked too."""
+    name, old = part["name"], []
 
     def last(result):
         return (result["error"] or "Build failed").strip().splitlines()[-1][:300].removeprefix("ValueError: ")
 
-    def let_through(preset, reason, was=None, compared=True):
-        if old is not None:
-            old.append({"part": name, **({"variant": preset["name"]} if preset else {}), "reason": reason,
-                        **({"before": was} if was and was != reason else {}), "compared": compared})
+    def let_through(preset, reason, was):
+        old.append({"part": name, **({"variant": preset["name"]} if preset else {}), "reason": reason, **({"before": was} if was != reason else {})})
 
     def refuse(blocked, result):
         if failed is None:
@@ -120,10 +137,7 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None, fail
         return result
 
     def failures(result):
-        checks = requirements.evaluate(plan, result["values"], result["findings"]) if plan else []
-        return [(c["id"], trials._off(c), next(requirements.notices([c]))["message"]) for c in checks
-                if "metric" in c and c["status"] != "pass" and requirements.binds(c)] + [
-               (f["rule"], 0, f["message"]) for f in result["findings"] if f["severity"] == "fail"]
+        return _failures(plan, requirements.evaluate(plan, result["values"], result["findings"]) if plan else [], result["findings"])
 
     def build(preset=None):
         values = preset["values"] if preset else None
@@ -138,26 +152,29 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None, fail
         result = tried(root)
         if not result or result["timed_out"] or time.monotonic() >= deadline:
             return None
-        wrong = [] if result["glb_bytes"] is None else failures(result)
-        if before and (wrong or result["glb_bytes"] is None):
-            now = wrong[0][2] if wrong else last(result)
-            was = tried(before)
-            if not was or was["timed_out"] or time.monotonic() >= deadline:
-                let_through(preset, now, compared=False)
-                return None
-            if not preset:
-                given.extend(was["params"])
-            if was["glb_bytes"] is None:
-                # It was broken before this, so there is nothing to hold it to. What it says now is still its result.
-                let_through(preset, now, last(was))
-                return result
-            if result["glb_bytes"] is not None:
-                new = trials._new_trouble(failures(was), wrong)
-                if new:
+        built = result["glb_bytes"] is not None
+        wrong = failures(result) if built else []
+        if before and (wrong or not built):
+            had = stood.get(preset and preset["name"])
+            # A stored build is enough to let an old failure through. Before anything is refused, it is built as it was.
+            if had is None or not built or trials._new_trouble(had, wrong):
+                was = tried(before)
+                if not was or was["timed_out"] or time.monotonic() >= deadline:
+                    return None
+                if was["glb_bytes"] is None:
+                    # It was broken before this, so there is nothing to hold it to. What it says now is still its result.
+                    let_through(preset, wrong[0][2] if wrong else last(result), last(was))
+                    return result
+                had = failures(was)
+            if built:
+                if new := trials._new_trouble(had, wrong):
                     raise Blocked(part, preset, new)
-                let_through(preset, now)
+                said = {message for _, _, message in had}
+                # One that says something else now can be worse, so that is the one to name.
+                rule, _, reason = next((one for one in wrong if one[2] not in said), wrong[0])
+                let_through(preset, reason, reason if reason in said else next(message for which, _, message in had if which == rule))
                 return result
-        if result["glb_bytes"] is None:
+        if not built:
             blocked = Blocked(part, preset, last(result))
             blocked.message = failures_said(result.get("traceback") or result["error"])
             return refuse(blocked, result)
@@ -167,11 +184,54 @@ def _trial(root, part, plan, deadline, before=None, attempt=None, old=None, fail
 
     default = build()
     if not default:
-        return None, False
+        return None, False, old
     # A file that fails at its imports names no parameters, and without them every saved size would be the default again.
-    params = default["params"] if default["glb_bytes"] is not None else default["params"] or given or None
+    params = default["params"] if default["glb_bytes"] is not None else default["params"] or None
     presets = [build(preset) for preset in variants.of(part["card_md"], params)]
-    return default, None not in presets
+    return default, None not in presets, old
+
+
+ALONE = 3  # seconds a project's own worker is at it before it gets help, which takes about as long to start
+
+
+def _side_by_side(parts, look, attempt):
+    """{part id: what `look` says of it}, by as many workers as this computer has room for. The first refusal ends it all."""
+    todo, said, refused, over = collections.deque(parts), {}, [], threading.Event()
+
+    def work():
+        while todo and not refused:
+            try:
+                part = todo.popleft()
+            except IndexError:  # somebody else took the last one
+                return
+            try:
+                said[part["id"]] = look(part)
+            except BaseException as exc:
+                refused.append(exc)
+                engine_run.stop(attempt)
+
+    def help():
+        with engine_run.beside():
+            work()
+
+    def hire():
+        if over.wait(ALONE):
+            return
+        helpers = [threading.Thread(target=help, daemon=True) for _ in range(min(len(todo), crew.size()))]
+        for one in helpers:
+            one.start()
+        for one in helpers:
+            one.join()
+
+    hiring = threading.Thread(target=hire, daemon=True)
+    hiring.start()
+    work()
+    over.set()
+    with engine_run.store_released():
+        hiring.join()
+    if refused:
+        raise refused[0]
+    return said
 
 
 def _not_working(blockers):
@@ -208,8 +268,8 @@ def finish(conn, part_id):
             with materialize.trial_folder(part["project_id"]) as folder:
                 root = materialize.materialize(conn, part["project_id"], into=folder)
                 failed = []
-                _, done = _trial(root, part, requirements.snapshot(conn, part, {}),
-                                 time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS, failed=failed)
+                _, done, _ = _trial(root, part, requirements.snapshot(conn, part, {}),
+                                    time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS, failed=failed)
                 said = _not_working([blocked.blocker for blocked in failed])
                 if not done:
                     slow = f"Some sizes of {_title(part)} take too long to check. Pick each one to see it before you print it."
@@ -244,9 +304,11 @@ def check(conn, project, files, users, deadline, known=False, attempt=None, size
     def snapshot():
         if engine_run.needs_approval(conn, project):
             raise engine_run.ask_first()
-        return version(conn, project), {p["id"]: requirements.snapshot(conn, p, {}) for p in users}
+        return version(conn, project), checks.settings_digest(), {p["id"]: requirements.snapshot(conn, p, {}) for p in users}
 
     before = snapshot()
+    plans = before[-1]
+    attempt = attempt or db.new_id()
     defaults, late = {}, []
     if users:
         with materialize.trial_folder(project) as folder:
@@ -260,8 +322,18 @@ def check(conn, project, files, users, deadline, known=False, attempt=None, size
                 rows = [dict(row) | ({"value": sizes[row["name"]]["value"]} if row["name"] in sizes else {}) for row in db.measurements_of(conn, project)]
                 (root / "measurements.toml").write_text(materialize.measurements_toml(rows), encoding="utf-8")
             # A piece before what places it, so the one it does not work for is named.
-            for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
-                built, done = _trial(root, part, before[1][part["id"]], deadline, now, attempt, old)
+            stood = {p["id"]: _stood(conn, p, plans[p["id"]]) for p in users} if known else {}
+
+            def look(part):
+                return _trial(root, part, plans[part["id"]], deadline, now, attempt, stood.get(part["id"], {}))
+
+            places = [p for p in users if shared.placed(p["source"])]
+            tried = _side_by_side([p for p in users if p not in places], look, attempt)
+            tried |= {p["id"]: look(p) for p in places}  # an assembly has helpers of its own
+            for part in users:
+                built, done, failing = tried[part["id"]]
+                if old is not None:
+                    old += failing
                 if built:
                     defaults[part["id"]] = built
                 if not done:
@@ -322,6 +394,8 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                     continue
                 plan = requirements.snapshot(conn, part, {})
                 tracked = [r for r in db.labels_of(conn, key) if r["role"]]
+                if engine_run._reusable(conn, part, defaults[key]):
+                    engine_run._name_build(conn, part, defaults[key], None)
                 engine_run.record_build(conn, part, defaults[key], db.now(), None, tracked, plan,
                                         requirements.input_digest(conn, part))
             if told is not None:
