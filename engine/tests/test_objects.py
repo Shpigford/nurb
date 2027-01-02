@@ -213,10 +213,10 @@ def test_an_object_that_only_touches_is_fine_and_one_too_big_says_by_how_much():
 
 
 def test_a_case_round_a_board_of_many_bodies_is_checked_at_once():
-    """A maker's model of a board is a hundred bodies that lie on each other, so it isn't one closed shape. Each save of a case
+    """A maker's model of a board is a hundred bodies that share edges, so it isn't one closed shape. Each save of a case
     round one took up to a minute."""
     board = [trimesh.creation.box((60, 30, 2), trimesh.transformations.translation_matrix((0, 0, 1)))]
-    board += [trimesh.creation.box((3, 2, 2), trimesh.transformations.translation_matrix((x, y, 3))) for x in range(-27, 28, 6) for y in range(-12, 13, 4)]
+    board += [trimesh.creation.box((3, 2, 2), trimesh.transformations.translation_matrix((x, y, 3))) for x in range(-27, 28, 3) for y in range(-12, 13, 4)]
     scan = Scan("board", trimesh.util.concatenate(board))
     scan.mesh.merge_vertices()
     block = Box(70, 40, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
