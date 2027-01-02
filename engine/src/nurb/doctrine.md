@@ -25,7 +25,7 @@ Keyword defaults are the parameters. Never add a parallel `PARAMS` dict; the two
 
 **Write a size as a float, `1.0`, and a count as an int, `4`.** Only the type says which it is: a float is a number the person types over, and an int a count they ask you to change.
 
-**Let the outer sizes be the parameters when they can be.** A float named `width`, `depth`, `height`, `length`, `thickness` or `diameter` whose value is the part's whole extent along an axis stands over the print button, where the person types another: `width=80.0` for a box 80 mm wide, and not `inner_width=76.0` with two walls added.
+**Let the outer sizes be the parameters when they can be.** A float named `width`, `depth`, `height`, `length`, `thickness` or `diameter` whose value is the part's whole extent along an axis stands over the print button, where the person types another: `width=80.0` for a box 80 mm wide, and not `inner_width=76.0` with two walls added. Ask for the outside too when they think of it by its outside.
 
 `draft` is optional and injected by the runtime, never passed by a caller. When it is true, skip the polish pass.
 

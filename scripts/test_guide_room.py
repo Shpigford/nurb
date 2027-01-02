@@ -16,6 +16,15 @@ class GuideRoom(unittest.TestCase):
         self.assertEqual(len(said), 1)
         self.assertIn("Load path", said[0])
 
+    def test_the_core_as_a_whole_has_one_too(self):
+        doctrine = "engine/src/nurb/doctrine.md"
+        many = "".join(f"## Rule {n}\n{'x' * 1_400}\n" for n in range(28))
+        said = guide_room.too_long(doctrine, many)
+        self.assertEqual(len(said), 1)
+        self.assertIn("every design reads", said[0])
+        kept = guide_room.ROOT.joinpath(doctrine).read_text(encoding="utf-8")
+        self.assertEqual(guide_room.core(kept + "\n## Cards\n" + "x" * 9_000), guide_room.core(kept) + 1)
+
 
 if __name__ == "__main__":
     unittest.main()
