@@ -41,6 +41,7 @@ def main(args):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="nurb-py-"))
     command = [*([] if os.name == "nt" else [ROOT / "scripts/queue.sh", "test"]), PYTHON, *args]
     job = None
+    queued.engine()  # here, because Rust is in the real home folder
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         env = {**os.environ, **scratch(folder, args[0] == "-m")}

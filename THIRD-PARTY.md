@@ -8,6 +8,8 @@ nurb also redistributes the fonts it draws text on parts with, each under the SI
 
 Other dependencies: trimesh (MIT), manifold3d (Apache-2.0) for the mesh booleans behind `load_mesh`, websockets (BSD-3-Clause), numpy (BSD-3-Clause), and the official MCP SDK `mcp` (MIT), which brings starlette, uvicorn, httpx2, pydantic and jsonschema with it: 27 packages and about 27 MB in a bare venv, measured on mcp 2.2.0. Pillow (MIT-CMU) downscales reference photos before a model reads them.
 
+The compiled part of nurb's engine, `engine/native/`, is built with [PyO3](https://github.com/PyO3/pyo3) (MIT or Apache-2.0) and contains parts of it, of [once_cell](https://github.com/matklad/once_cell) (MIT or Apache-2.0) and of Rust's standard library (MIT or Apache-2.0).
+
 The drawing reader renders PDFs with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 or BSD-3-Clause). Its wheels include PDFium and the accompanying third-party licenses.
 
 What nurb knows of each board is in `engine/src/nurb/board_data/boards.json`. Its names, USB numbers, pins and built-in modules are read from the sources of [CircuitPython](https://github.com/adafruit/circuitpython), [TinyUF2](https://github.com/adafruit/tinyuf2), the [Adafruit nRF52 Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) and [uf2-samdx1](https://github.com/adafruit/uf2-samdx1), all MIT, by `scripts/gather_boards.py`. No file of theirs is copied, and CircuitPython itself comes from its maker when somebody puts it on a board.

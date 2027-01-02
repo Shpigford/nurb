@@ -51,7 +51,7 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
 One repo, one engine, one UI, one route for building: the agent drives the local MCP tools, whether it runs inside the app or connects from outside.
 
 ```
-engine/     the Python engine and the local serve process (uv project; run everything here with `cd engine`)
+engine/     the Python engine and the local serve process (uv project; run everything here with `cd engine`), with a small compiled part in Rust (`engine/native/`, which `uv sync` builds)
 packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds)
 desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages

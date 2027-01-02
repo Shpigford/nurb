@@ -7,15 +7,14 @@ trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 mkdir -p "$root"/{dev,proc,tmp,lib64,bin,lib}
 cd ../engine
-uv sync --frozen --no-dev --no-install-project --managed-python
+uv sync --frozen --no-dev --no-editable --managed-python
 python=.venv/bin/python
 cp -r "$("$python" -c 'import sys; print(sys.base_prefix)')" "$root/python"
 cp -r .venv/lib/python*/site-packages "$root/packages"
-cp -r src/nurb "$root/packages/"
 cp /usr/bin/busybox "$root/bin/"
 cp -L /lib64/ld-linux-x86-64.so.2 "$root/lib64/"
 # Copy the shared libraries actually used by the pinned native stack.
-PYTHONPATH=src "$python" - <<'PY' | while read -r lib; do cp -L "$lib" "$root/lib/$(objdump -p "$lib" | awk '/SONAME/ {print $2}')"; done
+"$python" - <<'PY' | while read -r lib; do cp -L "$lib" "$root/lib/$(objdump -p "$lib" | awk '/SONAME/ {print $2}')"; done
 from nurb import builder, db, share, materialize
 import sqlite3, ssl
 print(*sorted({r.split()[-1] for r in open('/proc/self/maps') if '/usr/lib/' in r and '.so' in r}), sep='\n')
