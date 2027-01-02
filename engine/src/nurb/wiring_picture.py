@@ -9,7 +9,7 @@ import copy
 import itertools
 import math
 
-from . import wiring_words
+from . import circuit, wiring_words
 from .canvas import Canvas, bend, box, flattened, mix, poly, ring, spin, wide
 from .part_face import BOARDS, GOLD, OWN, Item, wire_colors
 from .wiring_map import LEAD, Map
@@ -18,6 +18,7 @@ LIGHT = {"ground": "#ffffff", "lens": "#eef1f8", "ink": "#121821", "soft": "#384
 DARK = {"ground": "#161b22", "lens": "#1f252e", "ink": "#edf1f6", "soft": "#c2cad5", "cone": 0.13, "shade": 0.42, "wire": "#97a3b1"}
 DONE, LOOSE, ASIDE = 0.5, 0.42, 0.28
 COPPER = "#d9975a", "#7d4a1c"
+LEG = "#c6ced8", "#66717f"  # of a diode
 BRASS = "#c4a763"
 TILT = {"screw": (62, 0), "socket": (60, 0), "lead": (90, 0)}  # how high the eye is, how far it goes round
 ACROSS = {"screw": 13.6, "clamp": 10.5, "terminal": 9.5, "post": 9.4, "socket": 12.5, "lead": 11.5, "cable": 12.5, "mate": 12.5, "hole": 8.5, "port": 13}  # mm from the middle of a close-up to its edge
@@ -344,9 +345,9 @@ class Scene:
         if out:
             if place.kind(pin) != "screw":
                 bare = way[len(_cut(way, out)) - 1 :]
-                line = poly([view.at(*p) for p in bare], False)
-                c.line(line, COPPER[1], (k * 0.6 + 0.3) * view.scale)
-                c.line(line, COPPER[0], k * 0.6 * view.scale)
+                line, metal = poly([view.at(*p) for p in bare], False), LEG if circuit.diode(self.map.record, wire.tail[0]) else COPPER
+                c.line(line, metal[1], (k * 0.6 + 0.3) * view.scale)
+                c.line(line, metal[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
         if (self.socketed(wire) or place.sunk(pin)) and place.kind(pin) == "post":

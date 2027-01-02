@@ -128,12 +128,14 @@ def test_what_feeds_the_board_carries_everything():
         lights, box = device(known("lights", soldered=True), called="lights"), device(known("batteries_with_wires"), called="batteries")
         for to, pin, color in (("GND", "GND", "black"), ("3V3", "3V3", "red"), ("GP4", "SDA", "blue"), ("GP5", "SCL", "yellow")):
             wire((pico, to), (lights, pin), color, **({"signal": pin.lower()} if pin[0] == "S" else {}))
-        wire((box, "red"), (pico, "VSYS"), "red")
+        diode = device(known("diode"), called="diode")
+        wire((diode, "striped leg"), (pico, "VSYS"), "gray")
+        wire((box, "red"), (diode, "plain leg"), "red", solder=True)
         wire((box, "black"), (pico, "GND"), "black")
-        return [pico, own_board(pico, lights, box, size=(60, 46))]
+        return [pico, own_board(pico, lights, box, diode, size=(60, 46))]
 
     one = circuit.clean(light()._nurb_scene.circuit)
-    assert said(one)[0] == [] and boards.loud(one)["batteries"] >= 110 and board_files.saved(one, "Night light", 1)
+    assert said(one)[0] == [] and min(boards.loud(one)[wire] for wire in ("batteries", "diode")) >= 110 and board_files.saved(one, "Night light", 1)
 
 
 def test_the_pico_sits_in_it_on_the_picture_too():
