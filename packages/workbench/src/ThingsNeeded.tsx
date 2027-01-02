@@ -1,4 +1,5 @@
 import { useIsDark } from "@nurb/ui"
+import { useRef, useState } from "react"
 import { absolute, type WhatItTakes } from "./api"
 
 type Thing = WhatItTakes["groups"][number]["things"][number]
@@ -17,6 +18,36 @@ const Words = ({ name, note }: Thing) => (
 /** The same columns in every group, so the eye goes down as well as across. In a low window the pictures give way first. */
 const COLUMNS = "grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-x-5"
 
+/** What the white ground of a shop's photo turns into: pure white is the loudest thing on the page, and most of all on the dark one. */
+const TILE = { light: "#f2f7fc", dark: "#c3cbd6" }
+
+/** The drawing at once, and the photo of a certain product in its place as soon as it is there. Nothing moves for it. */
+function Picture({ thing, dark }: { thing: Thing; dark: boolean }) {
+  const [there, setThere] = useState<string>()
+  const photo = thing.photo
+  const shown = photo && there === photo.url
+  return (
+    <div className="relative mb-2.5 flex h-[calc(92px*var(--small))] items-center [@container(max-height:680px)]:mb-1.5">
+      {thing.url && !shown ? (
+        <img
+          src={absolute(dark ? `${thing.url}${thing.url.includes("?") ? "&" : "?"}theme=dark` : thing.url)}
+          alt=""
+          draggable={false}
+          style={{ width: `calc(${thing.width}px * var(--small))`, aspectRatio: `${thing.width} / ${thing.height}` }}
+        />
+      ) : null}
+      {photo ? (
+        <span
+          className={`absolute left-0 overflow-hidden rounded-lg transition-opacity duration-200 motion-reduce:transition-none ${shown ? "" : "opacity-0"}`}
+          style={{ width: `calc(${photo.width}px * var(--small))`, aspectRatio: `${photo.width} / ${photo.height}`, background: TILE[dark ? "dark" : "light"] }}
+        >
+          <img src={absolute(photo.url)} alt="" draggable={false} onLoad={() => setThere(photo.url)} className="size-full mix-blend-multiply" />
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * What an electronics project takes, on the stage until its first shape: what the person has, what to get, and what
  * is in every house. A thing without a picture stands below the others with its words alone, because a box with its name on it
@@ -24,12 +55,16 @@ const COLUMNS = "grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-x-5"
  */
 export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
   const dark = useIsDark()
+  // A place that was kept for a photo stays one until somebody opens the list again, also when none came.
+  const places = useRef(new Set<string>())
+  for (const { things } of needed.groups) for (const { name, url, photo } of things) if (url || photo !== undefined) places.current.add(`${needed.id} ${name}`)
+  const hasPlace = ({ name }: Thing) => places.current.has(`${needed.id} ${name}`)
   return (
     <div className="@container-[size] absolute inset-0">
       <div className="absolute inset-0 overflow-y-auto overscroll-contain px-8 pt-3 pb-6 [--small:1] [@container(max-height:680px)]:pt-0 [@container(max-height:680px)]:pb-0 [@container(max-height:680px)]:[--small:0.72]">
         {needed.groups.map((group, i) => {
-          const pictured = group.things.filter(({ url }) => url)
-          const bare = group.things.filter(({ url }) => !url)
+          const pictured = group.things.filter(hasPlace)
+          const bare = group.things.filter((thing) => !hasPlace(thing))
           return (
             <section
               key={group.title}
@@ -40,15 +75,8 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
               {pictured.length ? (
                 <ul className={`${COLUMNS} gap-y-6 [@container(max-height:680px)]:gap-y-3`}>
                   {pictured.map((thing) => (
-                    <li key={thing.url}>
-                      <div className="mb-2.5 flex h-[calc(92px*var(--small))] items-center [@container(max-height:680px)]:mb-1.5">
-                        <img
-                          src={absolute(dark ? `${thing.url}${thing.url!.includes("?") ? "&" : "?"}theme=dark` : thing.url!)}
-                          alt=""
-                          draggable={false}
-                          style={{ width: `calc(${thing.width}px * var(--small))`, aspectRatio: `${thing.width} / ${thing.height}` }}
-                        />
-                      </div>
+                    <li key={thing.name}>
+                      <Picture thing={thing} dark={dark} />
                       <Words {...thing} />
                     </li>
                   ))}

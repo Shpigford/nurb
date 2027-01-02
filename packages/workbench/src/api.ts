@@ -644,12 +644,12 @@ export function resolveBase(): Promise<string> | null {
 }
 
 /** A root-relative url from the server, made reachable from wherever the page runs. */
-/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px, and a thing that nobody has a picture of has none. */
+/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px, and a thing that nobody has a picture of has none. A certain product has the photo from its page, and null while that may still come. */
 export interface WhatItTakes {
   id: string
   /** What it costs together, and that a computer is needed once. Older engines send none. */
   words?: string[]
-  groups: { title: string; things: { name: string; note: string; url?: string; width?: number; height?: number }[] }[]
+  groups: { title: string; things: { name: string; note: string; url?: string; width?: number; height?: number; photo?: { url: string; width: number; height: number } | null }[] }[]
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */

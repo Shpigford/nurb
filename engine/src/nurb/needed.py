@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import __version__, board_book, electronics, learned, own_board, part_face, part_pictures, raster, step_tools, thing_names
+from . import __version__, board_book, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
 from .canvas import Canvas
 
 TOOL = "show_things_needed"
@@ -347,15 +347,34 @@ def _version(thing):
     return hashlib.sha256(json.dumps([__version__, thing], sort_keys=True).encode()).hexdigest()[:12]
 
 
+def _product(thing):
+    """(the names a page may have for it, its pages) of a certain product, whose photo says more than a drawing. None for what nurb draws by its name."""
+    links, part = thing.get("pages"), thing.get("known")
+    if not links or (part in part_pictures.KNOWN or "face" not in thing if part else thing_names.kind(thing["name"]) and not thing.get("looked_up")):
+        return None
+    return [thing["name"], *([electronics.known(part).record["name"]] if part else [])], links
+
+
+def _photo(thing):
+    """{"photo": where the page gets the photo of this very product, None while it may still come}, and nothing for a thing without one.
+    The photo is somebody else's and only for the screen of this computer, so no other picture of a thing is ever made from it."""
+    if not (product := _product(thing)):
+        return {}
+    if found := product_photos.of(*product):
+        return {"photo": {"url": product_photos.address(found), "width": found["photo"]["width"], "height": found["photo"]["height"]}}
+    return {"photo": None} if any(map(product_photos.coming, product_photos.hoped(*product))) else {}
+
+
 def of(conn, part):
     """What the page draws for this part, or None."""
     found = latest(conn, part)
     if found is None:
         return None
     message, things = found
+    product_photos.look([link for one in things if (product := _product(one)) for link in product_photos.hoped(*product)], lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {"id": message, "words": words(things), "groups": [
         {"title": group["title"], "things": [
-            {"name": one["name"], "note": one["note"], **({"url": f"/api/needed/{message}/{n}.png?v={_version(one)}", "width": found.size[0], "height": found.size[1]} if (found := shown(one)) else {})} for n, one in group["things"]
+            {"name": one["name"], "note": one["note"], **({"url": f"/api/needed/{message}/{n}.png?v={_version(one)}", "width": found.size[0], "height": found.size[1]} if (found := shown(one)) else {}), **_photo(one)} for n, one in group["things"]
         ]} for group in groups(things)
     ]}
 
