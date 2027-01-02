@@ -11,7 +11,9 @@ const EVEN = ["JPY", "KRW", "HUF", "IDR", "VND", "CLP", "COP"]
 export function money(amount: number, currency: string, home?: string | null, about = false): string {
   const sign = currency === home && DOLLARS.includes(currency) ? "$" : currency === "USD" && DOLLARS.includes(home ?? "") ? "US$" : SIGNS[currency]
   const whole = (about && amount >= 10) || (Number.isInteger(amount) && EVEN.includes(currency))
-  const said = amount.toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 })
+  // A resistor costs $0.015.
+  const places = whole ? 0 : amount < 1 && Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6 ? 4 : 2
+  const said = amount.toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: places })
   return sign ? `${sign}${said}` : `${said} ${currency}`
 }
 

@@ -159,7 +159,7 @@ def _seen(text):
 def _places(amount, seen):
     """Where this number stands on the page, however it writes it."""
     usual = f"{amount:,.2f}"
-    forms = {f"{amount:.2f}", usual, f"{amount:.2f}".replace(".", ","), usual.translate(str.maketrans(",.", ".,"))} | ({f"{amount:g}"} if amount == int(amount) else set())
+    forms = {f"{amount:.2f}", usual, f"{amount:.2f}".replace(".", ","), usual.translate(str.maketrans(",.", ".,"))} | ({f"{amount:g}"} if amount == int(amount) or round(amount, 2) != amount else set())
     return [found.start() for form in forms for found in re.finditer(rf"(?<![\d.,]){re.escape(form)}(?!\d)", seen)]
 
 

@@ -57,9 +57,14 @@ def test_an_agent_names_pages_and_the_price_of_another_product_never_counts(conn
     assert not shown["looking"] and shown["words"][-1] == "About $9.70 to buy, without shipping. Prices from today."
     row = things(conn, listed)["Motor driver, Adafruit 5648"]["price"]
     assert (row["says"], row["sold_out"], row["link"], row["read"]) == ("$3.95", True, DRIVER, "today")
+
+
+def test_with_only_another_product_it_has_no_price(conn, listed):  # noqa: F811
+    page(OTHER, 16.5, "MOSFET Power Switch")
+    own(pico=5)
     _, said = call(conn, "look_up_prices", project_id=listed, things=[{"name": "Motor driver, Adafruit 5648", "pages": [OTHER]}])
     assert "never names 5648" in said["without_a_price"]["Motor driver, Adafruit 5648"]
-    assert said["under_it"][-1].endswith("Not counted: Motor driver, Adafruit 5648.")
+    assert said["under_it"][-1].endswith("Not counted: Motor driver, Adafruit 5648 and Double-sided foam tape.")
 
 
 def test_the_same_list_again_keeps_the_pages_of_what_is_still_on_it(conn, listed):  # noqa: F811
@@ -117,10 +122,29 @@ def test_their_own_money_comes_first_and_a_foreign_shop_only_when_no_other_has_i
     assert said["under_it"][-1] == "About €5.90 and $4.50 to buy, without shipping. Prices from today."
 
 
-@pytest.mark.parametrize(("where", "amount", "currency", "says"), [("US", 4.5, "USD", "$4.50"), ("DE", 9.5, "SEK", "9.50 SEK"), ("CA", 4, "CAD", "$4.00"), ("CA", 4, "USD", "US$4.00"), ("JP", 1122, "JPY", "1,122 JPY"), (None, 4, "EUR", "€4.00")])
+@pytest.mark.parametrize(("where", "amount", "currency", "says"), [("US", 4.5, "USD", "$4.50"), ("DE", 9.5, "SEK", "9.50 SEK"), ("CA", 4, "CAD", "$4.00"), ("CA", 4, "USD", "US$4.00"), ("JP", 1122, "JPY", "1,122 JPY"), (None, 4, "EUR", "€4.00"), ("US", 0.015, "USD", "$0.015")])
 def test_money_as_somebody_there_reads_it(monkeypatch, where, amount, currency, says):
     monkeypatch.setattr(region, "country", live(where))
     assert costs.money(amount, currency) == says
+
+
+@pytest.mark.parametrize(("name", "many"), [
+    ("470 ohm resistor", 1), ("1000 µF 10 V electrolytic capacitor", 1), ("5 V 5 A regulated power adapter", 1), ("9 volt battery", 1), ("60 LED strip, 1 m", 1), ("400 hole breadboard", 1), ("100 nF capacitor", 1),
+    ("10 kohm resistor", 1), ("4 channel level shifter", 1), ("3 AA batteries", 3), ("2 small cables", 2), ("4 magnets, 10 mm", 4), ("10 resistors, 470 ohm", 10), ("2 LEDs", 2), ("3 lights", 3), ("0.1 µF ceramic capacitor", 1),
+])
+def test_a_value_is_no_count(name, many):
+    """A real run read "470 ohm resistor" as 470 of them and "1000 µF" as a thousand capacitors, and the sum was $2,588."""
+    page(TAPE, 2, "It")
+    assert costs.shown({"name": name, "note": "", "where": "get", "pages": [TAPE]})["price"]["says"] == f"${2 * many}.00"
+
+
+def test_better_pages_come_before_the_ones_named_earlier(conn, listed):  # noqa: F811
+    page(DRIVER, 3.95, "Driver", stock="out", numbers=["5648"])
+    name = "Motor driver, Adafruit 5648"
+    call(conn, "look_up_prices", project_id=listed, things=[{"name": name, "pages": [DRIVER]}])
+    products.change(OTHER, name=None, price=None, why="it answered 403", tried=time.time())
+    _, said = call(conn, "look_up_prices", project_id=listed, things=[{"name": name, "pages": [OTHER]}])
+    assert said["prices"][name].startswith("$3.95"), "a page that can't be opened takes no price away"
 
 
 def test_a_pack_is_bought_as_often_as_it_takes():

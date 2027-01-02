@@ -11,11 +11,11 @@ import re
 import threading
 import time
 
-from . import circuit, db, known_parts, pages, products, region
+from . import circuit, db, known_parts, pages, products, region, thing_names
 
 WAIT = 240  # seconds until a list stops waiting for an agent that says nothing: the searches of the trials took 1 minute
 OWN_SECONDS, SECONDS = 6, 15  # how long a tool waits for the pages
-MOST_PAGES = 3
+MOST_PAGES = 6  # of two calls with three
 SIGNS = {"USD": "$", "EUR": "€", "GBP": "£"}
 DOLLARS = {"AUD", "CAD", "HKD", "NZD", "SGD"}
 ONCE = r"^solder\b(?!ing)|(?<!to )\bsolder\s*(,|$)"
@@ -27,7 +27,11 @@ SUPPLIES = [(re.compile(pattern, re.I), f"https://www.adafruit.com/product/{numb
 )]
 LASTS = re.compile(rf"\bhook-?up wire\b|{ONCE}|\bheat.?shrink\b|\bwire (?:stripper|cutter)", re.I)  # they are there for the next project too
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
-MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
+# "3 AA batteries" are three of them, and "470 ohm resistor", "9 volt battery" and "60 LED strip" are one.
+MANY = re.compile(
+    rf"^(\d{{1,3}})\s+(?!(?:{thing_names.UNIT}|amps?|mah|watts?|kohms?|mohms?|kg|g|lb|oz|ml|l|[mg]?hz|[kmg]hz|bit|mil|degrees?|dof|pins?|ways?|ports?|channels?|poles?|positions?|holes?|points?|keys?|digits?|segments?|turns?|cells?)\b)"
+    r"(?!(?:leds?|lights?|pixels?)\s+(?:strips?|rings?|stick|panel|matrix|string|bar)\b)", re.I,
+)
 IN_PACKS = re.compile(rf"\bjumper wires?\b|^small (?:phillips|flat) screwdriver$|{LASTS.pattern}", re.I)  # a list counts them one by one or by color, and one pack, set or tool has all of them
 
 
@@ -123,7 +127,8 @@ def money(amount, currency, about=False):
     """"$4.50", "9.50 SEK", and with `about` "$74"."""
     here = region.currency()
     sign = "$" if currency == here and currency in DOLLARS else "US$" if currency == "USD" and here in DOLLARS else SIGNS.get(currency)
-    said = f"{round(amount):,}" if about and amount >= 10 or amount == int(amount) and currency in ("JPY", "KRW", "HUF", "IDR", "VND", "CLP", "COP") else f"{amount:,.2f}"
+    small = amount < 1 and round(amount, 2) != amount  # a resistor for $0.015
+    said = f"{amount:g}" if small else f"{round(amount):,}" if about and amount >= 10 or amount == int(amount) and currency in ("JPY", "KRW", "HUF", "IDR", "VND", "CLP", "COP") else f"{amount:,.2f}"
     return f"{sign}{said}" if sign else f"{said} {currency}"
 
 
@@ -275,7 +280,7 @@ def name_pages(conn, message, given):
             raise Refused(f"{wrong} is not an https link")
     pages.allow(" ".join(link for one in given for link in one["pages"]))
     for one in given:
-        there[one["name"].strip().casefold()]["pages"] = list(dict.fromkeys(one["pages"]))[:MOST_PAGES]
+        there[one["name"].strip().casefold()]["pages"] = list(dict.fromkeys([*one["pages"], *there[one["name"].strip().casefold()].get("pages", ())]))[:MOST_PAGES]
     with db.transaction(conn):
         conn.execute("UPDATE messages SET payload = ? WHERE id = ?", (json.dumps(payload), message))
     return payload["things"]
@@ -292,4 +297,4 @@ def keep_pages(before, things):
 def why_not(thing):
     """Why this thing has no price, for the agent: what nurb found on each of its pages."""
     links, own = _pages(thing)
-    return "; ".join(f"{link}: {'nurb could not read it' if one is None else (None if link in own else products.another(thing, one)) or one['why']}" for link in links for one in [products.kept(link)]) or "nobody named a page"
+    return "; ".join(f"{link}: {'nurb could not read it' if one is None else one['why'] or products.another(thing, one)}" for link in links for one in [products.kept(link)]) or "nobody named a page"
