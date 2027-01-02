@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 
-from . import db, engine_run, fit_versions, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, system_texts, systems
+from . import db, engine_run, fit_versions, many_designs, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, system_routes, system_texts, systems
 
 _going = threading.Lock()
 # What ends all of it for now, and not only one project. The next call tries again.
@@ -112,13 +112,13 @@ def _is_there(conn, host, project_id, going, row, packed):
     """What this computer remembers of it, as after publishing any design."""
     if row["part"] is None:
         system = system_desk._of(conn, project_id)
-        publish_desk._write(project_id, "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": system and system_desk.sent_digest(conn, project_id, system)})
+        publish_desk._write(project_id, "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": system and system_desk.sent_digest(conn, project_id, system), "drawn": going.get("drawn", [])})
         folder = publish_desk._folder(project_id)
     else:
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (row["part"],)).fetchone()
         if part is None:
             return
-        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), "comes": going.get("comes", {}).get(row["part"]), "about": json.loads(packed.raw).get("about") or "", **({"film": True} if "film.mp4" in packed.files else {})})
+        publish_desk._write(row["part"], "sent.json", {"host": host, "project": row["project"], "version": row["version"], "design": going["designs"].get(row["part"]), "comes": going.get("comes", {}).get(row["part"]), "about": json.loads(packed.raw).get("about") or "", "tools": json.loads(packed.raw)["tools"], **({"film": True} if "film.mp4" in packed.files else {})})
         fit_versions.handed_out(conn, project_id, [row["part"]])
         folder = publish_desk._folder(row["part"])
     (folder / "sent.png").write_bytes(packed.files["picture.png"])
@@ -212,7 +212,7 @@ def _project(conn, about):
     row = db.get_project(conn, about["project"]) if isinstance(about.get("project"), str) else None
     system = row and system_desk._of(conn, row["id"])
     if not system:
-        raise private_line.No("This isn’t a system any more.", "gone")
+        raise private_line.No("This isn’t a project with several designs any more.", "gone")
     return row, system
 
 
@@ -263,15 +263,18 @@ def questions(library):
             lost = [title for part, title in had.items() if not system_desk.films_of(project_id, part, title)]
             held = system_desk._asked.get(project_id)
             # The videos come from the site or the page meanwhile, and are no change of what somebody saw.
+            stays = _up(conn, host, project_id) if whole else set()
             films = sorted((part, published.fingerprint(data)) for part, title in had.items() for data in system_desk.films_of(project_id, part, title).values())
             if not held or held[:2] != ((stamp, films), id):
-                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public, stays=_up(conn, host, project_id) if whole else ())
+                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public, stays=stays)
                 held = system_desk._asked[project_id] = (stamp, films), id, rows
             rows = held[2]
             told = packing._asked(private_line.ask, "GET", f"/projects/{id}") if not theirs else {}
             address = publish_desk._plain(told.get("address"))
+        many = many_designs.is_many(system)
+        word = "design" if many else "part"
         parts, title = [row for row in rows if row.part], link["title"] if theirs else (words.get("title") if whole else None) or (told.get("list") or {}).get("title") or json.loads(rows[0].packed.raw)["title"]
-        many = f"{len(parts)} part{'' if len(parts) == 1 else 's'}"
+        count = f"{len(parts)} {word}{'' if len(parts) == 1 else 's'}"
         first = not told.get("latest") and not theirs
         with library() as conn:
             was = ((told.get("list") or {}).get("system") or {}).get("fits") or {}
@@ -279,22 +282,25 @@ def questions(library):
         new = [row for row in parts if "for" not in (public.get(row.part, {}).get("list") or {})]  # not on this page yet, also with one of its own
         shows = {
             "account": True,
-            "title": f"Publish {title} and {many}?" if first and parts else f"Publish {title}?" if first else f"Update {publish_desk.named(title)} page?" if whole or not new else f"Add {many} to {publish_desk.named(title)} page?" if len(parts) != 1 else f"Add “{parts[0].title}” to {publish_desk.named(title)} page?",
+            "title": f"Publish {title} {'with' if many else 'and'} {count}?" if first and parts else f"Publish {title}?" if first else f"Update {publish_desk.named(title)} page?" if whole or not new else f"Add {count} to {publish_desk.named(title)} page?" if len(parts) != 1 else f"Add “{parts[0].title}” to {publish_desk.named(title)} page?",
             "about": publish_desk._card(title if whole else ", ".join(row.title for row in parts[:3]) + (f" and {len(parts) - 3} more" if len(parts) > 3 else ""), address or about["page"], rows[0].packed.files["picture.png"]),
             "after": None,
             "before": [
                 [["A program checks each one first.", True], [" If it isn’t sure about one, a person looks at it, and the others go up.", False]],
                 [["Then everybody can see them,", True], [f" with your name, {about['shown']}.", False]],
-                [["You can take down one part or all of it any time.", True], [" Copies people already have stay with them.", False]],
+                [[f"You can take down one {word} or all of it any time.", True], [" Copies people already have stay with them.", False]],
             ] if first else [
                 [["New parts don’t go on what people printed before,", True], [" so everything goes up together. A program checks it first.", False]] if refit else [["Everything else stays as it is.", True], [" A program checks these first, and then everybody can see them.", False]],
                 *([[[f"{'It stands' if len(parts) == 1 else 'They stand'} on {publish_desk.named(link['name'])} page with your name, {about['shown']}.", True]]] if theirs and link["name"] else []),
             ],
             "buttons": [{"act": "look", "label": "Look first", "look": "plain", "empty": True} if about.get("short") is True else {"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole or not new else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],
         }
+        # They leave every list, and somebody who shared an address wants to know what becomes of it.
+        if many and (alone := [row for row in new if row.part in public]):
+            shows["before"].insert(0, [[f"“{alone[0].title}” is public already." if len(alone) == 1 else f"{len(alone)} of them are public already.", True], [f" {'Its address stays. It stands' if len(alone) == 1 else 'Their addresses stay. They stand'} on this page then, and no longer by {'itself' if len(alone) == 1 else 'themselves'}.", False]])
         if lost:
             shows["before"].append([[f"The video of “{lost[0]}” doesn’t go along." if len(lost) == 1 else f"{len(lost)} videos don’t go along.", True], [" nurb couldn’t make it for how the part is now. Its page shows the picture." if len(lost) == 1 else " nurb couldn’t make them for how the parts are now. Their pages show the pictures.", False]])
-        return shows, {"project": project_id, "host": host, "system": id, "who": who, **({"yes": PRESS if pressed else PAGE} if theirs else {}), "latest": [[None, told.get("latest") or 0], *([part, one["latest"]] for part, one in public.items())], "marks": [[row.part, row.packed.mark] for row in rows]}
+        return shows, {"project": project_id, "host": host, "system": id, "who": who, **({"yes": PRESS if pressed else PAGE} if theirs else {}), "latest": [[None, told.get("latest") or 0], *([part, one["latest"]] for part, one in public.items())], "marks": [[row.part, row.packed.mark] for row in rows], "stays": list(stays)}
 
     def said_yes(that, act, words, stop, thing):
         project_id = that["project"]
@@ -305,8 +311,10 @@ def questions(library):
             parts = {row["id"]: row for row in db.parts_of(conn, project_id)}
             designs = {row.part: publish_desk.design_of(conn, parts[row.part]) for row in held[2] if row.part}
             comes = {id: publish_desk.comes(conn, parts[id]) for id in designs}
+            system = system_desk._of(conn, project_id)
+            drawn = system_desk.drawn(system_desk.parts_of(conn, project_id, system)[0], {*designs, *that["stays"]}) if system and many_designs.is_many(system) else []
         with _going:
-            _begin(project_id, {**{key: that[key] for key in ("host", "system", "who", "yes") if key in that}, "designs": designs, "comes": comes}, held[2], dict(map(tuple, that["latest"])))
+            _begin(project_id, {**{key: that[key] for key in ("host", "system", "who", "yes") if key in that}, "designs": designs, "comes": comes, "drawn": drawn}, held[2], dict(map(tuple, that["latest"])))
         publish_desk._write(project_id, "words.json", {key: value for key, value in system_desk.draft(project_id).items() if key != "news"})
         system_desk.stays(project_id, list(designs), False)
         db.changed("project", project_id, project_id)
@@ -324,12 +332,13 @@ def questions(library):
             png = publish_desk.public_picture(project_id)
         except ValueError:
             png = None
-        title = (told.get("list") or {}).get("title") or "this system"
+        its = told.get("list") or {}
+        title, one = its.get("title") or "this", "design" if (its.get("system") or {}).get("whole") == "set" else "part"
         shows = {
-            "account": True, "title": f"Take {title} and its parts down?",
+            "account": True, "title": f"Take {title} and its {one}s down?",
             "about": publish_desk._card(title, publish_desk._plain(told.get("address")) or about["page"], png) if png else None,
             "before": [
-                [["Its page and the pages of the parts on it are gone at once.", True], [" Copies people already have stay with them.", False]],
+                [[f"Its page and the pages of the {one}s on it are gone at once.", True], [" Copies people already have stay with them.", False]],
                 [["Nothing changes on this computer.", True], [" You can publish it again later.", False]],
             ],
             "buttons": [{"act": "leave", "label": "Leave it up", "look": "plain"}, {"act": "yes", "label": "Take all of it down", "look": "ink", "empty": True}],
@@ -499,6 +508,7 @@ def answers(library):
             if not own:
                 its = {part: one | _same_as(host, one) for part, one in its.items()}
             # Parts by other people since they last looked at the page.
+            many = many_designs.is_many(system)
             others = ((known.get(told["id"]) or {}).get("system") or {}).get("new") or 0 if told else 0
             up = bool(told and told.get("latest")) or not own and not theirs["gone"] and not theirs["behind"]  # first with how it holds now
             listed = ((told or {}).get("list") or {}).get("system") or {}
@@ -507,10 +517,12 @@ def answers(library):
             fits = sorted(name for name, version in now.items() if listed.get("fits", {}).get(name, version) != version)
             stale = lambda one: bool(set(one.fits or ()) & set(fits))  # noqa: E731
             new = [one.row["id"] for one in parts if one.row["id"] not in its and system_desk.chosen(one, words)] if up else []
-            rest = [one.row["id"] for one in parts if one.row["id"] not in its and one.row["id"] not in new and not one.why and one.fits] if up else []
+            rest = [one.row["id"] for one in parts if one.row["id"] not in its and one.row["id"] not in new and not one.why and (one.fits or many)] if up else []
             changed = [one.row["id"] for one in parts if one.row["id"] in its and not one.why and (stale(one) or publish_desk._changed(conn, one.row["id"], host, its[one.row["id"]]) or system_texts.another(one.row["id"], texts.get(one.row["id"])))] if up else []
             sent = publish_desk._read(project_id, "sent.json")
-            whole = bool(told and told.get("latest")) and (bool(fits) or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
+            # Its picture still shows one that was taken down or is another now. A new one is on the page by itself.
+            stale_picture = many and any(id not in its or id in changed for id in sent.get("drawn", ()))
+            whole = bool(told and told.get("latest")) and (bool(fits) or stale_picture or sent.get("project") == told["id"] and sent.get("version") == told["latest"] and sent.get("design") != system_desk.sent_digest(conn, project_id, system))
         return {"project": told, "parts": its, "apart": apart, "new": new, "rest": rest, "changed": changed, "whole": whole, "fits": fits, "texts": texts, "theirs": theirs, "going": going, "down": told is None and sent.get("down") is True, "others": others, "wrong": {one.row["id"]: {"why": one.why, "ask": one.ask} for one in parts if one.broken}}
 
     def videos(about):
@@ -539,6 +551,9 @@ def answers(library):
         """What waits to be published, for somebody who creates their profile first."""
         with library() as conn:
             _, system = _project(conn, about)
+            if many_designs.is_many(system):
+                title, drawn = system_desk.draft(about["project"]).get("title") or db.get_project(conn, about["project"])["name"], system_routes.picture(conn, about["project"], about["parts"])
+                return publish_desk._card(title, None, drawn) if drawn else None
             first = [one.row["id"] for one in system_desk.parts_of(conn, about["project"], system)[1]]
             glb, _ = system_desk.picture(conn, about["project"], [*first, *about["parts"]])
             row = conn.execute("SELECT * FROM parts WHERE id = ?", (about["parts"][0],)).fetchone() if len(about["parts"]) == 1 and about.get("whole") is not True else None

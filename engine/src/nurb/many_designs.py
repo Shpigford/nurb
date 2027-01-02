@@ -5,6 +5,7 @@
 What is made here is the project's own file, without any of its designs, and its picture: the first six, each in a cell of the same size, as its card shows them."""
 
 import io
+import json
 import math
 
 import numpy as np
@@ -18,6 +19,28 @@ SYSTEM = {"whole": published_system.SET, "base": None, "first": [], "fits": {}, 
 
 def is_many(system):
     return system["whole"] == published_system.SET
+
+
+def inside(sources):
+    """The names of those that are a piece of an assembly here, all the way down. `sources` is {name: code}. An assembly is one design."""
+    from .shared import placed
+    from .wholes import _reach
+
+    uses = {name: placed(source) for name, source in sources.items()}
+    return {piece for name in uses for piece in _reach(name, uses) if piece in uses}
+
+
+def core(title, drawn, tools):
+    """The project itself, ready to be packed. `drawn` has (picture, GLB) of the designs that stand in its picture, and `tools` are all of theirs."""
+    from . import og
+
+    png = picture([one for one, _ in drawn])
+    shape = packing.light_view.lighter(view([glb for _, glb in drawn]), packing.VIEW)
+    data = json.dumps(design(title), ensure_ascii=False).encode()
+    return packing.Gathered(
+        key=None, kind="whole", size=None, pieces=[], buy=[], tools=tools[:30], lost=[], design=[], notes=[], exposed=[], fixed=None, sources=[], help=None, glb=shape, plan={},
+        entries=[({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, shape), ({"path": "picture.png", "kind": "picture"}, png), ({"path": "social.png", "kind": "social"}, og.card(None, title, drawn=png))],
+    )
 
 
 def design(title):

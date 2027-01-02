@@ -23,7 +23,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, arrange, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, raster, requirements, share, system_on, systems, typed
+from . import __version__, arrange, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, in_use, many_designs, packing, private_line, project_files, publish_desk, published, published_system, raster, requirements, share, system_on, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
@@ -114,7 +114,36 @@ def _shared(conn, project_id):
 def _of(conn, project_id):
     sources = {row["name"]: row["source"] or "" for row in db.parts_of(conn, project_id) if row["kind"] == "module"}
     found = systems.find(sources, {row["name"]: float(row["value"]) for row in db.measurements_of(conn, project_id)}) if systems.OPEN else None
-    return None if found and found.get("below") else found  # only begun, on somebody else's, and nothing in it is their own yet
+    if found and found.get("below"):
+        return None  # only begun, on somebody else's, and nothing in it is their own yet
+    return found or (many_designs.SYSTEM if systems.OPEN and _has_many(conn, project_id) else None)
+
+
+def _has_many(conn, project_id):
+    """Is this a project whose designs are published together? Two or more, or one whose page is there already."""
+    if (link := conn.execute("SELECT made FROM system_links WHERE project_id = ?", (project_id,)).fetchone()) is not None:
+        return link["made"] == "own"
+    designs = _designs(conn, project_id)
+    return len(designs) > 1 and not all(_theirs_as_it_came(conn, id) for id in designs)
+
+
+def many(conn, project_id):
+    """The ids of the designs that go up together when they don't fit one another, or None."""
+    system = _of(conn, project_id)
+    return _designs(conn, project_id) if system and many_designs.is_many(system) else None
+
+
+def _theirs_as_it_came(conn, part_id):
+    from .system_joined import _untouched
+
+    return _untouched(conn, part_id)
+
+
+def _designs(conn, project_id):
+    """The ids of the designs of such a project: every part that isn't a piece of an assembly here."""
+    rows = [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not fit_tests.is_coupon(row)]
+    inside = many_designs.inside({row["name"]: row["source"] or "" for row in rows})
+    return [row["id"] for row in rows if row["name"] not in inside]
 
 
 def as_it_came(conn, link):
@@ -153,6 +182,11 @@ def _core(rows, system, fits):
     return [name for name in main if name in there], sorted(test, key=lambda name: name != TEST)[:1]
 
 
+def _measured(size):
+    """18 × 8.6 × 5.6 mm, or None."""
+    return " × ".join(f"{int(n + 0.5)}" if n >= 10 else f"{round(n, 1):g}" for n in size) + " mm" if size else None
+
+
 def _is_test(name):
     return name == TEST or name in ("fit_coupon", "test_print")
 
@@ -189,20 +223,25 @@ class Part:
 
 def parts_of(conn, project_id, system, made="own"):
     """([Part] with a page of their own, [Part] of the test print and what comes first)."""
+    many, designs = many_designs.is_many(system), ()
+    if many:
+        designs = _designs(conn, project_id)
     rows = [dict(row) for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not fit_tests.is_coupon(row)]
     if (base := system_on.below(conn, project_id)) is not None:  # what came with the system under this one is on its page
         rows = [row for row in rows if (came := db.origin_of(conn, row["id"])) is None or came["id"] != base["system"]]
     runs = {row["id"]: db.latest_ok_run(conn, row["id"]) for row in rows}
-    main, test = _core(rows, system, {row["name"]: json.loads(run["stats"] or "{}").get("fits") for row in rows if (run := runs[row["id"]])})
+    main, test = ((), ()) if many else _core(rows, system, {row["name"]: json.loads(run["stats"] or "{}").get("fits") for row in rows if (run := runs[row["id"]])})
     from . import wholes  # which draws the pictures
 
     known = {id: json.loads(run["stats"] or "{}") if run else {} for id, run in runs.items()}
-    pieces = wholes.inside(system, [{**{key: row[key] for key in ("name", "source")}, "asks": systems.asks(row["source"]), "fits": known[row["id"]].get("fits") or [], "bbox": known[row["id"]].get("bbox")} for row in rows])
+    pieces = {} if many else wholes.inside(system, [{**{key: row[key] for key in ("name", "source")}, "asks": systems.asks(row["source"]), "fits": known[row["id"]].get("fits") or [], "bbox": known[row["id"]].get("bbox")} for row in rows])
     parts, core = [], []
     for row in rows:
         run, last = runs[row["id"]], db.latest_run(conn, row["id"])
         stats = json.loads(run["stats"] or "{}") if run else {}
-        if row["name"] in pieces or stats.get("assembles") and not stats.get("fits"):
+        if many and row["id"] not in designs:
+            continue  # it stays inside an assembly
+        if not many and (row["name"] in pieces or stats.get("assembles") and not stats.get("fits")):
             continue  # made for a part that is put together, or a scene of its parts
         if made == "other" and db.origin_of(conn, row["id"]) is not None:
             continue  # somebody else's
@@ -219,6 +258,10 @@ def parts_of(conn, project_id, system, made="own"):
             said.broken = True
             said.why = broken.get("plain") or broken["message"]
             said.ask = f"“{title}” doesn’t go on: {broken['message']} Please fix it."
+        elif many:
+            if _theirs_as_it_came(conn, row["id"]):  # it has a page already, and that is theirs
+                said.on = False
+            said.say = _measured(in_use.size(stats.get("bbox"), row["source"], run["glb"]))
         elif not fits:
             said.on, said.say = False, "Goes on nothing in this system"
         (core if row["name"] in (*main, *test) else parts).append(said)
@@ -267,7 +310,7 @@ def belonging(conn, part, id):
     theirs = link if link is not None and link["system"] == id else None
     owed = theirs or system_on.below(conn, part["project_id"])
     one = next((one for one in parts_of(conn, part["project_id"], system, "other" if theirs else "own")[0] if one.row["id"] == part["id"]), None) if system else None
-    return ({"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and one.fits else None), owed and source_of(owed)
+    return ({"for": {"system": id, "fits": one.fits, **({"say": one.say} if one.say else {})}} if one and (one.fits or many_designs.is_many(system)) else None), owed and source_of(owed)
 
 
 def chosen(part, words):
@@ -317,7 +360,12 @@ def ready(conn, project_id, part_id):
             held[part_id] = had
     finally:
         mine.release()
-    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing]}
+    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing], "nc": _nc(had.sources)}
+
+
+def _nc(sources):
+    """Made from something that nobody may sell, so nobody may sell this either."""
+    return any(one["license"] == published.LICENSES[1] for one in sources)
 
 
 def _little(glb):
@@ -377,6 +425,29 @@ def first_said(part, size):
         return {"name": "The test print", "say": f"{said}{files}" if len(f"{said}{files}") <= 200 else said}
     wide = " × ".join(f"{round(n):g}" for n in (size or ())[:2])
     return {"name": project_files.titled(row), "say": f"Each one is {wide} mm." if wide else None}
+
+
+def drawn(parts, ids):
+    """Which designs the picture of a project with many shows: the first of those that are on its page."""
+    return [one.row["id"] for one in parts if one.row["id"] in ids][: many_designs.SHOWN]
+
+
+@fit_rooms.as_designed
+def core_of_many(conn, project_id, title, parts, along, stays):
+    """The project itself, when its designs don't fit one another. `along` are the ids of those that go now, and `stays` of those that are there."""
+    held, shown = _ready.get(project_id, {}), []
+    for id in drawn(parts, {*along, *stays}):
+        if (had := held.get(id)) is not None:
+            shown.append((next(data for entry, data in had.entries if entry["kind"] == "picture"), had.glb))
+            continue
+        part, run = conn.execute("SELECT * FROM parts WHERE id = ?", (id,)).fetchone(), db.latest_ok_run(conn, id)
+        glb = run and fit_rooms.run_for_others(conn, part, json.loads(run["overrides"]), run)["glb"]
+        if glb:
+            shown.append((share.cutout(glb), glb))
+    if not shown:
+        raise Refused("None of these designs is built, so there is nothing to show on the page.")
+    tools = [tool for id in (*along, *stays) for tool in (held[id].tools if id in held else publish_desk._read(id, "sent.json").get("tools", ()))]
+    return many_designs.core(title, shown, list(dict.fromkeys(tools))), {"whole": published_system.SET, "first": [], "facts": []}
 
 
 @fit_rooms.as_designed
@@ -519,14 +590,15 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     has what the site tells of those that are public already: they keep their words, their credits and what others may do with them."""
     parts, first = parts_of(conn, project_id, system, link["made"] if link else "own")
     along = [one for one in parts if one.row["id"] in wanted]
-    held, out = _ready[project_id], []  # [(part, title, what packs it)], and none of that asks the store again
+    held, out = _ready.get(project_id, {}), []  # [(part, title, what packs it)], and none of that asks the store again
     said = {"license": words.get("license")}
     if said["license"] is None:
         raise published.Refused("license", "license")
     under = system_on.below(conn, project_id)
     theirs = [source_of(one) for one in (link, under) if one is not None and one["made"] in ("other", "base")]
+    many = many_designs.is_many(system)
     if whole:
-        made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along], [one.row["id"] for one in parts if one.row["id"] in stays and one not in along])
+        made, its = core_of_many(conn, project_id, words["title"], parts, [one.row["id"] for one in along], stays) if many else core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along], [one.row["id"] for one in parts if one.row["id"] in stays and one not in along])
         if asks := wishes(words):
             its["wishes"] = asks
         stands = {"for": {"system": under["system"], "fits": _fits_below(conn, system, first, along)}} if under is not None else {}
@@ -538,12 +610,12 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
         had, title = held[one.row["id"]], called(one.row, was)
         films = films_of(project_id, one.row["id"], title) if was else {}
         more = {key: value for key in ("about", "built") if (value := own.get(key, was.get(key))) not in (None, "")}
-        terms = was["license"] if was.get("license") == published.LICENSES[0] else said["license"]
+        terms = published.LICENSES[1] if many and _nc(had.sources) else was["license"] if was.get("license") == published.LICENSES[0] else said["license"]
         photos = [shot for name in own.get("photos", ()) if (shot := publish_desk.photo(one.row["id"], name))]
         # Their code is in every part for it, so they are named, and their terms hold.
         had = replace(had, sources=[*had.sources, *(own for own in theirs if (own["id"], own["version"]) not in {(was["id"], was["version"]) for was in had.sources})])
         sources = [*had.sources, *(kept for kept in was.get("from") or () if kept["id"] not in {source["id"] for source in had.sources})]
-        belongs = {"system": id, "fits": one.fits or {}, **({"say": one.say} if one.say and one.fits else {})}
+        belongs = {"system": id, "fits": one.fits or {}, **({"say": one.say} if one.say and (one.fits or many) else {})}
         out.append((one.row["id"], title, functools.partial(packing.pack, had, {"title": title, **more, "license": terms}, photos=photos, films=films, sources=sources, app=__version__, also={"for": belongs})))
     with engine_run.store_released():
         return raster.side_by_side(lambda one: Row(one[0], one[1], one[2]()), out)
@@ -551,7 +623,10 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
 
 @fit_rooms.as_designed
 def sent_digest(conn, project_id, system):
-    """What the system itself is made of, to know whether it has to go again: what its parts share, and what comes first."""
+    """What the system itself is made of, to know whether it has to go again: what its parts share, and what comes first. A project with many designs
+    has nothing of them in its own files but their picture (`drawn`)."""
+    if many_designs.is_many(system):
+        return published_system.SET
     _, first = parts_of(conn, project_id, system)
     return hashlib.sha256(json.dumps([sorted(_shared(conn, project_id).items()), [requirements.input_digest(conn, one.row) for one in first]]).encode()).hexdigest()
 
@@ -562,7 +637,7 @@ def public_first(conn, host, told):
     out = {}
     for link in conn.execute("SELECT * FROM system_links WHERE host = ? AND made = 'own'", (host,)).fetchall():
         one, system = told.get(link["system"]), _of(conn, link["project_id"])
-        if one is None or system is None or not one.get("shown"):
+        if one is None or system is None or many_designs.is_many(system) or not one.get("shown"):
             continue
         sent = publish_desk._read(link["project_id"], "sent.json")
         changed = sent.get("project") == one["id"] and sent.get("version") == one["latest"] and sent.get("design") != sent_digest(conn, link["project_id"], system)

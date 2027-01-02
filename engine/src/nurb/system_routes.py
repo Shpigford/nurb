@@ -7,7 +7,7 @@ import json
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import db, goes_with, publish_desk, published, saved_sizes, share, stand_ins, system_desk, system_on, system_texts
+from . import db, goes_with, many_designs, publish_desk, published, saved_sizes, share, stand_ins, system_desk, system_on, system_texts
 from .project_files import Refused
 
 
@@ -23,11 +23,12 @@ def told(conn, project_id):
     """The screen as it opens, before anything is made ready."""
     project, system, made = _its(conn, project_id)
     parts, first = system_desk.parts_of(conn, project_id, system, made)
+    many = many_designs.is_many(system)
     words, needs = system_desk.draft(project_id), goes_with.Needs(conn, project_id)
     buy = system["base"]["name"] if system["base"] and system["base"]["how"] == "bought" else None
     drawn = buy and system_desk.bought(conn, project_id)
     return {
-        "empty": stand_ins.empty(system, conn, project_id, parts),
+        "empty": [] if many else stand_ins.empty(system, conn, project_id, parts),
         "title": project["name"], "words": words, "found": system_desk.keep(project_id, words) if words else [], "whole": system["whole"], "facts": system_desk.facts(system), "invented": system["invented"],
         "parts": [one.told() | system_texts.told(one.row["id"]) | {"needs": needs.told(needs.of(one.row["name"]))} for one in parts], "first": [one.told() | {"test": system_desk._is_test(one.row["name"]), "said": system_desk.first_said(one, one.run and _size(one.run))} for one in first],
         "nc": (under := system_on.below(conn, project_id)) is not None and under["license"] == published.LICENSES[1],
@@ -43,6 +44,9 @@ def picture(conn, project_id, ids):
     """The whole with these parts in it, as its page shows it, or None."""
     from . import wholes
 
+    if many_designs.is_many(system_desk._of(conn, project_id)):
+        glbs = [run["glb"] for id in ids[: many_designs.SHOWN] if (run := db.latest_ok_run(conn, id)) is not None]
+        return many_designs.picture([share.cutout(glb) for glb in glbs]) if glbs else None
     runs = {id: run for id in ids if (run := db.latest_ok_run(conn, id)) is not None}
     key = "public-" + hashlib.sha256(json.dumps([wholes.VERSION, system_desk._shared(conn, project_id), sorted((id, run["id"]) for id, run in runs.items())], sort_keys=True).encode()).hexdigest()[:32]
     if png := saved_sizes.kept(key, False):

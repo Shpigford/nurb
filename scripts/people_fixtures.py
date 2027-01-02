@@ -443,7 +443,7 @@ def yard():
     drawn = many_designs.picture([share.cutout((one / "view.glb").read_bytes()) for one in its])
     said = {
         "title": "Things for a shed", "about": "What I printed for the shed so far.", "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": True, "tools": ["3D printer"], "pieces": [], "buy": [],
-        "system": {"whole": "set", "first": [], "facts": []}, "app": "1.62.0",
+        "system": {"whole": "set", "first": [], "facts": [], "fits": {}}, "app": "1.62.0",
     }
     files = [
         ({"path": "design.json", "kind": "design"}, json.dumps(many_designs.design(said["title"]), ensure_ascii=False).encode()),

@@ -321,7 +321,8 @@ def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None)
     if said.get("license") == published.LICENSES[0] and any(one.get("license") == published.LICENSES[1] for one in owed):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
+    own = any(entry["kind"] == "social" for entry, _ in entries)  # a project with many designs brings one that shows them
+    entries[3:3] = [*(() if own else [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None))]), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
     raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, **(also or {}), **({"needs": gathered.needs} if gathered.needs else {}), "app": app}, entries)

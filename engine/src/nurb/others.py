@@ -166,7 +166,7 @@ def can(project, have):
 
 
 def _means(project, words):
-    said = " ".join([project["title"], project["made_with"], project["by"]["shown"], project["by"]["name"], *project["tools"]]).casefold()
+    said = " ".join([project["title"], *project.get("names", ()), project["made_with"], project["by"]["shown"], project["by"]["name"], *project["tools"]]).casefold()
     return all(word in said for word in words)
 
 
@@ -185,8 +185,17 @@ def _card(host, one):
     return {
         "id": one["id"], "title": _text(one["title"]), "by": _maker(host, one["id"], one.get("by")),
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
-        "picture": tile, "photo": one.get("is_photo") is True, **({"system": True, "invented": inventor(one["system"])} if systems.OPEN and isinstance(one.get("system"), dict) else {}),
+        "picture": tile, "photo": one.get("is_photo") is True, **({"system": True, "invented": inventor(one["system"])} if systems.OPEN and isinstance(one.get("system"), dict) else {}), **_designs(host, one),
     }
+
+
+def _designs(host, one):
+    """Of a project with many designs: what they are called, so that looking for one finds the project, and the pictures of the first six."""
+    said = one.get("set")
+    if not isinstance(said, dict):
+        return {}
+    its = lambda key: [text for text in said.get(key) or () if isinstance(text, str)]  # noqa: E731
+    return {"names": [_text(name) for name in its("names")][:500], "pictures": [there for address in its("pictures")[:6] if (there := named(host, one["id"], address))]}
 
 
 def find(about):

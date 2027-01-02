@@ -318,7 +318,7 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 
 | Request | Who | Does |
 | :-- | :-- | :-- |
-| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits`, `picture` and `at`, the moment that version became public, like `2027-01-02T13:45:10.123Z`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
 | `GET /systems?page=` | all | `all`, how many there are, and `systems`, where most is happening first and a hundred at a time: `id`, `address`, `title`, `about`, `by`, `license`, `whole`, `facts`, `fits`, `parts`, `people`, `new` (parts in seven days), `picture` and `on` |
 | `PUT`, `DELETE /systems/{id}/hidden/{project}` | owner of the system | takes a part by somebody else off the page, and shows it again. `{"hidden": true}`. The part's own page stays, and whoever made it reads on their account who hid it. 404 `unknown` when nobody else has such a part there. Can be asked again |
 | `DELETE /systems/{id}` | owner | takes the system down with every part its owner put on it, also one that waits. Can be asked again |
@@ -345,7 +345,7 @@ A project can also have many designs that don't fit one another, like small bric
 - **While none of its designs can be seen,** the project stands in no list, and its page says that it can't be shown. So nobody sees it empty while its designs are being checked.
 - **Taking down one design** with `DELETE /projects/{id}` also hides `picture`, `social` and `view` of the project, because they can show it. Its next version brings new ones. With the last design that is up or waits, the project goes down too. `DELETE /systems/{id}` takes down all of it.
 - **In lists** it is one project, in the place of its designs, and has `set` instead of `system`, see Lists of projects. `GET /systems/{id}` has its designs in `parts`, `GET /systems` doesn't have it, and `same_as` is never about one of its designs.
-- **Opening** `nurb://open/<id>` takes every design from `GET /systems/{id}` into one project. Nothing of the project's own file is needed for it.
+- **Opening** `nurb://open/<id>` takes every design from `GET /systems/{id}` into one project. Nothing of the project's own file is needed for it. They can have gone up at different times, so of a file that several of them bring, the one of the newest `at` counts.
 - **When its designs fit together one day,** its next version has another `whole` and is a system, at the same address.
 
 ### One press as the yes
