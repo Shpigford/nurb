@@ -63,6 +63,8 @@ def _pin(does, **said):
             said[k] = [v] if isinstance(v, str) else list(v)
         elif k in ("analog", "converter", "optional", "parallel", "rests_off"):
             said[k] = True
+        elif k == "no" and not (isinstance(v, str) and re.fullmatch(r"[A-Z]{0,2}\d{1,3}|[A-Z]{1,2}", v)):
+            raise ValueError(f'{does}(): no is the number of the pin in its maker\'s drawing, like "12", not {v!r}')
         elif not isinstance(v, str) or not v.strip():
             raise ValueError(f"{does}(): {k} is a word or two, not {v!r}")
         elif k == "code" and not circuit.CODE.fullmatch(v):
@@ -70,67 +72,67 @@ def _pin(does, **said):
     return Pin(does=does, **said)
 
 
-def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, watts=None):
+def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, no=None, watts=None):
     """A pin that gives power: `volts`, and `gives` mA at most to what is wired to it. `fed` names the needs of the same thing
     its power comes in by. `converter` for one that turns one voltage into another by switching, a buck or a boost. `parallel`
     only when its maker says it may be joined with others like it. `watts` is the heat its maker allows a regulator."""
-    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, watts=watts)
+    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, no=no, watts=watts)
 
 
-def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None):
+def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None, no=None):
     """A pin that takes power: made for `volts`, works from `low`, survives `high`. `takes` mA while it runs, `peak` as it
     starts. `optional` when the thing runs without it."""
-    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count)
+    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count, no=no)
 
 
-def ground(at=None, *, label=None, end=None, count=None):
+def ground(at=None, *, label=None, end=None, count=None, no=None):
     """The minus side: GND, 0 V."""
-    return _pin("ground", at=at, label=label, end=end, count=count)
+    return _pin("ground", at=at, label=label, end=end, count=count, no=no)
 
 
-def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, label=None, end=None, count=None, reads=None, pulls_up=None, pulls_to=None):
+def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, label=None, end=None, count=None, no=None, reads=None, pulls_up=None, pulls_to=None):
     """A pin of a board or chip that code sets or reads. It gives `volts` at most and survives `high`, which is the same
     when left out. `analog` when it can measure a voltage, `code` what the board's language calls it, `busy` what the board
     itself already uses it for. `pulls_up` is the ohms of a resistor that pulls it up, and `pulls_to` the pin of the same thing
     that resistor goes to, when that isn't always at `volts`. `reads` is the lowest voltage it notices as on."""
-    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
+    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, no=no, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None, pulls_down=None):
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, no=None, pulls_up=None, pulls_to=None, pulls_down=None):
     """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground(). `pulls_down`
     is the ohms of the resistor that alone brings it to 0 V, when nothing else in the thing does."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to, pulls_down=pulls_down)
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, no=no, pulls_up=pulls_up, pulls_to=pulls_to, pulls_down=pulls_down)
 
 
-def back(at=None, *, label=None, end=None, count=None):
+def back(at=None, *, label=None, end=None, count=None, no=None):
     """The other lead of a motor, lamp or LED, on its way to ground or to a switch()."""
-    return _pin("back", at=at, label=label, end=end, count=count)
+    return _pin("back", at=at, label=label, end=end, count=count, no=no)
 
 
-def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, no=None, peak=None, rests_off=False):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
     carries `limit` mA all the time, and `peak` for a moment. `rests_off` when a resistor in it keeps it off while nothing
     drives `by`, as its schematic or its maker says."""
-    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, no=no, peak=peak, rests_off=rests_off)
 
 
-def bridge(limit, by, other, fed, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
+def bridge(limit, by, other, fed, at=None, *, label=None, end=None, count=None, no=None, peak=None, rests_off=False):
     """One of the two ends of a driver that turns a motor both ways. The pin `by` of the same thing puts it on plus, and else
     it is on ground. `other` is the end beside it, and the motor goes between the two. `fed` names the needs of the same thing
     that its current comes in by. `limit`, `peak` and `rests_off` are those of switch()."""
     if not moving.OPEN:
         raise ValueError(moving.NOT_YET)
-    return _pin("bridge", limit=limit, by=by, other=other, fed=fed, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
+    return _pin("bridge", limit=limit, by=by, other=other, fed=fed, at=at, label=label, end=end, count=count, no=no, peak=peak, rests_off=rests_off)
 
 
-def pad(at=None, *, label=None, end=None, count=None):
+def pad(at=None, *, label=None, end=None, count=None, no=None):
     """Bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, or a cable's ends."""
-    return _pin("pad", at=at, label=label, end=end, count=count)
+    return _pin("pad", at=at, label=label, end=end, count=count, no=no)
 
 
-def select(at=None, *, label=None, end=None, count=None):
+def select(at=None, *, label=None, end=None, count=None, no=None):
     """A pin that is tied to plus or ground on purpose, like one that picks an address or switches a chip on."""
-    return _pin("select", at=at, label=label, end=end, count=count)
+    return _pin("select", at=at, label=label, end=end, count=count, no=no)
 
 
 @dataclass(frozen=True)
@@ -143,9 +145,11 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
-    pins: {"3V": supply(3.3, gives=600), "GND": ground()}, by the names printed on it.
+    pins: {"3V": supply(3.3, gives=600), "GND": ground()}, by the names printed on it. A module whose
+        pads have no names printed beside them gets the names of the maker's drawing, and no="12", the number of the pad there.
     sources: [("what it says", "https://...", "the words as they stand on that page")], where each number was read. At
         least one. For what is printed on the thing itself, say that in place of the link and leave the words out.
+        When the words stand in a drawing of a PDF and not in its text, the number of that page comes after them.
     same: pins that are one piece of metal inside, like [("V+", "1+", "2+")]. Its grounds always are, unless `isolated`.
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
@@ -174,18 +178,18 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
     if runs and runs_like:
         raise ValueError(f"{name}: say runs for a board of nurb's book, or runs_like for one that only runs the same program")
-    linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
+    linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one[:3]) and all(type(page) is int and page > 0 for page in one[3:]) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
     if own is not None and (type(own) not in (int, float) or not 0 <= own < math.inf):
         raise ValueError(f"{name}: own is how many mA it draws for itself, not {own!r}")
     if address is not None and (type(address) is not int or not 0 <= address <= 127):
         raise ValueError(f"{name}: address is its number on I2C, like 0x40, not {address!r}")
-    if not sources or not linked(sources, 3):
+    if not sources or not linked(sources, 4):
         raise ValueError(f'{name} needs where its numbers come from, like sources=[("3.3 to 5.5 V, 5 mA", "https://...")]')
 
     for one in sources:
-        if len(one) == 3 and (why := quotes.problem(one[2])):
+        if len(one) > 2 and (why := quotes.problem(one[2])):
             raise ValueError(f"{name}: {why}")
 
     comes_with = [tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in comes_with]

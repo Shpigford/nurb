@@ -272,6 +272,9 @@ fn attachment_block(path: &Path) -> Result<Value, String> {
     use base64::Engine;
     let encode = |data: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(data);
     let name = crate::acp::attachment_name(path)?;
+    if path.is_dir() {
+        return Err(format!("{name} is a folder. Attach the files in it instead."));
+    }
     if let Some((mime, data)) = crate::acp::attached_image(path, &name)? {
         return Ok(serde_json::json!({
             "type": "image",
@@ -1080,6 +1083,10 @@ mod tests {
         assert_eq!(blocks[3]["type"], "text");
         assert!(blocks[3]["text"].as_str().unwrap().contains("notes.txt"));
         assert!(blocks[3]["text"].as_str().unwrap().contains("lip is 3mm"));
+
+        std::fs::create_dir_all(dir.join("Photos")).unwrap();
+        let folder = dir.join("Photos").to_string_lossy().into_owned();
+        assert_eq!(user_content("fit this".into(), &[folder], &Meshes::new()).unwrap_err(), "Photos is a folder. Attach the files in it instead.");
 
         // A photo alone is a message, and it stays a photo with no empty words.
         let alone = user_content("  ".into(), &[file("hook.jpg", b"pixels")], &Meshes::new()).unwrap();

@@ -77,8 +77,11 @@ it("says how many runs worked and failed, and only names them where a design is 
   await user.click(screen.getByRole("radio", { name: "3 failed" }))
   expect(screen.getByRole("radio", { name: "3 failed" })).toBeChecked()
   view.unmount()
-  const all = render(<Runs tracks={[run("failed", 12)]} />)
+  const handful = run("failed", 12)
+  handful.run!.average = "5.8 of 10 screws"
+  const all = render(<Runs tracks={[handful]} />)
   expect(screen.getByText("All 12 failed")).toBeVisible()
+  expect(screen.getByText("5.8 of 10 screws get there on average")).toBeVisible()
   all.unmount()
   render(<Runs tracks={[run("chosen"), run("first")]} />)
   expect(names()).toEqual(["First", "Chosen"])
