@@ -166,9 +166,10 @@ say "Desktop"
 # With your own home it is your own slicer too.
 [ -n "${NURB_E2E_HOME:-}" ] || export NURB_TEST_SLICER="$out/slicer"
 start_desktop() {
-HOME="$home" XDG_CONFIG_HOME="$home/.config" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+# HOME comes last, because what stands before it means the real one.
+UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
   NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" \
-  NURB_SHARE_HOST="http://127.0.0.1:$outside_port" "$app" >>"$out/desktop.log" 2>&1 &
+  NURB_SHARE_HOST="http://127.0.0.1:$outside_port" XDG_CONFIG_HOME="$home/.config" HOME="$home" "$app" >>"$out/desktop.log" 2>&1 &
 desktop_pid=$!
 }
 # Waits this many seconds for the app's engine, and notes its process.
