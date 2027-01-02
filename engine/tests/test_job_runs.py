@@ -23,6 +23,22 @@ def catches(p):
     return play(let_go(marble, at=(0, 0, p.high + 25), spread=(2, 2, 1)), must=settles_in(marble, Pos(0, 0, 14) * Cylinder(p.wide / 2, 20)), seconds=1)
 '''
 
+ARM = '''from nurb import *
+from nurb.jobs import *
+
+
+@part
+def arm(root=8.0, tip=8.0):
+    side = Polygon((0, 0), (0, -root), (80, -tip), (80, 0), align=None)
+    return Rot(90, 0, 0) * extrude(side, 20) + Pos(-3, -10, -15) * Box(6, 20, 60)
+
+
+@job(arm, vary=dict(root=(6, 14), tip=(3, 9)))
+def carries_a_bag(p):
+    """A bag hangs at the end of the arm, and the arm bends as little as it can."""
+    return hang(weight(kg=3, on=Pos(72, -10, 0) * Box(14, 22, 2)), held=[clamped(Pos(-6, -10, -15) * Box(1, 22, 62))])
+'''
+
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
@@ -50,6 +66,20 @@ def test_an_agent_saves_a_design_and_hears_which_size_does_the_job(conn):
     assert told["jobs"][0]["goal"] == "The marble has to drop into the cup." and told["jobs"][0]["holds"] == "yes", told
     assert told["jobs"][0]["this design"]["worked"] == 0 and told["jobs"][0]["with the better sizes"]["worked"] >= 196
     assert 16.5 < told["better_sizes"]["wide"] < 45
+
+
+def test_an_agent_hears_that_the_same_plastic_bends_less_somewhere_else(conn):
+    project = db.create_project(conn, "Arm")
+    mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "arm", "source": ARM}, BASE)
+    part = db.parts_of(conn, project)[0]
+    for _ in range(4):
+        trying.wait(part["id"])
+    told = json.loads(mcp_server.dispatch(conn, "read_findings", {"project_id": project, "part_name": "arm"}, BASE).content[0].text)["job"]
+    better = told["better_sizes"]
+    assert better["root"] > 9 and better["tip"] < 7, told
+    chosen = told["jobs"][0]["with the better sizes"]
+    assert chosen["say"] and "bends" in chosen["say"][0] and told["jobs"][0]["holds"] == "yes"
+    assert "mm" not in json.dumps(chosen)  # a comparison, and no number that somebody could take for a promise
 
 
 def test_an_ordinary_part_is_never_asked_for_a_job():

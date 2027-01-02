@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from nurb import db, engine_run, job_runs, trying
+from nurb import carrying, db, engine_run, job_runs, trying
 
 SOURCE = "from nurb.jobs import *  # a design\nhigh = {high}"
 
@@ -268,3 +268,36 @@ def test_sizes_that_fall_through_the_long_test_are_named_with_what_they_came_to(
 def test_a_search_ends_soon_when_nothing_works_anywhere(kind, design):
     kind.right = lambda sizes: False
     assert done(*design(20), search=True)["tried"] < 45
+
+
+class Weights:
+    """A job of weight, where the design bends less the larger `high` is, and takes as much plastic as both sizes together say."""
+
+    def __init__(self, design, monkeypatch, gains):
+        plan = {"loads": [{"what": "the bag", "force": [0, 0, -50], "place": []}], "held": [], "least": "sag", "no_more": ["plastic"]}
+
+        def answer(request, timeout):
+            sizes = {"high": 20.0, "wide": 25.0, **(request["overrides"] or {})}
+            plastic = sizes["high"] + sizes["wide"]
+            sag = 1 / sizes["high"] if gains else 1.0
+            goals = [{"name": "sag", "kind": "least", "ok": True, "off": 0.0, "number": sag, "at": [1, 2, 3]}, {"name": "plastic", "kind": "no_more", "ok": True, "off": 0.0, "number": plastic}]
+            outcomes = [{"goals": goals, "bows": [50.0]} for _ in carrying.cases(plan, request["when"])]
+            outcomes = [outcomes[n] for n in request["pick"] if n < len(outcomes)] if request.get("pick") else outcomes
+            return {"jobs": [{"name": "holds", "goal": "It bends little.", "kind": "carrying", "version": 1, "vary": {"high": [10, 40], "wide": [5, 40]}, "state": "ran", "plan": plan, "outcomes": outcomes}], "sizes": sizes}
+
+        monkeypatch.setattr(engine_run, "_on_worker", answer)
+        self.told = trying.brief(done(*design(20), search=True))
+
+
+def test_what_takes_all_the_plastic_it_may_still_stands(kind, design, monkeypatch):
+    """A little larger it would take a little more, which is no fault of a size."""
+    told = Weights(design, monkeypatch, True).told
+    better = {"high": 20, "wide": 25, **told["better_sizes"]}
+    assert better["high"] > 30 and better["high"] + better["wide"] <= 45 * 1.011
+    assert told["jobs"][0]["with the better sizes"]["say"]
+
+
+def test_when_nothing_is_better_nobody_is_told_that_it_does_not_work(kind, design, monkeypatch):
+    told = Weights(design, monkeypatch, False).told
+    assert "better_sizes" not in told and "holds" not in told["jobs"][0]
+    assert "leave it" in told["next"] and "doesn't work" not in json.dumps(told)

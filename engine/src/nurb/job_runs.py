@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-KINDS = ("playing", "touching")
+KINDS = ("playing", "touching", "carrying")
 
 
 @dataclass
@@ -105,13 +105,14 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             with builder.recording(path):
                 plan = job.plan(SimpleNamespace(**sizes))
             if not hasattr(plan, "kind"):
-                raise ValueError(f"{job.name}() has to return play(...)")
+                raise ValueError(f"{job.name}() has to return play(...) or hang(...)")
             kind = kind_of(plan.kind)
             said |= {"kind": plan.kind, "version": kind.VERSION}
             plan = said["plan"] = kind.plain(plan.said)
             stage = kind.shape(build, plan, fine)
             worth = kind.worth(plan, stage)
-            if worth["state"] != "run":
+            # Another size that is on the safe side still has to be held against the first design, which wasn't.
+            if worth["state"] == "cant" or (worth["state"] == "safe" and not overrides):
                 said |= worth
                 continue
             if check and (wrong := kind.known(stage, plan)):

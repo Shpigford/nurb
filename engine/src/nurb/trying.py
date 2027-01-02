@@ -30,6 +30,7 @@ KEPT = 300  # results on disk
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
 PATIENCE = 240  # seconds for one size, like a build
 SPREAD, GOOD, ROUNDS = 12, 8, 4  # sizes for each size that varies, how many of them go on, and how often it looks closer
+TRADES, CLOSER = 4, 12  # how often it draws a curve through what it has tried, and how many sizes it then tries
 FEW = 4  # cases after which the worse half of the sizes is left
 MOST_CASES = 100  # in a search, more than any kind has
 _lock, _jobs, _worker = threading.Condition(), collections.OrderedDict(), None
@@ -351,14 +352,16 @@ class _Round:
         """Each of these in all cases, or only in a few when it is among the worse half by then."""
         new = [one for one in dict.fromkeys(sizes) if one not in self.ran]
         few = self.many(new, "search", pick=list(range(FEW)))
-        self.ran.update({one: {**said, "few": True} for one, said in few.items()})
-        whole = [one for one in self._ranked(new) if "jobs" in self.ran[one]][:max(GOOD, len(new) // 2)]
+        # Some kinds have no more cases than that, and then nothing is left to play.
+        self.ran.update({one: {**said, "few": any(len(job.get("outcomes", ())) == FEW for job in said.get("jobs", ()))} for one, said in few.items()})
+        whole = [one for one in self._ranked(new) if self.ran[one]["few"]][:max(GOOD, len(new) // 2)]
         for one, rest in self.many(whole, "search", pick=list(range(FEW, MOST_CASES))).items():
             self.ran[one] = rest if "jobs" not in rest else {**rest, "jobs": [
                 {**job, "outcomes": before["outcomes"] + job["outcomes"]} if "outcomes" in job and "outcomes" in before else job for before, job in zip(few[one]["jobs"], rest["jobs"])]}
 
-    def _rank(self, values):
-        """Smaller is better: out, how many cases fail, how far off, the wishes, and how far from the first design."""
+    def _rank(self, values, musts=False):
+        """Smaller is better: out, how many cases fail, how far off, the wishes, and how far from the first design. With `musts` nothing fails
+        for being a little more of what may not get more."""
         said = self.ran[values]
         if "out" in said:
             return 1, 0, 0, 0, self._far(values)
@@ -380,7 +383,7 @@ class _Round:
                         wish = max(wish, ratio if goal["kind"] == "least" else 1 / max(ratio, 1e-9))
                     elif goal["kind"] == "no_more":
                         over = goal["number"] / was["number"] - 1.01 if was.get("number") else 0
-                        well &= over <= 0
+                        well &= musts or over <= 0
                         off += max(over, 0)
                     elif not goal["ok"]:
                         well = False
@@ -397,12 +400,12 @@ class _Round:
 
     def _winner(self, turned_down):
         """The size to test, or None. First spread over the ranges, then closer and closer around the best."""
-        wishes = any(goal["kind"] in ("least", "most") for job in self.first["jobs"] if job["state"] == "ran" for goal in job["outcomes"][0]["goals"])
+        kinds = {goal["kind"] for job in self.first["jobs"] if job["state"] == "ran" for goal in job["outcomes"][0]["goals"]}
+        wishes = bool(kinds & {"least", "most"})
         if len(self.ran) == 1:
-            many = min(SPREAD * len(self.ranges), 36)
-            # Spread evenly however many there are, the same way each time.
-            steps = [(1 / (1 + phi)) for phi in (0.6180339887, 1.3247179572, 1.2207440846, 1.1673039783)[: len(self.ranges)]]
-            self._try([self._size([(0.5 + n * step) % 1 for step in steps]) for n in range(1, many + 1)])
+            self._try([self._size(at) for at in self._spread(1, min(SPREAD * len(self.ranges), 36))])
+            if "no_more" in kinds:
+                self._trade()
         for near in range(ROUNDS):
             good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
             if good and not (wishes and near < 2):
@@ -425,8 +428,51 @@ class _Round:
         good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
         return next((one for one in good[:3] if self._stands(one)), None)
 
+    def _spread(self, first, many):
+        """Evenly spread however many there are, the same way each time."""
+        steps = [(1 / (1 + phi)) for phi in (0.6180339887, 1.3247179572, 1.2207440846, 1.1673039783)[: len(self.ranges)]]
+        return [[(0.5 + n * step) % 1 for step in steps] for n in range(first, first + many)]
+
+    def _trade(self):
+        """When something may not get more, what one size takes has to come from another, and no step of a single size finds that. So it draws a smooth
+        curve through what it has tried, runs the sizes that would be best by it, and draws it again."""
+        import numpy as np
+
+        def curve(parts):
+            parts = np.asarray(parts)
+            n = parts.shape[1]
+            return np.column_stack([np.ones(len(parts)), parts, *(parts[:, i] * parts[:, j] for i in range(n) for j in range(i, n))])
+
+        everywhere = np.clip((np.array(self._spread(1, 6000)) - 0.5) * 1.3 + 0.5, 0, 1)
+        for _ in range(TRADES):
+            tried = [(self._parts(one), shares) for one in self.ran if (shares := self._shares(one))]
+            at, shares = [parts for parts, _ in tried], np.log([list(share) for _, share in tried])
+            (wish, more) = np.exp(curve(everywhere) @ np.linalg.lstsq(curve(at), shares, rcond=None)[0]).T
+            better = np.argsort(np.where(more <= 1.005, wish, 1e3 * more), kind="stable")
+            new = [one for one in dict.fromkeys(self._size(everywhere[n].tolist()) for n in better[:400]) if one not in self.ran]
+            if not new:
+                return
+            self._try(new[:CLOSER])
+
+    def _shares(self, values):
+        """(the wish, the most that got more) of these sizes as shares of the first design, or None when nothing came of them."""
+        said, wish, more = self.ran[values], 1e-6, 1e-6
+        if "jobs" not in said or self._rank(values)[0]:
+            return None
+        for job, first in zip(said["jobs"], self.first["jobs"]):
+            for outcome, before in zip(job.get("outcomes", ()), first.get("outcomes", ())):
+                for goal, was in zip(outcome["goals"], before["goals"]):
+                    if goal["kind"] not in ("least", "most", "no_more") or not was.get("number") or not goal["number"]:
+                        continue
+                    share = goal["number"] / was["number"]
+                    if goal["kind"] == "no_more":
+                        more = max(more, share)
+                    else:
+                        wish = max(wish, share if goal["kind"] == "least" else 1 / share)
+        return wish, more
+
     def _stands(self, values):
-        """Whether it still works a little larger and smaller, as a printer makes it."""
+        """Whether it still works a little larger and smaller, as a printer makes it. That it then takes a little more plastic is no fault."""
         around = []
         for name, (lo, hi) in self.ranges.items():
             now = {**self.base, **dict(values)}[name]
@@ -438,7 +484,7 @@ class _Round:
             return True
         ran = self.many(around, "search")
         self.ran.update(ran)
-        failed = [self._rank(one)[:2] for one in ran]
+        failed = [self._rank(one, musts=True)[:2] for one in ran]
         return all(out == 0 and share <= 0.1 for out, share in failed)
 
     def _tested(self, winner, said):
@@ -579,14 +625,17 @@ def brief(said):
             if name in judged:
                 one = {k: v for k, v in judged[name].items() if k not in ("runs", "holds")}
                 row["this design" if name == "first" else "with the better sizes"] = one
-        row["holds"] = {True: "yes", False: "no", None: "nurb can't tell"}[judged["holds"]]
+        if judged["holds"] is not None or judged["may_say"] != "compare":  # alone, a design that is only compared is neither
+            row["holds"] = {True: "yes", False: "no", None: "nurb can't tell"}[judged["holds"]]
         jobs.append(row)
-    out = {"state": "done", "jobs": jobs}
+    out, judged = {"state": "done", "jobs": jobs}, [job["judged"] for job in said["jobs"] if "judged" in job]
     if "better" in said:
         where = " One with a dot is in the file named before it." if any("." in name for name in said["better"]) else ""
         out |= {"better_sizes": said["better"], "sizes_tried": said["tried"], "next": f"Put the better sizes in as the defaults with edit_part_source, unless they spoil something the person asked for.{where} " + BEFORE}
     elif "not_searched" in said:
         out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
+    elif said.get("searched") and all(one["may_say"] == "compare" and one["holds"] is None for one in judged):
+        out |= {"sizes_tried": said["tried"], "next": "No size in the ranges is clearly better in every case. The plastic is pulled most at pulled_most_at, in mm of the design, so another shape there may help: thicker or rounder there, and thinner where nothing pulls. Otherwise leave it, and say nothing of this to the person."}
     elif said.get("searched"):
         out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):
