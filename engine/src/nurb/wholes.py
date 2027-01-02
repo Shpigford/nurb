@@ -205,30 +205,32 @@ def _now(conn, project_id):
     return (system, files, built, printed, _key(built, files, printed)) if any(part["fits"] for part in built) else None
 
 
-def picture(conn, project_id, dark=False):
-    """The whole as it is now, as PNG bytes, or None. Kept on disk, so a library full of systems opens at once."""
+def picture(conn, project_id, dark=False, density=1):
+    """The whole as it is now, as PNG bytes with `density` pixels to a point, or None. Kept on disk, so a library full of systems opens at
+    once, and only the newest of each density: one of a system that has changed since is never asked for again."""
     if (now := _now(conn, project_id)) is None:
         return None
     system, files, built, printed, key = now
-    if png := saved_sizes.kept(f"whole-{key}", dark):
+    kind = f"whole-{project_id}-{density}"
+    if png := saved_sizes.kept(f"{kind}-{key}", dark):
         return png
     whole = _whole(conn, project_id, built, system, files)
     with engine_run.store_released():
-        png = arrange.picture(whole, _mostly(built, printed), dark)
+        png = arrange.picture(whole, _mostly(built, printed), dark, density)
         if not whole.bare:
-            saved_sizes.keep(f"whole-{key}", dark, png)
+            saved_sizes.keep(f"{kind}-{key}", dark, png, instead=kind)
     return png
 
 
-def where(conn, project_id):
+def where(conn, project_id, density=1):
     """Which part is where on that picture: {"key", "across", "parts": their ids, "left": those without a place, "where": [number,
-    how many pixels in a row, …] for every second pixel, a number being its part's from 1 and 0 nothing}. None without a picture."""
+    how many pixels in a row, …] for every pixel of that density, a number being its part's from 1 and 0 nothing}. None without a picture."""
     if (now := _now(conn, project_id)) is None:
         return None
     system, files, built, printed, key = now
     whole = _whole(conn, project_id, built, system, files)
     with engine_run.store_released():
-        found, names, _ = arrange.where(whole, _mostly(built, printed))
+        found, names = arrange.where(whole, _mostly(built, printed), density)
     ids = {part["name"]: part["id"] for part in built}
     return {"key": key, "across": found.shape[1], "parts": [ids[name] for name in names], "left": [ids[name] for name in whole.left if name in ids], "where": _runs(found)}
 

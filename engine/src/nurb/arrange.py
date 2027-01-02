@@ -23,6 +23,7 @@ BESIDE = 10.0  # mm between two things where the fit has no steps
 SAME = 0.05
 SLOT = 0.06  # half of how wide a slot is drawn, of the way to the next one
 FEW = 3  # so many things are always one pile
+SIDE = 1400  # how many points wide the picture is, of which the whole takes about 1,000
 # What isn't printed, and the base under everything, light and dark.
 PALE = {False: "e9eef5", True: "5b6a80"}
 BASE = {False: "d3dae6", True: "39434f"}
@@ -814,32 +815,34 @@ def glb(whole):
     return in_use._signed(out.export(file_type="glb"), standing.framed(whole)), [round(float(v), 1) for v in np.ptp(ends, axis=0)]
 
 
-def _size(side):
-    return side, round(side * 0.75)
+def _size(density):
+    return SIDE * density, round(SIDE * 0.75) * density
 
 
-def _in_front(drawn, side):
-    """(the number of the triangle in front in every second pixel of the picture, or -1, and (first row, last row, first column, last
-    column) of what is drawn, with two of those pixels round it, which is how wide a line is)."""
-    wide, tall = _size(side)
-    camera = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide // 2, tall // 2)[0]
-    _, front = raster._front(drawn.meshes.seen(camera.rows), wide // 2, tall // 2)
+def _cut(drawn):
+    """(left, top, right, bottom) of what is drawn, in the pixels of a picture with one to a point, with a line's width round it. Every
+    density is cut out there, so all of them show the same and lie exactly on each other."""
+    wide, tall = (long // 2 for long in _size(1))
+    camera = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide, tall)[0]
+    _, front = raster._front(drawn.meshes.seen(camera.rows), wide, tall)
     rows, columns = (np.flatnonzero((front >= 0).any(axis=axis)) for axis in (1, 0))
-    return front, tuple(int(at) for at in (max(rows[0] - 2, 0), rows[-1] + 3, max(columns[0] - 2, 0), columns[-1] + 3))
+    return tuple(2 * int(at) for at in (max(columns[0] - 2, 0), max(rows[0] - 2, 0), columns[-1] + 3, rows[-1] + 3))
 
 
-def where(whole, printed=None, side=1400):
-    """(for every second pixel of `picture` the number of its part from 1, and 0 for none, the parts by that number, where it is cut out)."""
+def where(whole, printed=None, density=1):
+    """(for every pixel of `picture` the number of its part from 1, and 0 for none, the parts by that number)."""
     drawn, whose = shot(whole, printed)
     names = sorted({piece.part for piece in whole.pieces if piece.part})
     number = {name: n for n, name in enumerate(names, 1)}
     of = np.repeat(np.array([*(number.get(piece.part, 0) for piece in whose), 0], dtype=np.uint16), [*drawn.meshes.many, 1])
-    front, (y0, y1, x0, x1) = _in_front(drawn, side)
-    return of[front[y0:y1, x0:x1]], names, (y0, y1, x0, x1)
+    x0, y0, x1, y1 = (density * at for at in _cut(drawn))
+    camera = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), *_size(density))[0].from_corner(x0, y0)
+    return of[raster._front(drawn.meshes.seen(camera.rows), x1 - x0, y1 - y0)[1]], names
 
 
-def picture(whole, printed=None, dark=False, side=1400):
-    """The picture as PNG bytes, on nothing, cut out as `where` says."""
+def picture(whole, printed=None, dark=False, density=1):
+    """The picture as PNG bytes, on nothing, with so many pixels to each point it is shown at: its lines are as wide on every screen."""
     drawn = shot(whole, printed, dark)[0]
-    (wide, tall), (y0, y1, x0, x1) = _size(side), _in_front(drawn, side)[1]
-    return raster.encode_png(raster.frame(drawn, width=wide, height=tall, ghost=False, page=raster.PAGE[dark], window=(2 * x0, 2 * y0, 2 * x1, 2 * y1)))
+    wide, tall = _size(density)
+    window = tuple(density * at for at in _cut(drawn))
+    return raster.encode_png(raster.frame(drawn, width=wide, height=tall, ghost=False, page=raster.PAGE[dark], sharp=density, window=window))
