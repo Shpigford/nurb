@@ -48,7 +48,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   const messages = plan?.need?.some(({ name }) => name.startsWith("Phone with the nurb app"))
   const top = (
     <div className={clsx("flex flex-col bg-stage", wide ? "w-[467px] shrink-0 px-10 pb-12" : "px-5 pb-8")}>
-      <div inert>
+      <div>
       <h1 className={clsx("font-display font-bold tracking-[-0.03em] break-words text-ink", wide ? "mt-4 text-[44px] leading-[50px]" : "mt-3 text-[42px] leading-[46px]")}>{words.title?.trim() || "Its name"}</h1>
       <p className="mt-3 flex items-center gap-2.5 text-[16px] leading-6 text-ink-soft">
         {by && face ? face : <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>}
@@ -57,7 +57,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
       {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
       </div>
       <Thing key={video ? (dark ? video.dark : video.light) : "picture"} picture={picture} video={video ? (dark ? video.dark : video.light) : null} wide={wide} />
-      <div inert>
+      <div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
       {ready?.needs?.length ? (
         <div className="mt-6 flex flex-col gap-3 border-y border-stage-line pt-4 pb-[18px]">
@@ -72,8 +72,8 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
         </div>
       ) : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
-        <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
-        <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
+        <span inert className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
+        <span inert className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
         <p className="text-[14px] leading-5 text-ink-soft">{filesSaid(ready?.files ?? [])}</p>
         <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "In a free app for your computer. Its size can’t be changed." : `${messages ? "To change it, and to get its messages on your phone." : "To change the size first."} nurb is a free app for your computer.`}</p>
       </div>
@@ -92,7 +92,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
     </div>
   )
   const body = (
-    <div inert className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-11" : "px-5")}>
+    <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-11" : "px-5")}>
       {plan ? (
         <PlanSections plan={plan} buy={ready?.buy ?? []} shot={shot} wide={wide} />
       ) : (
@@ -134,7 +134,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
     </div>
   )
   return (
-    <div className="@container flex min-h-full flex-col bg-ground select-none" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties /* the site's, and the video's ground */}>
+    <div className="@container flex min-h-full flex-col bg-ground" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties /* the site's, and the video's ground */}>
       <div inert className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-10" : "h-16 px-5")}>
         <Lockup />
         <span className="flex items-center gap-4">

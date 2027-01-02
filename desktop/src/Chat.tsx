@@ -54,6 +54,7 @@ import {
   inches,
   useUnit,
   partWords,
+  onSelection,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
@@ -254,7 +255,7 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
       className={clsx("group/turn relative outline-none", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
       onContextMenu={(e) => {
         // A selection gets the webview's own Copy, which copies just that.
-        if (window.getSelection()?.toString()) return;
+        if (onSelection(e.target)) return;
         context.open(e, items.length ? items : undefined);
       }}
     >
@@ -290,7 +291,7 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
       {named && !mine ? <Name by={by}>{fromLibrary ? <FromLibrary className="text-faint" /> : null}</Name> : null}
       {mine && fromLibrary ? <FromLibrary className="block text-muted" /> : null}
       {mine ? children : (
-        <div className={clsx("select-text", note ? "text-caption text-muted [&_strong]:font-medium [&_strong]:text-inherit" : "text-chat text-ink-soft")}>{children}</div>
+        <div className={clsx(note ? "text-caption text-muted [&_strong]:font-medium [&_strong]:text-inherit" : "text-chat text-ink-soft")}>{children}</div>
       )}
     </div>
   );
@@ -450,7 +451,7 @@ function Said({ text }: { text: string }) {
           ))}
         </span>
       )}
-      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{withLinks(rest)}</p>}
+      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink">{withLinks(rest)}</p>}
     </>
   );
 }
@@ -1549,7 +1550,7 @@ function Chat({
         const joined = afterChange;
         afterChange = !!change;
         if (change) return <div key={message.id} className={joined ? "-mt-4" : undefined}><ChangeLine message={message} change={change} last={newestChange.has(message.id)} joined={joined} /></div>;
-        return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
+        return <p key={message.id} className="text-caption text-muted">{message.content}</p>;
       }
       afterChange = false;
       const mine = message.role === "user";
@@ -1627,7 +1628,7 @@ function Chat({
         );
       case "note":
         return (
-          <p key={index} className="text-chat whitespace-pre-line break-words text-muted select-text">
+          <p key={index} className="text-chat whitespace-pre-line break-words text-muted">
             {item.text}
           </p>
         );
@@ -1962,7 +1963,7 @@ function Chat({
             </span>
           </p>
         ) : null}
-        {[troubleNote, note, isOwn && !busy && agentStatus?.warning].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
+        {[troubleNote, note, isOwn && !busy && agentStatus?.warning].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
         {refusedModel !== null && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
