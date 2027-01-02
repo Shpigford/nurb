@@ -66,7 +66,8 @@ def _module(frame):
 
 
 def _ours(filename):
-    return pathlib.Path(filename).resolve().is_relative_to(NURB)
+    path = pathlib.Path(filename).resolve()
+    return path.is_relative_to(NURB) and path.name != "when_used.py"  # that only hands a call on to build123d
 
 
 def _stack(exc, part_path):

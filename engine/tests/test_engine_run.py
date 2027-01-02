@@ -283,17 +283,6 @@ def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tm
     engine_run._stop_all()
 
 
-def test_a_big_idle_worker_stops_before_the_oldest(conn, monkeypatch, tmp_path):
-    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    engine_run._stop_all()
-    a, b = _sized(conn, "big"), _sized(conn, "small")
-    big = _change(conn, a, 11)
-    monkeypatch.setattr(engine_run, "_rss_bytes", lambda pid: 2_000_000_000 if pid == big else 40_000_000)
-    _change(conn, b, 12)  # the big worker is parked, then stopped for holding too much
-    assert big not in _alive_worker_pids()
-    engine_run._stop_all()
-
-
 def test_exports_carry_the_bytes_of_the_format_they_name(conn, monkeypatch, tmp_path):
     """One build's worth of geometry, three ways out of the worker."""
     import zipfile

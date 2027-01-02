@@ -5,7 +5,7 @@ import json
 import pypdfium2
 import pytest
 
-from nurb import buildable, builder, cutlist, engine_run, instructions, places, sheets, step_moves
+from nurb import builder, cutlist, engine_run, instructions, places, sheets, step_moves
 
 WOOD = '''from nurb import *
 
@@ -111,8 +111,7 @@ def test_screws_that_no_order_can_reach_are_told(tmp_path, design, told):
 @pytest.mark.parametrize("design, last", [
     (CIRCLE, "You can’t get a screwdriver to the screws: the front side covers their heads."), (SHUT, "The divider can’t get in here: the steel case is in the way."), (BEHIND, None), (SHELF, None), (BOX, None),
 ])
-def test_a_step_that_cant_be_done_says_so_there_and_no_other_does(tmp_path, monkeypatch, design, last):
-    monkeypatch.setattr(buildable, "LONG", 60)  # s. A busy computer takes longer than a build waits
+def test_a_step_that_cant_be_done_says_so_there_and_no_other_does(tmp_path, design, last):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "thing.py").write_text(WOOD + design)
     found = engine_run._build_in_process(tmp_path, "thing", defer_render=True)

@@ -30,7 +30,6 @@ INTO = 8.0  # mm3 of a thing in the plastic round it, more than a rounded corner
 FALLS = 3.0  # mm that a thing which only stands has to move on its way down
 LIFTED = 0.3  # mm, so that it doesn't scrape on what it stands on as it goes over
 ROOMY = 2.5  # times; the largest of nurb's own gadgets, a fox and a timer with a face, come to 2.2
-MOST = 40  # things looked at in one design
 
 WAYS = {"left": (-1, 0, 0), "right": (1, 0, 0), "forward": (0, -1, 0), "back": (0, 1, 0), "down": (0, 0, -1), "up": (0, 0, 1)}
 SIGNS = {"left": "-X", "right": "+X", "forward": "-Y", "back": "+Y", "down": "-Z", "up": "+Z"}
@@ -122,9 +121,9 @@ def look(shape, everything=False, title="", pieces=None):
         return []
     turned = _closed(shape, pieces)
     joined = _joined(getattr(getattr(shape, "_nurb_scene", None), "circuit", None))
-    out = []
-    for group in _groups(pieces, joined)[:MOST]:
-        told = _look(group, pieces, turned)
+    out, known = [], []
+    for group in _groups(pieces, joined):
+        told = _look(group, pieces, turned, known)
         if told and (everything or told["loose"]):
             out.append(told)
     return out
@@ -312,7 +311,8 @@ def _one(a, b):
 # ---- pushed and tipped ----
 
 
-def _look(group, pieces, turned):
+def _look(group, pieces, turned, known):
+    """`known` has what came out for a thing like this with the same round it: a hundred magnets in a hundred pockets are a few questions."""
     import manifold3d
 
     if any(piece.solid.is_empty() for piece in group):
@@ -338,11 +338,34 @@ def _look(group, pieces, turned):
     walls = [world([p.solid for p in near])] if near else [manifold3d.Manifold()]
     for n in range(max((len(turned.get(id(p), ())) for p in near), default=0)):
         walls.append(world([turned[id(p)][min(n, len(turned[id(p)]) - 1)] if turned.get(id(p)) else p.solid for p in near]))
-    tries = [_shaken(whole, wall, stands) for wall in walls]
+    tries = []
+    for wall in walls:
+        form = np.concatenate([_form(whole.solid, box[0]), _form(wall, box[0])])
+        found = next((found for of, its, found in known if of == stands and np.allclose(form, its, rtol=1e-5, atol=0.01)), None)
+        if found is None:
+            known.append((stands, form, found := _shaken(whole, wall, stands)))
+        tries.append({**found, "name": whole.name, "where": _middle(box)})
     told = min(tries, key=lambda told: (told["loose"], told["most"]))
     if not told["loose"] and sum((whole.solid ^ p.solid).volume() for p in near if p.kind != "holds") > INTO:
         return {**told, "unsure": True}  # it is drawn into the plastic, and what holds it there isn't real
     return told
+
+
+def _form(solid, corner):
+    """Numbers that two solids of one shape share when they lie alike from this corner, however each was cut into triangles: how much it is, its
+    box, and the first and second moments of its surface, in mm and mm2."""
+    if solid.is_empty():
+        return np.zeros(17)
+    mesh = solid.to_mesh()
+    points = (np.asarray(mesh.vert_properties, dtype=float)[:, :3] - corner)[np.asarray(mesh.tri_verts)]
+    area = np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1) / 2
+    whole, sums = area.sum(), points.sum(axis=1)
+    second = (np.einsum("t,tik,til->kl", area, points, points) + np.einsum("t,tk,tl->kl", area, sums, sums)) / 12 / whole
+    return np.concatenate([[solid.volume() / whole, np.sqrt(whole)], points.min(axis=(0, 1)), points.max(axis=(0, 1)), area @ sums / 3 / whole, second[np.triu_indices(3)]])
+
+
+def _middle(box):
+    return tuple(round(float(v), 1) for v in box.mean(axis=0))
 
 
 def _fixed(group, near):
@@ -360,7 +383,7 @@ def _fixed(group, near):
 
 def _shaken(whole, wall, stands):
     free = {way: _slide(whole.solid, wall, np.array(line, dtype=float)) for way, line in WAYS.items()}
-    told = {"name": whole.name, "free": free, "tips": None, "falls": None, "fixed": False, "where": tuple(round(float(v), 1) for v in whole.box.mean(axis=0))}
+    told = {"name": whole.name, "free": free, "tips": None, "falls": None, "fixed": False, "where": _middle(whole.box)}
     if stands:
         falls = _falls(whole, wall, free)
         return {**told, "falls": falls, "open": [], "holds": [], "loose": bool(falls), "most": FAR if falls else 0.0}
