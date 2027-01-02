@@ -23,7 +23,8 @@ import traceback
 from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, shared
 
 # The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
-OPEN = False
+# NURB_PLAY=1 opens it for one run, to try it.
+OPEN = os.environ.get("NURB_PLAY") == "1"
 VERSION = 1  # of how it is searched and judged
 KEPT = 300  # results on disk
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
@@ -218,7 +219,7 @@ class _Round:
         """On the project's own worker, which has the design already, on nearly every core. What somebody builds goes before it. While
         nobody waits for the answer it is quiet too, which on a Mac means the slow cores."""
         with engine_run.own_work():
-            return self.ask(values, when, hands=max(1, (os.cpu_count() or 1) - 1), **more)
+            return self.ask(values, when, hands=max(1, ((os.cpu_count() or 1) - 1) // (1 if self.now["search"] else 2)), **more)
 
     def many(self, sizes, when, pick=None):
         """Several sizes side by side. The project's own worker takes its share, and as many helpers as this computer has room for."""
@@ -273,7 +274,7 @@ class _Round:
             for job in last.get("jobs", []):
                 if job["state"] == "ran":
                     kinds[job["name"]], judged[job["name"]] = job, self._judged(job, "last", job["outcomes"])
-        jobs = [self._row(job, judged.get(name)) for name, job in kinds.items()]
+        jobs = [self._row(job, judged.get(name), self.now["stage"] == "testing" and "last" or "first") for name, job in kinds.items()]
         can = told and any(one["search"] for one in judged.values())
         return {"state": "done", "jobs": jobs, "sizes": first["sizes"], "could_search": can and any(job["vary"] for job in kinds.values()), "searched": False}
 
@@ -282,9 +283,9 @@ class _Round:
         return kind.judge(job["plan"], kind.cases(job["plan"], when), first, chosen)
 
     @staticmethod
-    def _row(job, judged):
+    def _row(job, judged, when="first"):
         row = {k: job[k] for k in ("name", "goal", "kind", "version", "vary", "state", "why") if k in job}
-        return {**row, **({"judged": judged} if judged else {})}
+        return {**row, **({"judged": judged, "when": when} if judged else {})}
 
     # ------------------------------------------------ the search
 
@@ -443,7 +444,7 @@ class _Round:
             judged = self._judged(after, "last", before["outcomes"], after["outcomes"])
             if not judged["holds"]:
                 return None
-            rows.append(self._row(after, judged))
+            rows.append(self._row(after, judged, "last"))
         if not self._prints(winner):
             return None
         return {**said, "jobs": rows, "could_search": False, "searched": True, "tried": self.now["tried"], "better": dict(winner)}
@@ -479,6 +480,60 @@ class _Round:
             return {one["rule"] for one in made["findings"] if one["severity"] == "fail"}
 
         return all(wrong(self._copy(others), name, own if name == self.part["name"] else None) <= wrong(self._copy(), name, None) for name in sorted(names))
+
+
+# ---------------------------------------------------------------- what a person can watch
+
+
+def _whole(conn, part):
+    """This part with its source, which a page's row doesn't have."""
+    return next((one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"]), None)
+
+
+def watched(conn, part):
+    """[{job, which, url}] of the runs of this design as it is, for the page to play under Move."""
+    if not OPEN:
+        return []
+    part = _whole(conn, part)
+    said = part and looked(conn, part)
+    if not said or said["state"] != "done":
+        return []
+    key = key_of(conn, part)
+    return [{"job": job["name"], "which": name, "url": f"/api/parts/{part['id']}/played/{key}/{job['name']}/{name}"}
+            for job in said["jobs"] if "judged" in job for name, _ in job["judged"]["first"]["runs"]]
+
+
+def film(conn, part, key, job, which):
+    """One of those runs, recorded. It is played once more for that, exactly as it went, and then kept."""
+    part = _whole(conn, part)
+    said = _read(key) if part and key == key_of(conn, part) else None
+    row = next((one for one in (said or {}).get("jobs", []) if one["name"] == job and "judged" in one), None)
+    number = dict(map(tuple, row["judged"]["first"]["runs"])).get(which) if row else None
+    if number is None:
+        return None
+    kept = _file(key).parent / "ways" / f"{key}-{hashlib.sha256(f'{job} {which}'.encode()).hexdigest()[:8]}.json"
+    try:
+        return json.loads(kept.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    now = {"key": key, "path": conn.execute("PRAGMA database_list").fetchone()["file"], "part": dict(part), "stop": threading.Event(), "search": True, "stage": "playing", "tried": 0, "first": None}
+    with engine_run.store_released():
+        ran = _Round(now).ask((), row["when"], fine=row["when"] == "last", only=[job], pick=[number], show=True)
+    ways = next((one["outcomes"][0]["show"]["ways"] for one in ran.get("jobs", []) if one["state"] == "ran"), None)
+    if ways is None:
+        return None
+    first = row["judged"]["first"]
+    told = {"job": job, "goal": row["goal"], "which": which, "count": first["worked"] if which == "worked" else first["of"] - first["worked"], "a_second": ways["a_second"], "frames": ways["count"],
+            "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"]}
+    from .weeks import _write
+
+    try:
+        _write(kept, told)
+        for old in sorted(kept.parent.glob("*.json"), key=lambda one: -one.stat().st_mtime)[KEPT:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass  # it is played again the next time
+    return told
 
 
 # ---------------------------------------------------------------- what an agent hears

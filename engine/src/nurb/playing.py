@@ -20,6 +20,7 @@ VERSION = 1  # of what is played: another one plays everything again
 STEP = 1 / 2000  # seconds, and half of it for the finer run
 MOST_THINGS = 60
 SMALL = 1.2  # mm. Under this, static, air and the lines of a print decide, and none of them is in here
+CLOSER = 5  # every so manyth case of the last test is played with finer triangles and half the step, which takes five times as long
 FILMED = 60  # pictures a second
 COUNTS = {"first": (0, 12), "search": (100, 12), "last": (1000, 200)}  # the first seed, and how many
 PLASTIC = 1.24e-3  # g/mm3
@@ -66,14 +67,19 @@ def plain(said):
 class Shape:
     """A design as the physics needs it."""
 
-    def __init__(self, stage, hinges):
-        self.stage, self.hinges = stage, hinges
+    def __init__(self, stage, hinges, closer=None):
+        self.stage, self.hinges, self.closer = stage, hinges, closer
 
 
 def shape(build, plan, fine):
-    from . import builder
+    made = _shape(build, plan, 0.03, 0.08)
+    if fine:
+        made.closer = _shape(build, plan, 0.015, 0.04).stage
+    return made
 
-    size, turn = (0.015, 0.04) if fine else (0.03, 0.08)
+
+def _shape(build, plan, size, turn):
+    from . import builder
 
     def corners(solid):
         mesh = builder.to_mesh(solid, size, angular=turn)
@@ -132,7 +138,7 @@ def cases(plan, when):
     first, count = COUNTS[when]
     rng = np.random.default_rng(first)
     even = np.stack([(rng.permutation(count) + rng.random(count)) / count for _ in KNOBS], 1)
-    return [{"seed": first + n, **dict(zip(KNOBS, row.round(6).tolist()))} for n, row in enumerate(even)]
+    return [{"seed": first + n, "closer": n % CLOSER == 0, **dict(zip(KNOBS, row.round(6).tolist()))} for n, row in enumerate(even)]
 
 
 KNOBS = ("grip", "other_grip", "bounce", "rolling", "level_x", "level_y", "pin", "solid")
@@ -191,11 +197,12 @@ def run(shape, plan, cases, fine, stop=lambda: False, hands=1, show=False):
         name, degrees, seconds = plan["hand_turns"]
         turns = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == name), math.radians(degrees), seconds
     seconds = plan["seconds"] * (1 if takes is None else 1 + len(plan["things"]) / 4)
-    rules = (STEP / 2 if fine else STEP, min(seconds, 120.0), 4, FILMED if show else 0.0, takes, turns)
+    rules = (min(seconds, 120.0), 4, FILMED if show else 0.0, takes, turns)
     things, planes = _things(plan), [[tuple(plane) for plane in place] for place in places]
 
     def one(case):
-        return shape.stage.run(things, planes, _start(plan, case), rules)
+        closer = fine and case["closer"]
+        return (shape.closer if closer else shape.stage).run(things, planes, _start(plan, case), (STEP / 2 if closer else STEP, *rules))
 
     if hands == 1 or len(cases) == 1:
         ran = []
@@ -320,7 +327,7 @@ def known(shape, plan):
         tries = []
         for lies in ((0, 0, 0), (90, 0, 0), (0, 90, 0)):
             alone["puts"] = [{"way": "let_go", "which": [0], "at": middle, "spread": (0, 0, 0), "turned": lies, "any_way": False, "speed": (0, 0, 0), "every": 0}]
-            tries += run(shape, alone, [{"seed": 1, **dict.fromkeys(KNOBS, 0.5)}], False)
+            tries += run(shape, alone, [{"seed": 1, "closer": False, **dict.fromkeys(KNOBS, 0.5)}], False)
             if tries[-1]["goals"][0]["ok"]:
                 break
         else:
@@ -351,7 +358,7 @@ def _worked(outcomes):
 
 
 def _holds(cases, outcomes):
-    """Nearly always, and in each third of everything nobody knows."""
+    """Nearly always, in each third of everything nobody knows, and where it was played closer."""
     good = _worked(outcomes)
     if sum(one is None for one in good) > len(good) / 50:
         return None
@@ -359,11 +366,11 @@ def _holds(cases, outcomes):
         return all(good)
     if sum(map(bool, good)) < 0.98 * len(good):
         return False
-    for knob in KNOBS:
-        for third in range(3):
-            some = [bool(ok) for ok, case in zip(good, cases) if int(case[knob] * 3) == third]
-            if sum(some) < 0.95 * len(some):
-                return False
+    groups = [lambda case, knob=knob, third=third: int(case[knob] * 3) == third for knob in KNOBS for third in range(3)]
+    for group in (*groups, lambda case: case["closer"]):
+        some = [bool(ok) for ok, case in zip(good, cases) if group(case)]
+        if sum(some) < 0.95 * len(some):
+            return False
     return True
 
 
