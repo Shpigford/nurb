@@ -1,6 +1,7 @@
 """What holds it: a thing that can get out or tip is said once with all of its sides, and each has a twin that stays put."""
 
 import pytest
+from build123d import Box, Pos, Vector
 
 from nurb import checks, engine_run, held
 
@@ -238,7 +239,7 @@ def test_an_opening_with_square_corners_takes_its_cover(down):
     hair, square = (seats.snap_opening(body, 56, 76, Pos(0, 0, 0), corner=corner, down=down) for corner in (0.05, 0))
     assert square.is_valid and len(square.solids()) == 1 and square.volume == pytest.approx(hair.volume, abs=30)
     if not down:
-        assert not square.is_inside((27.95, 37.95, -9.5)), "the corner itself is open"
+        assert not square.is_inside(Vector(27.95, 37.95, -9.5)), "the corner itself is open"
     assert (getattr(square & seats.snap_cover(56, 76, corner=0), "volume", 0) or 0) < 0.001
 
 
