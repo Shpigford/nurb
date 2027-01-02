@@ -224,7 +224,7 @@ A computer pairs with the same code a phone uses, with `kind` set to `computer`,
 
 ## Alerts
 
-A phone is told how a turn ended when it wrote to that conversation, or looked at it while the turn ran, and is not looking now. Looking means it has the conversation open and said something in the last 30 seconds. An alert for a phone that seems to be looking is kept until it says something more, or has been quiet that long. Messages that wait in line are part of the same turn, so they end in one alert. A turn somebody stopped ends in none.
+A phone is told how a turn ended when it wrote to that conversation, or looked at it while the turn ran, and is not looking now. Looking means it has the conversation open and said something in the last 30 seconds. A phone that opened one part with `own` isn't looking at the project's other parts. An alert for a phone that seems to be looking is kept until it says something more, or has been quiet that long. Messages that wait in line are part of the same turn, so they end in one alert. A turn somebody stopped ends in none.
 
 The computer keeps each phone's push token and hands it to the relay with the alert. The relay signs the request to Apple, forgets the token, and answers with Apple's status. 410 means the token is no use any more, and the computer forgets it too. 501 means the relay has no key for that kind of app, and 429 that the room sent 100 that day or all rooms together used up theirs.
 

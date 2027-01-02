@@ -772,8 +772,19 @@ async fn a_question_in_a_project_names_the_part_it_is_about() {
     message["part"] = json!(STARTED);
     phone.get(&mut computer, "chat.send", message).await;
     until("the turn", || !computer.desk.agent.waiting.lock().unwrap().is_empty()).await;
-    let told = told(&mut computer, News::Asked).await;
-    assert_eq!((&told[0]["kind"], &told[0]["ref"]), (&json!("question"), &json!(ops::alert_ref(STARTED))));
+    // Somebody who reads about another part sees nothing of it, so they are told.
+    phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": PART, "own": true })).await;
+    computer.phones.news(CHAT, News::Asked).await;
+    let out = computer.line.alerts(0);
+    let [Put::Push(push)] = out.as_slice() else { panic!("{out:?}") };
+    let push: Value = serde_json::from_str(push).unwrap();
+    assert_eq!((&push["kind"], &push["ref"]), (&json!("question"), &json!(ops::alert_ref(STARTED))));
+    for open in [json!({ "chat": CHAT, "part": STARTED, "own": true }), json!({ "chat": CHAT, "part": PART })] {
+        phone.get(&mut computer, "chat.open", open).await;
+        computer.phones.news(CHAT, News::Asked).await;
+        assert!(computer.line.alerts(0).is_empty(), "it is on the screen");
+        computer.phones.inner().alerts.clear();
+    }
 }
 
 /// What the released iPhone apps 1.10 and 1.11 and Android 1.0 send, to the letter, and what they have always got.

@@ -225,6 +225,13 @@ struct Alert {
     about: String,
 }
 
+impl Alert {
+    /// Whether a screen shows what this is about: a conversation, or `only` one part's of it.
+    fn on(&self, chat: &str, only: Option<&str>) -> bool {
+        self.chat == chat && only.is_none_or(|part| self.about == part || self.about == chat)
+    }
+}
+
 struct Inner {
     /// Who wants to know how a conversation's turn ends: whoever wrote to it, or looked at
     /// it while it ran.
@@ -345,8 +352,8 @@ impl Phones {
     }
 
     /// It was looking when it was said, so there is nothing to tell it.
-    fn looked(&self, phone: &str, chat: &str) {
-        self.inner().alerts.retain(|alert| alert.phone != phone || alert.chat != chat);
+    fn looked(&self, phone: &str, chat: &str, only: Option<&str>) {
+        self.inner().alerts.retain(|alert| alert.phone != phone || !alert.on(chat, only));
     }
 
     /// This phone will want to know how it ends.
@@ -1262,7 +1269,7 @@ impl Line {
             let looking = self.conns.values().any(|conn| match conn {
                 Conn::Open(open) => {
                     open.phone.as_ref() == Some(&alert.phone)
-                        && open.watching.as_ref().is_some_and(|watching| watching.chat == alert.chat)
+                        && open.watching.as_ref().is_some_and(|watching| alert.on(&watching.chat, watching.only.as_deref()))
                         && at.saturating_sub(open.heard) < LOOKING_MS
                 }
                 Conn::Greeting { .. } => false,
@@ -1308,7 +1315,7 @@ impl Line {
         // It closed this itself, so it was there until now.
         if let Some(Conn::Open(open)) = self.conns.get(&conn) {
             if let (Some(phone), Some(watching)) = (&open.phone, &open.watching) {
-                self.phones.looked(phone, &watching.chat);
+                self.phones.looked(phone, &watching.chat, watching.only.as_deref());
             }
         }
         self.gone(conn);
@@ -1367,7 +1374,7 @@ impl Line {
                 open.heard = at;
                 let (key, phone) = (open.key, open.phone.clone());
                 if let (Ok(_), Some(phone), Some(watching)) = (&heard, &phone, &open.watching) {
-                    self.phones.looked(phone, &watching.chat);
+                    self.phones.looked(phone, &watching.chat, watching.only.as_deref());
                 }
                 self.conns.insert(conn, Conn::Open(open));
                 match heard {
@@ -1450,7 +1457,8 @@ impl Line {
             Op::Open { chat, part, own } => {
                 Self::look_away(&self.phones, open);
                 // It is being looked at, so there is nothing to tell about it any more.
-                self.phones.looked(&phone, chat.as_str());
+                let only = part.clone().filter(|_| own);
+                self.phones.looked(&phone, chat.as_str(), only.as_deref());
                 let project = self.phones.desk.project(chat.as_str());
                 let (phones, of) = (self.phones.clone(), chat.clone());
                 // The part's own conversation says which agent answers there. A phone that
@@ -1465,7 +1473,7 @@ impl Line {
                 });
                 open.busy += 1;
                 let who = self.phones.who();
-                open.watching = Some(Watching::start(project, chat.as_str().into(), part_chat, own, phone, who, conn, id, self.answers.clone()));
+                open.watching = Some(Watching::start(project, chat.as_str().into(), part_chat, only, phone, who, conn, id, self.answers.clone()));
                 return Vec::new();
             }
             Op::Close {} => {

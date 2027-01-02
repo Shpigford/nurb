@@ -200,6 +200,8 @@ pub fn view(chat: &str, phone: &str, who: &Who, agent_id: &str, ((status, entrie
 pub struct Watching {
     pub chat: String,
     pub project: Arc<Project>,
+    /// The part on the phone's screen, for a phone that sees nothing of the others.
+    pub only: Option<String>,
     watcher: u32,
     telling: tokio::task::JoinHandle<()>,
     /// The request that opened it, until it has its answer.
@@ -212,8 +214,9 @@ impl Watching {
     /// Starts watching, and answers request `id` with what the phone should show first once
     /// `part_chat` says whose conversation it is. Its None follows the one the computer has
     /// on screen, for a phone that names no part.
-    /// With `own` it gets nothing of the project's other conversations.
-    pub fn start(project: Arc<Project>, chat: String, part_chat: Later<Option<Option<String>>>, own: bool, phone: String, who: Who, conn: u32, id: u32, out: mpsc::UnboundedSender<Out>) -> Self {
+    /// With `only_part` it gets nothing of the project's other conversations.
+    pub fn start(project: Arc<Project>, chat: String, part_chat: Later<Option<Option<String>>>, only_part: Option<String>, phone: String, who: Who, conn: u32, id: u32, out: mpsc::UnboundedSender<Out>) -> Self {
+        let own = only_part.is_some();
         let stirred = Arc::new(Notify::new());
         let stir = stirred.clone();
         // Called with the conversation locked, so it only says that something changed.
@@ -260,7 +263,7 @@ impl Watching {
                 last = next;
             }
         });
-        Self { chat: of, project, watcher, telling, opening, conn, out }
+        Self { chat: of, project, only: only_part, watcher, telling, opening, conn, out }
     }
 }
 
