@@ -7,11 +7,13 @@ is the size here, and the strap's thickness comes from the table below.
 Each feature is laid out so it prints without support in the orientation its docstring
 names: a slot's ceiling is at most the tie's width plus clearance, which any printer
 bridges, an anchor's ends slope at 45 degrees, and the clip prints lying on its side,
-so the ring that flexes around the cable is drawn in single layers and never splits
+so whatever flexes around the cable is drawn in single layers and never splits
 along one.
 """
 
-from build123d import Align, Box, Cylinder, Plane, Polygon, Pos, Rot, extrude
+import math
+
+from build123d import Align, Box, Circle, Cylinder, Plane, Polygon, Pos, Rectangle, Rot, extrude
 
 from .holes import FASTENERS, HARDWARE, LEAD, _placed
 
@@ -166,20 +168,70 @@ def tie_findings(shape, placed):
 BASES = ("screw", "adhesive")
 
 
-def cable_clip(cable, width=8.0, wall=1.6, base="screw", screw="M3", screw_length=12.0):
+# The arms of a cable clip, in mm.
+ARM = 1.2  # thick: three lines, the thinnest that prints solid
+ROOM = 0.2  # between the cable and what is beside or over it
+SLIT = 0.8  # beside what the cable lies on, so that an arm is free down to the plate. Two lines, so it prints open
+
+
+def _arms(cable, material):
+    """(how far each lip stands over the cable, how high it is over the plate, how high the cable's middle is).
+
+    The arms are as long as the plastic needs for a cable that doesn't give at all: an even arm strains by
+    1.5 x depth x thickness / length²."""
+    from .snaps import strain_limit
+
+    limit, _ = strain_limit(material, often=True)
+    lip = max(0.3, 0.07 * cable)
+    over = math.sqrt(cable * lip - lip**2) + ROOM  # from the cable's middle up to where a lip touches it
+    high = max(math.sqrt(1.5 * lip * ARM / limit), cable / 2 + over)
+    return lip, high, high - over
+
+
+def _armed(cable, width, plate, material):
+    """The two arms with their lips, and what the cable lies on between them. The cable's middle is at x = 0."""
+    from .snaps import LEAD, SNAPS
+
+    lip, high, middle = _arms(cable, material)
+    inner = cable / 2 + ROOM
+    outer = inner + ARM
+    tip, top = cable / 2 - lip, plate + high
+    rise = (inner + ARM / 2 - tip) / math.tan(math.radians(LEAD))  # the slope that the cable spreads the arms with
+    line = [(inner, plate - 0.5), (inner, top - (inner - tip)), (tip, top), (inner + ARM / 2, top + rise), (outer, top + rise), (outer, plate - 0.5)]
+    r = ARM / 2
+    root = Rectangle(r, r, align=Align.MIN).moved(Pos(outer, plate)) - Circle(r).moved(Pos(outer + r, plate + r))
+    rest = Rectangle(2 * (inner - SLIT), middle - cable / 2, align=(Align.CENTER, Align.MIN)).moved(Pos(0, plate))
+    # Each slit ends round, so that no crack starts there.
+    fill = Rectangle(SLIT, SLIT / 2, align=Align.MIN).moved(Pos(inner - SLIT, plate)) - Circle(SLIT / 2).moved(Pos(inner - SLIT / 2, plate + SLIT / 2))
+    half = Polygon(*line, align=None) + root + fill
+    shape = half + half.mirror(Plane.YZ) + rest
+    snaps = SNAPS.get()
+    if snaps is not None:
+        said = {"kind": "arm", "length": high, "thickness": ARM, "depth": lip, "touch": high, "gives": lip, "taper": False, "often": True, "release": True, "opens": "pull", "mark": (high, ARM + ROOM + lip, width / 2),
+                "fix": "give cable_clip() the material this prints in"}
+        for at in (Plane((outer, plate, 0), x_dir=(0, 1, 0), z_dir=(0, 0, 1)), Plane((-outer, plate, width), x_dir=(0, 1, 0), z_dir=(0, 0, -1))):
+            snaps.append((said, at.location))
+    return extrude(shape, amount=width, dir=(0, 0, 1)), outer
+
+
+def cable_clip(cable, width=8.0, wall=1.6, base="screw", screw="M3", screw_length=12.0, material=None):
     """A clip that snaps over a cable `cable` mm across, on a base that screws or sticks on.
 
     Built as it prints: lying on its side, the cable running up out of the bed, so the
-    ring that flexes is drawn in whole layers. The face that goes against the wall is
-    the plane y=0. The ring wraps past the cable's middle and opens to three quarters of
-    its width, so the cable pushes in with a click and stays.
+    arms that flex are drawn in whole layers. The face that goes against the wall is
+    the plane y=0. The cable lies between two arms whose lips reach over it, so it pushes in
+    with a click, stays, and pulls out again.
 
     - base="screw": a tab beside the ring with a clearance hole for `screw`, a socket or
       pan head `screw_length` long, counted in the part's hardware list.
     - base="adhesive": a wider flat pad for double-sided foam tape.
 
-    `width` is how long the clip is along the cable, `wall` the ring's thickness. Returns
-    the part.
+    `material` is what it prints in, "pla" when that isn't known, so always say it: the arms are
+    as long as that plastic needs to give way again and again, also for a cable as hard as a rod.
+    `width` is how long the clip is along the cable. Returns the part.
+
+    Without `material` it is the ring from before nurb 1.62, `wall` thick, so that a design that
+    has it stays as it is. That ring is stretched too far by any cable that doesn't give.
     """
     if cable <= 0:
         raise ValueError(f"cable is the cable's diameter in mm, got {cable:g}")
@@ -187,13 +239,17 @@ def cable_clip(cable, width=8.0, wall=1.6, base="screw", screw="M3", screw_lengt
         raise ValueError(f'cable_clip() has no base {base!r}. Pick "screw" or "adhesive".')
     if wall < 0.8:
         raise ValueError(f"a ring {wall:g}mm thick snaps the first time it flexes; make wall at least 0.8")
-    # At least as thick as the ring, so the ring never bulges past the face that goes on the wall.
-    plate = max(2.4, wall)
-    inner = cable / 2
-    outer = inner + wall
-    middle = plate + inner
-    ring = Pos(0, middle, 0) * (Cylinder(outer, width, align=(Align.CENTER, Align.CENTER, Align.MIN)) - Cylinder(inner, width, align=(Align.CENTER, Align.CENTER, Align.MIN)))
-    ring -= Pos(0, middle, -1) * Box(cable * 0.75, outer + 1, width + 2, align=(Align.CENTER, Align.MIN, Align.MIN))
+    if material is not None:
+        plate = 2.4
+        ring, outer = _armed(cable, width, plate, material)
+    else:
+        # At least as thick as the ring, so the ring never bulges past the face that goes on the wall.
+        plate = max(2.4, wall)
+        inner = cable / 2
+        outer = inner + wall
+        middle = plate + inner
+        ring = Pos(0, middle, 0) * (Cylinder(outer, width, align=(Align.CENTER, Align.CENTER, Align.MIN)) - Cylinder(inner, width, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+        ring -= Pos(0, middle, -1) * Box(cable * 0.75, outer + 1, width + 2, align=(Align.CENTER, Align.MIN, Align.MIN))
     if base == "adhesive":
         reach = outer + 5
         return ring + Box(2 * reach, plate, width, align=(Align.CENTER, Align.MIN, Align.MIN))

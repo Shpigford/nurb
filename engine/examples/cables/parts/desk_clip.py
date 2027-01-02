@@ -9,4 +9,4 @@ def desk_clip(cable=6.0, width=8.0, base: Literal["Screw", "Adhesive"] = "Screw"
     width: how long the clip is along the cable, mm
     base: screwed on, or stuck on with double-sided foam tape
     """
-    return cable_clip(cable, width=width, base=base.lower())
+    return cable_clip(cable, width=width, base=base.lower(), material="pla")
