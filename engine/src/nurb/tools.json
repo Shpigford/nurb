@@ -498,6 +498,7 @@
          "coin_holder",
          "battery",
          "battery_box",
+         "lithium_battery",
          "nine_volt",
          "nine_volt_clip",
          "power_bank",

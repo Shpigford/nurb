@@ -105,6 +105,7 @@ KINDS = [
     (r"(alkaline |rechargeable |nimh )*aaa (alkaline |rechargeable |nimh )*(batter(y|ies)|cells?)", lambda n: ("battery", {"cell": "aaa", "many": _many(n, 4)})),
     (r"(alkaline |rechargeable |nimh )*aa (alkaline |rechargeable |nimh )*(batter(y|ies)|cells?)", lambda n: ("battery", {"cell": "aa", "many": _many(n, 4)})),
     (r"(\d?[x×]?aaa? )?battery (holders?|box(es)?|cases?|packs?)", _cells), (r"holders?", lambda n: _cells(n) if re.search(r"\baaa?\b.*\bbatter", n, re.I) else None),
+    (r"(protected |rechargeable |flat )*(lithium([- ]?(ion|polymer))?|li-?(ion|po(ly)?)|lipo(ly)?)( polymer)? (batter(y|ies)|packs?)", "lithium_battery"),
     (r"9v( alkaline)? (batter(y|ies)|block)", "nine_volt"), (r"9v( battery)? (clips?|snaps?|connectors?)", "nine_volt_clip"),
     (r"(usb )?power ?banks?|portable charger", "power_bank"), (r"(\d+v |\d+a )*(usb([- ][ac])? |phone |wall )+(chargers?|power (supply|supplies|adapters?)|wall adapters?|plug)|chargers?", "charger"),
     (r"(.*\b)?(usb|micro)\b.*\bcables?", _usb), (r"(dc )?(barrel|power) jacks?|dc jacks?", "barrel_jack"),

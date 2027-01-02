@@ -316,6 +316,21 @@ def cell_box(c, dark, p, cell="aa", many=2):
         _cell(c, p, 3.6, y, long - 0.4, thick, flip)
 
 
+def pouch(c, dark, p):
+    """A flat lithium battery in its silver bag, with two wires to a small white plug."""
+    for y, color, edge in ((10.5, "#e0382b", "#8f1d14"), (14.5, "#59626d" if dark else "#23282f", "#97a3b1" if dark else "#050608")):
+        way = [("m", (36, y)), ("c", (43, y, 41, y + 5, 48, y + 1.5))]
+        c.line(way, edge, 1.5)
+        c.line(way, color, 1.0)
+    body(c, box(0.3, 0.3, 36, 24.4, 1.2), "#cdd3d9", p, "#7f8993")
+    c.fill(box(32.6, 0.9, 3.1, 23.2, 0.4), "#e2a33c")
+    shine(c, 2.4, 2.6, 27, 1.8, 0.5)
+    c.text(17, 15.4, "3.7 V", 6.2, "#2b3138")
+    body(c, box(48, 9.4, 6.4, 7.8, 0.5), "#f4f1e8", p, "#a4adb6")
+    for y in (10.9, 14.1):
+        c.fill(box(51, y, 2.4, 1.3, 0.1), "#8b949e")
+
+
 def nine_volt(c, dark, p):
     body(c, ring(8, 2.2, 2.9), METAL, p, EDGE)
     c.fill(box(4.7, 2.4, 6.6, 3), METAL)
@@ -1037,7 +1052,7 @@ DRAWN = {
     "transistor": ((0, 0, 5.3, 15.2), to92), "power_transistor": ((0, 0, 10.3, 25.3), to220), "led": ((0, -0.2, 6.4, 21), led), "rgb_led": ((0, -0.2, 6.4, 21.2), functools.partial(led, color="clear", ends=(18, 20.5, 18.6, 17.2))),
     "photoresistor": ((0.3, 0.2, 5.4, 15), photoresistor), "potentiometer": ((0.6, 0, 16.8, 29.4), potentiometer), "button": ((-0.8, -0.3, 13.6, 12.6), tactile), "panel_button": ((0, 0, 18.3, 30.3), panel_button),
     "slide_switch": ((0, 0, 11.9, 13.8), slide_switch), "toggle_switch": ((0, 0, 13.2, 29.8), toggle), "rocker_switch": ((0, 0, 21.6, 15.6), rocker), "buzzer": ((0, 0, 12.4, 15.2), piezo), "speaker": ((0, 0, 40, 40), speaker),
-    "coin_cell": ((0, 0, 20, 20), coin), "coin_holder": ((-1.8, 0, 32.2, 28.6), coin_holder), "battery": ((-0.3, -0.2, 51.1, 14.9), cells), "battery_box": ((-0.3, -0.3, 71, 32.5), cell_box), "nine_volt": ((0, -1, 26.6, 50.3), nine_volt), "nine_volt_clip": ((-0.3, -0.3, 54.8, 17.8), nine_volt_clip),
+    "coin_cell": ((0, 0, 20, 20), coin), "coin_holder": ((-1.8, 0, 32.2, 28.6), coin_holder), "battery": ((-0.3, -0.2, 51.1, 14.9), cells), "battery_box": ((-0.3, -0.3, 71, 32.5), cell_box), "lithium_battery": ((0, 0, 54.8, 25), pouch), "nine_volt": ((0, -1, 26.6, 50.3), nine_volt), "nine_volt_clip": ((-0.3, -0.3, 54.8, 17.8), nine_volt_clip),
     "power_bank": ((0.5, 0.5, 65, 35), power_bank, 149), "usb_cable": ((1.3, 1.5, 99, 35), usb_cable), "charger": ((0.5, 0.5, 27, 35), charger, 46), "barrel_jack": ((0, 0, 16.5, 15.3), barrel_jack),
     "screw_terminal": ((0, 0, 10.6, 14.3), screw_terminal), "jst": ((0, -9.3, 15.6, 18.5), jst), "pin_header": ((0, 0, 31, 12), pin_header), "sockets": ((0, 0, 31, 12.2), female_header), "jumper_wires": ((-0.6, 0, 81.2, 25.2), jumper_wires),
     "plug_to_plug": ((0, 2, 58, 18.6), small_cable), "plug_to_sockets": ((2, 2, 69, 20), plug_to_sockets, 80), "plug_to_sockets_4": ((2, 1, 69, 28), plug_to_four_sockets, 80), "plug_to_pins": ((2, 1, 75, 28), plug_to_pins, 85),
@@ -1051,7 +1066,7 @@ DRAWN = {
 }
 # The parts nurb knows by name whose recipe is only a body and a word. The recipe stays what the wires are drawn on.
 KNOWN = {"motor": "dc_motor", "gear_motor": "gear_motor", "wheel": "wheel", "fan": "fan", "door": "door_switch", "servo": "servo", "pump": "pump", "pump_3v": "pump", "load_cell": "load_cell",
-         "batteries": ("battery_box", {"many": 3}), "batteries_with_wires": ("battery_box", {"many": 3}), "batteries_4": ("battery_box", {"many": 4})}  # with the lid off
+         "batteries": ("battery_box", {"many": 3}), "batteries_with_wires": ("battery_box", {"many": 3}), "batteries_4": ("battery_box", {"many": 4}), "lithium": "lithium_battery"}  # with the lid off
 
 
 # What a design has only as a block or as a short piece of it, so its own shape tells less than the drawing does.

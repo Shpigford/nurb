@@ -555,7 +555,7 @@ class Table:
             boxed = any(set(packs) & set(it.ends) and not it.leaves for it in self.lies)
             plugs += [{**tried, "more": " ".join(filter(None, ["Switch the batteries on first.", tried.get("more")])), "pictures": None}] if tried else []
             return out + plugs + batteries.change(self.record, self._said_of, self.lid if boxed else None)
-        return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
+        return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else []) + batteries.charge(self.record, lambda called: f"the {wiring_words.spoken(self.map, called)}")
 
     def _watch(self):
         """The first drink, with the board on the computer once more so that nurb hears it, or None where no pump of ours

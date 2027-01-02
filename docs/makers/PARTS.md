@@ -37,6 +37,7 @@ Where the sizes of nurb's own drawings are from. The code is `part_pictures.py` 
 | CR2032 holder | 28.6 long body (31.6 over the solder tabs) x 16.0 wide, pocket 22.4 round, 5.2 high | [data sheet](https://memoryprotectiondevices.com/datasheets/BU2032SM-G/BU2032SM-G-datasheet.pdf) |
 | AA battery | diameter 13.5 to 14.5, length 49.5 to 50.5 | one common product |
 | AAA battery | 10.5 diameter x 44.5 long | one common product |
+| Lithium battery with a plug | 30.1 x 36 x 5.1 at most, drawn for the one of 500 mAh | [data sheet](https://cdn-shop.adafruit.com/product-files/1578/Datasheet.pdf) |
 | 9 V block battery | width 24.5 to 26.5, height 46.5 to 48.5 with terminals (case 46.4 max), depth 15.5 to 17.5, terminals 12.45 to 12.95 apart | [data sheet](https://data.energizer.com/pdfs/522.pdf) |
 | Holder for 2 AA | 57.81 long x 31.50 wide x 16.00 high, open type | [data sheet](https://memoryprotectiondevices.com/datasheets/BH2AAW/BH2AAW-datasheet.pdf) |
 | Holder for 2 AAA | 51.21 long x 25.02 wide x 12.45 high, open type | [data sheet](https://memoryprotectiondevices.com/datasheets/BH2AAAW/BH2AAAW-datasheet.pdf) |

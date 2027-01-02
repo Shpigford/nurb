@@ -21,8 +21,14 @@
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-c"
   }
  },
  "adafruit_feather_esp32s3_4mbflash_2mbpsram": {
@@ -40,15 +46,21 @@
     ],
     [
      "Its plug fits Adafruit's own batteries the right way round",
-     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "https://learn.adafruit.com/adafruit-esp32-s3-feather?view=all",
      "The JST connector polarity is matched to Adafruit LiPoly batteries"
     ],
     [
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/adafruit-esp32-s3-feather?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-c"
   }
  },
  "adafruit_feather_esp32s3_nopsram": {
@@ -66,15 +78,21 @@
     ],
     [
      "Its plug fits Adafruit's own batteries the right way round",
-     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "https://learn.adafruit.com/adafruit-esp32-s3-feather?view=all",
      "The JST connector polarity is matched to Adafruit LiPoly batteries"
     ],
     [
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/adafruit-esp32-s3-feather?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-c"
   }
  },
  "adafruit_feather_esp32_v2": {
@@ -92,15 +110,21 @@
     ],
     [
      "Its plug fits Adafruit's own batteries the right way round",
-     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "https://learn.adafruit.com/adafruit-esp32-feather-v2?view=all",
      "The JST connector polarity is matched to Adafruit LiPoly batteries"
     ],
     [
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/adafruit-esp32-feather-v2?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-c"
   }
  },
  "feather_nrf52840_express": {
@@ -118,15 +142,21 @@
     ],
     [
      "Its plug fits Adafruit's own batteries the right way round",
-     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "https://learn.adafruit.com/introducing-the-adafruit-nrf52840-feather?view=all",
      "The JST connector polarity is matched to Adafruit LiPoly batteries"
     ],
     [
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/introducing-the-adafruit-nrf52840-feather?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-micro"
   }
  },
  "feather_m4_express": {
@@ -144,15 +174,21 @@
     ],
     [
      "Its plug fits Adafruit's own batteries the right way round",
-     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "https://learn.adafruit.com/adafruit-feather-m4-express-atsamd51?view=all",
      "The JST connector polarity is matched to Adafruit LiPoly batteries"
     ],
     [
      "Each of these chips may give a tenth more, so nurb counts with that",
      "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
      "read for 2 and 10 kilohms, January 2, 2027"
+    ],
+    [
+     "A battery stays in while the cable is, and the board runs on",
+     "https://learn.adafruit.com/adafruit-feather-m4-express-atsamd51?view=all",
+     "it will automatically switch over to USB for power, as well as start charging the battery"
     ]
-   ]
+   ],
+   "usb": "usb-micro"
   }
  },
  "adafruit_itsybitsy_rp2040": {

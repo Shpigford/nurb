@@ -13,7 +13,7 @@ import re
 
 import numpy as np
 
-from . import circuit, kept_answers, known_parts, part_face, ropes
+from . import batteries, circuit, kept_answers, known_parts, part_face, ropes
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -321,6 +321,8 @@ def sockets(record):
             device = record["devices"][d]
             if "piece" in device and device["pins"][p]["does"] == "need" and usb(p, device["pins"][p]) and (d, p) not in out:
                 out.append((d, p))
+    # A battery is charged through its board, and nothing in the design is plugged in there.
+    out += [(d, p) for _, d, _ in batteries.charges(record).values() for p, pin in record["devices"][d]["pins"].items() if "piece" in record["devices"][d] and pin["does"] == "need" and usb(p, pin) and (d, p) not in out]
     return out
 
 

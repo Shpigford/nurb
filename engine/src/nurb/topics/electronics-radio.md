@@ -15,7 +15,7 @@ nurb writes the programs for all of them, tries what it can, and the person puts
 
 ### A battery: say this before anybody buys
 
-**Of the boards that have Bluetooth, only a CLUE may run on batteries.** On any other, also a XIAO, a QT Py or a Feather, the USB cable can charge what is connected, and a coin cell or an AA battery that is charged can leak, burst or burn. Nobody may have to remember which goes in first, so nurb refuses the wire. They get a USB charger, or a power bank that stays on with little current.
+**Of the boards that have Bluetooth, a CLUE runs on AA batteries, and a Feather nRF52840, ESP32 V2 or ESP32-S3 on the lithium battery that its USB charges:** `electronics-parts/lithium`. Never the other way round, and no battery on any other, like a XIAO or a QT Py: the USB cable can charge what is connected, and a coin cell or an AA battery that is charged can leak, burst or burn. nurb refuses the wire. Those get a USB charger, or a power bank that stays on with little current.
 
 These programs keep the radio awake, so a part that has to hear something at any moment draws a lot, all the time:
 

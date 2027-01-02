@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall, thing_names
+from . import battery_kinds, board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall, thing_names
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -350,6 +350,36 @@ def _batteries_with_wires():
             {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6},
             {"piece": "round", "at": [17, 6], "across": 5, "kind": "plain", "color": "gray"}, {"piece": "word", "at": [17, 13], "says": "ON OFF", "high": 2}]},
         cells=("AA battery", 3, "Open the holder's four small screws."),
+    )
+
+
+# {mAh: (Adafruit's number, [width, length, thickness] at the most its maker's sheet allows, mA out of it, mA into it, its volts when it
+# switches itself off, its sheet, what the sheet says of the current)}. The shop's sizes are smaller, and a real one can be as big as this.
+LITHIUM = {
+    150: (1317, [20.3, 26.1, 4.3], 150, 150, 3.0, "1317/C1515_-_Li-Polymer_402025_150mAh_3.7V_with_PCM.pdf", "discharge current 1 C5A"),
+    500: (1578, [30.1, 36.0, 5.1], 500, 500, 3.0, "1578/Datasheet.pdf", "discharge current 1 C5A"),
+    1200: (258, [35.3, 62.3, 5.3], 1200, 500, 3.0, "258/C101-_Li-Polymer_503562_1200mAh_3.7V_with_PCM_APPROVED_8.18.pdf", "discharge current 1 C5A"),
+    2500: (328, [50.5, 62.5, 8.1], 1500, 1200, 2.8, "328/LP785060+2500mAh+3.7V+20190510.pdf", "Discharging Current 1500mA"),
+}
+
+
+def _lithium(mah=500):
+    number, (w, h, thick), out, into, empty, sheet, said = LITHIUM[mah]
+    link = f"https://www.adafruit.com/product/{number}"
+    return component(
+        f"Lithium battery, {mah} mAh, with a plug ({number})",
+        pins={"red": supply(4.2, empty=empty, gives=out, end="ph2"), "black": ground(end="ph2")},
+        sources=[
+            ("From full on", link, "The output ranges from 4.2V when completely charged to 3.7V"), ("When its protection switches it off", link, f"the battery will cut out when completely dead at {'~' if mah == 2500 else ''}{empty:.1f}V"),
+            ("How fast it may be charged", link, f"to recharge them and at a rate of {into}mA or less"), ("How much it gives, and how big it is", f"https://cdn-shop.adafruit.com/product-files/{sheet}", said),
+            ("Its plug", link, "Polarity matches all Adafruit LiPoly/LiIon chargers and boards"),
+        ],
+        unsure=[] if mah == 2500 else [f"How many mA red may give, in so many words: its sheet says 1 C, which is {out} mA here"],
+        face={"name": "Battery", "size": [w, h], "color": "silver", "corner": 1, "thick": thick, "pieces": [
+            {"piece": "box", "at": [0.2, 0.2], "size": [round(w - 0.4, 1), 3.2], "color": "orange", "high": 0.01},
+            {"piece": "lead", "names": ["black", "red"], "at": [round(w / 2, 1), 0], "side": "top", "around": "none"},
+            {"piece": "word", "at": [round(w / 2, 1), round(h / 2, 1)], "says": f"{mah} mAh", "high": 3.2}, {"piece": "word", "at": [round(w / 2, 1), round(h / 2 + 6, 1)], "says": "3.7 V", "high": 3.2}]},
+        battery={"kind": "lithium", "mah": mah, "charge": into, "protected": True, "plug": "Adafruit"},
     )
 
 
@@ -839,13 +869,13 @@ PRICES = {
     "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
-    "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
+    "lithium": 7.95, "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
 }
 
 
 def names():
     """The parts nurb knows now: KNOWN without what is still closed."""
-    return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS)]
+    return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS) and (battery_kinds.OPEN or name not in battery_kinds.PARTS)]
 
 
 # What a shop has a part under, like 4566, SEN-17374 or SEN0193. The 100 of "1:100", "100 nF" or "100 ohm" is none: a value has its unit behind it.
@@ -959,7 +989,7 @@ def known(name, soldered=False, **size):
     try:
         return _made(name, **size)
     except (KeyError, TypeError):
-        raise ValueError(f"known({name!r}) doesn't come in that size. A load cell has kg=1, 5, 10 or 20, the small cable mm=300 or 500, and the others have none") from None
+        raise ValueError(f"known({name!r}) doesn't come in that size. A load cell has kg=1, 5, 10 or 20, the small cable mm=300 or 500, a lithium battery mah=150, 500, 1200 or 2500, and the others have none") from None
 
 
 @functools.lru_cache(maxsize=None)
@@ -1026,12 +1056,17 @@ def _of_the_book(kind, size=None):
         "USB": need(5.0, low=4.5, high=5.5), "USB GND": ground(), "3V": supply(3.3, fed=["USB"]), "GND": ground(),
         **{pin: io(3.3, code=f"board.{pin}", analog=pin in reads, busy=board_book.busy(kind, pin), bus=line.get(pin)) for pin in known["pins"]},
     }
+    takes = battery_kinds.at(kind, "BAT") if battery_kinds.OPEN else None
+    if plug := takes and takes.get("plug"):
+        pins |= {"BAT": need(low=takes["low"], high=takes["high"], end=takes["end"]), "BAT GND": ground(end=takes["end"]), "3V": supply(3.3, gives=250, fed=["USB", "BAT"])}
     unsure = [
-        "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
+        "How much its 3V pin gives for a long time. Its maker says 500 mA for a moment for the board and the wires together, and nurb plans with 250 mA for the wires" if plug else "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
         "That its pins work with 3.3 V, as is usual with its chip, and its plug with 5 V, from 4.5 to 5.5 V",
         *([] if shape else ["What is printed at each pin. It is mostly what code calls it, and sometimes only the number"]),
         "Whether its pins are already on, or have to be soldered",
     ]
+    if plug:
+        unsure.append(f"From how many volts at BAT it still gives 3.3 V. nurb plans with {takes['low']:g} V, which is that and the little its regulator takes")
     if size:
         unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
     if shape and shape.get("behind"):
@@ -1042,8 +1077,13 @@ def _of_the_book(kind, size=None):
     sources = [("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")]
     if shape:
         sources.append(("Its size, holes and parts, from its maker's own board file", shape["from"]))
+    if plug:
+        sources += [tuple(one) for one in takes["sources"]]
+    if plug and shape:
+        # Its white block is the battery's socket. Seen from above with USB to the left, minus is left of plus: each one's own board file.
+        shape = {**shape, "pieces": [{"piece": "plug", "at": it["at"], "size": it["size"], "names": ["BAT GND", "BAT"], "printed": False, "high": it["high"]} if it["piece"] == "box" and it.get("color") == "cream" else it for it in shape["pieces"]]}
     face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind", "open")}}} if shape else {}
-    out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **face)
+    out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **({"one_of": [("USB", "BAT")]} if plug else {}), **face)
     return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
 
 
@@ -1158,7 +1198,7 @@ def standing(recipe, w, h):
     """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
-        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
+        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] in ("box", "plug") else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
         if not high or it["piece"] == "plug" and it["at"][1] + it["size"][1] < 1:
             continue  # nothing there, or a plug on the back, whose face only shows it over the edge for its wires
         if it["piece"] == "round":

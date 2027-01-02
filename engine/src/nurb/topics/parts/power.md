@@ -5,7 +5,7 @@ covers: a charger, or batteries where no cable goes
 
 `known("charger")`: any USB charger of 2.4 A or more, with a micro USB cable that also carries data. It is the best choice wherever a cable can go: it never runs empty. `plug(charger, pico, {"USB": "USB", "GND": "USB GND"})`, the last plug of all.
 
-**Batteries, only where no cable goes,** and always a finished holder, never loose lithium cells:
+**Batteries, only where no cable goes.** A small thing that is carried or used some hours a day takes `known("lithium")`, charged by USB in the gadget: `electronics-parts/lithium`. For what stays outdoors, for a small child, or with a Pico or a CLUE, a finished holder for AA. Never a loose lithium cell:
 
 - **With a CLUE:** `known("batteries")`, 3 AA in a box with a switch and a plug. `plug(batteries, clue, {"red": "BAT", "black": "BAT GND"})`.
 - **With a Pico:** `known("pico_on_batteries", soldered=True)`, the same Pico, and `known("batteries_with_wires")`, a waterproof box with a switch: `wire((batteries, "red"), (pico, "VSYS"), "red")`, `wire((batteries, "black"), (pico, "GND"), "black")`. Switch the box off before the USB cable goes in for a new program, and say that.

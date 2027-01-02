@@ -188,7 +188,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN)
+    assert {name for name in said if name not in board_book.BOARDS} == set(known_parts.KNOWN)
     assert len(guide.topic_text("electronics-parts")) < 5700 and all(len(body) < 2500 for _, body in pages.values())
 
 
@@ -473,7 +473,7 @@ def test_every_board_a_program_goes_on_is_a_part_that_says_what_is_not_known():
             continue
         record = known(kind).record
         assert circuit.clean({"devices": {"board": record}, "joins": [], "programs": {}})["devices"]["board"]["runs"] == kind
-        assert "gives" not in record["pins"]["3V"] and "3V" in " ".join(record["unsure"]) and quotes.check({"devices": {"board": record}}) == [], kind
+        assert ("gives" in record["pins"]["3V"]) == ("BAT" in record["pins"]) and "3V" in " ".join(record["unsure"]) and quotes.check({"devices": {"board": record}}) == [], kind
         assert {it["code"] for it in record["pins"].values() if "code" in it} == {f"board.{pin}" for pin in book["pins"]}
 
 

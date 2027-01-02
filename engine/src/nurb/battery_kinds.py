@@ -15,7 +15,8 @@ import json
 import math
 import pathlib
 
-OPEN = False
+OPEN = True
+PARTS = frozenset({"lithium"})
 
 # Of one cell, in volts: just charged or new, in the middle of its use, and empty. Where each is from stands in docs/electronics/BATTERIES.md. `charges` is at which voltage a charger for it stops, and None for what no gadget ever charges.
 KINDS = {
@@ -62,6 +63,11 @@ def at(board, pin):
     """What nurb has read of a battery on this pin of a board: {"charges": mA or None, "low", "high", "end", "plug", "sources"}, or None
     for a pin nobody has looked up. There USB may push anything into a battery."""
     return _pins().get(board, {}).get(pin)
+
+
+def pins_of(board):
+    """{pin: what `at` says} of a board."""
+    return _pins().get(board, {})
 
 
 def of(kind):

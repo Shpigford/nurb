@@ -65,7 +65,7 @@ PIECES = {  # what each needs, and what it may have
     "shield": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD}),
     "round": ({"at": _PLACE, "across": _NUMBER}, {"kind": ("can", "mesh", "lens", "plain"), "color": tuple(BODIES)}),
     "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES), "middle": _NUMBER}),
-    "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER, "printed": _YES}),
+    "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER, "printed": _YES, "high": _NUMBER}),
     "terminal": ({"at": _PLACE, "size": _PLACE, "wires_from": tuple(SIDES)}, {"names": _WORDS, "wires": _NUMBER, "kind": ("screw", "spring"), "color": tuple(TERMINALS), "names_on": _YES}),
     "box": ({"at": _PLACE, "size": _PLACE}, {"color": tuple(BODIES), "name": _WORD, "corner": _NUMBER, "high": _NUMBER}),
     "light": ({"at": _PLACES}, {"color": tuple(LIGHTS)}),

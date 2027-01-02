@@ -92,3 +92,64 @@ def test_no_battery_goes_where_a_usb_cable_could_charge_it():
     assert "battery_charged" in joined(small, "BAT", "GND", coin, "+", "-")
     assert "battery_charged" not in joined(known("pico_on_batteries", soldered=True), "VSYS", "GND", three)
     assert "battery_charged" not in joined(xiao, "USB", "USB GND", bank, "5V", "-")
+
+
+def lamp(mah=500, kind="adafruit_feather_rp2040"):
+    """A flat box with a Feather and a lithium battery below it, a printed floor between the two."""
+    @assembly
+    def thing():
+        feather, pack = known(kind), known("lithium", mah=mah)
+        shell = Pos(0, 0, 14) * Box(64, 76, 28) - Pos(0, 0, 15) * Box(60, 72, 26) - Pos(-30, 20, 19) * Box(10, 12, 8)
+        floor = Pos(0, 0, 9.5) * Box(60, 72, 1.5) - Pos(0, -30, 9.5) * Box(20, 12, 2)
+        board = device(feather, Pos(0, 20, 16) * true_shape(feather), called="feather", front="+Z", top="+Y")
+        cell = device(pack, Pos(0, 4, 2.1) * true_shape(pack), called="battery", front="+Z", top="-Y")
+        plug(cell, board, {"red": "BAT", "black": "BAT GND"})
+        runs(board, "glow", says={"on": "It glows."}, tries=("Look.", "It glows.", "on"))
+        shell.label, floor.label = "Box", "Floor"
+        return [shell, cell, floor, board]
+
+    shape = thing()
+    return shape, circuit.clean({**shape._nurb_scene.circuit, "looks": looks(shape._nurb_scene)})
+
+
+@pytest.fixture(scope="module")
+def charged():
+    shape, record = lamp()
+    return builder.to_glb(shape), record
+
+
+def test_a_lithium_battery_passes_on_the_board_that_charges_it(charged):
+    said = circuit.told(charged[1])
+    assert [row for row in said["findings"] if row["severity"] == "fail" and row["rule"] != "other_board"] == []
+    assert circuit.supplies(charged[1]) == {"USB-C cable that also carries data, for the code and to charge it": 1}
+
+
+def test_a_battery_too_small_for_that_charger_is_refused():
+    said = circuit.told(lamp(150)[1])
+    assert "charged_too_fast" in {row["rule"] for row in said["findings"]}
+
+
+def test_its_plug_is_the_last_step_on_the_table_and_charging_the_last_of_all(charged):
+    glb, record = charged
+    steps = instructions.assembly_plan(glb, "Lamp", str, hardware=[], wired=wiring_steps.of(record))
+    said = [step["text"] for step in steps]
+    push, code, unplug = (next(n for n, text in enumerate(said) if words in text) for words in ("battery’s plug", "Put the code", "Unplug USB."))
+    assert code < unplug < push < said.index("When it is empty: charge it.")
+    more = steps[said.index("When it is empty: charge it.")]["more"]
+    assert "while you’re at home" in more and "about 3 hours" in more
+
+
+def test_the_socket_it_is_charged_by_has_to_stay_open(charged):
+    from nurb import inside
+
+    assert inside.sockets(charged[1]) == [("feather", "USB")]
+    assert inside.ports(charged[1], charged[0]) == [{"device": "feather", "open": True}]
+
+
+def test_every_lithium_battery_nurb_knows_is_as_its_sheet_says():
+    from nurb import battery_kinds, known_parts, quotes
+
+    for mah, (_, size, out, into, empty, *_) in known_parts.LITHIUM.items():
+        record = known("lithium", mah=mah).record
+        assert into <= mah and empty <= battery_kinds.KINDS["lithium"]["empty"] and out <= mah
+        assert quotes.check({"devices": {"cell": record}}) == [], mah

@@ -6,6 +6,7 @@ the picture of the finished thing.
 """
 
 import io
+import math
 import re
 
 import numpy as np
@@ -35,9 +36,22 @@ def holders(record):
     return {called: tuple(kind["cells"]) for called, kind in record["devices"].items() if "cells" in kind}
 
 
+def charges(record):
+    """{called: (its mAh, the board or charger whose cable charges it, with how many mA)} of the lithium batteries in it."""
+    out = {}
+    for join in record["joins"]:
+        for a, b in join["pairs"]:
+            for (one, _), (other, pin) in ((a, b), (b, a)):
+                battery, board = battery_kinds.of(record["devices"][one]), record["devices"][other]
+                mA = (battery_kinds.at(board.get("runs"), pin) or board["pins"][pin]).get("charges")
+                if battery and battery["kind"] == "lithium" and mA:
+                    out[one] = battery.get("mah"), other, mA
+    return out
+
+
 def alone(record):
     """Whether batteries are all that feeds it: then nothing else brings a USB cable along."""
-    return bool(holders(record)) and not any("usb" in kind["name"].lower() and any(pin["does"] == "supply" for pin in kind["pins"].values()) for kind in record["devices"].values() if "runs" not in kind)
+    return bool(holders(record) or charges(record)) and not any("usb" in kind["name"].lower() and any(pin["does"] == "supply" for pin in kind["pins"].values()) for kind in record["devices"].values() if "runs" not in kind)
 
 
 def bought(record):
@@ -48,8 +62,9 @@ def bought(record):
     if alone(record):
         for board in record["programs"]:
             ends = {pin.get("end", "") for name, pin in record["devices"][board]["pins"].items() if name.startswith("USB")}
+            ends |= {it["usb"] for it in battery_kinds.pins_of(record["devices"][board].get("runs")).values() if "usb" in it}
             plug = "USB-C" if "usb-c" in ends else "Micro USB" if "usb-micro" in ends or not any(ends) and record["devices"][board].get("runs", "").startswith("raspberry_pi_pico") else "USB"
-            out[f"{plug} cable that also carries data, only for the code"] = 1
+            out[f"{plug} cable that also carries data, {'for the code and to charge it' if charges(record) else 'only for the code'}"] = 1
     return out
 
 
@@ -68,6 +83,15 @@ def change(record, spoken, lid=None):
     for called, (_, many, opens) in holders(record).items():
         off = f"Take off {lid} the way you put it on. " if lid else ""
         out.append({"text": "When they are empty: change the batteries.", "more": f"Switch it off first. {off}{opens} Change all {many} at once, and turn each one as the drawing inside shows.", "pictures": [(Cells(many), None, "")], "uses": []})
+    return out[:1]
+
+
+def charge(record, spoken):
+    """How a lithium battery is charged, and where it goes at the end, as the last thing to know."""
+    out = []
+    for called, (mah, board, mA) in charges(record).items():
+        long = f" From empty to full takes about {math.ceil(mah / mA * 1.25)} hours." if mah else ""  # the last part goes slower
+        out.append({"text": "When it is empty: charge it.", "more": f"Plug a USB cable into {spoken(board)}, and the other end into any phone charger. Charge it while you’re at home.{long} When it has grown thick or is soon empty again, unplug it and take it to a place that collects old batteries.", "pictures": None, "uses": []})
     return out[:1]
 
 
@@ -110,7 +134,7 @@ def wired(record, glb):
     from . import inside
     from .wiring_steps import _tube
 
-    mine = holders(record)
+    mine = {**holders(record), **charges(record)}
     rows = [row for row in (inside.kept(record, glb) or {}).get("cables", ()) if mine.keys() & set(row["ends"])] if mine else []
     if not rows:
         return glb
