@@ -27,4 +27,4 @@ The middle of an ordinary AA and of a coin cell is read off the makers' curves. 
 
 ## A board's battery pin
 
-Each pin in `battery_pins.json` was read in its maker's own circuit file. `charges` is the most mA that the charger there gives, its tolerance counted in, or nothing where a diode lets current only out of the battery. A pin that isn't there is one nobody has read, and no battery goes on it.
+Each pin in `battery_pins.json` was read in its maker's own circuit file. `charges` is the most mA that the charger there gives, its tolerance counted in, or 0 where its maker says or draws that USB pushes nothing into the battery. A pin that isn't there, or that has no such number, is one nobody knows, and no battery goes on it.

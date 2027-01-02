@@ -8,7 +8,9 @@ from nurb.electronics import component, ground, need, supply
 
 PINS = {
     "adafruit_feather_rp2040": {"BAT": {"charges": 200, "low": 3.4, "high": 4.5, "plug": "Adafruit", "sources": [["test", "test"]]}},
-    "adafruit_qtpy_rp2040": {"BAT": {"charges": None, "low": 3.4, "high": 6.0, "sources": [["test", "test"]]}},
+    "adafruit_qtpy_rp2040": {"BAT": {"charges": 0, "low": 3.4, "high": 6.0, "sources": [["test", "test"]]}},
+    "raspberry_pi_pico": {"BAT": {"charges": None, "low": 1.8, "high": 5.5, "sources": [["test", "test"]]}},
+    "arduino_uno": {"BAT": {"low": 7.0, "high": 12.0, "sources": [["test", "test"]]}},
 }
 
 
@@ -59,6 +61,12 @@ def test_what_may_never_be_charged_meets_no_charger(pack):
     assert "battery_charged" in fails(pack, board())
     assert "battery_charged" not in fails(pack, board("adafruit_qtpy_rp2040"))
     assert "battery_charged" in fails(pack, board(None, charges=100))  # a charger that is no board with a program
+
+
+@pytest.mark.parametrize("runs", ["raspberry_pi_pico", "arduino_uno"])
+def test_an_entry_that_does_not_say_what_usb_pushes_is_not_known(runs):
+    """Somebody who writes down what they don't know must not open the pin for every battery with it."""
+    assert "battery_charged" in fails(other("alkaline", 4.8, 2.4, cells=3), board(runs)) and "battery_charged" in fails(cell(), board(runs))
 
 
 def test_what_a_design_says_of_a_board_counts_for_nothing():

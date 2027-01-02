@@ -20,8 +20,6 @@ NO_HOLDER = "nurb doesn't help with bare lithium cells, because nothing protects
 WIRE = 0.75  # half a wire, in mm
 # What gives power out of cells, by its name, where its record doesn't say so. A power bank has a charger and a plug of its own.
 CELLS = re.compile(r"\b(batter(y|ies)|coin cells?|button cells?|AAA?|[CL]I?R ?\d{4}|li-?(ion|po(ly)?)|18650)\b", re.I)
-# The one pin of a board on which nurb has read up what its USB plug does to batteries. Elsewhere a charger may hang on it, or the plug's 5 V.
-TAKES = {"clue_nrf52840_express": "BAT", "cytron_motion_2350_pro": "VIN", "arduino_uno": "VIN", "arduino_nano": "VIN", **dict.fromkeys(("raspberry_pi_pico", "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w"), "VSYS")}
 
 
 def charged(w):
@@ -29,7 +27,7 @@ def charged(w):
     packs = [d for d, kind in w.devices.items() if "runs" not in kind and ("cells" in kind or "battery" in kind or CELLS.search(kind["name"]) and not re.search(r"power bank|charger|clock", kind["name"], re.I))]
     return [
         (x, y) for d in packs for x in w.of_device(d, "supply") for y in w.on(x, "supply", "need", "io")
-        if y[0] != d and (board := w.devices[y[0]].get("runs")) and TAKES.get(board) != y[1] and not battery_kinds.takes(w, d, y)
+        if y[0] != d and w.devices[y[0]].get("runs") and not battery_kinds.takes(w, d, y)
     ]
 
 

@@ -60,8 +60,13 @@ def _pins():
 
 
 def at(board, pin):
-    """What nurb has read of a battery on this pin of a board: {"charges": mA or None, "low", "high", "end", "plug", "sources"}, or None
-    for a pin nobody has looked up. There USB may push anything into a battery."""
+    """What nurb has read of a battery on this pin of a board: {"charges": mA, "low", "high", "end", "plug", "sources"}, or None for a pin
+    nobody has looked up. `charges` is 0 only where the maker says or draws that USB pushes nothing into it. Without that number nobody
+    knows, and no battery goes there. So left out on purpose, because USB does get there and is no charger:
+    - Pico, VSYS: over the diode from VBUS. Its data sheet asks for a second one there: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf
+    - Uno and Nano, VIN: the regulator has a diode from its output back to its input, so USB feeds empty batteries there.
+      https://content.arduino.cc/assets/UNO-TH_Rev3e_sch.pdf, https://content.arduino.cc/assets/NanoV3.3_sch.pdf, and "Protection Diodes" in
+      https://www.onsemi.com/pdf/datasheet/ncp1117-d.pdf and https://www.ti.com/lit/ds/symlink/lm1117.pdf"""
     return _pins().get(board, {}).get(pin)
 
 
@@ -88,8 +93,8 @@ def _charges(w, x):
     """(mA that come out of this pin into a battery on it, does nurb know), by the board's drawing or the charger's own words."""
     device = w.devices[x[0]]
     if "runs" in device:
-        known = at(device["runs"], x[1])
-        return (known["charges"] or 0, True) if known else (0, False)
+        mA = (at(device["runs"], x[1]) or {}).get("charges")
+        return (mA, True) if type(mA) in (int, float) else (0, False)
     return w.pins[x].get("charges", 0), True
 
 

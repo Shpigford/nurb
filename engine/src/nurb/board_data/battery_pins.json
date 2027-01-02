@@ -193,7 +193,7 @@
  },
  "adafruit_itsybitsy_rp2040": {
   "BAT": {
-   "charges": null,
+   "charges": 0,
    "low": 3.5,
    "high": 6.0,
    "end": "hole",
@@ -213,7 +213,7 @@
  },
  "itsybitsy_m4_express": {
   "BAT": {
-   "charges": null,
+   "charges": 0,
    "low": 3.5,
    "high": 6.0,
    "end": "hole",
@@ -233,7 +233,7 @@
  },
  "itsybitsy_nrf52840_express": {
   "BAT": {
-   "charges": null,
+   "charges": 0,
    "low": 3.5,
    "high": 6.0,
    "end": "hole",
@@ -249,6 +249,48 @@
      "the voltage can only be from 3.5V to 6VDC"
     ]
    ]
+  }
+ },
+ "clue_nrf52840_express": {
+  "BAT": {
+   "charges": 0,
+   "low": 3.0,
+   "high": 6.0,
+   "end": "ph2",
+   "sources": [
+    [
+     "USB pushes nothing into it: USB and this pin each have a Schottky diode of their own, D1 and D5, and meet behind them at the regulator",
+     "https://github.com/adafruit/Adafruit-CLUE-PCB",
+     "read in Adafruit CLUE nRF52840 Express.sch, nets VBAT, VBUS and VHI, January 2, 2027"
+    ],
+    [
+     "Power from 3 to 6 V",
+     "https://learn.adafruit.com/adafruit-clue/pinouts",
+     "Power the CLUE from any 3V-6V power source"
+    ]
+   ],
+   "usb": "usb-micro"
+  }
+ },
+ "cytron_motion_2350_pro": {
+  "VIN": {
+   "charges": 0,
+   "low": 3.6,
+   "high": 16,
+   "end": "screw",
+   "sources": [
+    [
+     "USB and this pin at the same time are safe by its maker's word. No circuit drawing was found, so it is not proven by one",
+     "https://www.farnell.com/datasheets/4726021.pdf",
+     "It’s not recommended to connect both USB and VIN at the same time. Although it’s perfectly safe to do so."
+    ],
+    [
+     "What it runs from",
+     "https://www.electrokit.com/upload/quick/5f/62/6a8c_MOTION-2350-PRO-Datasheet.pdf",
+     "Terminal for external 3.6V - 16V DC power input."
+    ]
+   ],
+   "usb": "usb-c"
   }
  }
 }

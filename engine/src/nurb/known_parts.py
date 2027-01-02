@@ -383,6 +383,24 @@ def _lithium(mah=500):
     )
 
 
+def _diode():
+    """What lets the current of batteries out and none of a USB cable's in: the circuit Raspberry Pi draws for a Pico."""
+    shop = "https://www.sparkfun.com/products/10926"
+    return component(
+        "Schottky diode, like a 1N5819 (SparkFun COM-10926)",
+        pins={"plain leg": need(high=40, end="bare"), "striped leg": supply(4.2, gives=1000, fed=["plain leg"], end="bare")},
+        sources=[
+            ("What it may carry", shop, "This 1A 40V Schottky diode is ideal for use with motor drivers"),
+            ("The stripe is where the current comes out", "https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf", "Polarity: Cathode Indicated by Polarity Band"),
+            ("The way into a Pico beside USB", SHEET, "The simplest way to safely add a second power source to Pico is to feed it into VSYS via another Schottky diode"),
+        ],
+        unsure=["How much is left at its striped leg. It takes about 0.3 V, and nurb counts on 4.2 V behind three AA batteries"],
+        face={"name": "Diode", "size": [5.2, 2.7], "color": "black", "corner": 0.4, "thick": 2.7, "pieces": [
+            {"piece": "lead", "names": ["plain leg"], "at": [5.2, 1.35], "side": "right", "around": "none"}, {"piece": "lead", "names": ["striped leg"], "at": [0, 1.35], "side": "left", "around": "none"},
+            {"piece": "box", "at": [1.4, 0], "size": [0.8, 2.7], "color": "silver"}]},
+    )
+
+
 # ---------------------------------------------------------------- parts on the cable
 
 
@@ -785,11 +803,13 @@ def _robot_board():
             ("The newer one does, and carries more", new, "The motor driver is integrated with overcurrent and overtemperature features."),
             ("How to tell them apart", new, "The REV 2.0 board has ‘REV 2.0' silkscreen label just below the 'MOTION 2350 PRO' logo."),
             ("Its small white buttons turn the motors, whatever the program does", new, "The motor will run at full speed."),
+            ("The USB cable may go in while the batteries are on. That is its maker's word", new, "Although it’s perfectly safe to do so"),
         ],
         unsure=[
             "Which of its two versions somebody gets. nurb plans with the weaker one",
             "Whether a resistor holds its motors still while no program runs. Its chip holds those pins at 0 V as it starts",
             "How much the board itself draws. nurb keeps 250 mA free for it",
+            "How it keeps the USB cable's power out of the batteries. Its maker calls both together safe, and no circuit drawing of it was found",
         ],
         face={"name": "Robot board", "size": [95.2, 57.2], "color": "purple", "corner": 3, "pieces": [
             {"piece": "pins", "names": [f"GP{n}" for n in range(8)], "from": [17, 8.4], "to": [34.8, 8.4], "header": True, "names_go": "above"},
@@ -873,7 +893,7 @@ PAGES = {
     }.items()},
     **{name: f"https://www.sparkfun.com/{page}.html" for name, page in {
         "cable_to_sockets": "flexible-qwiic-cable-female-jumper-4-pin", "cable_to_pins": "flexible-qwiic-cable-breadboard-jumper-4-pin", "button": "sparkfun-qwiic-button-red-led", "lights": "sparkfun-qwiic-led-stick-apa102c",
-        "motion": "sparkfun-qwiic-pir-170ua-ekmc4607112k", "distance": "sparkfun-ultrasonic-distance-sensor-tct40-qwiic", "beeper": "sparkfun-qwiic-buzzer", "door": "magnetic-door-switch-set",
+        "motion": "sparkfun-qwiic-pir-170ua-ekmc4607112k", "distance": "sparkfun-ultrasonic-distance-sensor-tct40-qwiic", "beeper": "sparkfun-qwiic-buzzer", "door": "magnetic-door-switch-set", "diode": "schottky-diode",
     }.items()},
     "expander": "https://www.waveshare.com/pico-dual-expander.htm", "pump": "https://www.dfrobot.com/product-2321.html", "soil": "https://www.dfrobot.com/product-1385.html", "batteries_4": "https://www.pololu.com/product/1159",
 }

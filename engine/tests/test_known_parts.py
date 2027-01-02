@@ -241,7 +241,9 @@ def test_batteries_feed_it(board):
             chain(one, air)
             return [one, power, air]
         one, screws, power = device(known("pico_on_batteries"), Box(21, 2, 51), called="board"), device(known("screws"), Box(43, 10, 52), called="screws"), device(known("batteries_with_wires"), Box(63, 20, 77), called="power")
-        wire((power, "red"), (screws, "VSYS screw"), "red")
+        diode = device(known("diode"), called="diode")
+        wire((diode, "striped leg"), (screws, "VSYS screw"), "gray")
+        wire((power, "red"), (diode, "plain leg"), "red", solder=True)
         wire((power, "black"), (screws, "GND screw"), "black")
         chain(one, screws, air)
         return [one, screws, power, air]

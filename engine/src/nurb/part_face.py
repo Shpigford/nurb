@@ -633,7 +633,8 @@ class Face:
         (x, y), (ox, oy) = p["at"], SIDES[p["side"]]
         for i, name in enumerate(p["names"]):
             self._pin(p, i, name, x, y, "lead", (ox, oy))
-        stub = box(min(x - ox * 0.8, x + ox * 1.6) - abs(oy) * 2.8, min(y - oy * 0.8, y + oy * 1.6) - abs(ox) * 2.8, abs(ox) * 2.4 + abs(oy) * 5.6, abs(oy) * 2.4 + abs(ox) * 5.6, 0.6)
+        half = min(2.8, self.recipe["size"][1 if ox else 0] * 0.3) if self.around == "none" else 2.8  # a diode is smaller than what a cable comes out of
+        stub = box(min(x - ox * 0.8, x + ox * 1.6) - abs(oy) * half, min(y - oy * 0.8, y + oy * 1.6) - abs(ox) * half, abs(ox) * 2.4 + abs(oy) * 2 * half, abs(oy) * 2.4 + abs(ox) * 2 * half, 0.6)
         shade = mix(self.color, "#000000", 0.08)
         self._on(stub, 1, shade, lambda c: (c.fill(stub, shade), c.line(stub, mix(self.color, "#000000", 0.24), 0.2)), "under")
 
