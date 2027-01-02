@@ -114,7 +114,7 @@ def holes(shape):
     The last number is how much of the part the opening spans, for telling a cup from a
     screw hole. None for a mesh, which has no cylinders to read.
     """
-    from build123d import GeomType, Vector
+    from build123d import GeomType
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     from .meshpart import Mesh
@@ -140,8 +140,10 @@ def holes(shape):
         foot = origin - axis * origin.dot(axis)
         key = (*np.round(axis, 4) + 0.0, *np.round(foot, 2) + 0.0, round(cylinder.Radius(), 2))
         walls.setdefault(key, []).append((axis, foot, cylinder.Radius(), surface.LastUParameter() - surface.FirstUParameter(), *ends))
-    solids, box = shape.solids(), shape.bounding_box()
-    found = []
+    from .checks import _box, _within
+
+    box = _box(shape)
+    found, spots = [], []
     for rows in walls.values():
         axis, foot, radius = rows[0][:3]
         # A quarter turn is the rounded corner of a pocket. Half is one end of a slot.
@@ -150,10 +152,12 @@ def holes(shape):
         lo, hi = min(row[4] for row in rows), max(row[5] for row in rows)
         side = np.cross(axis, np.eye(3)[abs(axis).argmin()])
         side *= 0.9 * radius / np.linalg.norm(side)
-        spots = [foot + axis * end + s * side for end in (lo - 0.02, hi + 0.02) for s in (1, -1)]
-        blind = any(solid.is_inside(Vector(*spot)) for solid in solids for spot in spots)
+        spots += [foot + axis * end + s * side for end in (lo - 0.02, hi + 0.02) for s in (1, -1)]
         across = np.delete(np.array(tuple(box.size)), abs(axis).argmax()).min()
-        found.append([*axis, radius, *foot, hi - lo if blind else 0, 2 * radius / across])
+        found.append([*axis, radius, *foot, hi - lo, 2 * radius / across])
+    for row, blind in zip(found, _within(shape, spots).reshape(-1, 4).any(axis=1)):
+        if not blind:
+            row[7] = 0
     return found
 
 

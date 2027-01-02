@@ -64,3 +64,7 @@ android/signing.properties
 
 # A scratch library that a script made with a placeholder still in its path, like @LIBRARIES@ or @SCRATCH@.
 @[A-Z]*@/
+
+# The engine's compiled part, which `uv sync` builds into the package.
+engine/native/target/
+engine/src/nurb/_native*

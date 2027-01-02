@@ -102,6 +102,7 @@ def main():
         return 0
     if not said.list:
         queued.again()
+        queued.engine()
 
     steps, left, only = pages(files), [], None
     if failed or any(f.startswith(("engine/", "site/", ".github/", "docs/", "desktop/", "packages/", "functions/", "scripts/")) or "/" not in f for f in files):

@@ -143,6 +143,7 @@ def up():
     home = HERE / "home"
     (home / "no-slicers").mkdir(parents=True, exist_ok=True)
     (HERE / "waits.js").write_text(WAITS)
+    queued.engine()
     engine = newest(ENGINE) + (ROOT / "scripts/look_engine.py").stat().st_mtime
     if not ours(state.get("serve")) or state.get("engine") != engine:
         end(state.get("serve"))
