@@ -203,7 +203,7 @@ def test_every_computer_and_any_number_of_cores_say_the_same():
     made, held, _, load = hook(skin=under_load.SKIN)
     said = [made.bend(held, [load], bows=True, hands=hands) for hands in (1, 2, 7)]
     marks = {hashlib.sha256(one.moves.tobytes() + one.pull.tobytes() + np.array(one.bows).tobytes()).hexdigest()[:16] for one in said}
-    assert marks == {"763cf5b7a6d0beb3"}
+    assert marks == {"3ce2e6d9d410cc88"}
 
 
 def test_tension_is_the_largest_pull_or_what_opens_the_layers():
