@@ -173,6 +173,8 @@ class Site:
         if not who:
             no(401, "signed_out")
         self._may(who)
+        if "designs" in body:
+            return 200, {"ids": [self.new_project(who, {"design": one})[1]["id"] for one in body["designs"]]}
         old = body.get("old_link")
         if old:
             link = self.links.get(old["id"])

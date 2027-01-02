@@ -1,8 +1,8 @@
 """A whole system on its way to nurb.app, project by project, after the one yes for all of it.
 
 The yes is to exact lists. So those lists and every file in them lie on disk from the yes until each is at the site, and what goes up
-later, after nurb was closed or the network was gone, is what was asked about. The app calls `go` again and again, and each call does one
-project. Before anything is asked of the site it stands here which press it is, and the site knows a press, a project and a file
+later, after nurb was closed or the network was gone, is what was asked about. The app calls `go` again and again, and each call does a few
+projects. Before anything is asked of the site it stands here which press it is, and the site knows a press, a project and a file
 again, so nothing is ever there twice.
 
 One that the site doesn't take is named with its reason, and the others go on. The session is the app's: without the app nothing is sent."""
@@ -14,6 +14,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from concurrent.futures import wait
 
 from . import db, engine_run, fit_versions, many_designs, others, packing, private_line, project_files, publish_desk, published, share, system_desk, system_joined, system_routes, system_texts, systems
 
@@ -79,33 +80,108 @@ def _told(going):
     return {"rows": rows, "left": sum(row["state"] == "next" for row in rows), "checking": sum(row["state"] == "checking" for row in rows)} if rows else None
 
 
-# --- one project after the other ------------------------------------------------
+# --- its projects, several at a time ---------------------------------------------
+
+AT_ONCE = 8  # of the projects, so that somebody watching sees it move
 
 
-def _send(conn, host, project_id, going, row):
-    ask, save = private_line.ask, lambda: _save(project_id, going)
+def _place(conn, host, project_id, going, row):
+    """The project at the site that this goes to. They are made one after the other, because in that order they stand on the page."""
+    if row["part"] and not _here(conn, project_id, row["part"]):
+        raise private_line.No(GONE, "gone")
     if not row.get("project"):
-        if row["part"] is None:
-            told = packing._asked(ask, "GET", f"/projects/{going['system']}")
-        else:
-            told = packing.project_of(conn, ask, host, row["part"])
-        row["project"] = told["id"]
-        waits = told.get("waiting")
-        if waits and waits["state"] == "draft" and waits["mark"] != row["mark"]:
-            packing._asked(ask, "DELETE", f"/projects/{told['id']}/versions/{waits['version']}")  # nobody said yes to that one
-        row |= {"after": row["latest"], "key": str(uuid.uuid4())}
-        save()
-    packed = _packed(project_id, row["mark"])
-    version = packing._asked(ask, "POST", f"/projects/{row['project']}/versions?after={row['after']}", packed.raw, row["key"])
+        row |= _sends_to(row, packing.project_id_of(conn, private_line.ask, host, row["part"]) if row["part"] else going["system"])
+        _save(project_id, going)
+
+
+def _here(conn, project_id, part_id):
+    return conn.execute("SELECT 1 FROM parts WHERE id = ? AND project_id = ?", (part_id, project_id)).fetchone() is not None
+
+
+def _sends_to(row, project):
+    """What stands in the journal before anything is sent there."""
+    return {"project": project, "after": row["latest"], "key": str(uuid.uuid4())}
+
+
+def _send(project_id, project, mark, after, key, yes):
+    """(the version as the site has it, what went up), without the library, so several go at once."""
+    try:
+        ask, packed = private_line.ask, _packed(project_id, mark)
+    except FileNotFoundError:
+        raise private_line.No("Its files aren’t here any more. Publish it again.", "gone") from None
+    offer = lambda: packing._asked(ask, "POST", f"/projects/{project}/versions?after={after}", packed.raw, key)  # noqa: E731
+    try:
+        version = offer()
+    except packing.No as why:
+        waits = packing._asked(ask, "GET", f"/projects/{project}").get("waiting") if why.code == "waiting" else None
+        if not waits or waits["state"] != "draft" or waits["mark"] == mark:
+            raise
+        packing._asked(ask, "DELETE", f"/projects/{project}/versions/{waits['version']}")  # nobody said yes to that one
+        version = offer()
     if version["state"] == "draft":
-        with engine_run.store_released():  # its files go up on threads of their own, for as long as the line takes
-            packing.send(ask, packed, row["project"], version["version"], threading.Event())
-        version = packing._asked(ask, "POST", f"/projects/{row['project']}/versions/{version['version']}/publish", {"mark": row["mark"], **({"yes": going["yes"]} if going.get("yes") else {})})
+        packing.send(ask, packed, project, version["version"], threading.Event(), version["missing"])
+        version = packing._asked(ask, "POST", f"/projects/{project}/versions/{version['version']}/publish", {"mark": mark, **({"yes": yes} if yes else {})})
+    return version, packed
+
+
+def _sent(conn, host, project_id, going, row, version, packed):
     row |= {"version": version["version"], "state": version["state"] if version["state"] in AT_SITE else "failed"}
     if row["state"] == "failed":
         row["why"] = "This was called off on another computer."
-    save()
+    _save(project_id, going)
     _is_there(conn, host, project_id, going, row, packed)
+
+
+def _next(conn, host, project_id, going, rows):
+    """Sends these. The parts whose page has to be seen first."""
+    stops, page, on_their_way = None, [], []
+
+    def tried(row, work):
+        """One that the site doesn't take is named, and the others go on. What ends all of it is raised once they are through."""
+        nonlocal stops
+        try:
+            with publish_desk._said():
+                return work()
+        except private_line.No as why:
+            if why.code in STOPS:
+                stops = stops or why
+                return None
+            if row is None:
+                return None  # then each is made by itself, and says what is wrong with it
+            if why.code == "show_page":  # it is still theirs to say yes to, once they have seen the page
+                going["rows"].remove(row)
+                page.append(row["part"])
+            else:
+                row |= {"state": "failed", "why": str(why)}
+        except sqlite3.IntegrityError:  # it was deleted in this very moment
+            if row is None:
+                return None
+            row |= {"state": "failed", "why": GONE}
+        _save(project_id, going)
+        return None
+
+    def places():
+        made = dict(packing.make_places(conn, private_line.ask, host, [row["part"] for row in rows if row["part"] and not row.get("project") and _here(conn, project_id, row["part"])]))
+        for row in rows:
+            if row["part"] in made:
+                row |= _sends_to(row, made[row["part"]])
+        _save(project_id, going)
+
+    with private_line.hands(AT_ONCE) as do:
+        tried(None, places)
+        for row in rows if not stops else ():
+            tried(row, lambda row=row: _place(conn, host, project_id, going, row))
+            if stops:
+                break
+            if row["state"] == "next":
+                on_their_way.append((row, do(_send, project_id, row["project"], row["mark"], row["after"], row["key"], going.get("yes"))))
+        for row, one in on_their_way:
+            with engine_run.store_released():
+                wait([one])
+            tried(row, lambda row=row, one=one: _sent(conn, host, project_id, going, row, *one.result()))
+    if stops:
+        raise stops
+    return page
 
 
 def _is_there(conn, host, project_id, going, row, packed):
@@ -144,7 +220,7 @@ def _look(conn, going):
 
 
 def go(conn, host, project_id):
-    """The next step of what is on its way: one project sent, or a look at how they came out. What `of` this is now."""
+    """The next step of what is on its way: some projects sent, or a look at how they came out. What `of` this is now."""
     if not _going.acquire(blocking=False):
         return _told(of(project_id))  # another page does it
     try:
@@ -157,33 +233,15 @@ def go(conn, host, project_id):
         if db.get_project(conn, project_id) is None:
             publish_desk.forget(project_id)
             return None
-        row = next((one for one in going["rows"] if one["state"] == "next"), None)
-        if row is None:
+        rows = [one for one in going["rows"] if one["state"] == "next"][:AT_ONCE]
+        if not rows:
             with publish_desk._said():
                 _look(conn, going)
             _save(project_id, going)
             shutil.rmtree(_folder(project_id), ignore_errors=True)
             return _told(going)
-        try:
-            if row["part"] and conn.execute("SELECT 1 FROM parts WHERE id = ? AND project_id = ?", (row["part"], project_id)).fetchone() is None:
-                raise private_line.No(GONE, "gone")
-            with publish_desk._said():
-                _send(conn, host, project_id, going, row)
-        except private_line.No as why:
-            if why.code in STOPS:
-                raise
-            if why.code == "show_page":  # it is still theirs to say yes to, once they have seen the page
-                going["rows"].remove(row)
-                _save(project_id, going)
-                return (_told(going) or {"rows": [], "left": 0, "checking": 0}) | {"page": [row["part"]]}
-            row |= {"state": "failed", "why": str(why)}
-            _save(project_id, going)
-        except sqlite3.IntegrityError:  # it was deleted in this very moment
-            row |= {"state": "failed", "why": GONE}
-            _save(project_id, going)
-        except FileNotFoundError:
-            row |= {"state": "failed", "why": "Its files aren’t here any more. Publish it again."}
-            _save(project_id, going)
+        if page := _next(conn, host, project_id, going, rows):
+            return (_told(going) or {"rows": [], "left": 0, "checking": 0}) | {"page": page}
         # How the ones before it came out, so that somebody watching sees it move. Nothing depends on it.
         if any(one["state"] == "checking" for one in going["rows"]):
             with contextlib.suppress(packing.No, OSError):
