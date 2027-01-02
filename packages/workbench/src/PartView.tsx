@@ -111,6 +111,7 @@ import {
   type SystemOf,
   sayFinished,
 } from "./api"
+import { systemPicture } from "./systemPublishing"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
 import { RevisionCompare } from "./RevisionCompare"
@@ -266,6 +267,8 @@ export interface SystemDesign {
   state: string
   /** The picture of all of it. */
   whole: string | null
+  /** Its designs don't fit one another: it is no system, and its page shows each of them. */
+  many: boolean
   thumb: (part: string) => string | null
   onAgent?: (text: string) => void
 }
@@ -706,7 +709,7 @@ export default function PartView({
   // Again once there is somebody to tell: the site can answer after the design is open.
   useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
   const dark = useIsDark()
-  const systemHere = project?.system && !libraryOpen ? project.id : null
+  const systemHere = (project?.system || project?.designs) && !libraryOpen ? project.id : null
   useEffect(() => publishSystem?.onProject(systemHere), [systemHere, !publishSystem])
   // Another part, or a new shape of one.
   useEffect(() => { if (systemHere) publishSystem?.look() }, [buildKey])
@@ -2065,14 +2068,15 @@ export default function PartView({
       }
     : null
   const question = (after: "steps" | "print" | "saved") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
-  const systemDesign: SystemDesign | null = publishSystem && project?.system && !libraryOpen
+  const systemDesign: SystemDesign | null = publishSystem && project && (project.system || project.designs) && !libraryOpen
     ? {
         projectId: project.id,
         title: project.name,
-        theirs: project.system.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
+        theirs: project.system?.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
         state: buildKey,
-        whole: project.system.picture ? wholePicture(project.id, project.system.picture, dark) : null,
-        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? absolute(url) : null },
+        whole: project.system?.picture ? wholePicture(project.id, project.system.picture, dark) : project.designs ? systemPicture(project.id, project.designs) : null,
+        many: !project.system,
+        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? `${absolute(url)}${dark ? "&theme=dark" : ""}` : null },
         onAgent: ask ? (text) => { publishSystem.leave(); ask(text) } : undefined,
       }
     : null

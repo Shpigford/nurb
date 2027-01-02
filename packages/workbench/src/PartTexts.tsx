@@ -4,7 +4,7 @@ import { Button, Icon } from "@nurb/ui"
 import type { Exposed } from "./api"
 import { exposedSaid } from "./publishing"
 import { input } from "./PublishScreen"
-import { listed, type SystemPart } from "./systemPublishing"
+import { listed, many, type One, type SystemPart } from "./systemPublishing"
 
 /** Who writes them, when nurb can. */
 export interface Writer {
@@ -16,7 +16,8 @@ export interface Writer {
 export interface Writing { done: number; of: number }
 
 /** What people read about each part, all of it on one screen. */
-export default function PartTexts({ parts, text, found, thumb, writer, writing, wrote, failed, onChange, onWrite, onLeaveIn, onSeen }: {
+export default function PartTexts({ one = "part", parts, text, found, thumb, writer, writing, wrote, failed, onChange, onWrite, onLeaveIn, onSeen }: {
+  one?: One
   parts: SystemPart[]
   text: (part: SystemPart) => string
   /** What in a text somebody may not want to show. */
@@ -46,14 +47,14 @@ export default function PartTexts({ parts, text, found, thumb, writer, writing, 
         <p role="status" className="min-w-0 text-[13px] leading-[19px] text-pretty text-ink-soft">
           {writing ? `nurb is writing them. ${writing.done} of ${writing.of} are done.`
             : missing.length ? <>nurb couldn’t write {missing.length === parts.length ? "any of them" : missing.length > 3 ? `${missing.length} of the ${parts.length} texts` : `the ${missing.length === 1 ? "one" : "ones"} for ${listed(missing.map((part) => part.title.split(",")[0]))}`}. {failed!.why ?? "You can try again or write it yourself."}</>
-            : empty.length && empty.length < parts.length ? `${empty.length} of ${parts.length} parts ${empty.length === 1 ? "has" : "have"} no text yet. You can leave ${empty.length === 1 ? "it" : "them"} empty.`
+            : empty.length && empty.length < parts.length ? `${empty.length} of ${parts.length} ${one}s ${empty.length === 1 ? "has" : "have"} no text yet. You can leave ${empty.length === 1 ? "it" : "them"} empty.`
             : wrote ? "nurb wrote these from your designs. Change what you like, or leave one empty."
-            : "People read this on the part’s page, in search and in the download. You can leave one empty."}
+            : `People read this on the ${one}’s page, in search and in the download. You can leave one empty.`}
         </p>
         {writer && empty.length ? (
           writer.connect ? <Button onClick={writer.connect} className="shrink-0">Connect an AI to write them</Button>
             : <Button variant="ink" disabled={!!writing} onClick={() => onWrite(empty)} className="shrink-0">{writing ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}{writing ? "Writing them…" : missing.length ? "Try again" : empty.length === parts.length ? "Write them for me" : empty.length === 1 ? "Write the empty one" : "Write the empty ones"}</Button>
-        ) : <span className="shrink-0 text-[13px] leading-[19px] text-muted tabular-nums">{parts.length} {parts.length === 1 ? "part" : "parts"}</span>}
+        ) : <span className="shrink-0 text-[13px] leading-[19px] text-muted tabular-nums">{many(parts.length, one)}</span>}
       </div>
       <ul tabIndex={0} aria-label="Texts" className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
         {parts.map((part) => {

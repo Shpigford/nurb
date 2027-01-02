@@ -24,6 +24,7 @@ starts can write there too. What somebody typed is never in an answer, an error 
 """
 
 import contextlib
+import functools
 import json
 import os
 import pathlib
@@ -66,20 +67,29 @@ def ask(method, path, body=None, key=None):
     return line._ask(back, method, path, body, key)
 
 
-def together(work, each, far=None):
-    """`work` done with every one of `each`, eight at a time, all for the request that this thread runs. The first error ends it,
-    once what is on its way has come back. `far` tells the app of a project's files how much of it was there before, of how much."""
-    on = getattr(_asking, "on", None)
+@contextlib.contextmanager
+def hands(many=8, far=None):
+    """`do(work, *args)` for work beside this thread, all for the request that it runs. It gives a future. What waits when this ends in
+    an error never begins."""
+    on, pool = getattr(_asking, "on", None), ThreadPoolExecutor(many)
 
-    def one(it):
+    def one(work, *args):
         _asking.on, _asking.far = on, far
-        return work(it)
+        return work(*args)
 
-    pool = ThreadPoolExecutor(8)
     try:
-        return list(pool.map(one, each))
+        yield functools.partial(pool.submit, one)
+        pool.shutdown()
     finally:
         pool.shutdown(cancel_futures=True)
+
+
+def together(work, each, far=None):
+    """`work` done with every one of `each`, eight at a time, all for the request that this thread runs. The first error ends it,
+    once what is on its way has come back. `far` tells the app of a project's files how much of it was there before, of how much, or with
+    {"modal": False} that they don't belong to the question in the modal and go on when it closes."""
+    with hands(far=far) as do:
+        return [one.result() for one in [do(work, it) for it in each]]
 
 
 def take():
