@@ -61,12 +61,20 @@ def _placed(base, location, orientation):
     return downcast(base.shape.Located(location).Oriented(TopAbs_Orientation(orientation)))
 
 
+def _project():
+    """Stands for the project's folder in a file, which is another one wherever it is read."""
+
+
 class _Writer(pickle.Pickler):
-    def __init__(self, file):
+    def __init__(self, file, root=None):
         super().__init__(file, 5)
-        self.bases = {}
+        self.bases, self.root = {}, root
 
     def reducer_override(self, value):
+        if isinstance(value, pathlib.PurePath):
+            if value != self.root:
+                raise pickle.PicklingError(f"{value} can be gone when this part is read")
+            return _project, ()
         # build123d's own way writes a place in 32 bits, which moves a piece by a hair.
         if isinstance(value, TopLoc_Location):
             at = value.Transformation()
@@ -82,7 +90,13 @@ class _Writer(pickle.Pickler):
 class _Reader(pickle.Unpickler):
     """Makes nothing but shapes, plain values and nurb's own records of them."""
 
+    def __init__(self, file, root):
+        super().__init__(file)
+        self.root = root
+
     def find_class(self, module, name):
+        if (module, name) == (__name__, "_project") and self.root:
+            return lambda: self.root
         if module == __name__ and name in ("_base", "_location", "_placed"):
             return globals()[name]
         if module == "builtins" and name in ("set", "frozenset", "slice", "complex", "range"):
@@ -124,16 +138,18 @@ def _goes_on_disk(key):
     return _plain(key[2]) and not (key[4] and pathlib.Path(key[4]).parent.name.endswith(".trials"))
 
 
-def find(key):
-    """(shape, measurements it read) as `assembly._built` holds them, or None."""
+def find(key, root=None):
+    """(shape, measurements it read) as `assembly._built` holds them, or None. `root` is the project's folder, when nothing
+    of it is being built."""
     from . import builder, checks
+    from .meshpart import ROOT
 
     if folder is None or not _goes_on_disk(key):
         return None
     file = _file(key)
     try:
         with open(file, "rb") as kept:
-            shape, read, meshes, answers = _Reader(kept).load()
+            shape, read, meshes, answers = _Reader(kept, root or ROOT.get()).load()
             os.utime(kept.fileno() if os.utime in os.supports_fd else file)  # the last one used is the last one dropped
         held = _bodies(shape)
         for at, tolerance, angular, points, faces, flats in meshes:
@@ -160,16 +176,17 @@ def _asked(shape):
     return len(held[1]) if held else 0
 
 
-def keep(built):
-    """Write down what is new in `assembly._built`, once whoever asked has their answer."""
+def keep(built, whole={}):
+    """Write down what is new in `assembly._built`, and the parts that were built by themselves, once whoever asked has their
+    answer."""
     from . import builder, checks, measurements
 
     if folder is None or passing:
         return
-    for gone in _written.keys() - built.keys():
+    for gone in _written.keys() - built.keys() - whole.keys():
         del _written[gone]
     wrote = False
-    for key, (shape, read) in list(built.items()):
+    for key, (shape, read) in [*built.items(), *whole.items()]:
         if _written.get(key, ()) is None or not _goes_on_disk(key) or measurements.OUTSIDE in read:
             continue
         try:
@@ -186,7 +203,7 @@ def keep(built):
             if _written.get(key) == now:
                 continue
             data = io.BytesIO()
-            _Writer(data).dump((shape, read, meshes, answers))
+            _Writer(data, (getattr(shape, "_nurb_rooms", None) or [None])[-1]).dump((shape, read, meshes, answers))
         except Exception:  # not every record of a build can be written down
             _written[key] = None
             continue

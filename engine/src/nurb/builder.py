@@ -505,15 +505,28 @@ def _part_name(solid, parts):
     return name if name in parts else ""
 
 
-def _build(path, overrides, draft):
-    fn = load(path)
-    defn = fn._nurb
+def _asked(defn, overrides):
     kwargs = dict(defn.params)
     if overrides:
         unknown = set(overrides) - set(kwargs)
         if unknown:
             raise UnknownParams(unknown)
         kwargs.update(overrides)
+    return kwargs
+
+
+def params_of(path, overrides=None):
+    """The `params` of `build`, for a part whose shape is there already. A drive's range is only known by a build."""
+    path = pathlib.Path(path).resolve()
+    with recording(path):
+        defn = load(path)._nurb
+        return describe(defn, _asked(defn, overrides))
+
+
+def _build(path, overrides, draft):
+    fn = load(path)
+    defn = fn._nurb
+    kwargs = _asked(defn, overrides)
     call = dict(kwargs)
     if defn.accepts_draft:
         call["draft"] = draft

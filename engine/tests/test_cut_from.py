@@ -150,9 +150,12 @@ def test_a_new_build_of_the_part_queues_its_built_fit_test(tmp_path, monkeypatch
 
 def test_the_plate_lays_a_fit_test_out_again_when_its_part_changes(tmp_path):
     _project(tmp_path, {"rail": RAIL, "rail_fit_test": TEST, "other": "from nurb import *\n"})
-    names = ["rail", "rail_fit_test", "other"]
-    before = engine_run._part_digest(tmp_path, "rail_fit_test", names)
+
+    def says():
+        return engine_run._part_key(tmp_path, tmp_path / "parts" / "rail_fit_test.py", None)
+
+    before = says()
     (tmp_path / "parts" / "other.py").write_text("from nurb import *\n# edited\n")
-    assert engine_run._part_digest(tmp_path, "rail_fit_test", names) == before
+    assert says() == before
     (tmp_path / "parts" / "rail.py").write_text(RAIL.replace("360.0", "300.0"))
-    assert engine_run._part_digest(tmp_path, "rail_fit_test", names) != before
+    assert says() != before

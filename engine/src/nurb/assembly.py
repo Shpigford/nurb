@@ -41,6 +41,7 @@ that ends it: a door resting on it, or the approach to a jam the sweep already r
 
 import ast
 import atexit
+import contextlib
 import copy
 import functools
 import hashlib
@@ -224,30 +225,89 @@ _UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|l
 
 
 @functools.lru_cache(maxsize=1024)
-def _mentions(source, names):
-    """The parts, of `names`, this source can read, or None when it does not say which."""
+def _mentions(source, names, table):
+    """The parts, of `names`, this source can read, or None when it does not say which. `table` is whether the code of the
+    project uses `SYSTEM`, which otherwise only nurb reads, as text."""
     from .shared import _called
 
     if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
         return None
-    said = set(re.findall(r"\w+", source.replace("-", "_")))
-    return frozenset(names & said)
+    try:
+        said = " ".join(_says(ast.parse(source), table))
+    except SyntaxError:
+        said = source
+    return frozenset(names & set(re.findall(r"\w+", said.replace("-", "_"))))
 
 
-def _unread(root, path):
-    """The other parts' files that building `path` cannot read. A name counts wherever it
-    turns up, in a comment too, so what is left out is never something the build asks for."""
-    parts = {f.stem: f for f in (root / "parts").glob("*.py")}
-    names = frozenset(parts)
-    todo = [path, *(f for f in root.rglob("*.py") if f.parent != root / "parts" and "__pycache__" not in f.parts)]
+def _says(node, table):
+    """Every name and text in the code, without what is only there to be read by people."""
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+        return
+    if not table and isinstance(node, ast.Assign) and any(isinstance(to, ast.Name) and to.id == "SYSTEM" for to in node.targets):
+        return
+    for _, value in ast.iter_fields(node):
+        for one in value if isinstance(value, list) else [value]:
+            if isinstance(one, ast.AST):
+                yield from _says(one, table)
+            elif isinstance(one, (str, bytes)):
+                yield str(one)
+
+
+class _Look:
+    """The files of a project as they are now: what each says, and the text of its code."""
+
+    def __init__(self, root):
+        files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+        self.parts = {f.stem: f for f in files if f.parent == root / "parts" and f.suffix == ".py"}
+        # Each with the part it belongs to, and by its place in the project: a size is checked in a copy of the folder, and
+        # what says the same is the same.
+        self.files = [
+            (f.stem if f.parent == root / "parts" and f.suffix in (".py", ".md") and f.stem in self.parts else None,
+             repr((f.relative_to(root).as_posix(), _digest(str(f), stat.st_mtime_ns, stat.st_size))).encode())
+            for f in files for stat in [f.stat()]
+        ]
+        self.names = frozenset(self.parts)
+        self.shared = [f for f in files if f.suffix == ".py" and f.parent != root / "parts"]
+        self.text = {f: f.read_text(encoding="utf-8", errors="replace") for f in files if f.suffix == ".py"}
+        self.table = sum(len(re.findall(r"\bSYSTEM\b", one)) for one in self.text.values()) > 1
+
+
+_looks = None  # {root: its _Look}, inside `looking_once`
+
+
+@contextlib.contextmanager
+def looking_once():
+    """For work on many parts of a project that nobody writes meanwhile: its files are read once, and not for each part."""
+    global _looks
+    _looks = {}
+    try:
+        yield
+    finally:
+        _looks = None
+
+
+def _look(root):
+    if _looks is None:
+        return _Look(root)
+    if root not in _looks:
+        _looks[root] = _Look(root)
+    return _looks[root]
+
+
+def _unread(look, path):
+    """The other parts whose files building `path` cannot read. A name counts wherever it turns up in the code, in a text
+    too, so what is left out is never something the build asks for."""
+    if path not in look.text:
+        raise FileNotFoundError(path)
+    todo = [path, *look.shared]
     read = {path.stem}
     while todo:
-        found = _mentions(todo.pop().read_text(encoding="utf-8", errors="replace"), names)
+        found = _mentions(look.text[todo.pop()], look.names, look.table)
         if found is None:
-            return set()
-        todo += [parts[name] for name in found - read]
+            return ()
+        todo += [look.parts[name] for name in found - read]
         read |= found
-    return {file.with_suffix(end) for name, file in parts.items() if name not in read for end in (".py", ".md")}
+    return look.names - read
 
 
 def _stamp(root, path=None):
@@ -264,13 +324,12 @@ def _stamp(root, path=None):
     from .checks import settings_digest
     from .grille import PLATE_WALL
 
-    unread = _unread(root, path) if path is not None else ()
-    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f not in unread]
+    look = _look(root)
+    unread = _unread(look, path) if path is not None else ()
     out = hashlib.blake2b(repr((PLATE_WALL.get(), settings_digest())).encode(), digest_size=16)
-    for file in files:
-        stat = file.stat()
-        # By its place in the project: a size is checked in a copy of the folder, and what says the same is the same.
-        out.update(repr((file.relative_to(root).as_posix(), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
+    for part, says in look.files:
+        if part not in unread:
+            out.update(says)
     return out.hexdigest()
 
 

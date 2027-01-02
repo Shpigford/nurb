@@ -174,7 +174,7 @@ def _build_in_process(
         finally:
             measurements.READ.reset(token)
         if measurements.OUTSIDE not in used and not check_mates:
-            _keep(root, path, overrides, built)
+            _keep(root, path, overrides, built, None if comparison else set(used))
         result["outside"] = measurements.OUTSIDE in used
         used.discard(measurements.OUTSIDE)
         result["params"] = params
@@ -658,9 +658,26 @@ def _whole_key(root, path, overrides):
     return str(path), _stamp(root), json.dumps(overrides or {}, sort_keys=True)
 
 
-def _keep(root, path, overrides, built):
+# What was built since the last answer, under the names that assemblies know their parts by: {key: (shape, measurements it
+# read)}. Written to disk after the answer (`built_parts.keep`), so a plate, a file and an assembly start from it in any worker.
+_built_now = {}
+
+
+def _part_key(root, path, overrides):
+    """What `assembly._build` knows this part by: everything it can read and is made with."""
+    from .assembly import _stamp
+
+    return path.stem, _stamp(root, path), tuple((k, type(v).__name__, v) for k, v in sorted((overrides or {}).items())), False, None
+
+
+def _keep(root, path, overrides, built, read=None):
     _whole.clear()  # shapes are large, and the page shows one part at a time
     _whole[_whole_key(root, path, overrides)] = built
+    shape = built[0]
+    # An assembly names the files it placed and a scan is read from its file later, so those stay where they are.
+    if read is not None and getattr(shape, "_nurb_scene", None) is None and getattr(shape, "_nurb_shown", None) is None:
+        shape._nurb_params = built[1]
+        _built_now[_part_key(root, path, overrides)] = shape, read
 
 
 def _solid(scratch_root, part_name, overrides, profile, database_path, project_id, plate_bed=None):
@@ -670,11 +687,15 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     """
     if not str(part_name).isidentifier() or str(part_name).startswith("_"):
         raise ValueError(f"not a part name: {part_name!r}")
+    from . import built_parts
+
     root = _root_for(scratch_root, database_path, project_id)
     path = root / "parts" / f"{part_name}.py"
     # Always the polished build, whatever the page is showing: draft is a preview
     # economy, and a file somebody downloads is on its way to a slicer.
     held = _whole.get(_whole_key(root, path, overrides))
+    if held is None and (found := built_parts.find(_part_key(root, path, overrides), root)):
+        held = found[0], getattr(found[0], "_nurb_params", None) or builder.params_of(path, overrides), 0
     if held is None:
         from . import measurements
 
@@ -685,7 +706,7 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
         finally:
             measurements.READ.reset(token)
         if measurements.OUTSIDE not in used:
-            _keep(root, path, overrides, held)
+            _keep(root, path, overrides, held, used)
     shape, params, _ = held
     whole, shape = shape, copy.copy(shape)  # what is set on it below is about this use of it
     if hasattr(whole, "wrapped"):
@@ -906,44 +927,11 @@ PLATE_TOO_FULL = (
     "what fits, and export again."
 )
 
-# Each part as last built for a plate, or why it did not build, so changing how many
-# of each goes on it lays the plate out again without building every part again, and
-# an edit to one part rebuilds that part alone. Bounded, because a plate is a few
-# dozen parts and a long session would otherwise keep every revision of each.
+# Each part on the last plate, or why it did not build, so changing how many of each goes on
+# it lays the plate out again and nothing else.
 _plate_shapes = {}
-PLATE_CACHE_LIMIT = 256
 # The part whose copies are being laid out, built once for the outline, file and price.
 _copies = {}
-
-
-def _part_digest(root, part_name, part_names):
-    """Everything one part's build reads: the folder's files, less the other parts'
-    sources, except those it places (and those they place) when it is an assembly, and
-    the part a fit test cuts from."""
-    from . import shared
-
-    parts = root / "parts"
-    others = set(part_names)
-    need, todo = set(), [part_name]
-    while todo:
-        name = todo.pop()
-        path = parts / f"{name}.py"
-        if name in need or not path.is_file():
-            continue
-        need.add(name)
-        source = path.read_text(encoding="utf-8")
-        todo += [*shared.placed(source), *shared.cut(source)]
-    digest = hashlib.blake2b(digest_size=16)
-    # A pocket follows the saved hardware, which is outside the project.
-    digest.update(checks.settings_digest().encode())
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or "__pycache__" in path.parts:
-            continue
-        if path.parent == parts and path.suffix == ".py" and path.stem in others and path.stem not in need:
-            continue
-        digest.update(str(path.relative_to(root)).encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
 
 
 def _by_filament(pieces, material_of):
@@ -1024,11 +1012,23 @@ def _plates(pieces, bed, split, kit, used, together=False):
     return laid
 
 
+def _looking_once(work):
+    """For work on many parts of the folder: see `assembly.looking_once`."""
+
+    @functools.wraps(work)
+    def run(*args, **kwargs):
+        with importlib.import_module("nurb.assembly").looking_once():
+            return work(*args, **kwargs)
+
+    return run
+
+
 def _tower_said(plate):
     """The tower on a plate, for the page: where it stands, and whether one is missing for want of room."""
     return {"tower": [round(at, 2) for at in plate.tower] if plate.tower else None, "crowded": plate.crowded}
 
 
+@_looking_once
 def _plate_in_process(
     scratch_root,
     items,
@@ -1073,25 +1073,22 @@ def _plate_in_process(
     if target:
         machine = replace(machine, bed=tuple(target["bed"]), min_wall=round(checks.WALL_LINES * float(target["nozzle"]), 3))
     bed = machine.bed
-    if len(_plate_shapes) > PLATE_CACHE_LIMIT:
-        _plate_shapes.clear()
-    shapes, pieces, oversize, broken = {}, [], {}, []
+    # Only another printer than the project's makes other parts than their own builds.
+    wall = None if machine.min_wall == checks.printer(root).min_wall else machine.min_wall
+    shapes, pieces, oversize, broken, laying = {}, [], {}, [], {}
     for part_name, count, *rest in items:
         overrides = rest[0] if rest else None
         row = rest[1] if len(rest) > 1 else part_name
-        key = (
-            str(root), profile, tuple(bed), machine.min_wall, part_name, _part_digest(root, part_name, part_names),
-            json.dumps(overrides, sort_keys=True),
-        )
-        if key not in _plate_shapes:
-            token = PLATE_WALL.set(machine.min_wall)
-            try:
+        token = PLATE_WALL.set(wall)
+        try:
+            key = profile, tuple(bed), *_part_key(root, root / "parts" / f"{part_name}.py", overrides)
+            if key not in _plate_shapes:
                 _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None, bed)[1], bed)
-            except Exception as exc:
-                _plate_shapes[key] = failures.said("".join(traceback.format_exception(exc)))
-            finally:
-                PLATE_WALL.reset(token)
-        built = _plate_shapes[key]
+        except Exception as exc:
+            _plate_shapes[key] = failures.said("".join(traceback.format_exception(exc)))
+        finally:
+            PLATE_WALL.reset(token)
+        built = laying[key] = _plate_shapes[key]
         if isinstance(built, str):
             broken.append({"name": row, "error": built})
             continue
@@ -1104,6 +1101,9 @@ def _plate_in_process(
             oversize[row] = size
             continue
         pieces += [(row, p) for _ in range(count) for p in built]
+    # The next plate is mostly this one again. Any other part is read back from its build.
+    _plate_shapes.clear()
+    _plate_shapes.update(laying)
     if strict and (broken or oversize):
         raise ValueError("Cannot include " + ", ".join(list(oversize) + [b["name"] for b in broken]) + ". Check the build and printer size.")
     sources = {item[3] if len(item) > 3 else item[0]: item[0] for item in items}
@@ -1833,7 +1833,8 @@ def _worker_main(connection):
             say(result)
         except (BrokenPipeError, EOFError, OSError):
             return
-        built_parts.keep(_built)
+        built_parts.keep(_built, _built_now)
+        _built_now.clear()
         # A shape that nobody uses any more can be in a ring of Python's, which has no idea how much the kernel holds for it.
         result = request = None
         gc.collect()
