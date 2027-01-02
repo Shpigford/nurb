@@ -370,13 +370,6 @@ def _simplify(points, tolerance):
     return points[keep]
 
 
-# What a picture of an attached mesh draws at most. The rasterizer costs a few
-# microseconds a triangle across the four views, and a download off a model site can
-# carry a million of them: seconds on every build of a mesh part, for a picture that
-# looks the same thinned. The measurements are always taken on the full mesh.
-PICTURED = 30_000
-
-
 def describe(path, kept=None):
     """A mesh someone attached to a chat, as (what it measures, a four-view PNG).
 
@@ -456,7 +449,7 @@ def describe(path, kept=None):
             "A mesh is only triangles, and this one is not stored with any project, so "
             "to change it, model it as a part from these measurements."
         )
-    picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
+    picture = raster.composite(raster.Shot([("part", pictured)]))
     return "\n".join(lines), picture
 
 
@@ -545,18 +538,3 @@ def _laid_out(meshes):
 
 
 LISTED_OBJECTS = 20
-
-
-def _thinned(mesh, limit):
-    """The mesh with vertices merged on a grid until it has at most `limit` triangles.
-
-    Vertex clustering: crude next to quadric decimation, but it is numpy alone and
-    plenty for a picture a few hundred pixels across.
-    """
-    from . import raster
-
-    cell = float(mesh.extents.max()) / 512
-    while len(mesh.faces) > limit:
-        mesh = raster._coarsened(mesh, cell)
-        cell *= 2
-    return mesh

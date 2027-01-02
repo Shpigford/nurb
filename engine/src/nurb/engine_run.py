@@ -32,7 +32,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import _native, answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
+from . import _native, answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -577,18 +577,7 @@ def _build_in_process(
                 pass  # Nothing measured means nothing can be called unchanged, so the search stops there.
         return result
 
-    # The picture for an agent is drawn from the stored model when one asks (`mcp_server._render_of`). Only here is the mesh
-    # of a part of that kind, and a downloaded one has far more triangles than a solid: drawn whole, its picture is most of a build.
-    from . import meshpart, scan
-
-    if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
-        try:
-            preview = scan._thinned(shape.trimesh, scan.PICTURED)
-            if shape.sculpted:
-                preview.metadata["sculpted"] = True
-            result["render"] = raster.composite(preview.export(file_type="glb"), views=raster.views_of(result["stats"]))
-        except Exception as exc:
-            result["stats"] = {**result["stats"], "render_error": f"{type(exc).__name__}: {exc}"}
+    # The picture for an agent is drawn from the stored model, once one asks: see `mcp_server._render_of`.
     return result
 
 

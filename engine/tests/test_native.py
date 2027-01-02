@@ -44,3 +44,73 @@ def test_every_source_of_it_is_named_so_that_uv_builds_it_again():
     files = [f.relative_to(ENGINE).as_posix() for f in native.rglob("*") if f.suffix in (".rs", ".toml", ".lock") and f.name != "rustfmt.toml" and not f.is_relative_to(native / "target")]
     assert "native/src/lib.rs" in files
     assert not [f for f in files if not any(fnmatch.fnmatch(f, key.replace("**/", "")) for key in keys)]
+
+
+SQUARE = np.array([[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]], float), np.array([[0, 1, 2], [0, 2, 3]])
+
+
+@pytest.mark.parametrize("points,faces", [
+    (SQUARE[0], [[0, 1, 4]]), (SQUARE[0], [[0, 1, -1]]), (SQUARE[0], [[0, 1, 2**40]]), (SQUARE[0][:0], [[0, 0, 0]]),
+    (SQUARE[0][:, :2], [[0, 1, 2]]), (SQUARE[0], [[0, 1]]), (SQUARE[0].astype(np.float32), [[0, 1, 2]]),
+])
+def test_triangles_on_corners_that_are_not_there_are_refused(points, faces):
+    faces = np.array(faces)
+    with pytest.raises((IndexError, ValueError, BufferError)):
+        _native.Skin(points, faces)
+    if points.shape[1:] == (3,) and points.dtype == float and faces.shape[1] == 3:
+        with pytest.raises(IndexError):
+            _native.fill(points[:, :2].copy(), points[:, 2].copy(), faces, np.ones(1, np.uint8), np.empty((9, 9)), np.empty((9, 9), np.int32))
+
+
+def test_numbers_that_are_none_and_places_far_away_draw_nothing_and_end():
+    for bad in (np.nan, np.inf, -np.inf, 1e300):
+        points = np.array([[0, 0, 0], [bad, 0, 0], [0, bad, bad]])
+        skin = _native.Skin(points, np.array([[0, 1, 2]]))
+        near, first = np.empty((20, 30)), np.empty((20, 30), np.int32)
+        skin.fill(np.frombuffer(skin.points).reshape(-1, 3)[:, :2].copy(), np.zeros(len(skin.points) // 24), np.ones(1, np.uint8), near, first)
+        lines = np.empty((20, 30), np.int16)
+        _native.stroke(np.array([[0, 0, 0, bad, bad, bad]]), np.zeros(1, np.int16), near, 1.0, 2.0, lines)
+        assert lines.shape == (20, 30)
+
+
+def test_nothing_is_written_beside_or_over_an_answer():
+    points, near = SQUARE[0][:, :2].copy(), np.zeros(4)
+    call = lambda depth, first: _native.fill(points, near, SQUARE[1], np.ones(2, np.uint8), depth, first)  # noqa: E731
+    both = np.zeros((9, 9))
+    fixed = np.empty((9, 9))
+    fixed.flags.writeable = False
+    for depth, first in (
+        (np.empty((9, 9)), np.empty((9, 8), np.int32)), (np.empty((9, 9)), np.empty((9, 9), np.int64)), (fixed, np.empty((9, 9), np.int32)),
+        (np.empty((9, 18))[:, ::2], np.empty((9, 9), np.int32)), (both[:, :4], np.empty((9, 4), np.int32)),
+        (both[:4], both.view(np.int32)[:4, :9]),
+    ):
+        with pytest.raises((ValueError, BufferError)):
+            call(depth, first)
+
+
+def test_a_picture_that_names_a_triangle_a_body_or_a_line_that_is_not_there_is_refused():
+    skin = _native.Skin(*SQUARE)
+    color, points, tones = np.empty((3, 3, 4), np.uint8), np.zeros((4, 2)), np.zeros((1, 15), np.uint8)
+    for first, body in ((2, None), (0, [1, 0]), (0, [-1, 0])):
+        with pytest.raises(IndexError):
+            skin.paint(np.full((3, 3), first, np.int32), points, tones, color, None if body is None else np.array(body, np.int32))
+    for body, flat in (([0], points), ([0, 0], points[:3])):
+        with pytest.raises(ValueError):
+            skin.paint(np.zeros((3, 3), np.int32), flat, tones, color, np.array(body, np.int32))
+    with pytest.raises(IndexError):
+        _native.draw_lines(np.full((3, 3), 1, np.int16), np.zeros((3, 3)), np.zeros((1, 3), np.uint8), 4, 3, color)
+    with pytest.raises(ValueError):
+        skin.edges(np.ones(1, np.uint8), 0.9)
+
+
+def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_share_are_found():
+    points, faces = SQUARE
+    apart = points[faces].reshape(-1, 3)
+    skin = _native.Skin(np.vstack([apart, [[5, 5, 5]]]), np.arange(6).reshape(-1, 3))
+    assert np.frombuffer(skin.points).reshape(-1, 3).tolist() == points.tolist()
+    ends, owner = skin.edges(np.array([1, 0], np.uint8), 0.9)
+    assert sorted(np.frombuffer(ends, np.int32).tolist()) == [0, 2] and np.frombuffer(owner, np.int32).tolist() == [0]
+    # Flat, so no crease, and a third triangle on the same edge makes it none of two.
+    assert not skin.edges(np.ones(2, np.uint8), 0.9)[0]
+    three = _native.Skin(np.vstack([points, [[5, 5, 5]]]), np.vstack([faces, [[0, 2, 4]]]))
+    assert not three.edges(np.array([1, 0, 0], np.uint8), 0.9)[0]
