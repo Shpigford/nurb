@@ -162,13 +162,11 @@ struct EngineFailure {
     file: Option<engine_files::FileFault>,
 }
 
-/// The tail of the serve's own log, for the screen that says the engine did
-/// not start. Bounded so a runaway log cannot flood the page.
+/// What the serve said last, for the screen that says the engine did not start.
+/// Bounded so a runaway log cannot flood the page.
 #[tauri::command]
 fn serve_log(app: AppHandle) -> String {
-    let text = std::fs::read_to_string(app.state::<Supervisor>().home().join("serve.log"))
-        .unwrap_or_default();
-    log_tail(&text, 4000).to_string()
+    log_tail(&app.state::<Supervisor>().said(), 4000).to_string()
 }
 
 fn log_tail(text: &str, keep: usize) -> &str {
