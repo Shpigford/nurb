@@ -16,6 +16,7 @@ mod hands;
 mod inside;
 mod lines;
 mod locked;
+mod meet;
 mod moves;
 mod near;
 mod order;
@@ -706,7 +707,8 @@ mod _native {
         Ok((points, faces))
     }
 
-    /// A design to let things roll and fall in. `points` are in mm. `table` is what it stands on, if anything, and `low` its lowest.
+    /// A design to let things roll and fall in. `points` are in mm. `table` is what it stands on, if anything, and `low` and
+    /// `high` are its corners.
     /// Each piece that turns comes with its triangles, how heavy it is in grams, a point of its axis, its direction, and how far it
     /// turns from where it was built, in radians.
     #[pyclass(frozen)]
@@ -716,8 +718,9 @@ mod _native {
     /// What a solid of a thing is, its sizes, the corners of its hull, where it sits and how it is turned.
     type Part = (String, Vec<f32>, Vec<[f32; 3]>, [f32; 3], [f32; 4]);
     /// Where each thing starts, how it is turned, how fast it goes and when it is let go. Then which way is down, the friction on the
-    /// design and between things, the bounce, what rolling costs, and what holds a hinge back.
-    type Case = (Vec<([f32; 3], [f32; 4], [f32; 3], f32)>, [f32; 3], [f32; 2], f32, f32, f32);
+    /// design and between things, the bounce, what rolling costs, what holds a hinge back, and how
+    /// heavy the pieces are as part of solid ones.
+    type Case = (Vec<([f32; 3], [f32; 4], [f32; 3], f32)>, [f32; 3], [f32; 2], f32, f32, f32, f32);
     /// The step and the time in seconds, rounds of the solver, pictures a second, the place where a hand takes things, and which
     /// piece a hand turns, how far and how long.
     type Rules = (f32, f32, usize, f32, Option<usize>, Option<(usize, f32, f32)>);
@@ -734,7 +737,8 @@ mod _native {
             faces: PyBuffer<u32>,
             pieces: Vec<Piece>,
             table: Option<f32>,
-            low: f32,
+            low: [f32; 3],
+            high: [f32; 3],
         ) -> PyResult<Self> {
             let (points, faces) = corners(py, &points, &faces)?;
             let wrong = || PyValueError::new_err("these triangles make no surface");
@@ -753,10 +757,10 @@ mod _native {
                 }
                 turning.push(py.detach(|| play::piece(&points, &faces, grams, origin, axis, turns)).ok_or_else(wrong)?);
             }
-            if !finite(&[low, table.unwrap_or(0.0)]) {
+            if !finite(&low) || !finite(&high) || !finite(&[table.unwrap_or(0.0)]) {
                 return Err(PyValueError::new_err("the table is nowhere"));
             }
-            Ok(Stage(play::Stage { still, pieces: turning, table, low }))
+            Ok(Stage(play::Stage { still, pieces: turning, table, low, high }))
         }
 
         /// Lets `things` go once. `places` are the planes around each: a normal and how far out it lies. Cases run side by side in
@@ -799,13 +803,19 @@ mod _native {
             if places.iter().any(|place| place.is_empty() || !finite(place.as_flattened())) {
                 return Err(bad("a place"));
             }
-            let (starts, down, grip, bounce, rolling, stiff) = case;
+            let (starts, down, grip, bounce, rolling, stiff, solid) = case;
             let starts: Vec<_> = starts.into_iter().map(|(at, turned, speed, when)| play::Start { at, turned, speed, when }).collect();
             let well = starts.iter().all(|one| finite(&one.at) && finite(&one.turned) && finite(&one.speed) && one.when.is_finite());
-            if starts.len() != things.len() || !well || !finite(&down) || !finite(&grip) || !finite(&[bounce, rolling, stiff]) {
+            if starts.len() != things.len()
+                || !well
+                || !finite(&down)
+                || !finite(&grip)
+                || !finite(&[bounce, rolling, stiff])
+                || solid <= 0.0
+            {
                 return Err(bad("a case"));
             }
-            let case = play::Case { starts, down, grip, bounce, rolling, stiff };
+            let case = play::Case { starts, down, grip, bounce, rolling, stiff, solid };
             let (step, seconds, rounds, film, taken_from, driven) = rules;
             if !(1e-5..=0.01).contains(&step)
                 || !(0.0..=120.0).contains(&seconds)

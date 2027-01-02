@@ -4,11 +4,14 @@
 //! it came through. Nothing in here decides whether that is good. Lengths are mm and weights grams, inside Rapier too: it takes two
 //! contacts that are a thousandth of its unit apart for the same, and with meters a rod rolled a quarter as far as it should.
 
+use rapier3d::parry::query::{DefaultQueryDispatcher, QueryDispatcher};
 use rapier3d::parry::shape::{TriMesh, TriMeshFlags};
 use rapier3d::prelude::*;
 
-/// A thing that is this far under everything is gone, in mm.
-const GONE: f32 = 150.0;
+use crate::meet::Near;
+
+/// A thing that is this far under the design or beside it is gone, in mm.
+const GONE: f32 = 50.0;
 /// How often is looked where things are, in steps.
 const LOOK: usize = 4;
 
@@ -61,8 +64,9 @@ pub struct Stage {
     pub pieces: Vec<Piece>,
     /// What everything stands on, in mm, if anything.
     pub table: Option<f32>,
-    /// The lowest of the design, in mm.
-    pub low: f32,
+    /// The corners of the design, in mm.
+    pub low: [f32; 3],
+    pub high: [f32; 3],
 }
 
 pub struct Start {
@@ -84,8 +88,10 @@ pub struct Case {
     pub bounce: f32,
     /// How much rolling costs, as part of the weight.
     pub rolling: f32,
-    /// What holds a hinge back, in N mm.
+    /// What holds a hinge back, as a part of what its piece weighs, 1 mm from the axis.
     pub stiff: f32,
+    /// How heavy the pieces are this time, as part of what they would weigh when solid.
+    pub solid: f32,
 }
 
 pub struct Rules {
@@ -165,9 +171,7 @@ impl Thing {
             let (shape, turn) = match &solid.kind {
                 Kind::Ball(r) => (SharedShape::ball(*r), Rotation::IDENTITY),
                 // Its own axis is y.
-                Kind::Cylinder(r, half) => {
-                    (SharedShape::cylinder(*half, *r), Rotation::from_xyzw(0.5f32.sqrt(), 0.0, 0.0, 0.5f32.sqrt()))
-                }
+                Kind::Cylinder(r, half) => (SharedShape::cylinder(*half, *r), Rotation::from_xyzw(0.5f32.sqrt(), 0.0, 0.0, 0.5f32.sqrt())),
                 Kind::Box(half) => (SharedShape::cuboid(half[0], half[1], half[2]), Rotation::IDENTITY),
                 Kind::Hull(corners) => {
                     (SharedShape::convex_hull(&corners.iter().map(|c| vector(*c)).collect::<Vec<_>>())?, Rotation::IDENTITY)
@@ -188,6 +192,7 @@ impl Thing {
 /// One case, until everything is at rest or the time is up.
 pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules: &Rules) -> Ran {
     let mut world = PhysicsWorld::new();
+    world.narrow_phase = NarrowPhase::with_query_dispatcher(Near.chain(DefaultQueryDispatcher));
     world.gravity = vector(case.down) * 1000.0;
     let weight = world.gravity.length();
     let with = &mut world.integration_parameters;
@@ -214,13 +219,15 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     for (number, piece) in stage.pieces.iter().enumerate() {
         let by_hand = rules.driven.is_some_and(|(which, _, _)| which == number);
         let body = if by_hand { RigidBodyBuilder::kinematic_position_based() } else { RigidBodyBuilder::dynamic() };
-        let body = world.insert_body(body.additional_mass_properties(piece.mass).can_sleep(false));
+        let mut mass = piece.mass;
+        mass.set_mass(mass.mass() * case.solid, true);
+        let body = world.insert_body(body.additional_mass_properties(mass).can_sleep(false));
         world.insert_collider(pair(piece.shape.clone(), case.grip[0]).build(), Some(body));
         if !by_hand {
             let (at, axis) = (vector(piece.origin), vector(piece.axis).normalize());
             let mut joint = RevoluteJointBuilder::new(axis).local_anchor1(at).local_anchor2(at).contacts_enabled(false);
             joint = joint.limits(piece.turns).motor_velocity(0.0, 1e9).motor_model(MotorModel::AccelerationBased);
-            joint = joint.motor_max_force(case.stiff * 1e6);
+            joint = joint.motor_max_force(case.stiff * mass.mass() * weight);
             world.insert_impulse_joint(anchor, body, joint);
         }
         pieces.push(body);
@@ -232,7 +239,6 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     let mut film = Vec::new();
     let (mut calm, mut broken, mut pictures) = (vec![0f32; many], false, 0usize);
     let steps = (rules.seconds / rules.step).ceil() as usize;
-    let lowest = (stage.low - GONE);
     let (mut time, mut moved) = (0.0, 0.0);
     for step in 0..steps {
         time = step as f32 * rules.step;
@@ -295,7 +301,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             }
             end.at = (at).into();
             end.speed = speed.length();
-            if broken || at.z < lowest {
+            if broken || at.z < stage.low[2] - GONE || (0..2).any(|k| at[k] < stage.low[k] - GONE || at[k] > stage.high[k] + GONE) {
                 end.how = 2;
                 end.when = time;
                 world.remove_body(body);
