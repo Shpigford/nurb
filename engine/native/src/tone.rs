@@ -1,5 +1,7 @@
 //! The color of each pixel.
 
+use crate::skin::Skin;
+
 /// The triangles of curved surfaces that the border between two tones runs through.
 #[derive(Default)]
 pub struct Round {
@@ -9,50 +11,16 @@ pub struct Round {
     pub ways: Vec<[[f64; 3]; 3]>,
 }
 
-/// What a triangle's pixels are colored by.
-pub struct Painted<'a> {
-    pub faces: &'a [[u32; 3]],
-    pub tones: &'a [u8],
-    pub round: &'a Round,
-    /// Its corners on the picture.
-    pub at: &'a [[f64; 2]],
-    /// Which body each triangle belongs to, or nothing when there is only one.
-    pub body: Option<&'a [i32]>,
-    /// The color of each body in each of the five tones.
-    pub colors: &'a [[u8; 15]],
-}
-
-/// Gives each pixel the color of the triangle in front of it, and nothing where there is none. Returns the number of a
-/// triangle that isn't there.
-pub fn paint(front: &[i32], w: usize, by: &Painted, out: &mut [u8]) -> Result<(), i32> {
-    let (pixels, _) = out.as_chunks_mut::<4>();
-    for (y, (front, pixels)) in front.chunks_exact(w.max(1)).zip(pixels.chunks_exact_mut(w.max(1))).enumerate() {
-        let mut x = 0;
-        // A row shows the same triangle many times in a row.
-        for run in front.chunk_by(|a, b| a == b) {
-            let here = &mut pixels[x..x + run.len()];
-            match usize::try_from(run[0]) {
-                Ok(number) => one(by, number, x, y, here).ok_or(run[0])?,
-                Err(_) => here.fill([0; 4]),
-            }
-            x += run.len();
-        }
-    }
-    Ok(())
-}
-
+/// Gives a run of pixels, from `x` in row `y` on, the color of a triangle of this skin. `corner` are its corners on the
+/// picture, `colors` its body's in the five tones.
 #[inline(always)]
-fn one(by: &Painted, number: usize, x: usize, y: usize, out: &mut [[u8; 4]]) -> Option<()> {
-    let body = by.body.map_or(Some(0), |body| body.get(number).and_then(|body| usize::try_from(*body).ok()))?;
-    let colors = by.colors.get(body)?;
+pub fn paint(skin: &Skin, triangle: usize, corner: impl Fn(usize) -> [f64; 3], colors: &[u8; 15], x: usize, y: usize, out: &mut [[u8; 4]]) {
     let color = |tone: usize| [colors[tone * 3], colors[tone * 3 + 1], colors[tone * 3 + 2], 255];
-    let row = by.round.row.get(number).and_then(|row| usize::try_from(*row).ok());
-    let Some(ways) = row.and_then(|row| by.round.ways.get(row)) else {
-        out.fill(color(*by.tones.get(number)? as usize));
-        return Some(());
+    let row = skin.round.row.get(triangle).and_then(|row| usize::try_from(*row).ok());
+    let Some(row) = row else {
+        return out.fill(color(skin.tones[triangle] as usize));
     };
-    let corner = |i: usize| by.at.get(by.faces.get(number)?[i] as usize).copied();
-    let (a, b, c) = (corner(0)?, corner(1)?, corner(2)?);
+    let (ways, a, b, c) = (&skin.round.ways[row], corner(0), corner(1), corner(2));
     let (ab, ac) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
     let area = ab[0] * ac[1] - ab[1] * ac[0];
     let area = if area.abs() < 1e-9 { 1e-9 } else { area };
@@ -65,7 +33,6 @@ fn one(by: &Painted, number: usize, x: usize, y: usize, out: &mut [[u8; 4]]) -> 
         let long = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt().max(1e-12);
         *pixel = color(tone(way.map(|part| part / long)));
     }
-    Some(())
 }
 
 /// Which of the five tones something has by the way it faces: front, side, top, chamfer or under.

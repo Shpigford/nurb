@@ -44,26 +44,6 @@ impl Skin {
         let round = round(&points, &faces, &normals, &tones, &shared);
         Ok(Skin { points, faces, normals, shared, tones, round })
     }
-
-    /// The edges to stroke and a triangle each is seen on: a crease sharper than `sharp` (a cosine) between two visible
-    /// triangles, or where one faces the eye and the other doesn't. The creases of a `sculpted` surface are its texture.
-    pub fn edges(&self, visible: &[u8], sculpted: Option<&[u8]>, sharp: f64) -> (Vec<[i32; 2]>, Vec<i32>) {
-        let (mut ends, mut owner) = (Vec::new(), Vec::new());
-        for edge in &self.shared {
-            let [a, b] = edge.faces.map(|face| face as usize);
-            let seen = (visible[a] != 0, visible[b] != 0);
-            let drawn = match seen {
-                (false, false) => false,
-                (true, true) => edge.bend < sharp && sculpted.is_none_or(|rough| rough[a] == 0 && rough[b] == 0),
-                _ => true,
-            };
-            if drawn {
-                ends.push(edge.ends.map(|end| end as i32));
-                owner.push(if seen.0 { a } else { b } as i32);
-            }
-        }
-        (ends, owner)
-    }
 }
 
 type Welded = (Vec<[f64; 3]>, Vec<[u32; 3]>);

@@ -49,6 +49,15 @@ def test_every_source_of_it_is_named_so_that_uv_builds_it_again():
 SQUARE = np.array([[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]], float), np.array([[0, 1, 2], [0, 2, 3]])
 
 
+# From straight above, a pixel for a mm.
+CAMERA = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]], float)
+
+
+def scene(body=None, rough=None, which=(0,), shifts=((0, 0, 0),), start=0, camera=CAMERA, skin=None):
+    shape = skin or _native.Skin(*SQUARE), body if body is None else np.array(body, np.int32), rough if rough is None else np.array(rough, np.uint8)
+    return _native.Scene([shape], np.array(which, np.int32), np.array(shifts, float), np.full(len(shifts), start, np.int32), camera, False)
+
+
 @pytest.mark.parametrize("points,faces", [
     (SQUARE[0], [[0, 1, 4]]), (SQUARE[0], [[0, 1, -1]]), (SQUARE[0], [[0, 1, 2**40]]), (SQUARE[0][:0], [[0, 0, 0]]),
     (SQUARE[0][:, :2], [[0, 1, 2]]), (SQUARE[0], [[0, 1]]), (SQUARE[0].astype(np.float32), [[0, 1, 2]]),
@@ -67,10 +76,10 @@ def test_numbers_that_are_none_and_places_far_away_draw_nothing_and_end():
         points = np.array([[0, 0, 0], [bad, 0, 0], [0, bad, bad]])
         skin = _native.Skin(points, np.array([[0, 1, 2]]))
         near, first = np.empty((20, 30)), np.empty((20, 30), np.int32)
-        skin.fill(np.frombuffer(skin.points).reshape(-1, 3)[:, :2].copy(), np.zeros(len(skin.points) // 24), np.ones(1, np.uint8), near, first)
-        lines = np.empty((20, 30), np.int16)
-        _native.stroke(np.array([[0, 0, 0, bad, bad, bad]]), np.zeros(1, np.int16), near, 1.0, 2.0, lines)
-        assert lines.shape == (20, 30)
+        for shift, where in (((0, 0, 0), CAMERA), ((bad, 0, 0), CAMERA), ((0, 0, 0), np.full((5, 3), bad))):
+            scene = _native.Scene([(skin, None, None)], np.zeros(1, np.int32), np.array([shift], float), np.zeros(1, np.int32), where, True)
+            scene.fill(near, first)
+            scene.stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 2.0, np.empty((20, 30), np.int16))
 
 
 def test_nothing_is_written_beside_or_over_an_answer():
@@ -89,18 +98,21 @@ def test_nothing_is_written_beside_or_over_an_answer():
 
 
 def test_a_picture_that_names_a_triangle_a_body_or_a_line_that_is_not_there_is_refused():
-    skin = _native.Skin(*SQUARE)
-    color, points, tones = np.empty((3, 3, 4), np.uint8), np.zeros((4, 2)), np.zeros((1, 15), np.uint8)
-    for first, body in ((2, None), (0, [1, 0]), (0, [-1, 0])):
+    color, tones, near = np.empty((3, 3, 4), np.uint8), np.zeros((1, 15), np.uint8), np.zeros((3, 3))
+    for first, body, start in ((2, None, 0), (0, [1, 0], 0), (0, [-1, 0], 0), (0, None, 1), (0, None, -1), (0, [2**31 - 1, 0], 2**31 - 1)):
         with pytest.raises(IndexError):
-            skin.paint(np.full((3, 3), first, np.int32), points, tones, color, None if body is None else np.array(body, np.int32))
-    for body, flat in (([0], points), ([0, 0], points[:3])):
+            scene(body, start=start).paint(np.full((3, 3), first, np.int32), tones, color)
+    for start in (1, -1):
+        with pytest.raises(IndexError):
+            scene(start=start, skin=_native.Skin(np.array([*SQUARE[0][:3], [0, 9, 9]]), SQUARE[1])).stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 2.0, np.empty((3, 3), np.int16))
+    for wrong in ({"body": [0]}, {"rough": [0]}, {"camera": CAMERA[:4]}, {"shifts": [[0, 0]]}, {"which": [0, 0]}):
         with pytest.raises(ValueError):
-            skin.paint(np.zeros((3, 3), np.int32), flat, tones, color, np.array(body, np.int32))
+            scene(**wrong)
+    for which in (1, -1):
+        with pytest.raises(IndexError):
+            scene(which=[which])
     with pytest.raises(IndexError):
         _native.draw_lines(np.full((3, 3), 1, np.int16), np.zeros((3, 3)), np.zeros((1, 3), np.uint8), 4, 3, color)
-    with pytest.raises(ValueError):
-        skin.edges(np.ones(1, np.uint8), 0.9)
 
 
 def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_share_are_found():
@@ -108,12 +120,40 @@ def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_sha
     apart = points[faces].reshape(-1, 3)
     skin = _native.Skin(np.vstack([apart, [[5, 5, 5]]]), np.arange(6).reshape(-1, 3))
     assert np.frombuffer(skin.points).reshape(-1, 3).tolist() == points.tolist()
-    ends, owner = skin.edges(np.array([1, 0], np.uint8), 0.9)
-    assert sorted(np.frombuffer(ends, np.int32).tolist()) == [0, 2] and np.frombuffer(owner, np.int32).tolist() == [0]
-    # Flat, so no crease, and a third triangle on the same edge makes it none of two.
-    assert not skin.edges(np.ones(2, np.uint8), 0.9)[0]
-    three = _native.Skin(np.vstack([points, [[5, 5, 5]]]), np.vstack([faces, [[0, 2, 4]]]))
-    assert not three.edges(np.array([1, 0, 0], np.uint8), 0.9)[0]
+
+
+def stroked(points, faces):
+    """How many pixels the edges of these take, seen from above."""
+    near, out = np.full((12, 12), -np.inf), np.empty((12, 12), np.int16)
+    scene(skin=_native.Skin(np.array(points, float), np.array(faces))).stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 1.0, out)
+    return int((out >= 0).sum())
+
+
+def test_a_line_is_where_two_triangles_meet_at_an_angle_or_one_turns_away():
+    points, faces = SQUARE
+    assert stroked(points, faces) == 0, "flat, so no crease"
+    up = [*points[:3], [0, 9, 9]]
+    assert stroked(up, faces) > 8
+    assert stroked(points, [faces[0], faces[1][::-1]]) > 8, "one is seen and the other is not"
+    assert stroked([*up, [5, 5, -5]], [*faces, [0, 2, 4]]) == 0, "a third triangle on the same edge makes it none of two"
+
+
+def test_a_scene_is_the_same_to_the_last_bit_everywhere():
+    """Edges that end exactly between two pixels, too: no processor's rounding decides where a line goes."""
+    import hashlib
+
+    at = np.arange(1, 1201)
+    points = np.stack([at * step % 997 / 997 * 24 - 2 for step in (7919, 3571, 6007)], axis=1)
+    skin = _native.Skin(points, np.arange(1200).reshape(-1, 3))
+    view = np.array([[10, 10, 10], [5, 0, 1], [0.3, -5, 0], [0.1, 0.2, 0.9], [64, 48, 0]], float)
+    both = _native.Scene([(skin, None, None)], np.zeros(2, np.int32), np.array([[0, 0, 0], [3, 4, 5.0]]), np.array([0, 1], np.int32), view, False)
+    near, first, color, lines = np.empty((96, 128)), np.empty((96, 128), np.int32), np.empty((96, 128, 4), np.uint8), np.empty((96, 128), np.int16)
+    both.fill(near, first)
+    both.paint(first, np.arange(30, dtype=np.uint8).reshape(2, 15), color)
+    both.stroke(np.array([0, 1], np.int16), near, 0.9, 0.05, 2.0, lines)
+    assert (first >= 0).mean() > 0.5 and first.max() > 400 and {-1, 0, 1} == set(np.unique(lines))
+    said = b"".join(one.astype(kind).tobytes() for one, kind in ((near, "<f8"), (first, "<i4"), (color, "u1"), (lines, "<i2")))
+    assert hashlib.sha256(said).hexdigest() == "08d18768c7c1e541bf9d15c2c8b4790097ed3bf98894989bba0e45fb2351f0f3"
 
 
 @pytest.mark.parametrize("channels", [3, 4])

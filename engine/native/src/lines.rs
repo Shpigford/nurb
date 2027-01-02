@@ -1,44 +1,81 @@
 //! The strokes along the edges of a picture.
 
-pub struct Edges<'a> {
-    /// Both ends of each edge: across, down, and how near to the eye.
-    pub ends: &'a [[f64; 6]],
-    /// Which line it is drawn in. Where two meet the higher one wins.
-    pub line: &'a [i16],
+use crate::hands;
+
+/// An edge to stroke, from one end to the other, each across, down and how near to the eye.
+pub struct Stroke {
+    pub ends: [[f64; 3]; 2],
+    pub line: i16,
 }
 
-/// Writes the line of each stroked pixel, and -1 beside the strokes. Each edge is tried about once a pixel, and where a
-/// triangle is nearer than it by more than `slack` it is hidden.
-pub fn stroke(edges: &Edges, depth: &[f64], w: usize, h: usize, slack: f64, wide: f64, out: &mut [i16]) {
-    out.fill(-1);
-    if w == 0 || h == 0 {
-        return;
-    }
-    let disc = disc(wide);
-    for (p, line) in edges.ends.iter().zip(edges.line) {
-        let (dx, dy, dz) = (p[3] - p[0], p[4] - p[1], p[5] - p[2]);
-        // Not hypot's own last digit: numpy's is the C library's too, and that is what this calls.
-        let steps = (dx.hypot(dy).ceil() as i64).max(1);
-        let each = 1.0 / steps as f64;
-        // What is off the picture, or no number, lands on its edge. An endless one is no edge.
-        if steps > MOST_STEPS {
-            continue;
+/// What a picture is stroked with. What a triangle is nearer than by more than `slack` is hidden. A stroke is `wide` pixels.
+pub struct Pen<'a> {
+    pub depth: &'a [f64],
+    pub w: usize,
+    pub h: usize,
+    pub slack: f64,
+    pub wide: f64,
+}
+
+/// So many rows are stroked at a time.
+const ROWS: usize = 64;
+
+impl Pen<'_> {
+    /// Writes the line of each stroked pixel, and -1 beside the strokes. Where two meet the higher line wins.
+    pub fn stroke(&self, strokes: &[Stroke], out: &mut [i16]) {
+        if self.w == 0 || self.h == 0 {
+            return;
         }
+        let disc = disc(self.wide);
+        let reach = disc.iter().map(|(_, y)| y.unsigned_abs()).max().unwrap_or(0);
+        // Which strokes can touch which rows, in their order.
+        let mut of = vec![Vec::new(); self.h.div_ceil(ROWS)];
+        for (number, stroke) in strokes.iter().enumerate() {
+            let [a, b] = stroke.ends.map(|end| self.row(end[1]));
+            let rows = a.min(b).saturating_sub(reach) / ROWS..=(a.max(b) + reach).min(self.h - 1) / ROWS;
+            of[rows].iter_mut().for_each(|of| of.push(number as u32));
+        }
+        let many = of.iter().map(Vec::len).sum::<usize>();
+        hands::share(out.chunks_mut(self.w * ROWS).zip(of).enumerate(), many * 4, |(part, (out, of))| {
+            out.fill(-1);
+            for number in of {
+                self.one(&strokes[number as usize], &disc, part * ROWS, out);
+            }
+        });
+    }
+
+    /// What is off the picture, or no number, lands on its edge.
+    fn row(&self, y: f64) -> usize {
+        (y as i64).clamp(0, self.h as i64 - 1) as usize
+    }
+
+    /// Its pixels in the rows from `first` on that `out` has, tried about once a pixel.
+    fn one(&self, stroke: &Stroke, disc: &[(isize, isize)], first: usize, out: &mut [i16]) {
+        let [a, b] = stroke.ends;
+        let [dx, dy, dz]: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        let steps = (dx.hypot(dy).ceil() as i64).max(1);
+        // An endless one is no edge.
+        if steps > MOST_STEPS {
+            return;
+        }
+        let each = 1.0 / steps as f64;
         let mut last = usize::MAX;
         for i in 0..=steps {
             let t = if i == steps { 1.0 } else { i as f64 * each };
-            let x = ((p[0] + dx * t) as i64).clamp(0, w as i64 - 1) as usize;
-            let y = ((p[1] + dy * t) as i64).clamp(0, h as i64 - 1) as usize;
-            let at = y * w + x;
-            if at == last || p[2] + dz * t < depth[at] - slack {
+            let x = ((a[0] + dx * t) as i64).clamp(0, self.w as i64 - 1) as usize;
+            let y = self.row(a[1] + dy * t);
+            let at = y * self.w + x;
+            if at == last || a[2] + dz * t < self.depth[at] - self.slack {
                 continue;
             }
             last = at;
-            for &(ox, oy) in &disc {
+            for &(ox, oy) in disc {
                 let (Some(x), Some(y)) = (x.checked_add_signed(ox), y.checked_add_signed(oy)) else { continue };
-                if x < w && y < h {
-                    let pixel = &mut out[y * w + x];
-                    *pixel = (*pixel).max(*line);
+                if x < self.w
+                    && y >= first
+                    && let Some(pixel) = out.get_mut((y - first) * self.w + x)
+                {
+                    *pixel = (*pixel).max(stroke.line);
                 }
             }
         }
