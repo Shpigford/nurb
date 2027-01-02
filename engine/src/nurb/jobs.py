@@ -276,18 +276,18 @@ MOTORS = {
 }
 
 
-def turned_by(motor, drive):
-    """Which motor turns the assembly's `drive(...)`, by the name known() has for it: turned_by("servo", "turn"). nurb knows how hard
-    it can push, over the range of what is published."""
+def turned_by(motor, piece, degrees):
+    """The motor that turns what the assembly has on the hinge() of this name, by the name known() has for it: turned_by("servo", "arm", 90).
+    nurb knows how hard it can push and how fast it goes, over the range of what is published, and it stops where it can't push on."""
     if motor not in MOTORS:
         raise ValueError(f"nurb knows how hard {' and '.join(MOTORS)} can push, and not {motor!r}")
-    return {"motor": motor, "drive": str(drive), **{what: list(ends) for what, ends in MOTORS[motor].items()}}
+    return {"motor": motor, "piece": str(piece), "degrees": _number(degrees, "the degrees", -36000, 36000), **{what: list(ends) for what, ends in MOTORS[motor].items()}}
 
 
-def play(*goes_in, must, seconds=5.0, table=True, hand_turns=None):
+def play(*goes_in, must, seconds=5.0, table=True, hand_turns=None, motor=None):
     """Lets things roll, fall, slide and stack in the design. `must` is one goal or a list of them. The design stands on a table, or
     with table=False hangs free. What the assembly puts on a hinge() swings by itself, and hand_turns=("its name", degrees,
-    seconds) has a hand turn it."""
+    seconds) has a hand turn it, or motor=turned_by(...) a motor."""
     flat = []
     for one in goes_in:
         flat += one if isinstance(one, (list, tuple)) else [one]
@@ -299,7 +299,9 @@ def play(*goes_in, must, seconds=5.0, table=True, hand_turns=None):
     if hand_turns is not None:
         name, degrees, takes = hand_turns
         hand_turns = [str(name), _number(degrees, "the degrees", -3600, 3600), _number(takes, "the seconds", 0.1, 60)]
-    return Plan("playing", {"goes_in": flat, "goals": goals, "seconds": _number(seconds, "seconds", 0.2, 60), "table": bool(table), "hand_turns": hand_turns})
+    if motor is not None and (hand_turns is not None or not isinstance(motor, dict) or "torque" not in motor):
+        raise ValueError('motor= is turned_by("servo", "the piece", degrees), and then no hand turns anything')
+    return Plan("playing", {"motor": motor, "goes_in": flat, "goals": goals, "seconds": _number(seconds, "seconds", 0.2, 60), "table": bool(table), "hand_turns": hand_turns})
 
 
 # ---------------------------------------------------------------- a hand on something that stands on a desk

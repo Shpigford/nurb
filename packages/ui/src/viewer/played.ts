@@ -17,6 +17,8 @@ export type PlayedRun = {
   which: string
   /** How many of the runs went like this one, where that says anything. */
   count?: number
+  /** Of many things, how many did it: "19 of 20 screws". */
+  average?: string
   things: { called: string; parts: Solid[] }[]
   /** Seven numbers for each thing and then each piece, picture after picture: where its middle is and how it is turned. */
   rows: Float32Array
@@ -33,7 +35,7 @@ export type PlayedRun = {
 }
 
 type Said = {
-  job: string; goal: string; which: string; count?: number | null; a_second: number; frames: number; things: PlayedRun["things"]; pieces: number[]; rows: string
+  job: string; goal: string; which: string; count?: number | null; average?: string; a_second: number; frames: number; things: PlayedRun["things"]; pieces: number[]; rows: string
   trail?: boolean; marks?: Spot[]; timeless?: boolean; water?: Parameters<typeof standingWater>[0]; bent?: Parameters<typeof bentShape>[0]
 }
 
@@ -55,7 +57,7 @@ export function playedTrack(said: Said): MotionTrack {
     name: said.job, at: bent || said.water || said.timeless ? positions[frames - 1] : 0, pieces: said.pieces, matrices, positions,
     states: positions.map(() => "clear" as const),
     run: {
-      job: said.job, goal: said.goal, which: said.which, count: said.count ?? undefined, things: said.things, rows, trail: said.trail, marks: said.marks, timeless: said.timeless,
+      job: said.job, goal: said.goal, which: said.which, count: said.count ?? undefined, average: said.average, things: said.things, rows, trail: said.trail, marks: said.marks, timeless: said.timeless,
       ...(said.water ? { water: standingWater(said.water) } : null), ...(bent ? { bent } : null),
     },
   }

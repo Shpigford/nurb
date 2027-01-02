@@ -14,6 +14,7 @@ when it would answer differently, and seven functions:
     cases(plan, when)                  a list for "first", "search" and "last". Always the same one, because it is asked for again
     run(shape, plan, cases, fine, stop, hands, show)
                                        an outcome for each case, or None once `stop()` is true. The same with any number of `hands`
+                                       It is asked for the first few cases and then for the rest, and has to say the same as for all at once
     judge(plan, cases, first, chosen)  over the outcomes of the design as it is and, when there is one, of better sizes, in the same cases.
                                        {"holds": True, False or None for can't tell, "search": bool, "may_say": "number", "compare" or "yes_no",
                                        "first": {...}, "chosen": {...}}, where each of the two has "wrong" and "runs", [(a name, which case)] to look at
@@ -98,7 +99,7 @@ def _too_big(root, path, shape, params):
     return next((one.message for one in found if one.severity == "fail"), None)
 
 
-def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=False, only=None, hands=1, pick=None, show=False, check=False, **_):
+def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=False, only=None, hands=1, pick=None, few=None, show=False, check=False, **_):
     from . import builder, engine_run
 
     root = pathlib.Path(scratch_root)
@@ -138,7 +139,10 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             cases = kind.cases(plan, when)
             if pick is not None:
                 cases = [cases[n] for n in pick if n < len(cases)]
-            outcomes = kind.run(stage, plan, cases, fine, stop, hands, show)
+            outcomes = kind.run(stage, plan, cases[:few], fine, stop, hands, show)
+            if few and outcomes and cases[few:] and sum(all(goal["ok"] for goal in one["goals"]) and not one.get("out") for one in outcomes) >= few - 1:
+                rest = kind.run(stage, plan, cases[few:], fine, stop, hands, show)
+                outcomes = rest and outcomes + rest
         except Exception as exc:
             said |= {"state": "cant", "why": f"{'' if isinstance(exc, ValueError) else type(exc).__name__ + ': '}{exc}"[:500]}
             continue
