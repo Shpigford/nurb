@@ -43,10 +43,10 @@ export function PartSize({ stats, unit, building, now, room, line, onChooseJoint
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
   onChooseJoint?: () => void
 }) {
-  if (!stats?.size_mm) return line ? <div className="chrome border-b border-line px-3.5 py-2">{line}</div> : null
+  if (!stats?.size_mm) return line ? <div className="border-b border-line px-3.5 py-2">{line}</div> : null
   const split = stats.pieces && stats.pieces > 1 ? stats.pieces : null
   return (
-    <div className="chrome flex flex-col gap-0.5 border-b border-line px-3.5 py-2 text-ink-soft">
+    <div className="flex flex-col gap-0.5 border-b border-line px-3.5 py-2 text-ink-soft">
       {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} unit={unit} /> : null}
       {line ?? <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} unit={unit} fading={building} />}
       {room ? <span className="text-xs leading-4" title={room.title}>{room.text}</span> : null}

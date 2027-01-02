@@ -2762,7 +2762,7 @@ export default function PartView({
         {glbUrl && hidden.length > 0 && !viewing && !show ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex">
             <span className="min-w-24 flex-1" />
-            <div role="status" className="panel chrome pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
+            <div role="status" className="panel pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
               <Icon name="eye-slash" className="text-ink-soft" />
               <span className="text-label min-w-0 truncate font-normal text-ink-soft">{hiddenNote(pieces, hidden)}</span>
               <button
@@ -2780,7 +2780,7 @@ export default function PartView({
         <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${byHand.edit && !viewing ? "pr-[260px]" : ""}`}>
           {strip}
           {part?.archived && !viewing ? (
-            <div role="status" aria-label="Archived part" className="panel chrome flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
+            <div role="status" aria-label="Archived part" className="panel flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
               <span className="flex min-w-[140px] flex-col">
                 <span className="text-label whitespace-nowrap text-ink">Archived</span>
                 <span className="text-caption truncate text-muted">

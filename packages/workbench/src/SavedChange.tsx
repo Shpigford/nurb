@@ -92,7 +92,7 @@ export function ChangeLine({ message, change, last, joined }: { message: Message
   const back = (its ? its[change.name] : param?.default) === change.from
   return (
     <div className={clsx("flex items-center gap-3 border-line py-2 text-[13px] leading-[18px] text-muted", joined ? "border-b" : "border-y")}>
-      <span className="min-w-0 flex-1 break-words select-text">{said}</span>
+      <span className="min-w-0 flex-1 break-words">{said}</span>
       {last && !back && changes && part && param && !part.archived && (change.variant === null || its) ? (
         <button
           type="button"

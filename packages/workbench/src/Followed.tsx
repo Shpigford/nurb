@@ -31,7 +31,7 @@ export default function Followed({ message }: { message: Message }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 border-y border-line py-2 text-[13px] leading-[18px] text-muted">
-      <span className="min-w-0 flex-1 break-words tabular-nums select-text">
+      <span className="min-w-0 flex-1 break-words tabular-nums">
         {line}
         {it.problems.length && !it.undone ? <span className="text-warn"> Now with a problem: {it.problems.join(", ")}.</span> : null}
       </span>
