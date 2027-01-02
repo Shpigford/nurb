@@ -44,6 +44,12 @@ def test_it_finds_a_sheet_that_looks_now_and_then_would_jump_over():
     assert seen.blocked([(0, 1, 0)], np.array([45.0, 0, 0])) == [False]  # moved aside before that, it goes past
 
 
+def test_what_is_drawn_into_another_still_comes_out_the_way_it_points():
+    """A tenon in a post without its mortise. That they are in one place is told by another check, and it is no reason to call them stuck."""
+    seen = shadows.Shadows([cube(120, 30, 30, at=(70, 0, 0)), cube(40, 40, 200)], [(1.0, 0, 0), (-1.0, 0, 0), (0, 0, 1.0)])
+    assert seen.blocked([(0, 1, 0), (0, 1, 1), (0, 1, 2)]) == [False, True, True]
+
+
 def test_the_order_of_the_pieces_changes_nothing():
     """What is left at the end belongs to the design. In a row of blocks only the last one comes out at a time."""
     shell = cube(60, 60, 60) - cube(50, 50, 50)

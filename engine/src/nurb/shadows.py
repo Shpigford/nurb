@@ -32,12 +32,10 @@ class Shadows:
     """These closed solids, each where it stands in the finished thing, and the ways that any of them may go."""
 
     def __init__(self, solids, ways):
-        self.triangles, hulls = [], []
+        self.solids, self.triangles, self.looks, self.cut = list(solids), [], [], {}
         for solid in solids:
-            mesh = solid.to_mesh()
-            self.triangles.append(np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)])
-            hulls.append(np.asarray(solid.hull().to_mesh().vert_properties, dtype=float)[:, :3])
-        self.looks = [np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) for t in self.triangles]
+            self._add(solid)
+        hulls = [np.asarray(solid.hull().to_mesh().vert_properties, dtype=float)[:, :3] for solid in solids]
         self.volumes = np.array([solid.volume() for solid in solids])
         thick = 2 * self.volumes / np.maximum([solid.surface_area() for solid in solids], 1e-9)
         self.most = np.minimum(GIVES, SHARE * np.minimum(thick[:, None], thick))  # [piece, other], mm
@@ -46,6 +44,22 @@ class Shadows:
         starts = np.cumsum([0] + [len(hull) for hull in hulls[:-1]])
         # The box round each piece as seen along each way: [way, piece, across and across and along].
         self.low, self.high = np.minimum.reduceat(there, starts, axis=1), np.maximum.reduceat(there, starts, axis=1)
+
+    def _add(self, solid):
+        mesh = solid.to_mesh()
+        corners = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
+        self.triangles.append(corners)
+        self.looks.append(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]))
+
+    def _without(self, other, piece):
+        """The number under which the triangles of the other one are, without what the piece is drawn into it. Two in one place are told by
+        `clashes`, and nothing else is their fault."""
+        if (other, piece) not in self.cut:
+            self.cut[other, piece] = other
+            if (self.solids[other] ^ self.solids[piece]).volume() > 1e-4:
+                self.cut[other, piece] = len(self.triangles)
+                self._add(self.solids[other] - self.solids[piece])
+        return self.cut[other, piece]
 
     def boxes(self, pieces, ways, off=HOME):
         """[row, other]: could it be in the way at all, as far as the boxes round them say? One row for each piece on its way."""
@@ -63,6 +77,11 @@ class Shadows:
         for n, (i, j, k) in enumerate(asks):
             by = (self.frames[k] @ off)[:2]
             todo.append((n, np.maximum(self.low[k, i, :2] + by, self.low[k, j, :2]), np.minimum(self.high[k, i, :2] + by, self.high[k, j, :2])))
+        again = todo
+        while todo:
+            todo, size = self._pictures(asks, off, todo, size, out), size * FINER
+        # Hardly any two are drawn into each other, so that is asked only when it matters.
+        todo, size = [row for row in again if out[row[0]] and self._without(asks[row[0]][1], asks[row[0]][0]) != asks[row[0]][1]], FIRST
         while todo:
             todo, size = self._pictures(asks, off, todo, size, out), size * FINER
         return out
@@ -73,7 +92,7 @@ class Shadows:
         for n, low, high in todo:
             i, j, k = asks[n]
             by, most = self.frames[k] @ off, self.most[i, j]
-            (mine, mine_low, mine_high), (its, its_low, its_high) = self._side(i, k, -1), self._side(j, k, 1)
+            (mine, mine_low, mine_high), (its, its_low, its_high) = self._side(i, k, -1), self._side(self.cut.get((j, i), j), k, 1)
             back, front = self.low[k, i, 2] + by[2], self.high[k, j, 2]
             # Only what of the one is behind some of the other, and only where both are.
             for _ in range(2):
@@ -85,6 +104,7 @@ class Shadows:
                 high = np.minimum(high, np.minimum(mine_high[a, :2].max(axis=0) + by[:2], its_high[b, :2].max(axis=0)))
                 back, front = mine_low[a, 2].min() + by[2], its_high[b, 2].max()
             if not len(a) or not len(b) or (high - low < most).any():
+                out[n] = False
                 continue
             best = np.ceil(ENOUGH * (high - low) / most).astype(np.int64)
             wide, tall = np.minimum(best, size)

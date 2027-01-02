@@ -27,6 +27,8 @@ DESIGNS = {
     "a sign in a slot that leans": (f"[{SLOT}, {SIGN}]", []),
     "a sign in a slot that goes through": (f"[{SLOT.replace('101)', '300)')}, {SIGN}]", []),
     "a coin in a slot that leans": (f"[{SLOT}, {LEAN} * Rot(90, 0, 0) * Cylinder(50, 6)]", []),
+    # That they are in one place is told by `clashes`. They still come apart the way the tenon points.
+    "a tenon drawn into a post without its mortise": ("[Box(40, 40, 200), Pos(70, 0, 0) * Box(120, 30, 30)]", []),
     "a lid shown lifted": ("[Box(60, 60, 20), Pos(0, 0, 15) * Box(20, 20, 10), Pos(0, 0, 60) * Box(60, 60, 3)]", []),
     "one that hangs on a wall": ("[Box(20, 20, 200), Pos(30, 0, 0) * Box(40, 20, 20), Pos(70, 0, 60) * Box(10, 20, 10), obstacle(Pos(0, 15, 0) * Box(400, 10, 400), 'Wall')]", []),
 }
