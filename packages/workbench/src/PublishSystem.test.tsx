@@ -72,9 +72,13 @@ test("one yes is asked for all of it but what can't go, which stands in the list
 
 test("one tick is for all parts, and what is out is neither made ready nor asked about", async () => {
   words = { ...words, out: ["Tray"] }
+  // Half set from the moment it is there, and not a little later.
+  const first: boolean[] = []
+  const watch = new MutationObserver(() => { const box = document.querySelector<HTMLInputElement>('[aria-label="All parts"]'); if (box) { first.push(box.indeterminate); watch.disconnect() } })
+  watch.observe(document.body, { childList: true, subtree: true })
   const onAsk = open(null)
   const all = (await screen.findByRole("checkbox", { name: "All parts" })) as HTMLInputElement
-  expect(all.indeterminate).toBe(true)
+  expect(first).toEqual([true])
   await press(/^Publish Cobble…/)
   await waitFor(() => expect(onAsk).toHaveBeenCalledWith({ parts: ["Cup"], whole: true, stamp: "stamp" }))
   expect(asked.filter(({ path }) => path === "/ready").map(({ body }) => body.part)).toEqual(["Tile", "Cup"])

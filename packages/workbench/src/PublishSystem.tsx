@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, SegmentedControl } from "@nurb/ui"
 import { ApiError, type Invented } from "./api"
@@ -59,7 +59,8 @@ function Idea({ idea, onAgent }: { idea: Invented | null; onAgent?: (text: strin
 /** A tick, also one that is half set. */
 function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; half?: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
   const box = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
+  // Before the box is drawn: a moment later it would be seen empty first.
+  useLayoutEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
   return <input ref={box} type="checkbox" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="size-[18px] shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
 }
 
