@@ -12,6 +12,20 @@ import WebKit
     web.addGestureRecognizer(observer)
 }
 
+// WebKit draws an app's page 60 times a second at most, also on a screen that shows 120. Only it has the switch, and no
+// public name for it, so a WebKit without one stays at 60.
+@_cdecl("nurb_full_frame_rate")
+@MainActor public func fullFrameRate(_ pointer: UnsafeMutableRawPointer) {
+    let preferences = Unmanaged<WKWebView>.fromOpaque(pointer).takeUnretainedValue().configuration.preferences
+    let features = NSSelectorFromString("_features"), set = NSSelectorFromString("_setEnabled:forFeature:")
+    guard WKPreferences.responds(to: features), preferences.responds(to: set),
+          let all = WKPreferences.perform(features)?.takeUnretainedValue() as? [NSObject],
+          let near60 = all.first(where: { $0.value(forKey: "key") as? String == "PreferPageRenderingUpdatesNear60FPSEnabled" })
+    else { return }
+    typealias Set = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+    unsafeBitCast(preferences.method(for: set), to: Set.self)(preferences, set, false, near60)
+}
+
 private final class ViewerTouch: NSGestureRecognizer {
     private var tracking = false
 

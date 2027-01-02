@@ -732,6 +732,13 @@ def _read_journal_mode(conn, deadline_seconds=10.0):
             time.sleep(0.1)
 
 
+# A row of build_runs has the model and its picture in front of these, and SQLite walks through all of both to reach them.
+# Listing a library of 1,000 parts read every model in it from the disk. Read by `_SUMMARY`. It changes no data and every
+# nurb can work with a library that has it, so it is no migration: an older nurb would refuse the library, and sync would
+# stop until each computer is updated. Where it is there already this only reads, and waits for nobody who writes.
+_BEHIND_GLB = "CREATE INDEX IF NOT EXISTS build_runs_behind_glb ON build_runs (id, started_at, finished_at, slice, fit_export)"
+
+
 def connect(db_path=None, check_same_thread=True):
     p = pathlib.Path(db_path) if db_path else path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -770,6 +777,7 @@ def connect(db_path=None, check_same_thread=True):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     migrate(conn)
+    conn.execute(_BEHIND_GLB)
 
     if private:
         for candidate in (p, pathlib.Path(f"{p}-wal"), pathlib.Path(f"{p}-shm")):
@@ -877,7 +885,20 @@ def changed(kind, row_id, project_id):
     _announce(kind, row_id, project_id)
 
 
+# How many changes were announced. A page that reads hears with its answer how many that read has seen, so it reads
+# once for all that came together. Starting at the time keeps the numbers of a serve that started again higher.
+_announced = int(time.time() * 1000)
+_counting = threading.Lock()
+
+
+def announced():
+    return _announced
+
+
 def _announce(kind, row_id, project_id):
+    global _announced
+    with _counting:
+        _announced += 1
     for listener in list(listeners):
         # The bus is a nudge to whoever is watching, never part of the write. A serve
         # shutting down closes its loop under a build thread's feet, and a page that
@@ -2210,6 +2231,14 @@ def done_by_person(conn, project_id, part, before, pieces=()):
     return [row["content"] for row in rows if row["part"] == part or row["part"] in pieces]
 
 
+# One build without its model and picture, and without passing through them either. SQLite would take the other index by itself.
+_SUMMARY = (
+    "SELECT run.id, run.revision_id, run.status, run.error, run.findings, run.stats, run.params, run.overrides,"
+    " behind.started_at, behind.finished_at, behind.slice, behind.fit_export"
+    " FROM build_runs run JOIN build_runs behind INDEXED BY build_runs_behind_glb ON behind.id = run.id WHERE run.id = "
+)
+
+
 def latest_run(conn, part_id, revision_id=None, *, summary=False):
     """The part's newest build attempt, whatever its status, across every revision.
 
@@ -2217,15 +2246,14 @@ def latest_run(conn, part_id, revision_id=None, *, summary=False):
     state needs that: a revision commits before its build runs, so an older revision's
     passing run would otherwise stand in for source that has since changed.
     """
-    columns = RUN_SUMMARY + ", slice, fit_export" if summary else "*"
+    read = _SUMMARY if summary else "SELECT * FROM build_runs WHERE id = "
     if revision_id is not None:
         return conn.execute(
-            f"SELECT {columns} FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1",
+            f"{read}(SELECT id FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1)",
             (revision_id,),
         ).fetchone()
     return conn.execute(
-        f"SELECT {columns} FROM build_runs WHERE id = ("
-        "SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        f"{read}(SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
         " WHERE r.part_id = ? ORDER BY b.started_at DESC LIMIT 1)",
         (part_id,),
     ).fetchone()
@@ -2290,7 +2318,7 @@ def shown_run(conn, part_id, revision):
     if move is None:
         return revision_run(conn, revision["id"])
     at = _run_at(_runs_by_sizes(conn, part_id), revision, move)
-    return conn.execute(f"SELECT {RUN_SUMMARY} FROM build_runs WHERE id = ?", (at,)).fetchone()
+    return conn.execute(f"{_SUMMARY}?", (at,)).fetchone()
 
 
 def default_slice(conn, revision_id):

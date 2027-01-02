@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from . import raster
+from . import facing, raster
 
 # How wide the picture of a wall is against its height, about as the place it is shown in, and how wide a desk, a drawer or a floor is
 # against its depth: seen from a corner, a long strip has the same outline as a square.
@@ -112,7 +112,7 @@ def _carrier(system, parts, fit):
 
 def _smallest(parts):
     # Whoever only counts has no shapes, and goes by the numbers of the build.
-    return min(parts, key=lambda part: (float(np.prod(np.ptp(_points(part), axis=0) if "meshes" in part else part.get("bbox") or 0)), part["name"]), default=None)
+    return min(parts, key=lambda part: (float(np.prod(np.ptp(facing.ends_of(_points(part)), axis=0) if "meshes" in part else part.get("bbox") or 0)), part["name"]), default=None)
 
 
 def base_part(system, parts):
@@ -180,11 +180,13 @@ def _item(part, row):
     beside = part.get("beside", ())
     points = _points(part, beside) @ into[:3, :3].T + into[:3, 3]
     places = [(into @ np.append(np.array(place, dtype=float).reshape(3, 4)[:, 3], 1.0))[:3] for place in row["places"]]
-    right, front, up = EYES["wall"]
-    covers = points[:, :2] + np.maximum(points[:, 2:], 0) * (right / front, up / front)
-    top = (_points(part) @ into[:3, :3].T + into[:3, 3])[:, 1].max()
-    seen = np.minimum(points[:, :2].min(0), covers.min(0)), points[:, :2].max(0)
-    return _Item(points.min(0), points.max(0), [Piece(part["meshes"], into, part["name"], beside=beside)], places, seen, top)
+    (low, high), (right, front, up) = facing.ends_of(points), EYES["wall"]
+    out = np.maximum(points[:, 2], 0)
+    covers = [(points[:, k] + out * (way / front)).min() for k, way in enumerate((right, up))]
+    own = sum(len(mesh.vertices) for _, mesh in part["meshes"])  # which come first
+    # Plain numbers, because `_wall` asks for them in every number of rows it tries.
+    seen = np.minimum(low[:2], covers).tolist(), high[:2].tolist()
+    return _Item(low, high, [Piece(part["meshes"], into, part["name"], beside=beside)], places, seen, float(points[:own, 1].max()))
 
 
 class _Steps:
@@ -310,16 +312,17 @@ def _least(ends, step, edge, gap):
 def _shared(items, wide):
     """The ways to share things out into rows that are about as wide: the widest first, each into the shortest row, or things that are about as
     tall together, which takes less of the wall when there are many. The widest of a row is in its middle."""
-    total = sum(wide(item) for item in items)
+    widest, widths = sorted(items, key=wide, reverse=True), [wide(item) for item in items]
+    lengths, total = [wide(item) for item in widest], sum(widths)
     for count in range(1, len(items) + 1):
         even, alike, long, used = [[] for _ in range(count)], [[] for _ in range(count)], [0.0] * count, 0.0
-        for item in sorted(items, key=wide, reverse=True):
+        for item, width in zip(widest, lengths):
             shortest = long.index(min(long))
             even[shortest].append(item)
-            long[shortest] += wide(item)
-        for item in items:  # the tallest first
-            alike[int(count * (used + wide(item) / 2) / total)].append(item)
-            used += wide(item)
+            long[shortest] += width
+        for item, width in zip(items, widths):  # the tallest first
+            alike[int(count * (used + width / 2) / total)].append(item)
+            used += width
         for rows in (even, alike) if all(alike) else (even,):
             yield [row[::2][::-1] + row[1::2] for row in (sorted(row, key=wide, reverse=True) for row in rows)]
 
@@ -329,11 +332,11 @@ def _wall(items, steps, gap, tile, size):
     shape, all about as wide, with the widest thing of each in the middle. The parts of a row have their upper edges on one line, as far as
     the steps allow. One step stays free at every edge, and what else is free is shared out evenly. What a part is shown with counts as much
     as the part."""
-    step = np.array([steps.x or 1.0, steps.y or 1.0])
+    step = steps.x or 1.0, steps.y or 1.0
     edge = [steps.x or BESIDE, steps.y or BESIDE]
     gaps = [gap, min(gap, edge[1])]
-    unit = np.array([*tile] if tile else step)
-    low = -step / 2  # half a step beside the first place, which is where a tile begins
+    unit = tile or step
+    low = [-one / 2 for one in step]  # half a step beside the first place, which is where a tile begins
     wide = lambda item: item.seen[1][0] - item.seen[0][0]  # noqa: E731
     best = None
     for rows in _shared(items, lambda item: wide(item) + gap):
@@ -356,7 +359,7 @@ def _wall(items, steps, gap, tile, size):
     for row, ys, ends, y in zip(rows, off, across, reversed(_even(tall[::-1], sides[1], step[1], edge[1], gaps[1]))):
         xs = _even(ends, sides[0], step[0], edge[0], gaps[0], [steps.left(y + up) for up in ys])
         placed += [(item, x, y + up) for item, x, up in zip(row, xs, ys)]
-    return placed, low, low + sides
+    return placed, np.array(low), np.array(low) + sides
 
 
 def arrange(system, parts, shapes=None):
@@ -607,9 +610,11 @@ def _panel(whole, steps, mark, role, low, high, down, edge=None):
         for k in range(math.ceil((x0 - wide[1]) / steps.x) - 1, math.floor((x1 - wide[0]) / steps.x) + 2):
             x = k * steps.x + steps.left(y)
             if x + wide[0] > x0 and x + wide[1] < x1:
-                marks.append(mark.copy().apply_translation((x, y + down, 0)))
+                marks.append((x, y + down, 0.0))
     if marks:
-        whole.pieces.append(Piece([(role, trimesh.util.concatenate(marks))], np.eye(4), None, role))
+        points = (np.asarray(mark.vertices) + np.array(marks)[:, None]).reshape(-1, 3)
+        faces = (np.asarray(mark.faces) + len(mark.vertices) * np.arange(len(marks))[:, None, None]).reshape(-1, 3)
+        whole.pieces.append(Piece([(role, trimesh.Trimesh(points, faces, process=False))], np.eye(4), None, role))
 
 
 def _outline(hole):
@@ -679,7 +684,7 @@ def _piles(whole, some, fits):
     def order(one):
         part, row = one
         carries = any(not other["added"] for other in part["fits"])
-        size = np.ptp(_points(part) @ _frame(row["places"][0])[:3, :3].T, axis=0)
+        size = np.ptp(facing.ends_of(_points(part) @ _frame(row["places"][0])[:3, :3].T), axis=0)
         return not carries, -round(size[0] * size[1]), -round(size[2], 1)
 
     some = sorted(some, key=order)
@@ -727,34 +732,61 @@ def _corners(piece):
 # ---------------------------------------------------------------- drawing it
 
 
-def shot(whole, printed=None, dark=False):
-    """(what `raster` draws, [the piece of each of its meshes, whether it is only beside it]). `printed` are the names of the printed parts,
-    which have their colors and what goes in them, while the rest is pale and empty. None, and everything has its color."""
-    import trimesh
-
-    turned, meshes, whose, empty = whole.turned(), [], [], []
-    tint = {"base": BASE[dark], "holder": BASE[dark], "floor": BASE[dark], "hole": HOLE[dark], "wood": WOOD[dark]}
+def things(whole, printed=None, dark=False):
+    """[(the piece, whether it is only beside it, its [(node name, mesh)])], with the colors they have on the picture. `printed` are the names
+    of the printed parts, which have their own and what goes in them, while the rest is pale and empty. None, and everything has its own."""
+    tint, out = {"base": BASE[dark], "holder": BASE[dark], "floor": BASE[dark], "hole": HOLE[dark], "wood": WOOD[dark]}, []
     for piece in whole.pieces:
-        at = turned @ piece.at[:3]
-        for name, mesh, beside in [*((name, mesh, False) for name, mesh in piece.meshes), *((f"color-{color}-0", mesh, True) for color, mesh in piece.beside)]:
-            points = np.asarray(mesh.vertices, dtype=float)
-            if whole.kind == "stack":  # a hair smaller, or two boxes on each other are drawn as one
+        there = printed is None or piece.part in printed
+        pale = tint.get(piece.role) or (None if there else PALE[dark])
+        out.append((piece, False, [(f"color-{pale}-0" if pale else name, mesh) for name, mesh in piece.meshes]))
+        if piece.beside and there:
+            out.append((piece, True, [(f"color-{pale or color}-0", mesh) for color, mesh in piece.beside]))
+    return out
+
+
+class _Standing:
+    """The pieces of a whole turned the way the picture has them, and not yet moved there: a wall has hundreds of pieces and few shapes, and
+    each is looked at once."""
+
+    def __init__(self, whole):
+        self.turned, self.smaller, self.kind, self.known = whole.turned(), whole.kind == "stack", whole.kind, {}
+
+    def of(self, piece):
+        """([(points, mesh)] of its own meshes, the same of what is beside it, how far it reaches across and up in the picture)."""
+        key = tuple(id(mesh) for _, mesh in [*piece.meshes, *piece.beside]), piece.at[:3, :3].tobytes()
+        if key not in self.known:
+            points = [np.asarray(mesh.vertices, dtype=float) for _, mesh in [*piece.meshes, *piece.beside]]
+            if self.smaller:  # a hair, or two boxes on each other are drawn as one
                 middle = _corners(Piece(piece.meshes, np.eye(4))).mean(0)
-                points = middle + (points - middle) * 0.994
-            points = points @ at[:, :3].T + at[:, 3]
-            if beside and printed is not None and piece.part not in printed:
-                empty.append(points)  # its room stays, so that the picture doesn't jump with each print
-                continue
-            put = trimesh.Trimesh(points, mesh.faces, process=False)
-            if mesh.metadata.get("sculpted"):
-                put.metadata["sculpted"] = True
-            pale = tint.get(piece.role) or (PALE[dark] if printed is not None and piece.part not in printed else None)
-            meshes.append((f"color-{pale}-0" if pale else name, put))
-            whose.append((piece, beside))
-    points = np.concatenate([*(mesh.vertices for _, mesh in meshes), *empty])
-    flat = _flat(points, whole.kind)
-    used = {"from": list(EYES[whole.kind]), "window": [*flat.min(0).tolist(), *flat.max(0).tolist()], "cut": [], "placed": True}
-    return raster.Shot(meshes, used), whose
+                points = [middle + (some - middle) * 0.994 for some in points]
+            points = [some @ (self.turned @ piece.at[:3, :3]).T for some in points]
+            all_of = list(zip(points, (mesh for _, mesh in [*piece.meshes, *piece.beside])))
+            self.known[key] = all_of[: len(piece.meshes)], all_of[len(piece.meshes) :], facing.ends_of(_flat(np.concatenate(points), self.kind))
+        return self.known[key]
+
+    def at(self, piece):
+        return self.turned @ piece.at[:3, 3]
+
+    def framed(self, whole):
+        """How `raster` frames it, as `in_use.around` says it. What is beside a part has its room also while it isn't shown, so that the
+        picture doesn't jump with each print."""
+        ends = np.array([self.of(piece)[2] for piece in whole.pieces]) + _flat(np.array([self.at(piece) for piece in whole.pieces]), self.kind)[:, None]
+        return {"from": list(EYES[self.kind]), "window": [*ends[:, 0].min(0).tolist(), *ends[:, 1].max(0).tolist()], "cut": [], "placed": True}
+
+
+def shot(whole, printed=None, dark=False):
+    """(what `raster` draws, [the piece of each of its places])."""
+    standing, shapes, known, places, paint, whose = _Standing(whole), [], {}, [], [], []
+    for piece, beside, meshes in things(whole, printed, dark):
+        its = standing.of(piece)[beside]
+        if id(its) not in known:
+            known[id(its)] = len(shapes)
+            shapes.append(raster.one([(points, mesh.faces) for points, mesh in its], [bool(mesh.metadata.get("sculpted")) for _, mesh in its]))
+        places.append((known[id(its)], standing.at(piece), len(paint)))
+        paint += [raster._paint_of(name) for name, _ in meshes]
+        whose.append(piece)
+    return raster.Shot(raster.Repeated(shapes, places, np.array(paint)), standing.framed(whole)), whose
 
 
 def glb(whole):
@@ -764,54 +796,50 @@ def glb(whole):
 
     from . import in_use
 
-    drawn, whose = shot(whole)
-    kept = {}
-    for (name, mesh), (piece, beside) in zip(drawn.meshes, whose):
-        paint = name.split("@")[0]
-        # The base is one thing however often it is there, and each part keeps its name.
-        kept.setdefault((paint, piece.part if piece.role == "part" else piece.role, beside), []).append(mesh)
+    kept, ends, standing = {}, [], _Standing(whole)
+    for piece, beside, meshes in things(whole):
+        for (name, mesh), (points, _) in zip(meshes, standing.of(piece)[beside], strict=True):
+            paint, points = name.split("@")[0], points + standing.at(piece)
+            # The base is one thing however often it is there, and each part keeps its name.
+            kept.setdefault((paint, piece.part if piece.role == "part" else piece.role, beside), []).append((points, mesh))
+            if not beside:
+                ends += [*facing.ends_of(points)]
     out, order = trimesh.Scene(), {of: n for n, of in enumerate(dict.fromkeys(of for _, of, _ in kept))}
-    for n, ((paint, of, beside), meshes) in enumerate(kept.items()):
+    for n, ((paint, of, beside), some) in enumerate(kept.items()):
         name = f"context@@{1000 + n}" if beside else f"{paint}@{of}@{order[of]}"
-        one = trimesh.util.concatenate(meshes) if len(meshes) > 1 else meshes[0]
-        one = trimesh.Trimesh(one.vertices, one.faces, process=False)
+        one = trimesh.Trimesh(*raster._joined([(points, mesh.faces) for points, mesh in some]), process=False)
         if beside:
-            one.metadata.update(look={"color": f"#{paint.split('-')[1]}"}, beside="thing", **({"sculpted": True} if meshes[0].metadata.get("sculpted") else {}))
+            one.metadata.update(look={"color": f"#{paint.split('-')[1]}"}, beside="thing", **({"sculpted": True} if some[0][1].metadata.get("sculpted") else {}))
         out.add_geometry(one, node_name=name, geom_name=name)
-    points = np.concatenate([mesh.vertices for (_, mesh), (_, beside) in zip(drawn.meshes, whose) if not beside])
-    return in_use._signed(out.export(file_type="glb"), drawn.used), [round(float(v), 1) for v in np.ptp(points, axis=0)]
+    return in_use._signed(out.export(file_type="glb"), standing.framed(whole)), [round(float(v), 1) for v in np.ptp(ends, axis=0)]
 
 
 def _size(side):
     return side, round(side * 0.75)
 
 
+def _in_front(drawn, side):
+    """(the number of the triangle in front in every second pixel of the picture, or -1, and (first row, last row, first column, last
+    column) of what is drawn, with two of those pixels round it, which is how wide a line is)."""
+    wide, tall = _size(side)
+    camera = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide // 2, tall // 2)[0]
+    _, front = raster._front(drawn.meshes.seen(camera.rows), wide // 2, tall // 2)
+    rows, columns = (np.flatnonzero((front >= 0).any(axis=axis)) for axis in (1, 0))
+    return front, tuple(int(at) for at in (max(rows[0] - 2, 0), rows[-1] + 3, max(columns[0] - 2, 0), columns[-1] + 3))
+
+
 def where(whole, printed=None, side=1400):
     """(for every second pixel of `picture` the number of its part from 1, and 0 for none, the parts by that number, where it is cut out)."""
-    from .zbuffer import _rasterize
-
     drawn, whose = shot(whole, printed)
-    wide, tall = _size(side)
     names = sorted({piece.part for piece in whole.pieces if piece.part})
     number = {name: n for n, name in enumerate(names, 1)}
-    points, faces, of, at = [], [], [], 0
-    for (_, mesh), (piece, _) in zip(drawn.meshes, whose):
-        points.append(mesh.vertices)
-        faces.append(np.asarray(mesh.faces) + at)
-        of.append(np.full(len(mesh.faces), number.get(piece.part, 0), dtype=np.uint16))
-        at += len(mesh.vertices)
-    points, faces, of = np.concatenate(points), np.concatenate(faces), np.concatenate([*of, [0]]).astype(np.uint16)
-    flat, depth = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide, tall)[0](points)
-    _, front = _rasterize(flat / 2, depth, faces, np.ones(len(faces), dtype=bool), wide // 2, tall // 2)
-    rows, columns = ((front >= 0).any(axis=axis).nonzero()[0] for axis in (1, 0))
-    # A line round it is two pixels wide.
-    y0, y1, x0, x1 = max(rows[0] - 2, 0), rows[-1] + 3, max(columns[0] - 2, 0), columns[-1] + 3
-    return of[front][y0:y1, x0:x1], names, (y0, y1, x0, x1)
+    of = np.repeat(np.array([*(number.get(piece.part, 0) for piece in whose), 0], dtype=np.uint16), [*drawn.meshes.many, 1])
+    front, (y0, y1, x0, x1) = _in_front(drawn, side)
+    return of[front[y0:y1, x0:x1]], names, (y0, y1, x0, x1)
 
 
 def picture(whole, printed=None, dark=False, side=1400):
     """The picture as PNG bytes, on nothing, cut out as `where` says."""
-    _, _, (y0, y1, x0, x1) = where(whole, printed, side)
-    wide, tall = _size(side)
-    image = raster.frame(shot(whole, printed, dark)[0], width=wide, height=tall, ghost=False, page=raster.PAGE[dark])
-    return raster.encode_png(image[2 * y0 : 2 * y1, 2 * x0 : 2 * x1])
+    drawn = shot(whole, printed, dark)[0]
+    (wide, tall), (y0, y1, x0, x1) = _size(side), _in_front(drawn, side)[1]
+    return raster.encode_png(raster.frame(drawn, width=wide, height=tall, ghost=False, page=raster.PAGE[dark], window=(2 * x0, 2 * y0, 2 * x1, 2 * y1)))

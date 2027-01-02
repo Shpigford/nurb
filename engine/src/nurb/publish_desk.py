@@ -286,7 +286,7 @@ def _card(title, address, png):
     """The thing the question is about, small enough to look at in the modal."""
     from PIL import Image
 
-    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the modal's own color
+    shot = Image.open(io.BytesIO(png)).convert("RGBA")  # clear where nothing is, so it stands on the modal's own color
     shot.thumbnail((360, 360))
     out = io.BytesIO()
     shot.save(out, "PNG")

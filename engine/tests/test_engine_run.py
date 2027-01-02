@@ -84,7 +84,7 @@ def test_mesh_check_reuses_only_a_matching_viewer_mesh(tmp_path, monkeypatch, to
         return triangulate(shape, tolerance, *args)
 
     monkeypatch.setattr(builder, "_triangulate", record)
-    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance, defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance)
     assert result["glb_bytes"] and not result["findings"]
     assert calls == expected
 
@@ -280,17 +280,6 @@ def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tm
     assert len(live) == engine_run.WARM_WORKERS  # only a few stay warm
     assert pids[0] not in live  # the oldest stopped
     assert pids[-1] in live  # the one in hand is alive
-    engine_run._stop_all()
-
-
-def test_a_big_idle_worker_stops_before_the_oldest(conn, monkeypatch, tmp_path):
-    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    engine_run._stop_all()
-    a, b = _sized(conn, "big"), _sized(conn, "small")
-    big = _change(conn, a, 11)
-    monkeypatch.setattr(engine_run, "_rss_bytes", lambda pid: 2_000_000_000 if pid == big else 40_000_000)
-    _change(conn, b, 12)  # the big worker is parked, then stopped for holding too much
-    assert big not in _alive_worker_pids()
     engine_run._stop_all()
 
 

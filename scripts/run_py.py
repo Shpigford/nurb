@@ -1,8 +1,9 @@
 """Runs a Python script of your own with nurb's engine: `npm run py -- .context/today.py [its arguments]`, or `-m` and a module.
 
 It takes its turn in this computer's queue (scripts/queue.sh), a pool gets four processes, and the person's settings, library and
-slicer stay out of reach: the home folder is a scratch one, gone afterwards. After 10 minutes the queue ends it. A long loop gives
-the others a turn every four minutes, and goes on with the next one after that:
+slicer stay out of reach: the home folder is a scratch one, gone afterwards. After 10 minutes the queue ends it. To look at many designs
+or cases, `queued.results(look, names)` does four at a time, keeps each result as it comes, ends one that hangs, and gives the others a
+turn every four minutes (scripts/queued.py has an example). For a plain loop that does the last of these only:
 
     import queued
     for name in queued.each(names):    # one such loop in a script; what it found is kept in a file, because it starts again
@@ -40,6 +41,7 @@ def main(args):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="nurb-py-"))
     command = [*([] if os.name == "nt" else [ROOT / "scripts/queue.sh", "test"]), PYTHON, *args]
     job = None
+    queued.engine()  # here, because Rust is in the real home folder
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         env = {**os.environ, **scratch(folder, args[0] == "-m")}

@@ -24,8 +24,8 @@ import traceback
 
 import numpy as np
 
-from . import between, crew, drawers, kept_answers, raster, way_in, with_engine
-from .zbuffer import _rasterize
+from . import between, crew, kept_answers, raster, way_in, with_engine
+from .zbuffer import depths
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
 MOST = 400_000  # triangles that a page draws sixty times a second. A thing with more is drawn with fewer (`_Lighter`)
@@ -71,18 +71,17 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
-    "objects", "way", "about", "deepest", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
+    "objects", "way", "about", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
     turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}. Where nurb has no way in for them its parts have the kind "there" and appear in
-    their places, and `still` says why: "blocked" when there is no way, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
-    "soft" for wires and tubes, "big", "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
+    their places, and `still` says why: "blocked" when nurb found no way, which is no proof that there is none and is never told as one, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
+    "soft" for wires and tubes, "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
     nurb looks for one. A step in which nothing is put anywhere has only {"still": "nothing"}. Groups go one after the other, and
     only screws of one group go in side by side.
 
     `way` is where the part is, from where it starts to its place: {"off": moved, "turn": [axis, angle] before that, about
     the point `about`, "give": how far its springs are pushed back}. Between two of them it moves evenly and turns evenly
     round one axis (`way_in.between`), and exactly that was held against everything there. Over the last `held` mm it
-    touches what holds it. `deepest` is how far it was in
-    something on it, in mm, more than the design has them in each other. With a `pitch` it has turned back by one round for each
+    touches what holds it. With a `pitch` it has turned back by one round for each
     pitch it is off its place, up to `threaded` mm off, and no more than that beyond. `aside` are loose wires that are out of
     the way until the part sits. An object that is `limp` is a wire or a tube: it bends, and nothing is held against it. `gives` says which objects bend, and `way_in.given` how.
 
@@ -305,9 +304,9 @@ def measured(its, tell, quietly):
     try:
         if quietly:
             crew.lower(one)
-        drawers.send(one.stdin, its)
+        with_engine.send(one.stdin, its)
         while True:
-            what, said = drawers.read(one.stdout)
+            what, said = with_engine.read(one.stdout)
             if what == "found":
                 return said
             tell(said)
@@ -326,11 +325,11 @@ def measure():
     os.dup2(2, 1)  # whatever a library prints
     from . import engine_run, instructions
 
-    its = drawers.read(sys.stdin.buffer)
-    engine_run._telling = lambda _: lambda what: drawers.send(out, ("far", what))
+    its = with_engine.read(sys.stdin.buffer)
+    engine_run._telling = lambda _: lambda what: with_engine.send(out, ("far", what))
     instructions.recall({})
     its.steps()
-    drawers.send(out, ("found", instructions.remembered()))
+    with_engine.send(out, ("found", instructions.remembered()))
 
 
 def beside(steps, ids, say, waits=lambda: False, so_far=None, open_at=lambda: None):
@@ -364,13 +363,13 @@ def _process(slim, ids, say, waits, so_far, first=False, open_at=lambda: None):
     meshes = {id(mesh): mesh for puts in everyone for some in (puts.before, *puts.pieces.values(), *puts.hold.values()) for _, mesh in some if id(mesh) in marked}
     one = _child("work")
     try:
-        drawers.send(one.stdin, (slim, ids, meshes, first))
+        with_engine.send(one.stdin, (slim, ids, meshes, first))
         many, low = (2, -1), False
         if not first and open_at() is None:  # nobody is in these steps yet
             crew.lower(one)
             low = True
         while True:
-            what, said = drawers.read(one.stdout)
+            what, said = with_engine.read(one.stdout)
             if what == "found":
                 return said
             if what == "failed":
@@ -399,7 +398,7 @@ def work():
     os.dup2(2, 1)  # whatever a library prints
     import manifold3d
 
-    steps, ids, meshes, first = drawers.read(sys.stdin.buffer)
+    steps, ids, meshes, first = with_engine.read(sys.stdin.buffer)
     # It counts the cores when it is first used, and has to know of all four by then.
     crew.cores(4)
     ball = manifold3d.Manifold.sphere(1, 400)
@@ -422,21 +421,21 @@ def work():
     def say(*far):
         if time.monotonic() - last[0] > 0.3:
             last[0] = time.monotonic()
-            drawers.send(out, ("far", far))
+            with_engine.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first, lambda: here[0], had=True)
+        answer = "found", told(steps, ids, say, lambda some: with_engine.send(out, ("so far", some)), first, lambda: here[0], had=True)
     except OSError:
         return  # nobody listens any more
     except Exception:
         answer = "failed", traceback.format_exc()
-    drawers.send(out, answer)
+    with_engine.send(out, answer)
 
 
 # ---- kept on disk ----
 
 
-MADE_BY = "step_moves", "way_in", "ropes", "between", "zbuffer"  # what the ways are worked out with
+MADE_BY = "step_moves", "way_in", "shadows", "ropes", "between", "zbuffer"  # what the ways are worked out with
 
 
 def _engine_key(key):
@@ -600,10 +599,10 @@ def _parts(puts, pool, eyes, solids):
                     return found
                 sets = [[i] for i in some] + sets
                 continue
-            kind, way, room, deep, more = found
+            kind, way, room, more = found
             touch = _contact([m for i in some for m in bodies[i]], [m for its in stands.values() for m in its], np.asarray(puts.ways[some[0]], dtype=float))
             kind = kind or _kind([m for i in some for m in bodies[i]], np.asarray(puts.ways[some[0]], dtype=float), touch)
-            part = _part(kind, puts.names.get(some[0], ""), [m for i in some for m in pieces[i]], keys=way, room=room, deep=deep)
+            part = _part(kind, puts.names.get(some[0], ""), [m for i in some for m in pieces[i]], keys=way, room=room)
             part.update(more)
             part["held"] = round(touch[1], 1)
             # A loose wire is no wall. One that hangs in the way is put aside until the piece sits.
@@ -654,8 +653,8 @@ def _one_by_one(hard, stands, solids, eyes):
                 break
         else:
             return found
-        keys, room, deep = found
-        part = _part(kind, name, meshes, keys=keys, room=room, deep=deep)
+        keys, room = found
+        part = _part(kind, name, meshes, keys=keys, room=room)
         part["held"] = round(float(np.abs(way) @ np.subtract(*spans[n][::-1])), 1)
         order.insert(0, (n, part))
         left.remove(n)
@@ -666,7 +665,7 @@ def _one_by_one(hard, stands, solids, eyes):
     return [by[key] for key in sorted(by, key=lambda key: key[0])]
 
 
-def _part(kind, name, meshes, keys=None, room=None, deep=0.0, straight=None, first=False):
+def _part(kind, name, meshes, keys=None, room=None, straight=None, first=False):
     """One part of a step. `keys` are the poses on its way in, each with how far its springs give."""
     if keys is None:
         way, far = straight
@@ -678,7 +677,7 @@ def _part(kind, name, meshes, keys=None, room=None, deep=0.0, straight=None, fir
             axis, angle = way_in.spin(pose.turn)
             rows.append({"off": _short(pose.off, 3), **({"turn": [*_short(axis, 5), round(angle, 5)]} if angle else {}), **({"give": round(give, 3)} if give else {})})
     first_off = np.array(rows[0]["off"])
-    return {"kind": kind, "name": name, "about": _short(middle, 3), "way": rows, "deepest": round(deep, 3), "_from": first_off / max(float(np.linalg.norm(first_off)), 1e-9) if first_off.any() else np.array([0, 0, 1.0]), "_meshes": meshes, "_first": first}
+    return {"kind": kind, "name": name, "about": _short(middle, 3), "way": rows, "_from": first_off / max(float(np.linalg.norm(first_off)), 1e-9) if first_off.any() else np.array([0, 0, 1.0]), "_meshes": meshes, "_first": first}
 
 
 def _soft(puts, i):
@@ -698,7 +697,7 @@ def yields(name):
 
 
 def _goes_in(puts, some, bodies, stands, eyes, solids):
-    """(kind or None, the poses on the way in, the room it was found in, the deepest it is in something), or why there is none."""
+    """(kind or None, the poses on the way in, the room it was found in, and what else a page needs of it), or why there is none."""
     whole = [m for i in some for m in bodies[i]]
     leaves = [leaf for i in some for leaf in puts.leaves.get(i, ())]
     piece = solids.of(whole)
@@ -721,33 +720,28 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
             moved.append((meshes, its))
         else:
             rigid.append(solid)
-    room = way_in.Room(piece, solids.all(rigid), springs, others)
+    room = way_in.Room(piece, rigid, springs, others, kept=solids.small)
     if room.bites(BITES):
         return "drawn"
-    if piece.num_tri() > way_in.MANY:
-        found = way_in.plain(room, ways, 0.2 * eyes.size)
-        return (None, [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, 0.0, {}) if found else "big"
     if pitch := _pitch(puts, some, stands):
         # Round the thread and not round the middle of a crank that has it at one end, and for a left-hand thread the other way.
         for at, pitch in itertools.product(_axes(whole, [m for i, its in stands.items() for m in its if _pitch(puts, some, {i: its})]), (pitch, -pitch)):  # noqa: B020, PLW2901
             room.round(at)
-            if found := way_in.helix(room, own, pitch):
+            if far := way_in.helix(room, own, pitch):
                 break
         else:
             return "blocked"
-        far = float(found[0])
-        out = way_in.Way([way_in.HOME, way_in.Pose(way_in.NONE, own * (far + 0.2 * eyes.size))], found[1], "straight")
+        out = way_in.Pose(way_in.NONE, own * (far + 0.2 * eyes.size))
         # A page turns it by itself: one round for each pitch, from where it is on the thread to its place.
-        return "thread", [(out.poses[1], 0.0), (out.poses[0], 0.0)], room, found[1], {"pitch": pitch, "threaded": round(far, 2)}
+        return "thread", [(out, 0.0), (way_in.HOME, 0.0)], room, {"pitch": pitch, "threaded": round(float(far), 2)}
     way = way_in.quarter(room, own) if any(i in puts.turned for i in some) else way_in.find(room, ways)
     if way is None:
         return _stuck(room)
-    keys, deep = way_in.keys(room, way, eyes.size)
-    if deep > way_in.SLIDES + 1e-6:
+    if (keys := way_in.keys(room, way, eyes.size)) is None:
         return _stuck(room)
     snapped = any(give for _, give in keys)
     kind = "snap" if snapped else "turn" if any(i in puts.turned for i in some) else {"tilt": "tilt", "corner": "corner"}.get(way.kind)
-    return kind, keys, room, deep, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
+    return kind, keys, room, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
 
 
 def _axes(piece, holds):
@@ -763,7 +757,7 @@ def _axes(piece, holds):
 
 
 def _stuck(room):
-    """Why there is no way. Only of two things that the design draws beside each other can nurb say that one can't get in."""
+    """Why nurb found no way. Only of two things that the design draws beside each other can nurb say that one can't get in."""
     return "drawn" if room.bites(2 * way_in.SLIDES) else "blocked"
 
 
@@ -804,51 +798,35 @@ def _pitch(puts, some, stands):
 
 
 def _drives(meshes, way, stands, solids, eyes, driven):
-    """(the poses on the way in, the room, how deep) of hardware. One that is driven goes in along itself, and what it bites
+    """(the poses on the way in, the room) of hardware. One that is driven goes in along itself, and what it bites
     into there is the design's own."""
     piece, rigid = solids.of(meshes), [solids.of(its) for its in stands.values()]
     if piece is None or any(solid is None for solid in rigid):
         return "open"
-    if piece.num_tri() > way_in.MANY:
-        return "big"
-    room = way_in.Room(piece, solids.all(rigid), most=way_in.CUTS if driven else way_in.SLIDES)
+    room = way_in.Room(piece, rigid, most=way_in.CUTS if driven else way_in.SLIDES, kept=solids.small)
     if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
     # Between two shelves there is less room behind it, and it only has to get out of its hole.
-    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) or way_in.drive(room, way, long * 1.25) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)
+    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) or way_in.drive(room, way, long * 1.25) if driven else way_in.find(room, _sides(way, (), meshes, stands))
     if found is None:
         return _stuck(room)
     if driven:
-        return [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, found.deep
-    keys, deep = way_in.keys(room, found, eyes.size * 0.6)
-    return (keys, room, deep) if deep <= way_in.SLIDES + 1e-6 else "blocked"
+        return [(found.poses[1], 0.0), (found.poses[0], 0.0)], room
+    keys = way_in.keys(room, found, eyes.size * 0.6)
+    return "blocked" if keys is None else (keys, room)
 
 
 class _Solids:
     """The solid of each set of meshes, made once."""
 
     def __init__(self):
-        self.kept, self.sets = {}, {}
+        self.kept, self.small = {}, {}  # and for the compiled part, for `way_in`
 
     def of(self, meshes):
         key = tuple(id(mesh) for _, mesh in meshes)
         if key not in self.kept:
             self.kept[key] = way_in.solid(meshes)
-        return self.kept[key]
-
-    def all(self, solids):
-        """One solid of all of these. Each screw of a step is held against the same ones."""
-        import manifold3d
-
-        key = tuple(id(solid) for solid in solids)
-        if key not in self.kept:
-            # Most of it stood there in the step before, and only what is new is added to that.
-            had = max((known for known in self.sets if known <= set(key)), key=len, default=frozenset())
-            rest = [solid for solid in solids if id(solid) not in had] + ([self.sets[had]] if had else [])
-            self.kept[key] = manifold3d.Manifold.batch_boolean(rest, manifold3d.OpType.Add) if len(rest) > 1 else rest[0] if rest else manifold3d.Manifold()
-            self.sets = {**dict(list(self.sets.items())[-3:]), frozenset(key): self.kept[key]}
-            self.keep = [*getattr(self, "keep", ()), solids]  # an id is only a name for as long as the solid is there
         return self.kept[key]
 
 
@@ -960,7 +938,8 @@ class _Eyes:
             right = right / np.linalg.norm(right)
             at = np.asarray(mesh.vertices) - self.middle
             pts = np.stack([at @ right, at @ np.cross(side, right)], axis=1) * (LOOK * 0.62 / self.size) + LOOK / 2
-            whole = _rasterize(pts, at @ side, np.asarray(mesh.faces), np.ones(len(mesh.faces), dtype=bool), LOOK, LOOK)[0]
+            faces = np.asarray(mesh.faces)
+            whole = depths(pts[faces, 0], pts[faces, 1], (at @ side)[faces], LOOK, LOOK)[1].reshape(LOOK, LOOK)
             a, b, c, d = between._extent(np.isfinite(whole))
             self.kept[key] = whole[a:b, c:d].astype(np.float32), (slice(a, b), slice(c, d))
         return self.kept[key]

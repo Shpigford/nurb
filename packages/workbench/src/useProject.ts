@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ApiError, fetchProject, unprinted, type EarlyShape, type Part, type Project } from "./api"
-import { useLive } from "./live"
+import { rereading, useLive } from "./live"
 
 /** The part with geometry the engine sent ahead of its checks, until a read brings that
  * build or a newer one. Whichever build started last is the one to show, so neither a read
@@ -40,8 +40,8 @@ export function withShape(part: Part, id: string, shape: EarlyShape): Part {
 
 /**
  * One project, kept current. A build lands as a part, a build and a message in the
- * same breath, so the fetches overlap and an older answer can arrive last; only the
- * newest wins. Only a 404 reports `missing`, because the caller treats that as gone
+ * same breath, which is one read (`rereading`). Another project's answer can still
+ * arrive last; only the newest wins. Only a 404 reports `missing`, because the caller treats that as gone
  * and lands somewhere else; a dropped connection during an engine restart keeps what
  * is on screen, and the reconnect's refetch tries again.
  */
@@ -56,7 +56,7 @@ export function useProject(projectId: string | null): {
   const seq = useRef(0)
   const asked = useRef<string | null>(null)
 
-  const reload = useCallback(() => {
+  const read = useCallback(async () => {
     const seen = ++seq.current
     // `missing` is about one project. Another one has not been answered for yet, so
     // it starts out present; a refetch of the same one keeps the verdict it earned.
@@ -69,11 +69,12 @@ export function useProject(projectId: string | null): {
     // A switch shows nothing rather than the project before it; a refetch of the
     // same project keeps what is on screen until the answer lands.
     setProject((current) => (current?.id === projectId ? current : null))
-    void fetchProject(projectId).then(
+    return fetchProject(projectId).then(
       (data) => {
         if (seen !== seq.current) return
         setProject(data)
         setMissing(false)
+        return data.at
       },
       (error: unknown) => {
         if (seen !== seq.current) return
@@ -83,8 +84,9 @@ export function useProject(projectId: string | null): {
       }
     )
   }, [projectId])
+  const reload = useMemo(() => rereading(read), [read])
 
-  useEffect(reload, [reload])
+  useEffect(() => reload(), [reload])
 
   useLive((event) => {
     if (event.kind === "shape") {
@@ -101,7 +103,7 @@ export function useProject(projectId: string | null): {
     if (!event.project_id && event.kind !== "workshop" && event.kind !== "tools") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench
     // change, because it can move the printer this project prices against.
-    if (!event.project_id || event.kind === "workshop" || event.project_id === projectId) reload()
+    if (!event.project_id || event.kind === "workshop" || event.project_id === projectId) reload(event.at)
   })
 
   const current = useMemo(() => {

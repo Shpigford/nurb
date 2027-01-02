@@ -143,8 +143,18 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
   )
 }
 
+/** Has this part made ready as it is in this round, and hears nothing more of it once another one or a new round is asked for. */
+function useMakeReady(project: string, round: string, part: string | undefined, got: (id: string, part: ReadyPart) => void, lost: (id: string, e: unknown) => void) {
+  useEffect(() => {
+    if (!part) return
+    let live = true
+    makeReady(project, part).then((it) => { if (live) got(part, it) }, (e) => { if (live) lost(part, e) })
+    return () => { live = false }
+  }, [project, round, part, got, lost])
+}
+
 /**
- * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, one after the other, and nothing leaves
+ * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, two at a time, and nothing leaves
  * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
  */
 export default function PublishSystem({ projectId, state, by, face, publication, thumb, writer, onVideos, onAsk, onAgent, onLeave }: {
@@ -216,23 +226,21 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const reworded = !!before && ((words.title ?? "").trim() !== before.title || (words.about ?? "") !== (before.about ?? "") || !!words.news?.trim() || !!words.photos?.length || wished(words.wishes) !== wished(before.system?.wishes))
   const whole = !theirs && (!update || publication?.whole === true || reworded)
 
-  // One part after the other, so the first ones are there while the rest are made. A tick more, and only that one is.
+  // Two at a time, so the first ones are there while the rest are made. A tick more, and only that one is.
   const needs = useMemo(() => [...(whole && draft ? draft.first.map((one) => one.id) : []), ...along.map((part) => part.id)], [draft, whole, along.map((part) => part.id).join()])
-  const next = needs.find((id) => !ready[id])
-  useEffect(() => {
-    if (!next || !draft || stuck) return
-    let live = true
-    makeReady(projectId, next).then(
-      (got) => { if (live) setReady((all) => ({ ...all, [next]: got })) },
-      (e) => {
-        if (!live) return
-        // One part that can't be had stays here with its reason, and the others go on.
-        if (draft.first.some((one) => one.id === next)) return setStuck({ says: said(e), ask: e instanceof ApiError ? e.ask : undefined })
-        setDraft({ ...draft, parts: draft.parts.map((part) => (part.id === next ? { ...part, why: said(e), ask: e instanceof ApiError ? e.ask ?? null : null } : part)) })
-      }
-    )
-    return () => { live = false }
-  }, [next, draft, projectId, stuck])
+  const now = useRef(draft)
+  now.current = draft
+  const waiting = (half: number) => (draft && !stuck ? needs.find((id, at) => at % 2 === half && !ready[id]) : undefined)
+  const got = useCallback((id: string, part: ReadyPart) => setReady((all) => ({ ...all, [id]: part })), [])
+  const lost = useCallback((id: string, e: unknown) => {
+    const ask = e instanceof ApiError ? e.ask : undefined
+    // One part that can't be had stays here with its reason, and the others go on.
+    if (now.current?.first.some((one) => one.id === id)) return setStuck({ says: said(e), ask })
+    setDraft((was) => was && { ...was, parts: was.parts.map((part) => (part.id === id ? { ...part, why: said(e), ask: ask ?? null } : part)) })
+  }, [])
+  const round = `${state} ${again}`
+  useMakeReady(projectId, round, waiting(0), got, lost)
+  useMakeReady(projectId, round, waiting(1), got, lost)
   const made = needs.filter((id) => ready[id]).length
   const making = !draft || made < needs.length
 

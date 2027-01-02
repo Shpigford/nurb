@@ -40,17 +40,17 @@ async function nurb(answer?: Answer) {
 
 test("only the addresses of people's pages reach the door, and every other page stays a plain file", () => {
   const { include, exclude } = JSON.parse(readFileSync(new URL("../../site/_routes.json", import.meta.url), "utf8"));
-  assert.deepEqual(include, ["/s/*", "/api/shares", "/api/shares/*", "/@*", "/projects", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/*"]);
+  assert.deepEqual(include, ["/s/*", "/api/shares", "/api/shares/*", "/@*", "/projects", "/projects/*", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/*"]);
   assert.deepEqual(exclude, []);
-  for (const path of ["/@maya", "/@maya/hall-bench", "/projects", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/hello"]) assert.ok(OURS.test(path), path);
-  for (const path of ["/", "/@", "/woodworking", "/projects.html", "/accounts", "/rules/x", "/sitemap.xml", "/s/abc", "/api/shares", "/api/v2/x", "/x/@maya", "/site.css"]) assert.ok(!OURS.test(path), path);
+  for (const path of ["/@maya", "/@maya/hall-bench", "/projects", "/projects/systems", "/projects/", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/hello"]) assert.ok(OURS.test(path), path);
+  for (const path of ["/", "/@", "/woodworking", "/projects.html", "/projectsx", "/accounts", "/rules/x", "/sitemap.xml", "/s/abc", "/api/shares", "/api/v2/x", "/x/@maya", "/site.css"]) assert.ok(!OURS.test(path), path);
 });
 
 test("every address of those pages goes through both lists, and all the menu and the footer lead to is there", () => {
   const { include } = JSON.parse(readFileSync(new URL("../../site/_routes.json", import.meta.url), "utf8"));
   const sent = (path: string) => include.some((one: string) => (one.endsWith("*") ? path.startsWith(one.slice(0, -1)) : path === one));
   const id = "k3F9xQ2mPa", hash = "a".repeat(64);
-  const theirs = ["/@maya", "/@maya/hall-bench-k3f9", "/@maya/hall-bench-k3f9/made", "/@/style.css", "/@/tools/drill.webp", "/@/link/maya.jpg", "/projects", "/account", "/report", "/rules", "/terms",
+  const theirs = ["/@maya", "/@maya/hall-bench-k3f9", "/@maya/hall-bench-k3f9/made", "/@/style.css", "/@/tools/drill.webp", "/@/link/maya.jpg", "/projects", "/projects/systems", "/account", "/report", "/rules", "/terms",
     ...["hello", "sign-in/code", "sign-in", "sign-out", "me", "me/picture", "me/everything.zip", "me/email/codes", "me/projects", "mail/off", "names/maya", "reports", "projects", `projects/${id}/files/${hash}`, `projects/${id}/versions/2/publish`].map((path) => `/api/v1/${path}`)];
   for (const path of theirs) assert.ok(sent(path) && OURS.test(path), path);
   const html = readFileSync(new URL("../../site/index.html", import.meta.url), "utf8");

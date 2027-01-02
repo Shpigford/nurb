@@ -57,6 +57,22 @@ def pytest_configure(config):
         config.pluginmanager.register(touched.Recorder(folder))
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config):
+    """More than a minute of tests, as one process would take, have their turn in this computer's queue (scripts/queue.sh). Few start at once."""
+    if "PYTEST_XDIST_WORKER" in os.environ or os.environ.get("CI") or os.environ.get("NURB_QUEUED") or os.environ.get("SLOT_HELD") or config.option.collectonly:
+        return
+    import shares
+
+    if shares.expected(config.args, config.option.keyword) > 60:
+        sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
+        import queued
+
+        sys.path.pop()
+        config.pluginmanager.getplugin("capturemanager").stop_global_capturing()  # or what runs then would write where pytest listens
+        queued.again()
+
+
 def pytest_xdist_auto_num_workers(config):
     """`-n auto` is what this computer has free (tests/places.py)."""
     import places

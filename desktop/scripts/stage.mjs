@@ -2,7 +2,7 @@
 // This is a Node entry point so a native Windows build never needs a POSIX shell.
 import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checksum, digest, download, extractZipMember, verify } from "./artifacts.mjs";
@@ -26,6 +26,19 @@ export function targets(env = process.env, platform = process.platform, arch = p
   if (platform === "win32" && arch === "x64") return ["x86_64-pc-windows-msvc"];
   if (platform === "linux" && ["x64", "arm64"].includes(arch)) return [`${arch === "arm64" ? "aarch64" : "x86_64"}-unknown-linux-gnu`];
   throw new Error("This desktop build supports Windows x64 and macOS. Set NURB_BUILD_TARGET for a supported cross-build.");
+}
+
+/** The one system the wheel is for, because nurb's compiled part is in it. Without a target, as in `npm run stage`, this computer. */
+export function wheelTarget(env = process.env, platform = process.platform, arch = process.arch) {
+  const all = targets(env, platform, arch);
+  return all.length === 1 ? all[0] : `${arch === "arm64" ? "aarch64" : "x86_64"}-apple-darwin`;
+}
+
+/** What Cargo needs to know for a wheel that leaves this computer. */
+export function wheelEnv(target, env = process.env, home = homedir()) {
+  // Rust writes where its sources lay into the program, and with that whose computer it was.
+  const flags = [[env.CARGO_HOME || path.join(home, ".cargo"), "cargo"], [env.RUSTUP_HOME || path.join(home, ".rustup"), "rust"]];
+  return { MATURIN_PEP517_ARGS: `--target ${target}`, CARGO_ENCODED_RUSTFLAGS: flags.map(([from, to]) => `--remap-path-prefix=${from}=${to}`).join("\x1f") };
 }
 
 async function stageUv(folder, target) {
@@ -62,8 +75,13 @@ export async function stage() {
   await mkdir(resources, { recursive: true });
   await mkdir(binaries, { recursive: true });
   for (const name of await readdir(resources)) if (/^nurb-.*\.whl$/.test(name)) await rm(path.join(resources, name));
-  const run = args => execFileSync("uv", args, { stdio: "inherit", windowsHide: true });
-  run(["build", "--wheel", "--project", engine, "-o", resources]);
+  const run = (args, env = {}) => execFileSync("uv", args, { stdio: "inherit", windowsHide: true, env: { ...process.env, ...env } });
+  run(["build", "--wheel", "--project", engine, "-o", resources], wheelEnv(wheelTarget()));
+  // release.sh sets it. A wheel for this computer alone needs no signature.
+  if (process.platform === "darwin" && process.env.APPLE_SIGNING_IDENTITY) {
+    const [wheel] = (await readdir(resources)).filter(name => /^nurb-.*\.whl$/.test(name));
+    run(["run", "--no-project", "--python", "3.13", path.join(desktop, "scripts/sign_wheel.py"), path.join(resources, wheel), process.env.APPLE_SIGNING_IDENTITY]);
+  }
   run(["export", "--project", engine, "--locked", "--no-dev", "--no-emit-project", "--no-header", "--no-annotate", "--format", "requirements-txt", "-q", "-o", path.join(resources, "requirements.lock")]);
   await copyFile(path.join(desktop, "adapter-runtime/package.json"), path.join(resources, "adapter-package.json"));
   await copyFile(path.join(desktop, "adapter-runtime/package-lock.json"), path.join(resources, "adapter-package-lock.json"));

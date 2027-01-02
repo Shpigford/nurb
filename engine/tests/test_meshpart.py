@@ -7,7 +7,7 @@ import pytest
 import trimesh
 from build123d import Box, Cylinder, Pos, Rot
 
-from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, scan, skadis_pegs
+from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, meshpart, scan, skadis_pegs
 from nurb.meshpart import ROOT
 
 
@@ -91,22 +91,20 @@ def test_meshes_apart_are_two_pieces_and_a_sealed_cavity_is_not_one():
     assert "solids" not in [f.rule for f in checks.run(hollow, checks.Context())]
 
 
-def test_wall_rays_only_test_opposing_surfaces(monkeypatch):
-    import numpy as np
-    from nurb import meshpart
-
-    hits = meshpart._ray_hits
-    tested = []
-
-    def cast(tri, origins, directions, faces):
-        assert np.all(np.einsum("ij,ij->i", tri.face_normals[faces], directions) > 0.9)
-        tested.append(len(faces))
-        return hits(tri, origins, directions, faces)
-
-    monkeypatch.setattr(meshpart, "_ray_hits", cast)
-    wall = Mesh(Box(10, 10, 0.4))
-    finding, = checks.run(wall, only=["min_wall"])
-    assert tested and finding.value == pytest.approx(0.4)
+@pytest.mark.parametrize("gap", [0, 1])
+def test_one_thin_spot_in_a_fine_mesh_is_found(gap):
+    """Two triangles of 200,000, which a sample of them would miss most of the time. With a gap the mesh is open."""
+    body = trimesh.creation.box((40, 40, 10))
+    for _ in range(7):
+        body = body.subdivide()
+    points = body.vertices.copy()
+    pit = (abs(points[:, :2] - 5.15) < 0.2).all(axis=1) & (points[:, 2] > 4)
+    assert pit.sum() == 4
+    points[pit, 2] = -4.7
+    wall = Mesh(trimesh.Trimesh(points, body.faces[gap:], process=False))
+    finding, = meshpart._thin(wall, checks.Context())
+    assert finding.value == pytest.approx(0.3, abs=0.001)
+    assert finding.where[:2] == pytest.approx((5.15, 5.15), abs=0.2)
 
 
 def test_a_mesh_part_is_judged_on_fit_and_overhang():

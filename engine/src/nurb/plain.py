@@ -17,6 +17,8 @@ import base64
 import builtins
 import functools
 import importlib
+import importlib.metadata
+import json
 import pathlib
 import pkgutil
 import re
@@ -145,11 +147,33 @@ def _board(source, own):
 # ---- what there is to take ----
 
 
+WORDS = pathlib.Path(__file__).with_name("plain_words.json")
+STARS = ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf")
+
+
+def words_now():
+    """What WORDS has to hold: {"build123d": its version, "words": {module: the names a star import brings}, "modules": {module: those of them
+    that are modules}}."""
+    words, modules = {}, {}
+    for name in STARS:
+        module = importlib.import_module(name)
+        words[name] = sorted(one for one in module.__all__ if not one.startswith("_"))
+        modules[name] = [one for one in words[name] if isinstance(getattr(module, one, None), types.ModuleType)]
+    return {"build123d": importlib.metadata.version("build123d"), "words": words, "modules": modules}
+
+
+@functools.cache
+def _stars():
+    """The same, read: to ask the modules themselves takes the CAD kernel, which the serve never loads. With another build123d than the one
+    it was written for there is no other way, because a name nobody listed could be one that writes files."""
+    kept = json.loads(WORDS.read_text(encoding="utf-8"))
+    return kept if kept["build123d"] == importlib.metadata.version("build123d") else words_now()
+
+
 @functools.cache
 def _vocabulary(name):
     """What `from nurb import *` and the like may give a design: everything but modules, and what reads or writes by a path."""
-    module = importlib.import_module(name)
-    words = {one for one in module.__all__ if not one.startswith(("_", "export_", "import_")) and one not in KEPT and not isinstance(getattr(module, one, None), types.ModuleType)}
+    words = {one for one in _stars()["words"][name] if not one.startswith(("export_", "import_")) and one not in KEPT} - set(_stars()["modules"][name])
     return words | ({"sdf", "import_stl", "import_step"} if name == "nurb" else set())
 
 
@@ -163,14 +187,14 @@ def _modules(name):
 def _inner():
     """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
     `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
-    brought = {*_modules("nurb"), *importlib.import_module("nurb").__all__, *importlib.import_module("build123d").__all__}
+    brought = {*_modules("nurb"), *_stars()["words"]["nurb"], *_stars()["words"]["build123d"]}
     return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems")
 
 
 @functools.cache
 def _names(module):
     """What a design may take from a module, None when it may not import it at all."""
-    if module in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf"):
+    if module in STARS:
         return _vocabulary(module)
     if module in SHELVES:
         return _vocabulary("build123d")

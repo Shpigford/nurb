@@ -16,6 +16,8 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import contextlib
+import fnmatch
 import functools
 import glob
 import json
@@ -305,11 +307,20 @@ def _choose_app(candidates, custom, printer, nozzle, preferred):
 
 def _discover(names):
     # Scan only on a Windows miss, and only once for this set of slicers.
-    registry = functools.cache(_registry_paths)
-    return [(name, exe) for name in names if (exe := _installed(name, registry)) is not None]
+    registry, commands = functools.cache(_registry_paths), functools.cache(_commands)
+    return [(name, exe) for name in names if (exe := _installed(name, registry, commands)) is not None]
 
 
-def _installed(name, registry=None):
+def _commands():
+    """[(folder, what is in it)] of everything on PATH, read once for all slicers and not once for each name one could have."""
+    out = []
+    for folder in os.get_exec_path():
+        with contextlib.suppress(OSError):
+            out.append((folder, set(os.listdir(folder))))
+    return out
+
+
+def _installed(name, registry=None, commands=_commands):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
@@ -331,21 +342,26 @@ def _installed(name, registry=None):
                 if exe is not None:
                     return exe
     for command in COMMANDS.get(name, (name, name.lower())):
+        # Windows adds an ending to a command, so only there its name says nothing.
+        if sys.platform != "win32" and not any(command in there for _, there in commands()):
+            continue
         found = shutil.which(command)
         if found:
             return pathlib.Path(found)
     if sys.platform == "win32":
         found = next((path for path in _windows_installs(name) if path.is_file()), None)
         return found if found is not None else _windows_registry_slicer(name, registry)
+    if sys.platform == "darwin":
+        return None  # the rest is for Linux, and looks through every file on PATH
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
     if name == "FlashStudio":
         patterns += ("Flash.Studio*.AppImage",)
-    for folder in os.get_exec_path():
+    for folder, there in commands():
         for pattern in patterns:
-            for found in sorted(pathlib.Path(folder).glob(pattern)):
-                if found.is_file() and os.access(found, os.X_OK):
+            for found in sorted(fnmatch.filter((one for one in there if one.endswith(".AppImage")), pattern)):
+                if (found := pathlib.Path(folder, found)).is_file() and os.access(found, os.X_OK):
                     return found
     app_id = FLATPAKS.get(name)
     flatpak = shutil.which("flatpak")

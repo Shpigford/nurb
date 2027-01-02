@@ -74,7 +74,16 @@ jobs:
         timeout-minutes: 3
         with: *uv
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      # The libraries under the engine's compiled part. Without them it takes half a minute longer, on Windows nearly a whole one.
+      - &native
+        uses: actions/cache@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: engine/native/target
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/native/Cargo.*') }}
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - name: Test what changed
@@ -143,7 +152,9 @@ jobs:
         timeout-minutes: 3
         with: *uv2
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - *native
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       # The `/` route test wants the real page, not the "not built" branch of it, and shares.py gives it to the first part.
@@ -239,7 +250,9 @@ jobs:
         timeout-minutes: 3
         with: *uv3
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - *native
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n auto --durations=10 ${{ matrix.tests }}

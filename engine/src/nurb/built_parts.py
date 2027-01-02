@@ -1,4 +1,4 @@
-"""The parts an assembly places, kept on disk as they were built, so a cold engine starts warm.
+"""The parts an assembly or a plate starts from, kept on disk as they were built, so a cold engine starts warm.
 
 Building twenty parts takes a big assembly most of a minute, and the first change or print
 after every start of the app paid for all of it. A part read back takes a few milliseconds.
@@ -61,12 +61,30 @@ def _placed(base, location, orientation):
     return downcast(base.shape.Located(location).Oriented(TopAbs_Orientation(orientation)))
 
 
+def _triangles(vertices, faces, metadata, normals):
+    import trimesh
+
+    return trimesh.Trimesh(vertices, faces, metadata=metadata, process=False, **normals)
+
+
+def _project():
+    """Stands for the project's folder in a file, which is another one wherever it is read."""
+
+
 class _Writer(pickle.Pickler):
-    def __init__(self, file):
+    def __init__(self, file, root=None):
         super().__init__(file, 5)
-        self.bases = {}
+        self.bases, self.root = {}, root
 
     def reducer_override(self, value):
+        if isinstance(value, pathlib.PurePath):
+            if value != self.root:
+                raise pickle.PicklingError(f"{value} can be gone when this part is read")
+            return _project, ()
+        if type(value).__name__ == "Trimesh":
+            # Every number as it is, also the normals it has by now.
+            given = {name: np.array(value._cache.cache[name]) for name in ("face_normals", "vertex_normals") if name in value._cache.cache}
+            return _triangles, (np.array(value.vertices), np.array(value.faces), dict(value.metadata), given)
         # build123d's own way writes a place in 32 bits, which moves a piece by a hair.
         if isinstance(value, TopLoc_Location):
             at = value.Transformation()
@@ -82,8 +100,14 @@ class _Writer(pickle.Pickler):
 class _Reader(pickle.Unpickler):
     """Makes nothing but shapes, plain values and nurb's own records of them."""
 
+    def __init__(self, file, root=None):
+        super().__init__(file)
+        self.root = root
+
     def find_class(self, module, name):
-        if module == __name__ and name in ("_base", "_location", "_placed"):
+        if (module, name) == (__name__, "_project") and self.root:
+            return lambda: self.root
+        if module == __name__ and name in ("_base", "_location", "_placed", "_triangles"):
             return globals()[name]
         if module == "builtins" and name in ("set", "frozenset", "slice", "complex", "range"):
             return super().find_class(module, name)
@@ -111,6 +135,8 @@ def _bodies(shape):
     """Every shape in this one that triangles or answers are kept under, in the same order each time."""
     from .color import bodies
 
+    if not hasattr(shape, "wrapped"):  # a part of triangles, which have no others
+        return []
     return [shape, *(body for _, body in bodies(shape) or []), *shape.solids()]
 
 
@@ -124,21 +150,23 @@ def _goes_on_disk(key):
     return _plain(key[2]) and not (key[4] and pathlib.Path(key[4]).parent.name.endswith(".trials"))
 
 
-def find(key):
-    """(shape, measurements it read) as `assembly._built` holds them, or None."""
+def find(key, root=None):
+    """(shape, measurements it read) as `assembly._built` holds them, or None. `root` is the project's folder, when nothing
+    of it is being built."""
     from . import builder, checks
+    from .meshpart import ROOT
 
     if folder is None or not _goes_on_disk(key):
         return None
     file = _file(key)
     try:
         with open(file, "rb") as kept:
-            shape, read, meshes, answers = _Reader(kept).load()
+            shape, read, meshes, answers = _Reader(kept, root or ROOT.get()).load()
             os.utime(kept.fileno() if os.utime in os.supports_fd else file)  # the last one used is the last one dropped
         held = _bodies(shape)
-        for at, tolerance, angular, points, faces, flats in meshes:
+        for at, tolerance, angular, points, faces, *rest in meshes:
             body = held[at].wrapped
-            builder._facets.setdefault((body.TShape(), body.Orientation(), tolerance, angular), builder._Facets(points, faces.astype(np.int64), flats))
+            builder._facets.setdefault((body.TShape(), body.Orientation(), tolerance, angular), builder._Facets(points, faces.astype(np.int64), *rest))
         for at, what, value in answers:
             checks.kept(held[at], what, lambda value=value: value)
     except FileNotFoundError:
@@ -160,19 +188,27 @@ def _asked(shape):
     return len(held[1]) if held else 0
 
 
-def keep(built):
-    """Write down what is new in `assembly._built`, once whoever asked has their answer."""
+def keep(built, whole={}):
+    """Write down what is new in `assembly._built`, and the parts that were built by themselves, once whoever asked has their
+    answer. Those have the triangles of their print file with them: reading moves a number in its last place, and then the
+    kernel can cut a flat face into triangles another way than it did for the original."""
     from . import builder, checks, measurements
+    from .color import bodies
 
     if folder is None or passing:
         return
-    for gone in _written.keys() - built.keys():
+    for gone in _written.keys() - built.keys() - whole.keys():
         del _written[gone]
     wrote = False
-    for key, (shape, read) in list(built.items()):
+    for key, (shape, read) in [*built.items(), *whole.items()]:
         if _written.get(key, ()) is None or not _goes_on_disk(key) or measurements.OUTSIDE in read:
             continue
         try:
+            if key in whole and hasattr(shape, "wrapped"):
+                for body in [one for _, one in bodies(shape) or []] or [shape]:
+                    builder._facets_of(body, builder.FILE, 0.1)
+                # An STL has no colors, so it is one body.
+                builder._facets_of(shape, builder.FILE, builder.STL_ANGLE)
             meshes, answers = [], []
             seen = set()
             for at, body in enumerate(_bodies(shape)):
@@ -180,13 +216,13 @@ def keep(built):
                 if name in seen:
                     continue
                 seen.add(name)
-                meshes += [(at, *of[2:], f.points, f.faces.astype(np.int32), f.flats) for of, f in builder._facets.items() if of[:2] == name]
+                meshes += [(at, *of[2:], f.points, f.faces.astype(np.int32), f.flats, f.owner, f.off) for of, f in builder._facets.items() if of[:2] == name]
                 answers += [(at, of[2], value) for of, value in checks._KEPT.items() if of[:2] == name]
             now = len(meshes), len(answers), _asked(shape)
             if _written.get(key) == now:
                 continue
             data = io.BytesIO()
-            _Writer(data).dump((shape, read, meshes, answers))
+            _Writer(data, (getattr(shape, "_nurb_rooms", None) or [None])[-1]).dump((shape, read, meshes, answers))
         except Exception:  # not every record of a build can be written down
             _written[key] = None
             continue

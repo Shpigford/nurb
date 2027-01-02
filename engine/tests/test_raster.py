@@ -1,12 +1,13 @@
 """The flat-shaded renderer, asserted on pixels rather than on file size."""
 
 import base64
-import struct
+import io
 import zlib
 
 import numpy as np
 import pytest
 import trimesh
+from PIL import Image
 
 from nurb import raster, zbuffer
 
@@ -48,13 +49,6 @@ def _rails_glb():
     return _glb(("part", trimesh.util.concatenate(parts)))
 
 
-def _ihdr(png):
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
-    assert png[12:16] == b"IHDR"
-    w, h, depth, color_type = struct.unpack(">IIBB", png[16:26])
-    return w, h, depth, color_type
-
-
 def _tones(image):
     rgb = image[..., :3] if image.shape[2] == 4 else image
     flat = rgb.reshape(-1, 3)
@@ -65,7 +59,8 @@ def _tones(image):
 
 def test_png_is_transparent_at_the_asked_size():
     png = raster.render(_box_glb(), width=200, height=120)
-    assert _ihdr(png) == (200, 120, 8, 6)
+    pixels = _decode_png(png)
+    assert pixels.shape == (120, 200, 4) and not pixels[0, 0, 3] and pixels[60, 100, 3] == 255
 
 
 def test_a_box_paints_the_palette_and_a_darker_stroke():
@@ -140,7 +135,7 @@ def test_rails_do_not_paint_over_the_top_face():
 def test_named_views_come_back_in_order():
     out = raster.looks(_box_glb(), list(raster.VIEWS), width=160, height=120)
     assert list(out) == ["iso", "back", "top", "under", "front"]
-    assert all(_ihdr(png) == (160, 120, 8, 6) for png in out.values())
+    assert all(_decode_png(png).shape == (120, 160, 4) for png in out.values())
 
 
 def test_under_has_no_shadow_and_back_differs_from_iso():
@@ -170,20 +165,12 @@ def test_a_cut_removes_the_half_above_the_plane():
 
 
 def _decode_png(png):
-    """The pixels back out of an encode_png file: one zlib stream, filter 0 on every row."""
-    w, h, depth, color_type = _ihdr(png)
-    channels = {2: 3, 6: 4}[color_type]
-    idat = b""
-    pos = 8
-    while pos < len(png):
-        length = struct.unpack(">I", png[pos : pos + 4])[0]
-        kind = png[pos + 4 : pos + 8]
-        if kind == b"IDAT":
-            idat += png[pos + 8 : pos + 8 + length]
-        pos += 12 + length
-    rows = np.frombuffer(zlib.decompress(idat), dtype=np.uint8).reshape(h, 1 + w * channels)
-    assert (rows[:, 0] == 0).all()
-    return rows[:, 1:].reshape(h, w, channels)
+    """The pixels as somebody sees them, by a reader that isn't nurb's own."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(png)) as image:
+        clear = image.mode == "RGBA" or "transparency" in image.info
+        return np.asarray(image.convert("RGBA" if clear else "RGB"))
 
 
 def test_the_composite_is_the_four_views_in_order_under_their_labels():
@@ -208,27 +195,20 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
     assert len(base64.b64encode(png)) < 80_000
 
 
-def test_encode_png_takes_rgb_and_rgba():
-    rgb = np.zeros((4, 6, 3), dtype=np.uint8)
-    rgba = np.zeros((4, 6, 4), dtype=np.uint8)
-    assert _ihdr(raster.encode_png(rgb)) == (6, 4, 8, 2)
-    assert _ihdr(raster.encode_png(rgba)) == (6, 4, 8, 6)
+@pytest.mark.parametrize("colors", [2, 16, 17, 256, 5000])
+@pytest.mark.parametrize("channels", [3, 4])
+def test_a_png_shows_every_pixel_whatever_the_number_of_colors(colors, channels):
+    numbers = np.arange(80 * 90).reshape(80, 90) % colors
+    image = np.stack([numbers % 256, numbers // 256, numbers * 7 % 256, 255 - numbers % 200], axis=2)[..., :channels].astype(np.uint8)
+    png = raster.encode_png(image)
+    assert png == raster.encode_png(image) and (_decode_png(png) == image).all()
+    # A palette has 256 at most, and these are too far apart for one.
+    assert (b"PLTE" in png) == (colors <= 256)
+
+
+def test_only_a_picture_becomes_a_png():
     with pytest.raises(ValueError):
         raster.encode_png(np.zeros((4, 6, 2), dtype=np.uint8))
-
-
-def test_encode_png_round_trips_through_zlib():
-    import zlib
-
-    array = np.random.default_rng(0).integers(0, 255, (5, 7, 3), dtype=np.uint8)
-    png = raster.encode_png(array)
-    start = 8 + 25
-    length = struct.unpack(">I", png[start : start + 4])[0]
-    raw = zlib.decompress(png[start + 8 : start + 8 + length])
-    stride = 7 * 3 + 1
-    rows = np.frombuffer(raw, dtype=np.uint8).reshape(5, stride)
-    assert (rows[:, 0] == 0).all()
-    assert (rows[:, 1:].reshape(5, 7, 3) == array).all()
 
 
 def test_a_cut_past_the_part_says_where_the_part_is():
@@ -257,45 +237,6 @@ def _sphere_glb(name="part"):
     return _glb((name, _split_faces(sphere)))
 
 
-def test_a_mesh_over_the_budget_is_drawn_coarser_rather_than_refused(monkeypatch):
-    whole = raster.frame(_sphere_glb(), width=240, height=160, ghost=False)
-    # 20,480 triangles against a budget of 2,000 stands in for a machine's assembly.
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    coarse = raster.frame(_sphere_glb(), width=240, height=160, ghost=False)
-    # The part's tones are orange; the shadow under it is not.
-    part = lambda image: (image[..., 3] == 255) & (image[..., 0].astype(int) > image[..., 2].astype(int) + 0x40)
-    assert part(coarse).sum() == pytest.approx(part(whole).sum(), rel=0.03)
-
-
-def test_coarsening_keeps_a_body_in_its_own_color(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    tones = _tones(raster.frame(_sphere_glb("color-1e90ff-0"), width=240, height=160, ghost=False))
-    blue = {tone for tone in tones if tone[2] > tone[0]}
-    assert len(blue) >= 3
-    assert raster.TOP not in tones and raster.FRONT not in tones
-
-
-def test_scenery_over_the_budget_is_coarsened_before_the_part(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    part, scenery = raster._split(_glb(
-        ("part", trimesh.creation.icosphere(subdivisions=3, radius=5)),
-        ("context", trimesh.creation.icosphere(subdivisions=5, radius=60)),
-    ))
-    drawn, ghost = raster._within_budget(part, scenery, raster._direction("iso"), 480, 320)
-    assert len(drawn.faces) == len(part.faces) == 1280
-    assert ghost is None or len(drawn.faces) + len(ghost.faces) <= 2000
-    # And the picture still comes out, ghost and all.
-    assert (raster.frame(_glb(("part", part), ("context", scenery)), width=240, height=160)[..., 3] == 255).any()
-
-
-@pytest.mark.parametrize("glb", [_sphere_glb, _rails_glb, _cradle_glb])
-def test_batched_triangles_paint_the_same_pixels_as_one_at_a_time(glb, monkeypatch):
-    batched = raster.frame(glb(), width=240, height=160)
-    # No tile is size zero, so every triangle goes through the loop.
-    monkeypatch.setattr(zbuffer, "BATCHED", (0,))
-    assert (raster.frame(glb(), width=240, height=160) == batched).all()
-
-
 def _painted_width(frame):
     cols = np.nonzero((frame < 200).any(axis=2).any(axis=0))[0]
     return cols.max() - cols.min()
@@ -315,18 +256,6 @@ def test_a_turntable_keeps_a_body_in_its_own_color():
         tones = _tones(frame)
         assert any(b > r + 60 for r, _, b in tones)
         assert raster.TOP not in tones and raster.FRONT not in tones
-
-
-def test_a_turntable_coarsens_a_big_mesh_once_for_the_whole_turn(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    calls = []
-    coarsened = raster._coarsened
-    monkeypatch.setattr(raster, "_coarsened", lambda mesh, cell: calls.append(cell) or coarsened(mesh, cell))
-    raster.turntable(_sphere_glb(), frames=6, width=240, height=160)
-    once = len(calls)
-    calls.clear()
-    raster.turntable(_sphere_glb(), frames=12, width=240, height=160)
-    assert once and len(calls) == once
 
 
 def test_the_turntable_gif_loops_every_frame():
@@ -425,8 +354,44 @@ def test_each_piece_has_edges_of_its_own_and_the_darker_line_wins_where_two_meet
     # A darker line on black would not be seen.
     lighter = (88, 89, 91)
     assert lighter in drawn(black)
-    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0, mesh.metadata["paint"])
-    assert lines == [(0x79, 0x78, 0x76), lighter] and set(kind) == {0, 1} and len(edges) == len(kind)
+    kind, lines = raster._strokes(raster._split(raster.Shot([box(0, white), box(20, black), box(40, white)]))[0].paint)
+    assert lines == [(0x79, 0x78, 0x76), lighter] and kind.tolist() == [0, 1, 0]
+
+
+def test_a_shape_at_many_places_is_drawn_as_if_each_was_one_of_its_own():
+    ball = trimesh.creation.icosphere(2, 6)
+    shape, rough = (raster.one([(ball.vertices, ball.faces), (ball.vertices * 0.4 + (0, 0, 8), ball.faces)], [sculpted, False]) for sculpted in (False, True))
+    at = [(0, 0, 0, 0), (1, 14, 3, 2), (0, -9, 11.5, 2), (0, 20, -20, -3)]
+    paint = np.array([raster._paint_of(name) for name in ("part", "color-2fb463-0", "color-1b1c1f-0", "text")])
+    places = [(which, np.array(shift), n % 2 * 2) for n, (which, *shift) in enumerate(at)]
+    copies = raster.Repeated([shape, rough], places, paint)
+    apart = raster.Solid(
+        *raster._joined([(one.points + shift, one.corners) for which, shift, _ in places for one in [[shape, rough][which]]]), paint,
+        np.concatenate([[shape, rough][which].body + first for which, _, first in places]).astype(np.int32), np.concatenate([np.arange(len(shape.corners)) < which * len(ball.faces) for which, _, _ in places]),
+    )
+    used = {"from": [0.7, -0.75, 0.6], "window": [-30, -30, 30, 30], "cut": [], "placed": True}
+    one, other = (raster._frame(solid, None, None, 300, 200, raster.VIEW, None, raster._corners(used)) for solid in (copies, apart))
+    assert (one == other).all() and len(np.unique(one.reshape(-1, 4), axis=0)) > 20 and copies.many == [2 * len(ball.faces)] * 4
+
+
+def test_a_drawing_keeps_its_flat_colors_and_a_mixture_is_a_hair_off_at_most():
+    flat = np.array([(0xFF, 0x70, 0x50), (0xF0, 0x42, 0x1F), (0xC4, 0x2D, 0x12), (0xA3, 0x24, 0x09), (0xEE, 0xF2, 0xF8)])
+    image = flat[np.arange(300 * 400).reshape(300, 400) // 24_000].astype(np.uint8)
+    share = np.linspace(0, 1, 1000)[:, None]
+    image[150, :400], image[151, :400] = (flat[0] * share[::2][:400] + flat[2] * (1 - share[::2][:400])), (flat[1] * share[:400] + flat[4] * (1 - share[:400]))
+    assert len(np.unique(image.reshape(-1, 3), axis=0)) > 256
+    png = raster.encode_png(image)
+    back = Image.open(io.BytesIO(png))
+    off = np.abs(np.asarray(back.convert("RGB")).astype(int) - image).max(axis=2)
+    assert back.mode == "P" and off.max() <= 12 and not np.delete(off, [150, 151], axis=0).any()
+
+
+def test_pieces_of_a_png_are_one():
+    rng = np.random.default_rng(5)
+    for size in (0, 1, raster.PIECE, raster.PIECE + 1, 3 * raster.PIECE - 7):
+        data = np.repeat(rng.integers(0, 9, size // 5 + 1, dtype=np.uint8), 5)[:size].tobytes()
+        pressed = raster._deflated(data)
+        assert zlib.decompress(pressed) == data and len(pressed) < len(zlib.compress(data, 9)) * 1.01 + 10
 
 
 def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():
@@ -436,3 +401,22 @@ def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():
     line = np.array((0x79, 0x78, 0x76))
     assert np.abs(row[:2] - line).sum(axis=1).min() < 60
     assert np.abs(row[20:-20] - line).sum(axis=1).min() > 60
+
+
+def test_depths_are_those_of_the_rasterizer_that_draws():
+    """The pictures draw with the one, and the steps measure with the other: the same pixels, both sides, open shapes and slivers too."""
+    rng = np.random.default_rng(3)
+    corners = rng.uniform(-20, 140, (300, 1, 3)) + rng.normal(0, 1, (300, 3, 3)) * rng.choice([0.5, 5, 40], (300, 1, 1))
+    corners[:60] = corners[:60].round()  # edges that run right through the middle of pixels, or along them
+    corners[:30] += 0.5
+    points, faces, every = corners.reshape(-1, 3), np.arange(900).reshape(-1, 3), np.ones(300, dtype=bool)
+    low, high = zbuffer.depths(corners[:, :, 0], corners[:, :, 1], corners[:, :, 2], 90, 120)
+    assert np.allclose(high.reshape(90, 120), raster._rasterize(points[:, :2], points[:, 2], faces, every, 120, 90)[0])
+    assert np.allclose(low.reshape(90, 120), -raster._rasterize(points[:, :2], -points[:, 2], faces, every, 120, 90)[0])
+
+
+def test_many_pictures_drawn_in_one_go_are_each_their_own():
+    square = np.array([[[0, 0, 1], [4, 0, 1], [4, 4, 1]], [[0, 0, 1], [4, 4, 1], [0, 4, 1]]], dtype=float)
+    both = np.concatenate([square, square * (0.5, 0.5, 7)])
+    low, high = zbuffer.depths(*both.transpose(2, 0, 1), np.array([4, 4, 2, 2]), np.array([4, 4, 3, 3]), np.array([0, 0, 16, 16]), 22)
+    assert (high[:16] == 1).all() and high[16:].tolist() == [7, 7, -np.inf] * 2 and (low[:16] == 1).all()

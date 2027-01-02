@@ -306,9 +306,13 @@ class Scene:
         for a, b in zip(points, points[1:]):
             far.append(far[-1] + math.dist(a, b))
         rest = [self._level(x, y) + 1 for x, y in points]
-        out = []
+        out, begin, end_ = [], 0, 0
         for i, d in enumerate(far):
-            near = [r for r, e in zip(rest, far) if abs(e - d) < 4]
+            while abs(far[begin] - d) >= 4:
+                begin += 1
+            while end_ < len(far) and abs(far[end_] - d) < 4:
+                end_ += 1
+            near = rest[begin:end_]
             z = max(near) * 0.6 + sum(near) / len(near) * 0.4
             for end, height in ((d, first), (far[-1] - d, last)):
                 k = max(0.0, min(1.0, (end - 3) / 9))

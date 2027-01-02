@@ -6,6 +6,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from . import _native
+
 
 @functools.cache
 def engine_digest():
@@ -14,6 +16,7 @@ def engine_digest():
     for file in sorted(root.rglob("*.py")):
         digest.update(file.relative_to(root).as_posix().encode() + b"\0")
         digest.update(hashlib.sha256(file.read_bytes()).digest())
+    digest.update(_native.SOURCES.encode())
     return digest.hexdigest()
 
 

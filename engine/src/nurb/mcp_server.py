@@ -25,8 +25,6 @@ import anyio
 import jsonschema
 import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
-from mcp.server import Server
-from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
 from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
@@ -515,8 +513,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
             payload["save_view_note"] = _view_note(conn, part_row["id"], result)
             payload["show_note"] = SHOW_NOTE if (result["stats"] or {}).get("_motion") else None
         links.append(_render_link(project_id, part_row["name"]))
-        if result.get("render") is not None:
-            image = _image(result["render"])
+        with contextlib.suppress(Exception):  # a build stands without its picture
+            image = _image(_render_of(conn, conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()))
     return (
         run_id,
         {k: v for k, v in payload.items() if v is not None},
@@ -3453,7 +3451,8 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"Not saved. {exc}.") from None
     if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
         raise Refused(said)
-    using = family.save(conn, project["id"], {name: source}, note, deadline)
+    old = []
+    using = family.save(conn, project["id"], {name: source}, note, deadline, old=old)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
         return _ok({"changed": True, "importers": [], **told, "note": f"no part imports {name} yet; import it from a part, then build that part"})
@@ -3464,14 +3463,25 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         **told,
     }
     late = [other for other in using if trials.owes(conn, other["id"])]
+    said = []
     if late:
         extra["still_checking"] = [other["name"] for other in late]
-        extra["note"] = "Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result. This is not a problem with the design."
-        using = [other for other in using if other not in late]
-        if not using:
-            _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
-            return _ok(extra)
-    return _build_result(conn, project["id"], using[0], base_url, tool, note, deadline, extra, saved=True)
+        said.append("Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result. Running out of time is not a problem with the design.")
+    elif old:
+        said.append("Saved. Every dependent part and saved variant was checked, and none that worked before fails now.")
+    if old:
+        extra["still_failing"] = old
+        said.append("What is in still_failing failed before this edit too. Its reason is what it says now, and before is what it said then, where that was something else. Compare the two, because an old failure can have become worse.")
+    if said:
+        extra["note"] = " ".join(said)
+    using = [other for other in using if other not in late]
+    if not using:
+        _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
+        return _ok(extra)
+    # The one to show is a part that works, or at least one that builds.
+    troubled = {e["part"] for e in old}
+    shown = min(using, key=lambda other: (other["name"] in troubled, db.latest_run(conn, other["id"], summary=True)["status"] != "ok"))
+    return _build_result(conn, project["id"], shown, base_url, tool, note, deadline, extra, saved=True)
 
 
 def apply_shared_settings(conn, args, base_url, deadline=None):
@@ -3846,7 +3856,8 @@ def read_findings(conn, args, base_url, waited=False):
 
 
 def _render_of(conn, run):
-    """The run's composite, rendered and stored on demand for slider and older runs."""
+    """The run's composite, drawn from its own model when somebody asks for the first time, and stored with it. So no build
+    waits for a picture that mostly nobody looks at, and none ever shows another shape."""
     if run["render"] is not None:
         return run["render"]
     with engine_run.store_released():
@@ -3901,6 +3912,8 @@ def read_render_resource(conn, uri):
     Only `MCPError` crosses the wire with its sentence; the SDK logs any other
     exception and answers a bare "Internal server error".
     """
+    from mcp.shared.exceptions import MCPError
+
     match = RENDER_URI.match(str(uri))
     if match is None:
         raise MCPError(INVALID_PARAMS, f"not a part render URI: {uri}")
@@ -4604,6 +4617,8 @@ def make_server(conn, base_url, lock=None, lent=None):
                 return types.ReadResourceResult(contents=[read_render_resource(conn, params.uri)])
 
         return await anyio.to_thread.run_sync(work)
+
+    from mcp.server import Server  # only here, because it takes as long to load as the rest of this file (serve._Agents)
 
     return Server(
         "nurb",

@@ -16,6 +16,12 @@ EVEN = 0.1  # sides that show about the same: the first one counts
 NEAR = 0.5  # mm: what a face lies on doesn't hide it
 
 
+def ends_of(points):
+    """[the lowest of each column, the highest]. One column after the other, which takes numpy a tenth of the time of all at once."""
+    points = np.asarray(points)
+    return np.array([[column.min() for column in points.T], [column.max() for column in points.T]])
+
+
 def sides(view):
     """This side, then the other three at the same height: mirrored, from right behind, and that mirrored."""
     x, y, z = (float(v) for v in view)
@@ -24,7 +30,7 @@ def sides(view):
 
 def shown(own, others, view):
     """How much of the thing can be seen from there, from 0 to 1. Both are triangles, as (n, 3, 3)."""
-    from .inside import _hits
+    from .back import far
 
     view = np.asarray(view, dtype=float) / np.linalg.norm(view)
     toward = np.cross(own[:, 1] - own[:, 0], own[:, 2] - own[:, 0]) @ view
@@ -41,8 +47,11 @@ def shown(own, others, view):
     others = others[(others @ view).max(axis=1) > (at @ view).min() + NEAR]
     if not len(others):
         return 1.0
-    hits = _hits(at, view, others)
-    return 1 - float(((hits > NEAR) & np.isfinite(hits)).any(axis=1).mean())
+    # Turned so that the eye is straight up, where only triangles over a point can hide it.
+    right = np.cross(np.eye(3)[np.argmin(np.abs(view))], view)
+    right /= np.linalg.norm(right)
+    turned = np.stack([right, np.cross(view, right), view], axis=1)
+    return float(np.isinf(far(at @ turned, 2, 1, others @ turned, NEAR, 1e-9)).mean())
 
 
 def seen(own, others, view):
@@ -65,7 +74,7 @@ def of(glb_bytes, view):
         mesh, ghost = _split(glb_bytes, True)
     except Unrenderable:  # a design with nothing in it hides behind nothing
         return np.asarray(view, dtype=float), 1.0
-    around = mesh.metadata.get("around", np.zeros(len(mesh.faces), dtype=bool))
+    around = np.zeros(len(mesh.corners), dtype=bool) if mesh.around is None else mesh.around
     others = mesh.triangles[around] if ghost is None else np.concatenate([mesh.triangles[around], ghost.triangles])
     if around.all() or not len(others):
         return np.asarray(view, dtype=float), 1.0

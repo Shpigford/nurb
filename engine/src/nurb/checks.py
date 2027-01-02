@@ -10,11 +10,14 @@ see each other, and `run` gathers them.
 import atexit
 import contextlib
 import contextvars
+import functools
 import hashlib
 import os
 import pathlib
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
-from math import asin, atan2, cos, degrees, pi, sin, sqrt
+from itertools import accumulate
+from math import asin, atan2, cos, degrees, hypot, pi, sin, sqrt
 
 
 from . import making, progress
@@ -681,12 +684,20 @@ def _wall_checks(shape, ctx, only, blank, cosmetic):
     return found + thin
 
 
-def inside(piece, shape):
-    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one."""
+def inside(piece, shape, hollow=None):
+    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one. `hollow` is the room in the middle
+    of a ring, where something bought goes: its radius, or how far a square one reaches to each side."""
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):
         piece = Mesh(piece)
+    else:
+        from .skin import of
+
+        box = piece.moved(piece.location.inverse()).bounding_box()
+        sure = of(shape).fills(piece.location.wrapped, tuple(box.min), tuple(box.max), hollow)
+        if sure is not None:
+            return sure
     return (piece & shape).volume / piece.volume
 
 
@@ -800,6 +811,28 @@ def _tooth(face, ctx):
     return bool(ctx.teeth) and face.wrapped.TShape() in ctx.teeth
 
 
+def _faces(shape):
+    """The shape's faces, listed once per `shared_spans` block: each list makes a new object for every face."""
+    return _remembered(shape, ("faces", shape.wrapped.Orientation()), lambda: list(shape.faces()))
+
+
+def _flat(face):
+    """Whether a face is a plane. `geom_type` works out the limits of the surface first, along every edge, and a
+    plate with hundreds of holes is asked by the walls of each."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.GeomAbs import GeomAbs_Plane
+
+    return BRepAdaptor_Surface(face.wrapped, False).GetType() == GeomAbs_Plane
+
+
+def _edges(face):
+    return _remembered(face, ("edges", face.wrapped.Orientation()), lambda: list(face.edges()))
+
+
+def _length(edge):
+    return _remembered(edge, ("length",), lambda: edge.length)
+
+
 def edge_faces(shape):
     """Every edge mapped to the faces sharing it."""
     key = ("edge_faces", shape.wrapped.Orientation())
@@ -808,8 +841,8 @@ def edge_faces(shape):
 
 def _edge_faces(shape):
     out = {}
-    for face in shape.faces():
-        for edge in face.edges():
+    for face in _faces(shape):
+        for edge in _edges(face):
             out.setdefault(edge, []).append(face)
     return out
 
@@ -847,22 +880,42 @@ def is_convex(edge, f1, f2):
     them is where the faces go, not where they face, which is why this uses a
     direction along the face and not the normal.
     """
-    from build123d import GeomType
-    from nanocct.BRepTools import BRepTools
-    from nanocct.TopAbs import TopAbs
 
-    tangent = edge.tangent_at(0.5)
-    if f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
-        # In the face's traversal direction, material lies to the left even
-        # around holes. A distance probe at every rim scans every other hole
-        # and can pick the wrong side on a densely perforated face.
-        relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
-        if TopAbs.Compose_s(f1.wrapped.Orientation(), relative) != edge.wrapped.Orientation():
-            tangent = -tangent
-        across = _sample_normals(f1)[0].cross(tangent)
-        return _sample_normals(f2)[0].dot(across) < 0
+    turn = _turn(edge, f1, f2)
+    if abs(turn) > 1e-3 or _flat(f1) and _flat(f2):
+        return turn < 0
+    # The two run into each other smoothly, or nearly so, like a rounding and its wall.
     point = edge.center()
-    return f1.normal_at(point).dot(_into_face(f2, point, tangent)) < 0
+    return f1.normal_at(point).dot(_into_face(f2, point, edge.tangent_at(0.5))) < 0
+
+
+def _turn(edge, f1, f2):
+    """`n2 . u1` in the middle of an edge: how far the normal of the second face leans the way the first one extends.
+
+    In the face's traversal direction, material lies to the left even around holes. A distance
+    probe at every rim scans every other hole and can pick the wrong side on a densely
+    perforated face."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.TopAbs import TopAbs, TopAbs_Orientation
+    from nanocct.gp import gp_Pnt, gp_Vec
+
+    line, spot, ahead, normals = BRepAdaptor_Curve(edge.wrapped), gp_Pnt(), gp_Vec(), []
+    middle = (line.FirstParameter() + line.LastParameter()) / 2
+    line.D1(middle, spot, ahead)
+    for face in (f1, f2):
+        if _flat(face):
+            normal = gp_Vec(*_sample_normals(face)[0])
+        else:
+            at, normal = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(middle), gp_Vec()
+            BRepGProp_Face(face.wrapped).Normal(at.X(), at.Y(), spot, normal)
+        normals.append(normal)
+    relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
+    across = normals[0].Crossed(ahead)
+    size = across.Magnitude() * normals[1].Magnitude()
+    turn = normals[1].Dot(across) / size if size > 1e-20 else 0.0
+    return -turn if TopAbs.Compose_s(f1.wrapped.Orientation(), relative) == TopAbs_Orientation.TopAbs_REVERSED else turn
 
 
 def concave_edges(shape):
@@ -1116,7 +1169,7 @@ def sliver(shape, ctx):
     silence. The count is the assertion, not the individual faces, because which face
     is which shifts as soon as anything upstream of the polish pass moves.
     """
-    small = [f for f in shape.faces() if not _tooth(f, ctx) and _area(f) < ctx.sliver_area]
+    small = [f for f in _faces(shape) if not _tooth(f, ctx) and _area(f) < ctx.sliver_area]
     allowed = ctx.accepted.get("sliver", 0)
     if len(small) <= allowed:
         return []
@@ -1190,6 +1243,26 @@ def _sample_normals(face, grid=5):
     return _remembered(face, key, lambda: _normals(face, grid))
 
 
+def _plane_normal(face):
+    from build123d import Vector
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.TopAbs import TopAbs_Orientation
+
+    plane = BRepAdaptor_Surface(face.wrapped, False).Plane()
+    way = plane.Axis().Direction()
+    flipped = (face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED) != (not plane.Position().Direct())
+    return -Vector(way) if flipped else Vector(way)
+
+
+def _lean(face, up):
+    """The least and the most of `n . up` over a face's sampled normals."""
+    def ask():
+        leans = [n.dot(up) for n in _sample_normals(face)]
+        return min(leans), max(leans)
+
+    return _remembered(face, ("lean", face.wrapped.Orientation(), up.X, up.Y, up.Z), ask)
+
+
 def _unit_normal(face, point, normal):
     from build123d import Face, Vector
 
@@ -1212,18 +1285,21 @@ def _normals(face, grid):
     Still an approximation on a curved face, bounded by the grid spacing. Planar
     faces, which is nearly all of this library, are exact.
     """
-    from build123d import GeomType
+    from nanocct.BRep import BRep_Tool
     from nanocct.BRepGProp import BRepGProp_Face
     from nanocct.BRepTools import BRepTools
+    from nanocct.GeomLib import GeomLib_IsPlanarSurface
     from nanocct.gp import gp_Pnt, gp_Vec
 
-    if face.geom_type == GeomType.PLANE:
-        return [face.normal_at()]
+    if _flat(face):
+        return [_plane_normal(face)]
     if grid < 2:
         return [face.normal_at(face.center())]
     # The grid already supplies the surface parameters. Asking for a point
     # and projecting it back onto a loft can cost more than making the loft.
     surface = BRepGProp_Face(face.wrapped)
+    # A loft's flat sides are stored as free surfaces, and one normal says all of theirs too.
+    plane = GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face.wrapped), 1e-6).IsPlanar()
     left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
     point, normal = gp_Pnt(), gp_Vec()
     out = []
@@ -1234,6 +1310,8 @@ def _normals(face, grid):
                 v = bottom + j / (grid - 1) * (top - bottom)
                 surface.Normal(u, v, point, normal)
                 out.append(_unit_normal(face.wrapped, point, normal))
+                if plane:
+                    return out
             except Exception:
                 continue
     return out or [face.normal_at(face.center())]
@@ -1310,12 +1388,72 @@ def once(shape, what, work):
 def _area(face):
     # Integrating a curved face can cost milliseconds per tooth. The rules
     # and the inspector see the same faces within one build.
-    return _remembered(face, ("area",), lambda: face.area)
+    return _mass(face)[0]
+
+
+def _mass(face):
+    """A face's area and its center of mass, which the kernel works out together."""
+    from nanocct.BRepGProp import BRepGProp
+    from nanocct.GProp import GProp_GProps
+
+    def ask():
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, props)
+        return props.Mass(), props.CentreOfMass()
+
+    return _remembered(face, ("mass",), ask)
 
 
 def _box(shape):
-    """The shape's exact bounding box, measured once per `shared_spans` block."""
-    return _remembered(shape, ("box",), shape.bounding_box)
+    """The shape's exact bounding box, measured once per `shared_spans` block. A part's is made
+    of its faces', which the rules ask for one by one anyway."""
+    return _remembered(shape, ("box",), lambda: _measure_box(shape))
+
+
+def _measure_box(shape):
+    from build123d import BoundBox, Compound, Face, GeomType, Shell, Solid
+    from nanocct.Bnd import Bnd_Box
+    from nanocct.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    # Not a wire or an edge: those answer with the faces of what they were taken from.
+    faces = shape.faces() if isinstance(shape, (Compound, Solid, Shell)) else []
+    for face in faces:
+        box.Add(_box(face).wrapped)
+    if isinstance(shape, Face) and shape.geom_type == GeomType.TORUS:
+        box = _torus_box(shape)
+    elif not faces and not shape.is_empty:
+        # Never by the triangles somebody may have asked for before: those made the rim of a hole 20 mm too wide.
+        BRepBndLib.AddOptimal_s(shape.wrapped, box, False, False)
+    return BoundBox(box)
+
+
+def _torus_box(face):
+    """The box of a piece of a ring, like the rounded corner of a hook. The kernel looks for its
+    furthest points step by step, which took 11 ms for each of them. They lie on an edge, or
+    where the surface faces straight along an axis, and for a torus that place has a formula."""
+    from nanocct.Bnd import Bnd_Box
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.BRepBndLib import BRepBndLib
+    from nanocct.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+    from nanocct.TopAbs import TopAbs_State
+    from nanocct.gp import gp_Dir, gp_Pnt2d
+
+    box = Bnd_Box()
+    for edge in face.edges():
+        BRepBndLib.AddOptimal_s(edge.wrapped, box, False, False)
+    surface, within = BRepAdaptor_Surface(face.wrapped, False), BRepTopAdaptor_FClass2d(face.wrapped, 1e-6)
+    at = surface.Torus().Position()
+    for axis in (gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)):
+        x, y, z = (axis.Dot(way) for way in (at.XDirection(), at.YDirection(), at.Direction()))
+        around, out = atan2(y, x), hypot(x, y)
+        # Along the ring's own axis the furthest points are a whole circle. Any one of them will do: where only a part
+        # of it is on the face, it ends at an edge.
+        for u in (around, around + pi):
+            for v in (atan2(z, out if u == around else -out), atan2(-z, -out if u == around else out)):
+                if within.Perform(gp_Pnt2d(u % (2 * pi), v % (2 * pi))) != TopAbs_State.TopAbs_OUT:
+                    box.Add(surface.Value(u, v))
+    return box
 
 
 def _span(shape, up):
@@ -1497,8 +1635,8 @@ def _reach(face, up):
         for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
         if abs(axis.dot(up)) < 0.9
     ]
-    half = sum(e.length for e in face.edges()) / 2
-    strip = (half - sqrt(max(0.0, half * half - 4 * face.area))) / 2
+    half = sum(map(_length, _edges(face))) / 2
+    strip = (half - sqrt(max(0.0, half * half - 4 * _area(face)))) / 2
     return min(across + [strip]) if across else 0.0
 
 
@@ -1527,7 +1665,7 @@ def _standing(shape, up):
     FACET = 5.0
     bed, _ = _span(shape, up)
     footing = [
-        f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4 and f.area >= 4.0
+        f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4 and _area(f) >= 4.0
     ]
     if not footing:
         return None
@@ -1593,20 +1731,15 @@ def _standing(shape, up):
     return footprint(across)
 
 
-def _inside(solid, point):
-    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
-    from nanocct.TopAbs import TopAbs_IN
+def _within(shape, points):
+    """For each point, whether it is in the material of the shape or on its skin. Ask about all of them at once."""
+    from .skin import of
 
-    # is_inside loads every face for each point. Keep one classifier per oriented
-    # solid for the duration of this check pass, including the probes on its skin.
-    key = ("classifier", solid.wrapped.Orientation())
-    classifier = _remembered(solid, key, lambda: BRepClass3d_SolidClassifier(solid.wrapped))
-    classifier.Perform(point.to_pnt(), 1e-6)
-    return classifier.State() == TopAbs_IN or classifier.IsOnAFace()
+    return of(shape).within([tuple(p) for p in points])
 
 
-def _bridged(solid, face, up, ctx):
-    """The shortest span this face is supported across, or None if it is cantilevered.
+def _bridged(shape, faces, up):
+    """For each face, the shortest span it is supported across, or None if it is cantilevered.
 
     A downward face with material on both sides of it is a bridge, and a printer walks
     across a short one without help. A face with material on one side only is a
@@ -1621,26 +1754,23 @@ def _bridged(solid, face, up, ctx):
     """
     from build123d import Vector
 
-    below = face.center() - up * PROBE
-    over = up * (_span(face, up)[1] + PROBE - below.dot(up))
-    best = None
-    for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)):
-        if abs(axis.dot(up)) > 0.9:
-            continue
-        low, high = _span(face, axis)
-        here = below.dot(axis)
-        ends = [
-            below + axis * (low - here - PROBE),
-            below + axis * (high - here + PROBE),
-        ]
-        held = [
-            _inside(solid, p) or _inside(solid, q)
-            for p in ends
-            for q in [p + over]
-        ]
-        if all(held):
-            reach = high - low
-            best = reach if best is None else min(best, reach)
+    spans, points = [], []
+    for i, face in enumerate(faces):
+        below = face.center() - up * PROBE
+        over = up * (_span(face, up)[1] + PROBE - below.dot(up))
+        for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)):
+            if abs(axis.dot(up)) > 0.9:
+                continue
+            low, high = _span(face, axis)
+            here = below.dot(axis)
+            for end in (below + axis * (low - here - PROBE), below + axis * (high - here + PROBE)):
+                points += [end, end + over]
+            spans.append((i, high - low))
+    best = [None] * len(faces)
+    held = _within(shape, points).reshape(-1, 2, 2).any(axis=2).all(axis=1)
+    for (i, reach), both in zip(spans, held):
+        if both and (best[i] is None or reach < best[i]):
+            best[i] = reach
     return best
 
 
@@ -1660,17 +1790,16 @@ def overhang(shape, ctx, bed=None, carried=None):
 
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
-    solid = shape.solids()[0] if shape.solids() else None
-    found = []
-    for face in shape.faces():
+    steep = []
+    for face in _faces(shape):
         if _span(face, up)[1] <= bed + 1e-4:
             continue  # grounded, so it is the first layer rather than an overhang
-        worst = max(
-            degrees(asin(max(-1.0, min(1.0, -n.dot(up))))) for n in _sample_normals(face)
-        )
-        if worst <= ctx.overhang_limit + 1e-6:
-            continue
-        crossing = _bridged(solid, face, up, ctx) if solid else None
+        worst = degrees(asin(max(-1.0, min(1.0, -_lean(face, up)[0]))))
+        if worst > ctx.overhang_limit + 1e-6:
+            steep.append((face, worst))
+    crossings = _bridged(shape, [face for face, _ in steep], up) if shape.solids() else [None] * len(steep)
+    found = []
+    for (face, worst), crossing in zip(steep, crossings):
         if crossing is not None and crossing <= ctx.bridge_limit:
             continue  # a bridge this printer walks across
         # A polish chamfer that a diagonal stand turns to face the bed is a strip
@@ -1711,6 +1840,25 @@ def overhang(shape, ctx, bed=None, carried=None):
     return found
 
 
+def _ends(edge):
+    """Both ends of an edge, each with the direction that leaves it along the edge. None of it where the kernel gives none."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Curve
+    from nanocct.gp import gp_Pnt, gp_Vec
+
+    out = []
+    try:
+        line, point, along = BRepAdaptor_Curve(edge.wrapped), gp_Pnt(), gp_Vec()
+        for at, way in ((line.FirstParameter(), 1), (line.LastParameter(), -1)):
+            line.D1(at, point, along)
+            size = along.Magnitude() * way
+            if not size:
+                return []
+            out.append(((point.X(), point.Y(), point.Z()), (along.X() / size, along.Y() / size, along.Z() / size)))
+    except Exception:
+        return []
+    return out if edge.is_forward else out[::-1]
+
+
 @rule("floating")
 def floating(shape, ctx, bed=None, carried=None):
     """A region whose first layer would be laid on air.
@@ -1738,38 +1886,28 @@ def floating(shape, ctx, bed=None, carried=None):
     bed = _span(shape, up)[0] if bed is None else bed
     droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
 
-    def key(p):
-        return (round(p.X, 4), round(p.Y, 4), round(p.Z, 4))
-
     # Directions leaving each vertex, off the edge tangents rather than the chords,
     # keyed by position: the kernel hands back fresh objects on every call, so
     # identity would never match anything.
-    leaving = {}
+    lowest, meeting = {}, {}
     for edge in shape.edges():
-        try:
-            ends = (edge.position_at(0), edge.position_at(1))
-            tangents = (edge.tangent_at(0), -edge.tangent_at(1))
-        except Exception:
-            continue
-        for point, tangent in zip(ends, tangents):
-            leaving.setdefault(key(point), []).append(tangent)
-    faces_at = {}
-    for face in shape.faces():
-        for v in face.vertices():
-            faces_at.setdefault(key(Vector(v.X, v.Y, v.Z)), []).append(face)
-    solid = shape.solids()[0] if shape.solids() else None
-    found = []
-    for spot, directions in leaving.items():
+        for point, tangent in _ends(edge):
+            spot = tuple(round(v, 4) for v in point)
+            lean = tangent[0] * up.X + tangent[1] * up.Y + tangent[2] * up.Z
+            lowest[spot] = min(lowest.get(spot, 2.0), lean)
+            meeting.setdefault(spot, []).append(edge)
+    low_points, points = [], []
+    for spot, lean in lowest.items():
+        if lean < -1e-6:
+            continue  # material runs further down, so this is not the low point
         here = Vector(*spot)
         rise = here.dot(up) - bed
         if rise <= 1e-4:
             continue  # on the bed, which is the one place a low point belongs
-        if any(d.dot(up) < -1e-6 for d in directions):
-            continue  # material runs further down, so this is not the low point
         wide = [
             f
-            for f in faces_at.get(spot, [])
-            if min(n.dot(up) for n in _sample_normals(f)) < -0.03 and _reach(f, up) > droop
+            for f in {f: None for edge in meeting[spot] for f in edge_faces(shape).get(edge, [])}
+            if _lean(f, up)[0] < -0.03 and _reach(f, up) > droop
         ]
         if not wide or (carried is not None and carried(here)):
             continue
@@ -1779,18 +1917,23 @@ def floating(shape, ctx, bed=None, carried=None):
         # either way. A hinge knuckle's end, flush with a notch in its wall, sits there.
         across = [d for d in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(d.dot(up)) < 0.9]
         nudges = [Vector(0, 0, 0)] + [d * s for d in across for s in (0.05, -0.05)]
-        if solid and any(_inside(solid, below + n) for n in nudges):
-            continue  # sitting on material, which is support however the edges run
+        points += [below + n for n in nudges]
         # A bead anchored on both sides at its own layer is a bridge, and a fin's
         # tine is exactly one: it starts in air and prints anyway, walked across
         # from the part to the fin. Probed a bead out each way, just above the low
         # point, so a floating tip, anchored on one side at best, stays a finding.
         level = here + up * 0.15
         horiz = [a for a in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(a.dot(up)) < 0.9]
-        def held(p):
-            return _inside(solid, p)
-
-        if solid and any(held(level + d * 1.2) and held(level - d * 1.2) for d in horiz):
+        points += [level + d * s for d in horiz for s in (1.2, -1.2)]
+        low_points.append((here, rise, len(nudges), len(horiz)))
+    filled = list(_within(shape, points)) if shape.solids() else [False] * len(points)
+    found = []
+    for here, rise, under, ways in low_points:
+        below, filled = filled[:under], filled[under:]
+        beside, filled = filled[: 2 * ways], filled[2 * ways :]
+        if any(below):
+            continue  # sitting on material, which is support however the edges run
+        if any(a and b for a, b in zip(beside[::2], beside[1::2])):
             continue
         found.append(
             Finding(
@@ -1822,23 +1965,23 @@ def hole_ceiling(shape, ctx):
     which steps the transition so each layer bridges only what the one before it laid,
     and whose own stepped stack leaves no pierced ceiling for this rule to find.
     """
-    from build123d import GeomType, Vector
+    from build123d import Vector
 
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
-    solid = shape.solids()[0] if shape.solids() else None
+    solid = bool(shape.solids())
     found = []
-    for face in shape.faces():
-        if face.geom_type != GeomType.PLANE:
+    for face in _faces(shape):
+        if not _flat(face):
             continue
-        if face.normal_at(face.center()).dot(up) > -0.97:
+        if _sample_normals(face)[0].dot(up) > -0.97:
             continue  # not a flat ceiling
         if _span(face, up)[0] <= bed + 1e-4:
             continue  # the first layer, where every mouth belongs
         for wire in face.inner_wires():
             # The box centre, not wire.center(): a curve's own centre is its centre
             # of mass, which for a circle is a point on the rim, not the middle.
-            centre = wire.bounding_box().center()
+            centre = _box(wire).center()
             width = min(
                 _span(wire, axis)[1] - _span(wire, axis)[0]
                 for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
@@ -1848,18 +1991,17 @@ def hole_ceiling(shape, ctx):
             # carries the rim as surely as a solid one, but its centre is still void
             # and looks exactly like a hole. `_into_face` finds the material side of
             # the boundary, so its opposite is the region the wire encloses.
-            carried = []
+            above = []
             if solid:
                 step = min(0.05, width / 4)
                 for edge in wire.edges():
                     try:
                         point = edge.position_at(0.5)
                         inward = -_into_face(face, point, edge.tangent_at(0.5))
-                        above = point + inward * step + up * 0.02
-                        carried.append(_inside(solid, above))
+                        above.append(point + inward * step + up * 0.02)
                     except Exception:
                         continue
-            if carried and all(carried):
+            if above and _within(shape, above).all():
                 continue  # a solid or hollow boss through the ceiling, not a hole
             found.append(
                 Finding(
@@ -1883,7 +2025,7 @@ def stability(shape, ctx):
 
     up = Vector(*ctx.up).normalized()
     bed, top = _span(shape, up)
-    footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
+    footing = [f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4]
     if not footing:
         return [Finding("stability", FAIL, "nothing flat to stand on")]
     stance = _standing(shape, up)
@@ -1923,6 +2065,19 @@ def stability(shape, ctx):
     return []
 
 
+def _evenly(wire, n):
+    """`n` points at equal steps along a wire. `wire.position_at` lists and measures its edges again for each of them."""
+    edges = wire.edges()
+    ends = list(accumulate(edge.length for edge in edges))
+    out = []
+    for i in range(n):
+        far = (i / n if wire.is_forward else 1 - i / n) * ends[-1]
+        k = min(bisect_right(ends, far), len(edges) - 1)
+        before = ends[k - 1] if k else 0.0
+        out.append(edges[k].position_at((far - before) / (ends[k] - before) if ends[k] > before else 0.0))
+    return out
+
+
 def _sharp_plan_corners(face, up, radius):
     """Where a face's outline turns a corner's worth too fast for a `radius` round.
 
@@ -1938,7 +2093,7 @@ def _sharp_plan_corners(face, up, radius):
     first, second = _bed_axes(up)
     wire = face.outer_wire()
     n = max(int(wire.length), 24)
-    pts = [wire.position_at(i / n) for i in range(n)]
+    pts = _evenly(wire, n)
     flat = [(p.dot(first), p.dot(second)) for p in pts]
     spacing = wire.length / n
     turns = []
@@ -2017,7 +2172,7 @@ def warp_risk(shape, ctx):
 
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
-    footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
+    footing = [f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4]
     area = sum(f.area for f in footing)
     pull = SHRINK[(ctx.material or "pla").lower()] / SHRINK["pla"]
     if area * pull <= ctx.warp_area:
@@ -2064,7 +2219,7 @@ def _pins(shape, up):
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     groups = {}
-    for face in shape.faces():
+    for face in _faces(shape):
         if face.geom_type != GeomType.CYLINDER:
             continue
         surf = BRepAdaptor_Surface(face.wrapped)
@@ -2109,10 +2264,7 @@ def _pins(shape, up):
         # A standoff between two bodies has the same full cylindrical wrap as a pin,
         # but opens into material beyond its radius instead of ending in a free tip.
         above = top + up * PROBE
-        if any(
-            shape.is_inside(above + across * (radius + PROBE))
-            for across in (first, -first, second, -second)
-        ):
+        if _within(shape, [above + across * (radius + PROBE) for across in (first, -first, second, -second)]).any():
             continue
         out.append((diameter, height, top))
     return out
@@ -2219,8 +2371,10 @@ def profile_choice(root):
     return None, None
 
 
+@functools.lru_cache(maxsize=1)
 def shipped_profiles():
-    """The shipped printer profiles: machine facts, keyed by name."""
+    """The shipped printer profiles: machine facts, keyed by name. Read once, because nothing writes that file while
+    nurb runs, and never changed by who asks."""
     import tomllib
 
     return tomllib.loads(PRINTERS.read_text(encoding="utf-8"))
@@ -2721,7 +2875,7 @@ def bed_bevel(shape, ctx):
         # it from a bevel, but the stance can.
         return []
     found = []
-    for face in shape.faces():
+    for face in _faces(shape):
         if _tooth(face, ctx):
             continue  # a helical flank leans where it meets the bed, and it is not polish
         low, high = _span(face, up)
@@ -2779,15 +2933,14 @@ def concave_cosmetic(shape, ctx):
     this rule is the backstop for a part that rolls its own selector, and a backstop
     that cries wolf at correct geometry gets switched off.
     """
-    from build123d import GeomType
 
     neighbours = edge_faces(shape)
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
-    for face in shape.faces():
-        if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
+    for face in _faces(shape):
+        if not _flat(face) or _tooth(face, ctx):
             continue  # the land between a rack's teeth is a tooth space, not a polish strip
-        edges = [(edge, edge.length) for edge in face.edges()]
+        edges = [(edge, _length(edge)) for edge in _edges(face)]
         perimeter = sum(length for _, length in edges)
         if perimeter <= 0:
             continue
@@ -2797,7 +2950,7 @@ def concave_cosmetic(shape, ctx):
         long_edges = [edge for edge, length in edges if length > width * 1.5]
         if len(long_edges) < 2:
             continue
-        here = face.normal_at(face.center())
+        here = _sample_normals(face)[0]
         tested = False
         for edge in long_edges:
             pair = neighbours.get(edge, [])
@@ -2809,7 +2962,8 @@ def concave_cosmetic(shape, ctx):
             other = pair[1] if pair[0] == face else pair[0]
             # A bevel leans against what it joins. A pocket floor is square to its
             # walls, and a pocket is not polish however narrow it is.
-            if abs(here.dot(other.normal_at(edge.center()))) <= 0.3 or is_convex(edge, *pair):
+            there = _sample_normals(other)[0] if _flat(other) else other.normal_at(edge.center())
+            if abs(here.dot(there)) <= 0.3 or is_convex(edge, *pair):
                 break
             tested = True
         else:
@@ -2830,184 +2984,22 @@ def concave_cosmetic(shape, ctx):
     return found
 
 
-def _probes(face, grid=2):
-    """Points across a face with the outward normal at each."""
-    from build123d import GeomType, Vector
-    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
-    from nanocct.BRepGProp import BRepGProp_Face
-    from nanocct.BRepTools import BRepTools
-    from nanocct.gp import gp_Pnt, gp_Vec
-
-    # The centre of a ring, or a grid point inside its hole, is not on the face.
-    classifier = BRepClass3d_SolidClassifier(face.wrapped)
-    out = []
-    center = face.center()
-    try:
-        classifier.Perform(center.to_pnt(), 1e-6)
-        if classifier.IsOnAFace():
-            out.append((center, face.normal_at(center)))
-    except Exception:
-        pass
-    if face.geom_type == GeomType.PLANE and _area(face) <= 25:
-        return out
-
-    # Stay off the edges, where a probe measures whatever is around the corner.
-    # Read the point and normal together, without projecting back onto the face.
-    surface = BRepGProp_Face(face.wrapped)
-    left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
-    point, normal = gp_Pnt(), gp_Vec()
-    for i in range(grid):
-        u = left + (i + 1) / (grid + 1) * (right - left)
-        for j in range(grid):
-            try:
-                v = bottom + (j + 1) / (grid + 1) * (top - bottom)
-                surface.Normal(u, v, point, normal)
-                classifier.Perform(point, 1e-6)
-                if classifier.IsOnAFace():
-                    out.append((Vector(point), _unit_normal(face.wrapped, point, normal)))
-            except Exception:
-                continue
-    return out
-
-
-WALL_EXIT_COSINE = 0.3
-
-
-def _wall_query(shape):
-    """Nearest boundary point inside a probe sphere, or None if it fits."""
-    from build123d import Compound, GeomType, Vector
-    from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-    from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
-    import numpy as np
-    from nanocct.Bnd import Bnd_Box
-    from nanocct.BRepAdaptor import BRepAdaptor_Surface
-    from nanocct.BRepBndLib import BRepBndLib
-    from nanocct.TopAbs import TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
-    from nanocct.TopExp import TopExp_Explorer
-
-    # A cut can return a bare solid. OCCT gives every interior point distance
-    # zero to a solid, so measure its boundary just as we do for a Part.
-    if shape.wrapped.ShapeType() == TopAbs_SOLID:
-        shape = Compound([shape])
-    distance = BRepExtrema_DistShapeShape()
-    distance.LoadS1(shape.wrapped)
-    # A face cannot cut the sphere if its box misses, or if even its infinite
-    # plane misses. On a grille this settles most probes without walking all
-    # the holes.
-    bounds = []
-    if (
-        shape.wrapped.ShapeType() == TopAbs_COMPOUND
-        and not TopExp_Explorer(shape.wrapped, TopAbs_EDGE, TopAbs_FACE).More()
-        and not TopExp_Explorer(shape.wrapped, TopAbs_VERTEX, TopAbs_EDGE).More()
-    ):
-        for face in shape.faces():
-            box = Bnd_Box()
-            BRepBndLib.Add_s(face.wrapped, box, False)
-            plane = (0, 0, 0, 0)
-            if face.geom_type == GeomType.PLANE:
-                plane = BRepAdaptor_Surface(face.wrapped).Plane().Coefficients()
-            low, high = box.CornerMin(), box.CornerMax()
-            bounds.append((low.X(), low.Y(), low.Z(), high.X(), high.Y(), high.Z(), *plane))
-    if bounds:
-        low, high, planes = np.split(np.array(bounds).T.copy(), [3, 6])
-
-    def nearest(center, radius):
-        if bounds:
-            xyz = np.array(tuple(center))[:, None]
-            gap = np.maximum(low - xyz, xyz - high)
-            possible = (gap < radius).all(axis=0) & (abs((*center, 1) @ planes) < radius)
-            if not possible.any():
-                return None
-        distance.LoadS2(BRepBuilderAPI_MakeVertex(center.to_pnt()).Vertex())
-        distance.Perform()
-        if distance.Value() >= radius:
-            return None
-        return Vector(distance.PointOnShape1(1))
-
-    return nearest
-
-
-def _sphere_at(nearest, point, outward, chord):
-    """The largest sphere tangent to the solid at `point`, as a diameter, or None.
-
-    The shrinking ball: start at half the ray's chord, ask the kernel for the nearest
-    boundary point to the center, and where something is nearer than the radius, shrink
-    to the sphere through it. Distances are exact B-rep queries, so this stays a check
-    on the solid rather than on a mesh, and it converges in a handful of steps because
-    the tangency update jumps straight to the answer rather than bisecting toward it.
-
-    None means the far contact was a graze rather than a wall. The contact normal comes
-    free, as (q - c) / r, and it gets the same 0.3 floor the ray's exit filter uses,
-    with the same meaning: a measurement has to leave through a surface facing back at
-    it. Without this, a shallow depression reads as a thin section of whatever it is
-    pressed into: the scraper's detent dimple measured 1.07mm sitting in a 2.3mm web,
-    between two surfaces bounding the same air.
-    """
-    inward = -outward
-    r = chord / 2
-    w = None
-    for _ in range(12):
-        center = point + inward * r
-        q = nearest(center, r - 1e-5)
-        if q is None:
-            break
-        w = point - q
-        if w.length < 1e-6:
-            return None  # pinned at the tangent point, which is curvature, not a wall
-        denom = 2 * w.dot(outward)
-        if denom <= 1e-9:
-            return None  # the contact is behind the tangent plane, nothing to measure
-        grown = w.dot(w) / denom
-        if grown >= r - 1e-6:
-            break
-        r = grown
-    if w is not None and w.dot(w) / (2 * r * r) - 1 <= WALL_EXIT_COSINE:
-        return None
-    return 2 * r
-
-
-def _wall_hits(intersector, axis, reach):
-    from build123d import Vector
-    from nanocct.BRepGProp import BRepGProp_Face
-    from nanocct.Geom import Geom_Line
-    from nanocct.GeomAdaptor import GeomAdaptor_Curve
-    from nanocct.gp import gp_Pnt, gp_Vec
-
-    # The same OCCT query as find_intersection_points, with one shape load per
-    # part. Both consumers take a minimum, so no plane transform or sort per hit.
-    line = Geom_Line(axis.wrapped)
-    intersector.Init(GeomAdaptor_Curve(line, -PROBE, reach))
-    hits = []
-    spot, normal = gp_Pnt(), gp_Vec()
-    while intersector.More():
-        point = intersector.Pnt()
-        face = intersector.Face()
-        BRepGProp_Face(face).Normal(intersector.U(), intersector.V(), spot, normal)
-        hits.append((Vector(point), _unit_normal(face, point, normal)))
-        intersector.Next()
-    return hits
-
-
 @rule("min_wall")
 def min_wall(shape, ctx, probe_shape=None):
-    """The thinnest section in the solid: a ray cast, corrected by an inscribed sphere
-    wherever the correction could change the verdict.
+    """The thinnest section in the solid, as the largest ball that fits in it where a probe
+    stands on its skin. `walls.py` finds and measures it.
 
-    The ray is exact on the flat parallel walls that make up most of a printed part,
-    and an overestimate everywhere else: through a skewed wall it measures the slant,
-    up to 1/0.3 of the true section at its own exit filter's floor. So any chord thin
-    enough that the true section might still be under `min_wall` gets refined by
-    `_sphere_at`, which measures the way a wall is actually thin, perpendicular to
-    nothing in particular. The gate follows from the filter rather than being tuned: an
-    accepted chord leaves within the 0.3 cosine floor, so a chord past `min_wall / 0.3`
-    cannot be hiding a failing section, and the sphere is only paid for where it could
-    matter. That also prices `min_wall = 0`, the card's way of saying "this rule cannot
-    measure this part", at nothing.
+    A ball measures the way a wall is actually thin, perpendicular to nothing in
+    particular, where a line straight through a skewed wall measures the slant. It counts
+    only where it touches a surface that faces back at the probe: a shallow depression
+    would otherwise read as a thin section of whatever it is pressed into, like the
+    scraper's detent dimple, 1.07mm in a 2.3mm web, between two surfaces that bound the
+    same air. There the wall is measured straight through instead.
 
-    Two caveats survive the correction, and live on cards rather than in code:
+    Two caveats remain, and live on cards rather than in code:
 
     - A taper reads as a wall. Near the tip of a designed knife edge every section is
-      short, sphere and chord alike. The gridfinity shelves' sockets measure 0.84mm
+      short, whichever way it is measured. The gridfinity shelves' sockets measure 0.84mm
       where their 45 degree walls meet, and their cards allow 0.7 next to the sentence
       saying why.
     - A relief reads as a wall. Lettered parts use the original surfaces as probe
@@ -3017,65 +3009,23 @@ def min_wall(shape, ctx, probe_shape=None):
     Probes sample faces, so a pinch nothing lands near is still missed. Treat a clean
     result as "no thin walls found", not as "no thin walls".
     """
-    from build123d import Axis, TOLERANCE
-    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-    from nanocct.Standard import Standard_ConstructionError
+    from . import walls
 
     if ctx.min_wall <= 0:
         return []
-    thinnest, spot = None, None
-    floor = ctx.min_wall * 0.01
-    # Longer chords cannot trigger a warning or a sphere correction.
-    reach_limit = ctx.min_wall / WALL_EXIT_COSINE
-    nearest = None
-    intersector = BRepIntCurveSurface_Inter()
-    intersector.Load(shape.wrapped, TOLERANCE)
-    for face in (probe_shape if probe_shape is not None else shape).faces():
-        if _tooth(face, ctx) or _area(face) < ctx.sliver_area:
-            continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
-        for point, normal in _probes(face):
-            inward = -normal
-            try:
-                hits = _wall_hits(intersector, Axis(point + inward * PROBE, inward), reach_limit)
-            except Standard_ConstructionError:
-                continue  # the ray struck a cone's tip, which has no normal to judge it by
-            # Only count a surface the ray leaves through: its outward normal points
-            # along the way the ray is going. A hit facing back at the ray means the
-            # ray had already left the material and struck something across a gap,
-            # which is how a chamfer two corners away reads as a thin wall.
-            reach = [
-                (hit - point).length
-                for hit, hit_normal in hits
-                if (hit - point).dot(inward) > floor
-                and hit_normal.dot(inward) > WALL_EXIT_COSINE
-            ]
-            if not reach:
-                continue
-            near = min(reach)
-            if near * WALL_EXIT_COSINE < ctx.min_wall:
-                # The sphere starts from the first boundary crossing rather than from
-                # the accepted chord, because half of that is guaranteed to sit inside
-                # the material, and the shrink only ever moves down from there.
-                first = min(
-                    ahead
-                    for hit, _ in hits
-                    if (ahead := (hit - point).dot(inward)) > floor
-                )
-                if nearest is None:
-                    nearest = _wall_query(shape)
-                section = _sphere_at(nearest, point, normal, first)
-                if section is not None and floor < section < near:
-                    near = section
-            if thinnest is None or near < thinnest:
-                thinnest, spot = near, point
+    whole = probe_shape if probe_shape is not None else shape
+    # A face this small has no wall to speak of, and a tooth's is gear()'s.
+    faces = [f for f in _faces(whole) if not _tooth(f, ctx) and _area(f) >= ctx.sliver_area]
     # Slack, because a card declaring the value it measured should not then fail on the
     # last bit of a float. One percent rather than a micron: the same solid measures
     # 0.500 against one OCCT build and 0.498 against another, and a threshold tight
     # enough to see that turns a card into a claim about which machine wrote it. A card
     # can also set `min_wall = 0` to say the rule cannot measure this part at all, which
     # is honest for anything whose thinnest apparent section is not a wall.
-    if thinnest is None or thinnest >= ctx.min_wall * 0.99 - 1e-3:
+    found = walls.thinnest(shape, *walls.probes(faces), ctx.min_wall * 0.99 - 1e-3, ctx.min_wall * 0.01)
+    if found is None:
         return []
+    thinnest, spot = found
     return [
         Finding(
             "min_wall",

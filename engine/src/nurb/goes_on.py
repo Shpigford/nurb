@@ -83,8 +83,10 @@ def _module(root, file):
 
 def pair(fit, root, sources, numbers):
     """What a check of this fit needs, as plain values: the triangles of what gives, of the hole and of what is round the
-    hole, and the mark. Drawn once for as long as no shared file and no measurement changes."""
-    key = hashlib.blake2b(repr((str(root), fit["name"], sorted(sources.items()), sorted(numbers.items()))).encode(), digest_size=16).digest()
+    hole, and the mark. Drawn once for as long as no shared file and no measurement changes, also for the copies of a project
+    that a size is checked in."""
+    folder = str(root.parent) if root.parent.name.endswith(".trials") else f"{root}.trials"
+    key = hashlib.blake2b(repr((folder, fit["name"], sorted(sources.items()), sorted(numbers.items()))).encode(), digest_size=16).digest()
     if key not in _pairs:
         with fit_rooms.given({}):  # at the room it starts with, whatever somebody found on their own printer
             _pairs[key] = _drawn(fit, root)

@@ -11,7 +11,7 @@ is worked out here once and written into the GLB (`asset.extras.in_use`), for th
 project (view/model.js of the site) and the app."""
 
 import ast
-import functools
+import copy
 import io
 import json
 import struct
@@ -94,28 +94,28 @@ def _pieces(mesh):
     for row in rows:
         faces = mesh.faces[at : at + row["faces"]]
         at += row["faces"]
-        used, inverse = np.unique(faces, return_inverse=True)
-        out.append((row, np.asarray(mesh.vertices, dtype=np.float64)[used], inverse.reshape(-1, 3)))
+        used = np.zeros(len(mesh.vertices), dtype=bool)
+        used[faces] = True
+        out.append((row, np.asarray(mesh.vertices, dtype=np.float64)[used], (np.cumsum(used) - 1)[faces]))
     return out
 
 
-def _is_place(name, points, own):
-    """(axis, sign) of the side a wall, a desk or a floor lies on, or None for anything else."""
+def _is_place(name, points, middle):
+    """(axis, sign) of the side of the thing round `middle` that a wall, a desk or a floor lies on, or None for anything else."""
     from .instructions import PLACES as named
 
     if not named.search((name or "").lower()):
         return None
-    low, high = points.min(0), points.max(0)
+    low, high = facing.ends_of(points)
     thin = int(np.argmin(high - low))
     if (high - low)[thin] > FLAT * np.sort(high - low)[1]:
         return False  # a post or a stud: it is where the thing goes, and no flat place
-    middle = (own.min(0) + own.max(0)) / 2
     return thin, 1 if ((low + high) / 2)[thin] > middle[thin] else -1
 
 
 def _patch(own, axis, sign):
     """A bit of wall behind the thing or of a desk under it: as big as the thing needs, flat, with round corners, and with one side."""
-    low, high = own.min(0), own.max(0)
+    low, high = facing.ends_of(own)
     a, b = [n for n in range(3) if n != axis]
     middle, half = (low + high) / 2, (high - low) / 2
     reach = np.array([half[a] * 1.3, half[b] * 1.3]) + 0.12 * max(half[a], half[b])
@@ -145,10 +145,10 @@ def _flat(points, eye):
 
 def _window(own, beside, eye):
     """(the corners of the picture across and up, the sides where something is cut off). The made thing is always whole."""
-    low, high = (lambda flat: (flat.min(0), flat.max(0)))(_flat(own, eye))
+    low, high = facing.ends_of(_flat(own, eye))
     if not len(beside):
         return [*low, *high], []
-    out_low, out_high = (lambda flat: (np.minimum(flat.min(0), low), np.maximum(flat.max(0), high)))(_flat(beside, eye))
+    out_low, out_high = (lambda ends: (np.minimum(ends[0], low), np.maximum(ends[1], high)))(facing.ends_of(_flat(beside, eye)))
     room, ends, cut = ROOM * max(high - low), [0.0] * 4, []
     for k in range(2):
         before, after = low[k] - out_low[k], out_high[k] - high[k]
@@ -160,10 +160,8 @@ def _window(own, beside, eye):
 
 
 class Use:
-    """How one build is used. `turn` is a rotation or None. `solids` are the gray stand-ins, [(row, points, faces)], and `worn` those with a
-    color of their own, [(color, row, points, faces)]."""
-
-    worn = ()
+    """How one build is used. `turn` is a rotation or None. `solids` are the gray stand-ins, [(row, points, faces)], and `colored` the triangles of
+    those with a color of their own."""
 
     def __init__(self, turned, own, colored, solids, patch, back=None):
         self.turn, self.patch, self.back = turned, patch, back
@@ -185,19 +183,23 @@ class Use:
         return {"from": [round(float(v), 4) for v in self.eye], "window": [round(float(v), 3) for v in self.window], "cut": self.cut, "placed": self.patch is not None}
 
 
-def beside(part, whole=True):
+def beside(part, whole=True, loaded=None):
     """What a part of a system is shown with, [(color, mesh)] in the design's own frame: the hammer in its holder, and no wall or desk. What
-    would make its holder a speck stays out, unless somebody only asks whether there is anything (`whole` is False). `part` has "glb", "source" and, for somebody else's eyes, "public", which leaves scans out."""
+    would make its holder a speck stays out, unless somebody only asks whether there is anything (`whole` is False). `part` has "glb", "source" and, for somebody else's eyes, "public", which leaves scans out. `loaded` is
+    that GLB when somebody has it open."""
     import trimesh
 
-    use = _worked_out(bytes(part["glb"]), json.dumps(said(part.get("source"))), part.get("public", False))
-    if use is None:
+    if b'"context' not in _head(part["glb"]):
         return []
-    back, out = np.eye(3) if use.turn is None else use.turn, []
-    for color, row, points, faces in [*((GRAY, *one) for one in use.solids), *use.worn]:
-        reach = np.maximum(points.max(0), use.ends[1]) - np.minimum(points.min(0), use.ends[0])
-        if not whole or max(reach) <= (1 + ROOM) * max(use.ends[1] - use.ends[0]):
-            mesh = trimesh.Trimesh(points @ back, faces, process=False)
+    turned, own, _, _, solids, worn = _stood(loaded or _open(part["glb"]), said(part.get("source")), part.get("public", False))
+    if own is None:
+        return []
+    (low, high), out = facing.ends_of(own.reshape(-1, 3)), []
+    for color, row, points, faces in [*((GRAY, *one) for one in solids), *worn]:
+        ends = facing.ends_of(points)
+        reach = np.maximum(ends[1], high) - np.minimum(ends[0], low)
+        if not whole or max(reach) <= (1 + ROOM) * max(high - low):
+            mesh = trimesh.Trimesh(points @ turned, faces, process=False)
             if row.get("scan"):
                 mesh.metadata["sculpted"] = True
             out.append((color.lstrip("#"), mesh))
@@ -210,50 +212,62 @@ def _open(glb):
     return trimesh.load(io.BytesIO(glb), file_type="glb", process=False)
 
 
-def _triangles(loaded, node):
+def placed(geom, transform):
+    """(points, faces) of a node where it stands."""
+    import trimesh
+
+    points, faces = np.asarray(geom.vertices), np.asarray(geom.faces)
+    if np.array_equal(transform, np.eye(4)):
+        return points, faces
+    return trimesh.transform_points(points, transform), faces[:, ::-1] if np.linalg.det(transform[:3, :3]) < 0 else faces
+
+
+def _triangles(loaded, node, paint=True):
+    """The mesh of a node where it stands. Without `paint` for whoever writes no file of it: only its triangles and what is said of them,
+    because trimesh takes longest over the rest."""
+    import trimesh
+
     transform, name = loaded.graph[node]
-    return loaded.geometry[name].copy().apply_transform(transform)
+    mesh = loaded.geometry[name]
+    if paint:
+        return mesh.copy().apply_transform(transform)
+    return trimesh.Trimesh(*placed(mesh, transform), process=False, metadata=copy.deepcopy(mesh.metadata))
 
 
-def of(glb, source, public=False):
-    """`Use` of a finished build, or None for one that nurb shows as it is drawn (`plain`). `public` leaves scans out."""
-    line = said(source)
-    if not glb:
-        return None
-    use = _worked_out(bytes(glb), json.dumps(line), public)
-    return None if use is None or use.plain else use
-
-
-@functools.lru_cache(maxsize=16)
-def _worked_out(glb, line, public):
-    line, loaded = json.loads(line), _open(glb)
+def _stood(loaded, line, public):
+    """A build stood up: (its turn, the triangles of what is made or None, the ways its wall screws go in, the side a drawn wall or desk is on
+    or None, the gray stand-ins, those with a color of their own), the last two as `Use` has them."""
     turned = turn(line["up"]) if line else np.eye(3)
-    own, metal, colored, solids, places, screws, worn = [], [], [], [], [], [], []
+    own, metal, places, screws, solids, worn, side = [], [], [], [], [], [], None
     for node in loaded.graph.nodes_geometry:
-        mesh = _triangles(loaded, node)
+        mesh = _triangles(loaded, node, paint=False)
         paint = loaded.graph[node][1].split("@")[0]
         screws += [turned @ row["way"] for row in mesh.metadata.get("placed") or () if row.get("kind") == "wall_screw"]
         if paint != "context":
-            (metal if paint.startswith("hardware-") else own).append(mesh.triangles @ turned.T)
-            continue
-        look = mesh.metadata.get("look")
-        for row, points, faces in _pieces(mesh):
-            thing = row, points @ turned.T, faces
-            places.append((thing, look))
-    if not own:
-        own = metal
-    if not own:
-        return None
+            (metal if paint.startswith("hardware-") else own).append(np.asarray(mesh.vertices)[np.asarray(mesh.faces)] @ turned.T)
+        else:
+            places += [(row, points @ turned.T, faces, mesh.metadata.get("look")) for row, points, faces in _pieces(mesh)]
+    if not (own := own or metal):
+        return turned, None, screws, None, solids, worn
     own = np.concatenate(own)
-    corners, side = own.reshape(-1, 3), None
-    for (row, points, faces), look in places:
-        place = _is_place(row.get("name"), points, corners)
+    middle = facing.ends_of(own.reshape(-1, 3)).mean(0)
+    for row, points, faces, look in places:
+        place = _is_place(row.get("name"), points, middle)
         if place:
             side = side or place
         elif place is None and not (public and row.get("scan")):
-            colored.append(points[faces]) if look else solids.append((row, points, faces))
-            if look:
-                worn.append((look.get("color") or GRAY, row, points, faces))
+            worn.append((look.get("color") or GRAY, row, points, faces)) if look else solids.append((row, points, faces))
+    return turned, own, screws, side, solids, worn
+
+
+def of(glb, source, public=False):
+    """`Use` of a finished build, or None for one that nurb shows as it is drawn. `public` leaves scans out."""
+    if not glb:
+        return None
+    line = said(source)
+    turned, own, screws, side, solids, worn = _stood(_open(glb), line, public)
+    if own is None:
+        return None
     back = side if side and side[0] != 2 else None
     if line and "back" in line:
         back = next(one for one in SIDES if np.allclose(turned @ WAYS[line["back"]], _way(one)))
@@ -263,14 +277,12 @@ def _worked_out(glb, line, public):
         back = back_of(own, screws) or ((1, 1) if line and line["on"] == "wall" else None)
     if line and line["on"]:
         side = back if line["on"] == "wall" else (2, -1)
-    plain = False
+    still = np.array_equal(turned, np.eye(3))
     # The usual side already looks at most fronts.
-    if (back is None or EYE @ _way(back) < 0) and side is None and not solids and np.array_equal(turned, np.eye(3)):
-        plain = True
-    colored = np.concatenate(colored) if colored else np.empty((0, 3, 3))
-    use = Use(None if np.array_equal(turned, np.eye(3)) else turned, own, colored, solids, _patch(corners, *side) if side else None, back)
-    use.worn, use.ends, use.plain = worn, (corners.min(0), corners.max(0)), plain
-    return use
+    if still and side is None and not solids and (back is None or EYE @ _way(back) < 0):
+        return None
+    colored = np.concatenate([points[faces] for _, _, points, faces in worn]) if worn else np.empty((0, 3, 3))
+    return Use(None if still else turned, own, colored, solids, _patch(own.reshape(-1, 3), *side) if side else None, back)
 
 
 def scene(glb, source, public=False):

@@ -36,15 +36,17 @@ def back_of(own, screws=()):
         return None
     span, backs, grips = np.maximum(np.ptp(corners, axis=0), 1e-6), [], []
     for side in SIDES:
-        whole, toward = span.prod() / span[side[0]], across @ way(side)
-        deep = (corners @ way(side)).max() - own @ way(side)
-        flat = toward[(toward > 0.99 * areas) & (deep.min(axis=1) < 0.3)].sum() / whole
+        whole, toward = span.prod() / span[side[0]], side[1] * across[:, side[0]]
+        out = side[1] * own[..., side[0]]
+        deep = out.max() - out
+        ends = deep.min(axis=1), deep.max(axis=1)  # of each triangle
+        flat = toward[(toward > 0.99 * areas) & (ends[0] < 0.3)].sum() / whole
         smaller = np.delete(np.ptp(corners[deep.ravel() > span[side[0]] / 2], axis=0), side[0]).prod() <= FRONT * whole
         if smaller and flat >= BACK and span[2] >= LOW * span[side[0]]:
             backs.append(side)
         if not smaller and span[side[0]] > STANDS:
             continue
-        share, down = _grip(own, side, toward, areas, deep, whole, flat)
+        share, down = _grip(own, side, toward, areas, ends, whole, flat)
         if share >= HELD:
             grips.append((share, down, side))
     grips.sort(reverse=True)
@@ -56,40 +58,46 @@ def back_of(own, screws=()):
     return backs[0] if len(backs) == 1 and not grips else None
 
 
-def _grip(own, side, toward, areas, deep, whole, flat):
+def _grip(own, side, toward, areas, ends, whole, flat):
     """(how much of this side holds on to something behind it, whether that is open below)."""
-    away = way(side)
-    lips = (toward < -0.3 * areas) & (deep.min(axis=1) < GRIP)
-    floors = (toward > 0.9 * areas) & (deep.min(axis=1) < 2 * GRIP) & (deep.max(axis=1) > 0.5)
+    away, (first, last) = way(side), ends
+    lips = (toward < -0.3 * areas) & (first < GRIP)
+    floors = (toward > 0.9 * areas) & (first < 2 * GRIP) & (last > 0.5)
     if -toward[lips].sum() < HELD * whole or toward[floors].sum() < HELD * whole:
         return 0, False
-    near = own[deep.min(axis=1) < 2 * GRIP]
-    top = deep.max() + (own @ away).min()
+    near = own[first < 2 * GRIP]
+    top = last.max() + (side[1] * own[..., side[0]]).min()
     at = _spread(own[floors], toward[floors])
-    seen = at[np.isinf(_far(at, side[0], side[1], near))]
+    seen = at[np.isinf(far(at, side[0], side[1], near))]
     if flat + len(seen) / SPOTS * toward[floors].sum() / whole < PLATE:
         return 0, False
     at = _spread(own[lips], -toward[lips])
-    far = _far(at, side[0], -side[1], near)
+    gap = far(at, side[0], -side[1], near)
     # What it looks at goes on past the lip and is seen from the wall: a pocket has no such mouth.
-    held = (far < GRIP) & (np.abs((top - at @ away + np.where(far < GRIP, far, 0))[:, None] - (top - seen @ away)) < 0.5).any(axis=1)
+    held = (gap < GRIP) & (np.abs((top - at @ away + np.where(gap < GRIP, gap, 0))[:, None] - (top - seen @ away)) < 0.5).any(axis=1)
     return held.mean() * -toward[lips].sum() / whole, own[lips][..., 2].min() < own[..., 2].min() + 0.5
 
 
-def _far(points, axis, sign, triangles):
-    """How far it is from each point to the next triangle along that axis, or inf. `inside._hits` looks any way, and asks every triangle."""
-    flat, along = np.delete(triangles, axis, axis=2), triangles[..., axis]
-    low, high = flat.min(axis=1), flat.max(axis=1)
+def far(points, axis, sign, triangles, least=0.2, hair=0.0):
+    """How far it is from each point to the next triangle along that axis, or inf. What is nearer than `least` is what the point lies on, and
+    a triangle reaches a `hair` past its edges, for points that were turned."""
+    flat, along, across = np.delete(triangles, axis, axis=2), triangles[..., axis], np.delete(points, axis, axis=1)
+    low, high, order = flat.min(axis=1) - hair, flat.max(axis=1) + hair, np.argsort(across[:, 0])
+    # Every pair of a triangle and a point in its box: of the points in a row those between its two ends, and then the other way.
+    first, last = (np.searchsorted(across[order, 0], ends[:, 0], side) for ends, side in ((low, "left"), (high, "right")))
+    many = last - first
+    near = np.repeat(np.arange(len(many)), many)
+    at = order[np.arange(len(near)) + np.repeat(first - np.cumsum(many) + many, many)]
+    held = (low[near, 1] <= across[at, 1]) & (high[near, 1] >= across[at, 1])
+    near, at = near[held], at[held]
+    (x, y), ((ax, ay), (bx, by), (cx, cy)) = across[at].T, (flat[near, k].T for k in range(3))
+    turn = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+    with np.errstate(divide="ignore", invalid="ignore"):  # one seen from its edge
+        b, c = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / turn, ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / turn
+        long = sign * ((1 - b - c) * along[near, 0] + b * along[near, 1] + c * along[near, 2] - points[at, axis])
+        hit = (b >= -hair) & (c >= -hair) & (b + c <= 1 + hair) & (long > least)
     out = np.full(len(points), np.inf)
-    for n, point in enumerate(points):
-        x, y = np.delete(point, axis)
-        near = np.flatnonzero((low[:, 0] <= x) & (high[:, 0] >= x) & (low[:, 1] <= y) & (high[:, 1] >= y))
-        (ax, ay), (bx, by), (cx, cy) = (flat[near, k].T for k in range(3))
-        turn = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
-        with np.errstate(divide="ignore", invalid="ignore"):  # one seen from its edge
-            b, c = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / turn, ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / turn
-            far = sign * ((1 - b - c) * along[near, 0] + b * along[near, 1] + c * along[near, 2] - point[axis])
-            out[n] = far[(b >= 0) & (c >= 0) & (b + c <= 1) & (far > 0.2)].min(initial=np.inf)
+    np.minimum.at(out, at[hit], long[hit])
     return out
 
 

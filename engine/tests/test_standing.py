@@ -53,7 +53,7 @@ def told(tmp_path, source, name, others=(), **values):
     for other, text in others:
         (parts / f"{other}.py").write_text(text, encoding="utf-8")
     (parts / f"{name}.py").write_text(source, encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, name, values, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, name, values)
     assert found["error"] is None, found["traceback"]
     return [f["message"] for f in found["findings"] if f["rule"] == "standing"]
 

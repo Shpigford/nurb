@@ -6,13 +6,12 @@ agent's; the layout is fixed, so every page of a set reads the same. Pillow lays
 page out and writes the PDF itself, so this adds no dependency.
 """
 
-import functools
 import io
 import math
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import drawers, letterhead, raster
+from . import letterhead, raster
 
 # US Letter, landscape, at 150 dpi: big enough to print, small enough to send.
 DPI = 150
@@ -74,12 +73,22 @@ def _mark(canvas, draw):
 
 def _wrap(draw, text, font, width):
     """Lines that fit `width`, breaking at spaces and keeping the writer's own breaks."""
-    lines = []
+    # Letters next to a space can move a little closer, so the words added up are only nearly as long as the line.
+    lines, known, space = [], {}, _long(draw, " ", font)
+
+    def fits(trial):
+        about = -space
+        for word in trial.split():
+            if word not in known:
+                known[word] = _long(draw, word, font)
+            about += known[word] + space
+        return about <= width if abs(about - width) > 2 * space else _long(draw, trial, font) <= width
+
     for paragraph in text.split("\n"):
         line = ""
         for word in paragraph.split():
             trial = f"{line} {word}".strip()
-            if line and _long(draw, trial, font) > width:
+            if line and not fits(trial):
                 lines.append(line)
                 line = word
             else:
@@ -167,8 +176,8 @@ def page(heading, text, pictures, footer, hardware=(), compact=False, wrong=""):
         elif hasattr(glb, "drawn"):
             picture = glb.drawn(cell_w, cell_h - label_h)
         else:
-            draw_glb = functools.partial(drawers.call, "frame") if not isinstance(glb, tuple) else lambda pair, *rest: drawers.call("pointed_out", *pair, *rest)
-            picture = draw_glb(glb, view, cell_w, cell_h - label_h)
+            size = cell_w, cell_h - label_h
+            picture = raster.pointed_out(*glb, view, *size) if isinstance(glb, tuple) else raster.frame(glb, view, *size)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
             line_y = y + cell_h - label_h + 4 + n * step
@@ -190,7 +199,7 @@ def _hardware_box(items, across):
     draw.rounded_rectangle((0, 0, box.width - 1, box.height - 1), radius=14, outline=RULE, width=2)
     for i, ((glb, _, _), lines) in enumerate(zip(items, labels)):
         x, y = (i % columns) * cell_w, (i // columns) * cell_h + pad
-        picture = drawers.call("frame", glb, None, cell_w - 2 * pad, picture_h, shadow=None)
+        picture = raster.frame(glb, None, cell_w - 2 * pad, picture_h, shadow=None)
         box.paste(Image.fromarray(raster._flatten(picture)), (x + pad, y))
         for n, line in enumerate(lines):
             _put(draw, x + (cell_w - _long(draw, line, font)) / 2, y + picture_h + 8 + n * step + font.getmetrics()[0], line, font)
@@ -230,20 +239,30 @@ def _cut(draw, text, font, width):
 LONG, QUALITY, TIGHTER = 100, 75, 35
 
 
+def quality_of(count):
+    return TIGHTER if count > LONG else QUALITY
+
+
+def pack(image, quality):
+    """(a page as a PDF holds it, its size in pixels), for whoever draws many at once."""
+    packed = io.BytesIO()
+    image.save(packed, "JPEG", quality=quality, optimize=True)
+    return packed.getvalue(), image.size
+
+
 def pdf(images, count=None):
-    """The pages as one PDF, with the mark on each a link. `count` says how many come, when `images` makes them one by one: a page
+    """The pages as one PDF, with the mark on each a link. `images` can be packed ones too. `count` says how many come, when `images` makes them one by one: a page
     takes 6 MB until it is packed, so hundreds of them at once are too much for a small computer."""
     import pypdfium2
 
-    quality = TIGHTER if (count or len(images)) > LONG else QUALITY
+    quality = quality_of(count or len(images))
     corner = [at * 72 / DPI for at in CORNER]
     with pypdfium2.PdfDocument.new() as doc:
         for image in images:
-            packed = io.BytesIO()
-            image.save(packed, "JPEG", quality=quality, optimize=True)
+            packed, pixels = image if isinstance(image, tuple) else pack(image, quality)
             picture = pypdfium2.PdfImage.new(doc)
-            picture.load_jpeg(packed, inline=True)
-            size = [side * 72 / DPI for side in image.size]
+            picture.load_jpeg(io.BytesIO(packed), inline=True)
+            size = [side * 72 / DPI for side in pixels]
             picture.set_matrix(pypdfium2.PdfMatrix().scale(*size))
             page = doc.new_page(*size)
             page.insert_obj(picture)

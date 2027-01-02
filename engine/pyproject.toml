@@ -1,6 +1,6 @@
 [project]
 name = "nurb"
-version = "1.60.0"
+version = "1.61.0"
 description = "Agentic CAD for 3D printing"
 authors = [
     { name = "Josh Pigford", email = "josh@joshpigford.com" }
@@ -15,7 +15,7 @@ classifiers = [
 ]
 dependencies = [
     "build123d>=0.15.0",
-    "manifold3d>=3.0",
+    "manifold3d>=3.5.5",
     "mcp>=2.2.0",
     "pillow>=11.0",
     "pypdfium2>=5,<6",
@@ -40,40 +40,34 @@ dev = [
 testpaths = ["tests"]
 
 [build-system]
-requires = ["uv_build>=0.11.26,<0.12.0"]
-build-backend = "uv_build"
+requires = ["maturin>=1.17.3,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+# The engine's compiled part, in Rust: native/src/lib.rs says how it is laid out.
+manifest-path = "native/Cargo.toml"
+module-name = "nurb._native"
+python-source = "src"
+locked = true
+# Git ignores the built page, and maturin takes only what git knows.
+include = [{ path = "src/nurb/workbench/**/*", format = "wheel" }]
+exclude = ["**/__pycache__/**"]
+# It names folders of the computer that built it.
+sbom = { rust = false, auditwheel = false }
 
 [tool.uv]
+# `uv run` and `uv sync` build it again when one of these changed, and only then.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "native/Cargo.toml" },
+    { file = "native/Cargo.lock" },
+    { file = "native/build.rs" },
+    { file = "native/src/**/*.rs" },
+]
 # On Intel Macs, the last one that comes ready-made for them. Anything newer is compiled on
 # the person's own computer at first launch, which fails without a compiler. It comes in
 # through mcp, for signing in to other servers, which nurb does not do.
 constraint-dependencies = [
     "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "cryptography>=50; sys_platform != 'darwin' or platform_machine != 'x86_64'",
-]
-
-[tool.uv.build-backend]
-module-name = "nurb"
-source-include = [
-    "src/nurb/doctrine.md",
-    "src/nurb/topics/**/*.md",
-    "src/nurb/topics/LICENSE",
-    "src/nurb/brand/*",
-    "src/nurb/fonts/*",
-    "src/nurb/starter_parts/**/*",
-    "src/nurb/ready/**/*",
-    "src/nurb/printers.toml",
-    "src/nurb/tools.json",
-    "src/nurb/week_uno.cjs",
-    "src/nurb/avr8js/**/*",
-    "src/nurb/hardware.json",
-    "src/nurb/on_hand.json",
-    "src/nurb/systems.json",
-    "src/nurb/services.json",
-    "src/nurb/lasers.json",
-    "src/nurb/cutters.json",
-    "src/nurb/cnc.json",
-    "src/nurb/board_makers.json",
-    "src/nurb/board_data/*.json",
-    "src/nurb/workbench/**/*",
 ]

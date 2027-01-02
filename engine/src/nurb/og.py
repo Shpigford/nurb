@@ -6,8 +6,9 @@ nurb.app because the engine already has the part and a renderer, and the site ha
 neither.
 """
 
-import io
 import pathlib
+
+import numpy as np
 
 BRAND = pathlib.Path(__file__).parent / "brand"
 WIDTH, HEIGHT = 1200, 630
@@ -52,8 +53,7 @@ def card(glb, title, size_mm=None, idea=None):
 
     out = Image.new("RGB", (WIDTH, HEIGHT), STAGE)
     # Drawn at twice the size and scaled down, so the part's edges stay smooth.
-    shot = Image.open(io.BytesIO(raster.render(glb, width=1440, height=1260, view="iso", shadow=raster.SHADOW)))
-    shot = shot.convert("RGBA").resize((720, 630), Image.LANCZOS)
+    shot = Image.fromarray(raster.frame(glb, "iso", 1440, 1260, ghost=False, shadow=raster.SHADOW, scene=True)).resize((720, 630), Image.LANCZOS)
     out.paste(shot, (0, 0), shot)
 
     draw = ImageDraw.Draw(out)
@@ -87,6 +87,4 @@ def card(glb, title, size_mm=None, idea=None):
         draw.text((x, (button[1] + button[3]) / 2), c, font=font, fill=GROUND, anchor="lm")
         x += draw.textlength(c, font=font) + tracking
 
-    data = io.BytesIO()
-    out.save(data, "PNG", optimize=True)
-    return data.getvalue()
+    return raster.encode_png(np.asarray(out))

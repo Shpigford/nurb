@@ -45,21 +45,26 @@ Your computer has to be awake with nurb open. While it isn't, you can still look
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Get a message from something you built. An alarm for a freezer that you made with nurb can tell your phone that the freezer is getting warm, also when your computer is off.
+See a whole system on its card. A pegboard with its holders, or tiles with what stands on them, is one picture in your library, with everything in its place. Other projects show the main thing they make.
 
-Your phone asks you first, for each thing, and shows every sentence it can send. If you say yes, it can send only those. If the thing goes quiet for 3 hours, nurb tells you that too.
+Parts stand the way you use them. A holder hangs on a bit of wall with its hammer in it. You can still turn it around and touch a spot to change something there.
 
-You find its last message at the top of Parts. Tap it to see the ones before, or to stop them. That works without your computer too.
+A part says what else it needs, like "Needs 2 pins and 2 locking keys".
 
-This needs nurb 1.53 or later on your computer, and a board with Wi-Fi in the thing you build.
+These three need nurb 1.60 or later on your computer.
 
-Also new: parts that are nearly black have lighter edges in 3D, so you can tell them apart.
+Also new:
+- When you give a new system its name, its chat stays open. Your phone could say that the part was gone.
+- The way to the building steps is always in one place and called Assemble, on a part and under its picture in your library.
+- A desk, a cable or a glass shown with a part has the color its design gives it.
 """
 
 review_notes = """
 nurb on iPhone and iPad goes with nurb on a Mac, Windows or Linux computer, a free download at https://nurb.app. You don't need an account, and there's nothing to buy.
 
-NEW IN THIS VERSION, MESSAGES FROM THINGS: please watch the attached video, messages-from-things.mp4. The feature needs a device you'd have to build, and nurb 1.53 on the computer, which comes out on the day we release this version, so you can't reach it in the demo or with today's nurb. With nurb, a person can build a small electronic device, like an alarm for a freezer, around a microcontroller board with Wi-Fi. It can send this phone a few fixed sentences. The video shows all of it, recorded in the iOS Simulator with a stand-in for the device: 1. The sheet "May the freezer alarm send you messages?" with every sentence. Nothing is sent without a yes, for each device. 2. iOS asks for notifications. 3. The alert on the lock screen. 4. Its row at the top of Parts, and its page. 5. "Stop its messages". The device sends our server a number, and a notification service extension on the phone puts in the sentence the person agreed to. Our server keeps the push token until the person stops the messages or removes the device. It isn't used for advertising or tracking.
+NEW IN THIS VERSION: pictures in the library show a whole set of parts together, a part in 3D stands the way it is used, and a line says which other parts it needs. They come from the person's own computer with nurb 1.60 or later and are not in the demo. There is no new permission and no new kind of data.
+
+MESSAGES FROM THINGS, since version 1.10.0: with nurb, a person can build a small electronic device, like an alarm for a freezer, around a microcontroller board with Wi-Fi. It can send this phone a few fixed sentences. You would have to build the device, so you can't reach this in the demo. The phone asks for each device and shows every sentence first, and nothing is sent without a yes. Its messages have a row at the top of Parts, with "Stop its messages" on its page. The device sends our server a number, and a notification service extension on the phone puts in the sentence the person agreed to. Our server keeps the push token until the person stops the messages or removes the device. It isn't used for advertising or tracking.
 
 WITHOUT A COMPUTER: choose "Try a demo" on the first screen. It has three parts to open and turn around, each with the real conversation that made it. The demo has no message field because nothing is there to answer, and we do not make up replies.
 
@@ -69,7 +74,7 @@ This is not a remote desktop and shows no screen of the computer. Every screen i
 
 The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. While scanning, the app shows where to aim and which angles are still missing. After the scan, a size review shows estimates worked out on the device from the scan and its photos, such as a diameter or the spacing between holes, and lets the person enter measurements they know. A few photos from the scan go to their computer with the shape, and the screen says so before anything is sent. The scan button is next to the message field, so it is not in the demo. The app asks for notification permission when you tap "Enable part and print alerts". With older computers the button says "Tell me when it's ready" and covers part alerts only.
 
-Building steps: a part with pieces to put together has a "Start building" button on its page. The steps come from the person's own computer and are kept on the device until the thing is built. The screen stays on while a step shows. This needs nurb 1.51.0 or later on the computer and is not in the demo.
+Building steps: a part with pieces to put together has an "Assemble" button on its page and in the library. The steps come from the person's own computer and are kept on the device until the thing is built. The screen stays on while a step shows. This needs nurb 1.51.0 or later on the computer and is not in the demo.
 
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a computer. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
@@ -91,8 +96,9 @@ Connect your computer, then ask for a part you really need. Good things to try:
 - After a scan, compare the estimated sizes with the real object. Boxes, mugs and anything with screw holes are good ones to try.
 - Answer a size when your AI asks for one.
 - Touch a spot on the part and ask for a change there.
+- Ask for a system, like a pegboard with holders for your tools, and look at its card and its parts in 3D. This needs nurb 1.60.0 on the computer.
 - Tap "Enable part and print alerts" and lock the phone.
-- Open something with pieces to put together and tap "Start building". Turn on airplane mode and go on. This needs nurb 1.51.0 on the computer.
+- Open something with pieces to put together and tap "Assemble". Turn on airplane mode and go on. This needs nurb 1.51.0 on the computer.
 - Open the part in your slicer from here.
 
 Tell us where you got stuck, and what you were making. Take a screenshot to send it from TestFlight, or write to hello@nurb.app.

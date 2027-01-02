@@ -43,9 +43,10 @@ def is_size(row):
     return (kind == "float" or bool(_MEASURED.search(name))) and (bool(_LONG.search(name)) or not _OTHER.search(name))
 
 
-def having(conn, project_id):
-    """What the person has, in the unit this project is in, for whatever lays out or says the pieces of a design."""
-    return inches.having(owned.read(), db.said_in(conn, project_id))
+def having(conn, project_id, owns=None):
+    """What the person has, in the unit this project is in, for whatever lays out or says the pieces of a design. `owns` is
+    `owned.read()`, from a caller that asks for many projects."""
+    return inches.having(owns or owned.read(), db.said_in(conn, project_id))
 
 
 def of_part(conn, part_id):

@@ -10,8 +10,10 @@ The engine imports this file, and each such process runs it first, so it needs n
 
 import functools
 import os
+import pickle
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import weakref
@@ -100,3 +102,21 @@ if __name__ == "__main__":
         _listen(int(_fd))
     sys.argv = ["-c", *_words]
     exec(compile(_code, "<string>", "exec"), {"__name__": "__main__", "__builtins__": __builtins__})
+
+
+# ---- what such a process is handed, and what it answers, over its own two pipes ----
+
+
+def send(to, it):
+    data = pickle.dumps(it, protocol=5)
+    to.write(struct.pack("<Q", len(data)))
+    to.write(data)
+    to.flush()
+
+
+def read(of):
+    head = of.read(8)
+    if len(head) < 8:
+        raise EOFError
+    data = of.read(struct.unpack("<Q", head)[0])
+    return pickle.loads(data)

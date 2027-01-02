@@ -6,15 +6,18 @@ front of a screw. It takes most of the time that the steps of a large design tak
 here but `progress`, which only says how far it is.
 """
 
+import concurrent.futures
+
 import numpy as np
 
-from . import progress
-from .zbuffer import _rasterize
+from . import _native, progress
+from .zbuffer import depths
 
 TOUCH = 1.0  # mm. Closer than this two pieces touch: a drawn screw has its clearance hole around it
 GRID = 400  # pixels across the assembly, for seeing what is in the way
+CATCHES = 0.3  # mm. What is this much behind another is in its way
 DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
-_closed = {}  # pieces as solids, for `_gap`
+_closed = {}  # pieces as solids, for `closed`
 
 
 def _span(meshes):
@@ -35,9 +38,7 @@ def _seen_along(meshes, axis, side, over, middle, scale):
     verts = np.concatenate([m.vertices for m in meshes]) - middle
     faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
     pts = np.stack([verts @ side, verts @ over], axis=1) * scale + GRID / 2
-    depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
-    top = _rasterize(pts, depth, faces, every, GRID, GRID)[0]
-    bottom = -_rasterize(pts, -depth, faces, every, GRID, GRID)[0]
+    bottom, top = (found.reshape(GRID, GRID) for found in depths(pts[faces, 0], pts[faces, 1], (verts @ axis)[faces], GRID, GRID))
     there = np.isfinite(top)
     a, b, c, d = where = _extent(there)
     cut = slice(max(a - 1, 0), b + 1), slice(max(c - 1, 0), d + 1)  # only where it is: hundreds of pieces have to fit in memory
@@ -45,14 +46,12 @@ def _seen_along(meshes, axis, side, over, middle, scale):
 
 
 def _catch(p, q):
-    """How much of the smaller outline catches when p moves along the axis both were seen along."""
-    (bottom, _, (a, b, c, d), mine, lowest, _), (_, top, (e, f, g, h), its, _, highest) = p, q
+    """How much of the smaller outline catches when p moves along the axis both were seen along. Their outlines meet somewhere."""
+    (bottom, _, (a, b, c, d), mine, *_), (_, top, (e, f, g, h), its, *_) = p, q
     # Only where both of them are, with a pixel of room for the test below.
     rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
-    if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest >= highest - 0.3:
-        return 0.0
     cut = lambda grid, r, c: grid[rows.start - max(r - 1, 0) : rows.stop - max(r - 1, 0), cols.start - max(c - 1, 0) : cols.stop - max(c - 1, 0)]  # noqa: E731
-    hit = cut(bottom, a, c) < cut(top, e, g) - 0.3
+    hit = cut(bottom, a, c) < cut(top, e, g) - CATCHES
     core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
     smaller = min(mine, its)
     return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
@@ -73,29 +72,50 @@ def _met(blocks, axes):
         for k, i in enumerate(ids, 1):
             progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
             seen[i] = _seen_along(blocks[i]["meshes"], axis, side, over, middle, scale)
-        up = [(p, q, share) for p, one in enumerate(ids) for q, other in enumerate(ids) if p != q and (share := _catch(seen[one], seen[other]))]
+        # Most pieces are nowhere near each other, seen from here.
+        a, b, c, d = np.array([seen[i][2] for i in ids]).reshape(-1, 4).T
+        low, high = (np.array([seen[i][end] for i in ids]) for end in (4, 5))
+        near = (np.maximum(a[:, None], a) < np.minimum(b[:, None], b)) & (np.maximum(c[:, None], c) < np.minimum(d[:, None], d)) & (low[:, None] < high - CATCHES)
+        np.fill_diagonal(near, False)
+        up = [(p, q, share) for p, q in np.argwhere(near).tolist() if (share := _catch(seen[ids[p]], seen[ids[q]]))]
         out += [(2 * n, p, q, share) for p, q, share in up] + [(2 * n + 1, q, p, share) for p, q, share in up]
     return np.array(out, dtype=float).reshape(-1, 4)
 
 
-def _gap(one, other):
-    import manifold3d
+def closed(meshes):
+    """These as one solid for the compiled part, or None when they don't close. Each piece is held against many others, so it is kept."""
     import trimesh
 
+    key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
+    if key not in _closed:
+        whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+        whole.merge_vertices(digits_vertex=3)
+        points, faces = np.asarray(whole.vertices, dtype=np.float32), np.asarray(whole.faces, dtype=np.uint32)
+        if len(_closed) > 1000:
+            _closed.clear()
+        _closed[key] = _native.Solid.closed(points.astype(np.float64), faces) if len(faces) else None
+    return _closed[key]
+
+
+def ready(some):
+    """Makes `closed` of all of these side by side: most of that is work of the compiled part, which waits for nobody."""
+    if len(some) > 1:
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            list(pool.map(closed, sorted(some, key=lambda meshes: -sum(len(m.faces) for _, m in meshes))))
+
+
+def apart(one, others, within):
+    """How far this solid is from each of these, or `within` when it is more. 0 when they meet."""
+    at = np.repeat(np.eye(4)[None, :3], len(others), axis=0)
+    return np.frombuffer(_native.distances([one, *others], np.array([(0, n + 1) for n in range(len(others))], dtype=np.int64).reshape(-1, 2), at, float(within), 0.0, 0.0))
+
+
+def _gap(one, other):
     (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
     if (alow > bhigh + TOUCH * 2).any() or (blow > ahigh + TOUCH * 2).any():
         return TOUCH * 2
-    made = []
-    for meshes in (one, other):
-        key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
-        if key not in _closed:  # each piece is held against many others
-            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
-            whole.merge_vertices(digits_vertex=3)
-            if len(_closed) > 1000:
-                _closed.clear()
-            _closed[key] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
-        made.append(_closed[key])
-    return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
+    a, b = closed(one), closed(other)
+    return 0.0 if a is None or b is None else float(apart(a, [b], TOUCH * 2)[0])
 
 
 def _stands_before(way, mouth, meshes, head, near=None):

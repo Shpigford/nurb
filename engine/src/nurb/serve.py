@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -389,6 +389,57 @@ class _Bearer:
         await self.app(scope, receive, send)
 
 
+class _Agents:
+    """The tools, for the agents that ask over HTTP. What they are served with takes as long to load as everything the first
+    page needs of nurb's own, so it comes once the library is on screen, or with the first agent that asks."""
+
+    def __init__(self, make):
+        """`make` gives the MCP server."""
+        import anyio
+
+        self.make, self.app = make, None
+        self.wanted, self.ready = anyio.Event(), anyio.Event()
+
+    async def __call__(self, scope, receive, send):
+        self.wanted.set()
+        await self.ready.wait()
+        await self.app(scope, receive, send)
+
+    def _load(self):
+        from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        manager = StreamableHTTPSessionManager(
+            app=self.make(),
+            stateless=True,
+            json_response=True,
+            security_settings=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["127.0.0.1:*", "localhost:*"],
+                allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
+            ),
+        )
+        self.app = StreamableHTTPASGIApp(manager)
+        return manager
+
+    @contextlib.asynccontextmanager
+    async def serving(self):
+        import anyio
+
+        async def serve():
+            with anyio.move_on_after(3):  # a serve that no page opens
+                await self.wanted.wait()
+            # Without run() every request answers "Task group is not initialized".
+            async with (await anyio.to_thread.run_sync(self._load)).run():
+                self.ready.set()
+                await anyio.sleep_forever()
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(serve)
+            yield
+            tasks.cancel_scope.cancel()
+
+
 def _glb_url(project_id, name, run_id):
     return f"/glb/{project_id}/{name}.glb?run={run_id}"
 
@@ -399,11 +450,6 @@ def _render_url(project_id, name, run_id):
 
 def _thumbnail_url(project_id, name, run_id):
     return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=8"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
-
-
-# Run id to the library card's picture. A run's geometry never changes, so neither
-# does its picture, and a library that redraws on every build asks for each again.
-THUMBNAILS = {}
 
 
 def _run_source(conn, project_id, name, run_id):
@@ -1329,9 +1375,10 @@ def _poses(run):
 SAYS_MM = re.compile(rb"\d(?: |\xc2\xa0)?[mc]m\b")
 
 
-def _said_in(conn, project_id, run):
-    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other."""
-    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, units.having(conn, project_id))
+def _said_in(conn, project_id, run, have=None):
+    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other. `have` is from `units.having`,
+    from a caller that asks for many parts of a project."""
+    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, have or units.having(conn, project_id))
     return {"unit": unit} if unit else {}
 
 
@@ -1349,7 +1396,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None, have=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1360,7 +1407,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     uses = placed.get(part["name"], [])
     shown = _shown(conn, part, run)
     poses = _poses(shown)
-    said = _said_in(conn, project_id, shown)
+    said = _said_in(conn, project_id, shown, have)
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = units.shown(built["source"], said.get("unit")) if built else {}
@@ -1469,7 +1516,7 @@ def _share_of(conn, part_id, run):
     }
 
 
-def _card_entry(conn, project_id, part, grouping):
+def _card_entry(conn, project_id, part, grouping, project=None, have=None):
     """Only what a library card and the desktop tabs draw on each build event."""
     run = _newest_run(conn, part)
     shown = _shown(conn, part, run)
@@ -1498,7 +1545,7 @@ def _card_entry(conn, project_id, part, grouping):
         "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
-        **_said_in(conn, project_id, shown),
+        **_said_in(conn, project_id, shown, have),
         "build": build,
     }
 
@@ -1507,17 +1554,17 @@ def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
     opened, made = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}, finished.every()
-    public = db.published_parts(conn)
+    public, owns = db.published_parts(conn), owned.read()
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
-        grouping = _grouping(conn, row["id"], rows)
+        grouping, have = _grouping(conn, row["id"], rows), units.having(conn, row["id"], owns)
         for part in rows:
             if part["kind"] != "part":
                 continue
             out.append(
                 {
-                    **entry(conn, row["id"], part, grouping),
+                    **entry(conn, row["id"], part, grouping, have=have),
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
@@ -1548,7 +1595,7 @@ def _project(conn, project_id, part=None):
     measurements = db.measurements_of(conn, project_id)
     changed = {m["name"]: m["value_changed_at"] or "" for m in measurements}
     plans = spec.by_part(conn, project_id)
-    public = db.published_parts(conn)
+    public, have = db.published_parts(conn), units.having(conn, project_id)
     parts = []
     for entry in rows:
         if entry["kind"] != "part":
@@ -1556,7 +1603,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping, sources)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources, have)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
@@ -1757,8 +1804,6 @@ def _finite(value):
 
 def _routes(conn, lock, server, token, pid, lent=None):
     import anyio
-    from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
-    from mcp.server.transport_security import TransportSecuritySettings
     from starlette import responses
     from starlette.responses import HTMLResponse, PlainTextResponse, Response
     from starlette.routing import Mount, Route, WebSocketRoute, request_response
@@ -1771,16 +1816,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def render(self, content):
             return super().render(_finite(content))
 
-    manager = StreamableHTTPSessionManager(
-        app=server,
-        stateless=True,
-        json_response=True,
-        security_settings=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=["127.0.0.1:*", "localhost:*"],
-            allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
-        ),
-    )
+    agents = _Agents(server)
 
     async def query(work):
         """One read, on the thread and under the lock the tools use, so a read never
@@ -3826,14 +3862,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
-    # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
-    one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # A picture for a window as large as a 6K screen takes a gigabyte of memory while it's drawn, so those take turns. All others come
+    # three times sooner side by side.
+    one_plan, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), threading.Lock()
     # The designs that wait until nurb looks for their ways in.
     wanted = []
     # {run id: how the pieces of those steps move, or how far nurb is with working it out}
     step_moving = {}
-    step_pictures = {}
-    PICTURES_KEPT = 400
 
     async def plan_of(request):
         """(run id, title, steps): how this goes together, read off its build at the values
@@ -3895,8 +3930,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
-        for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
-            step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
         for old in [key for key in step_moving if key not in plans]:
             step_moving.pop(old)
         step_moving[run_id] = {"done": 0, "total": 0, "shapes": [], "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
@@ -4049,24 +4082,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             color = request.query_params.get("board")
             look = color if color in board_picture.COLORS else "green", *await query(name)
             step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look, sharp
-        async with one_sharp if sharp > 1 else one_picture:  # the page asks for the next ones ahead, and may ask for one twice
-            body = step_pictures.get(key)
-            if body is None and await request.is_disconnected():
+        async with one_sharp if sharp > 1 else contextlib.nullcontext():
+            if await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
-            if body is None:
-                try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
-                except raster.Unrenderable as exc:
-                    raise _Refused(409, str(exc)) from None
-                if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
-                    step_pictures[key] = body
-                for old in list(step_pictures)[:-PICTURES_KEPT]:
-                    step_pictures.pop(old)
+            try:
+                body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
+            except raster.Unrenderable as exc:
+                raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     # The last few sets of steps for phones, by the name of the set: {a picture's name: what draws it}.
-    phone_sets, one_for_a_phone = {}, asyncio.Lock()
+    phone_sets = {}
 
     async def part_phone_steps(request):
         """The steps as a phone keeps them, with a name for the set that never means another one."""
@@ -4102,8 +4128,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if make is None:
             raise _Refused(404, "those steps are out of date")
         try:
-            async with one_for_a_phone:  # a phone asks for all of them at once, and somebody may be at work here
-                body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
+            body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
         except raster.Unrenderable as exc:
             raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png")
@@ -5561,7 +5586,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def printers_read(request):
         """The workshop: the machines here, everything that could be, and the slicers."""
-        return JSONResponse(_workshop(request.query_params.get("printer")))
+        # Looks for the slicers on the disk, so never where it holds up every other answer.
+        return JSONResponse(await anyio.to_thread.run_sync(_workshop, request.query_params.get("printer")))
 
     async def change_workshop(action, *, removing=False):
         """Serialize machine edits with project choices and retire stale estimates."""
@@ -6060,7 +6086,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    tools = _Bearer(StreamableHTTPASGIApp(manager), token)
+    tools = _Bearer(agents, token)
 
     async def health(request):
         # The version lets the app recognise a serve left over from an older install, and it
@@ -6123,8 +6149,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The library card's picture: the part alone from the front-left corner, on
         nothing, so the card's own ground shows through. Rendered off the lock, because
         a library full of new builds asks for dozens at once."""
-        from . import raster
-
         project_id, name = request.path_params["project_id"], request.path_params["part"]
         run_id = request.query_params.get("run", "")
         # A dark card asks for its own shadow; the light one stays the default.
@@ -6133,30 +6157,31 @@ def _routes(conn, lock, server, token, pid, lent=None):
         saved = request.query_params.get("sizes", "")
         if saved and not re.fullmatch("[0-9a-f]{32}", saved):
             return PlainTextResponse("no thumbnail", status_code=404)
-        key = f"{run_id or saved}:dark" if dark else run_id or saved
-        png = THUMBNAILS.get(key)
+        # A run's geometry never changes, so neither does its picture, and it is there after the next start too.
+        key = saved or run_id
         if run_id.startswith("sketch-"):
             png = await anyio.to_thread.run_sync(lambda: sketch.picture(run_id, dark))
             if png is None:
                 return PlainTextResponse("no sketch", status_code=404)
-        elif png is None and saved and (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(saved, dark))):
-            THUMBNAILS[key] = png
-        elif png is None:
+        elif not re.fullmatch("[0-9a-f]{32}", key):
+            return PlainTextResponse("no thumbnail", status_code=404)
+        elif (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(key, dark))) is None:
             glb, source = await query(lambda conn: (saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id), _run_source(conn, project_id, name, run_id)))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
+
+            def draw():
+                from . import raster
+
+                png = raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=raster.SHADOW_DARK if dark else raster.SHADOW)
+                saved_sizes.keep(key, dark, png)
+                return png
+
             try:
-                shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-                png = await anyio.to_thread.run_sync(
-                    lambda: raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=shadow)
-                )
+                png = await anyio.to_thread.run_sync(draw)
             except Exception:
+                traceback.print_exc()
                 return PlainTextResponse("no thumbnail", status_code=404)
-            if len(THUMBNAILS) > 1000:
-                THUMBNAILS.clear()
-            THUMBNAILS[key] = png
-            if saved:
-                await anyio.to_thread.run_sync(lambda: saved_sizes.keep(saved, dark, png))
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def needed_picture(request):
@@ -6232,7 +6257,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(await anyio.to_thread.run_sync(lambda: around._png(*drawn, dark)), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     async def projects(request):
-        return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
+        return JSONResponse({**await query(lambda conn: {"at": db.announced(), "projects": _projects(conn)}), **({"systems": True} if systems.OPEN else {})})
 
     def shown_whole(find):
         """A route about a system's whole. While systems are closed there is none."""
@@ -6271,11 +6296,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
         def work(conn):
+            at = db.announced()
             found = _all_parts(conn, cards=cards)
-            return {"parts": found, **({} if cards else {"projects": _for_phones(conn, found)})}
+            return {"at": at, "parts": found, **({} if cards else {"projects": _for_phones(conn, found)})}
 
         found = await query(work)
         LIBRARY_SHOWN.set()
+        agents.wanted.set()
         return JSONResponse(found)
 
     async def project(request):
@@ -6283,11 +6310,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         part = request.query_params.get("part") or None
 
         def detail(conn):
+            at = db.announced()
             payload = inches.told(_project(conn, project_id, part), units.project(conn, project_id))
             # The GLB may already be in the webview's cache. The project read
             # still happens, and gives the kernel a head start on the first edit,
             # or on the first build of a part somebody is about to describe.
             if payload:
+                payload["at"] = at
                 engine_run.warm(project_id)
                 on_hand.warm()
             return payload
@@ -6337,7 +6366,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         loop = running["loop"]
         if loop is None:
             return
-        event = {"kind": kind, "id": row_id, "project_id": project_id}
+        event = {"kind": kind, "id": row_id, "project_id": project_id, "at": db.announced()}
         if kind == "shape":
             event["shape"] = _early_shape(row_id)
         if kind == "progress":
@@ -6500,6 +6529,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request) if request.method == "POST" else {}
 
         def work(conn):
+            at = db.announced()
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
             message = word(sent, "id", "id must say which change") or None
@@ -6512,7 +6542,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(409, str(exc)) from None
             if isinstance(sent.get("closed"), bool) and message:
                 refit.close(conn, project_id, message, sent["closed"])
-            return {"refit": refit.of(conn, project_id)}
+            return {"at": at, "refit": refit.of(conn, project_id)}
 
         return await acted(work)
 
@@ -6839,7 +6869,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     if lent is not None:
         lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
-    return manager, routes, events
+    return agents, routes, events
 
 
 # Set once somebody has their library.
@@ -6853,9 +6883,7 @@ def load_kernel(home):
     this serve, and the next one loads it first: then the app hears why the engine doesn't start, and repairs it."""
     LIBRARY_SHOWN.wait(3)
     try:
-        import trimesh  # noqa: F401
-
-        from . import vocabulary  # noqa: F401
+        from . import vocabulary  # noqa: F401  -- and trimesh with it
     except Exception:
         traceback.print_exc()
         with contextlib.suppress(OSError):
@@ -6874,22 +6902,29 @@ async def threads_ready():
             group.start_soon(anyio.to_thread.run_sync, together.wait)
 
 
-def next_unbuilt(conn, skip=()):
-    """(part id, revision id) of the next part whose current source has never been
-    built, projects in the order they arrived and parts by name, or None."""
-    skip = list(skip)
-    row = conn.execute(
-        "SELECT parts.id, parts.current_revision_id FROM parts"
-        " JOIN projects ON projects.id = parts.project_id"
-        " WHERE parts.kind = 'part' AND parts.archived = 0 AND parts.current_revision_id IS NOT NULL"
-        " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
-        f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
+# Parts that place others, and are built on the project's own worker, which has those at hand and can get help.
+_PLACES = "instr(r.source, '@assembly') > 0"
+
+
+def waiting_unbuilt(conn, skip=()):
+    """(part id, revision id, whether it places others) of each part whose current source has never been built: projects
+    in the order they arrived, and the parts of each by name."""
+    rows = conn.execute(
+        f"SELECT p.id, p.current_revision_id, {_PLACES} FROM parts p"
+        " JOIN projects ON projects.id = p.project_id JOIN part_revisions r ON r.id = p.current_revision_id"
+        " WHERE p.kind = 'part' AND p.archived = 0"
+        " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = p.current_revision_id)"
         # Someone else's code waits for the person: never build it before they say yes.
         " AND projects.needs_approval IN (0, ?)"
-        " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip, db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0],
-    ).fetchone()
-    return (row["id"], row["current_revision_id"]) if row else None
+        " ORDER BY projects.created_at, p.name",
+        (db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0,),
+    ).fetchall()
+    return [tuple(row) for row in rows if row[1] not in skip]
+
+
+def next_unbuilt(conn, skip=(), not_mine=()):
+    """(part id, revision id) of the first of them, or None, without these revisions and parts."""
+    return next((one[:2] for one in waiting_unbuilt(conn, skip) if one[0] not in not_mine and not engine_run.at_own_sizes(one[1])), None)
 
 
 def next_unfinished(conn, skip):
@@ -6898,20 +6933,107 @@ def next_unfinished(conn, skip):
     return next(((r["part_id"], r["token"]) for r in rows if r["token"] not in skip), None)
 
 
-def build_unbuilt(wake, stop):
-    """Build every part that has never been built, one at a time, so a library an
-    import just filled gets its pictures without anyone opening each part, then every
-    part a shared file change queued, then every size check a save did not wait for.
+class Ahead:
+    """The parts nurb builds by itself: each one that was never built, so a library an import just filled gets its
+    pictures without anyone opening each part, then every one a shared file change queued.
 
-    Its own connection, not the serve's lock: a cold kernel takes most of a minute,
-    and the page's reads must not wait on it. The warm worker builds one part at a
-    time anyway, so a build somebody asked for waits behind one of these at most. A
-    failed build still leaves its run row, and `tried` covers a build that raised
-    before writing one, so no revision is attempted twice, unless it raised because
-    another writer held the database.
-    """
+    One thread is there all the time and has the projects' own workers. While many parts wait, others with a worker of
+    their own join it (`crew.size` says how many), and leave when nothing is left for them. `tried` covers a build that
+    raised before it wrote a run, so no revision is attempted twice, unless it raised because another writer held the
+    database. No part is ever built twice at once: the second would be given what the first made of older files."""
+
+    def __init__(self, stop):
+        self.stop = stop
+        self.there = threading.Condition()
+        self.tried = set()
+        self.at = set()  # the parts being built now
+        self.others = 0
+        self.heavy = set()  # parts that take too long on a helper's one core
+        self.took = {}  # how long the code of each queued part ran last time
+
+    def take(self, conn, queued, alone):
+        """The next part as (part id, revision id, or None for one from the queue), or None. `alone` is for a helper."""
+        with self.there:
+            not_mine = set()
+            if alone:
+                not_mine = self.heavy | {row[0] for row in conn.execute(f"SELECT r.part_id FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE {_PLACES}")}
+            if queued:
+                part_id = engine_run.take_rebuild(lambda id: id not in self.at | not_mine, self.took)
+                found = part_id and (part_id, None)
+            else:
+                found = next_unbuilt(conn, self.tried, not_mine)
+                if found:
+                    self.tried.add(found[1])
+            if found:
+                self.at.add(found[0])
+            return found
+
+    def build(self, conn, part_id, revision_id):
+        row = conn.execute("SELECT project_id FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone()
+        try:
+            if row:
+                with engine_run.own_work():
+                    engine_run.run_build(conn, part_id, unbuilt=bool(revision_id), attempt=db.new_id())
+        except engine_run.Unwanted as exc:
+            if isinstance(exc, engine_run.TooLong):
+                self.heavy.add(part_id)
+            # Otherwise somebody asked for something, and that comes first. What was built of it is kept.
+            if revision_id:
+                self.tried.discard(revision_id)
+            else:
+                engine_run.want_rebuild([part_id], row["project_id"])
+        except Exception as exc:
+            print(f"  background build of {part_id} failed: {exc}", flush=True)
+            # An import holding the write lock past the busy timeout is not
+            # the part's fault, so it gets another turn once the lock lifts.
+            if revision_id and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                self.tried.discard(revision_id)
+        finally:
+            with self.there:
+                self.at.discard(part_id)
+                self.there.notify_all()
+
+    def get_help(self, conn):
+        """As many others as there are parts for, and room on this computer."""
+        with self.there:
+            queued = engine_run.queued()
+            if queued and not self.took.keys() >= set(queued):
+                # By the index, so no row with a whole model in it is read but the one.
+                self.took = {id: (conn.execute(
+                    "SELECT json_extract(b.stats, '$.ms') FROM parts p JOIN build_runs b ON b.revision_id = p.current_revision_id"
+                    " WHERE p.id = ? ORDER BY b.started_at DESC LIMIT 1", (id,)).fetchone() or [None])[0] or 0 for id in queued}
+            left = len([one for one in waiting_unbuilt(conn, self.tried) if not one[2]]) + len(queued)
+            # To start one takes as long as two parts do.
+            more = min(left // 2, crew.size()) - self.others if left >= crew.FEWEST else 0
+            self.others += max(0, more)
+            self.there.notify_all()
+        for _ in range(more):
+            threading.Thread(target=self._help, daemon=True).start()
+
+    def _help(self):
+        try:
+            with contextlib.closing(db.connect()) as conn, engine_run.beside():
+                since = time.monotonic()
+                while not self.stop.is_set() and time.monotonic() - since < crew.IDLE and crew.memory()[1] >= crew.TIGHT:
+                    found = None if engine_run.asked() else self.take(conn, False, alone=True) or self.take(conn, True, alone=True)
+                    if found:
+                        self.build(conn, *found)
+                        since = time.monotonic()
+                    else:
+                        with self.there:
+                            self.there.wait(0.2)
+        finally:
+            with self.there:
+                self.others -= 1
+
+
+def build_unbuilt(wake, stop):
+    """Build what nobody has built yet (see `Ahead`), then do every size check a save did not wait for.
+
+    Its own connection, not the serve's lock: a cold kernel takes most of a minute, and the page's reads must not wait
+    on it. On a project's own worker a build somebody asked for waits behind one of these at most."""
     conn = db.connect()
-    tried = set()
+    ahead = Ahead(stop)
     try:
         for part_id in typed.left_over(conn):
             try:
@@ -6922,52 +7044,36 @@ def build_unbuilt(wake, stop):
             wake.wait()
             wake.clear()
             while not stop.is_set():
+                ahead.get_help(conn)
                 # Never-built parts first, then the ones a shared file change left behind.
-                next_part = next_unbuilt(conn, tried)
-                if next_part:
-                    part_id, revision_id = next_part
-                    tried.add(revision_id)
-                    if engine_run.at_own_sizes(revision_id):
-                        continue
-                else:
+                found = ahead.take(conn, False, alone=False)
+                if not found:
                     if left := typed.owed():
                         with contextlib.suppress(Exception):  # it is done when the part is opened or left again
                             typed.let_go(conn, lambda: conn.execute("SELECT * FROM parts WHERE id = ?", (left[0],)).fetchone(), only=left[1])
                         continue
-                    part_id = engine_run.take_rebuild()
-                    if part_id is None and (owed := next_unfinished(conn, tried)):
-                        tried.add(owed[1])
-                        try:
-                            family.finish(conn, owed[0])
-                        except Exception as exc:
-                            print(f"  could not finish the size check of {owed[0]}: {exc}", flush=True)
-                            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
-                                tried.discard(owed[1])
-                        continue
-                    if part_id is None:
-                        try:
-                            reports.kernel_rebuild(conn)
-                        except Exception as exc:
-                            print(f"  could not report the kernel rebuild: {exc}", flush=True)
-                        break
-                    row = conn.execute("SELECT project_id FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone()
-                    if row is None:
-                        continue
+                    found = ahead.take(conn, True, alone=False)
+                if found:
+                    ahead.build(conn, *found)
+                    continue
+                if ahead.at:  # the others are still at it, and may leave something behind
+                    with ahead.there:
+                        ahead.there.wait(0.2)
+                    continue
+                if owed := next_unfinished(conn, ahead.tried):
+                    ahead.tried.add(owed[1])
+                    try:
+                        family.finish(conn, owed[0])
+                    except Exception as exc:
+                        print(f"  could not finish the size check of {owed[0]}: {exc}", flush=True)
+                        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                            ahead.tried.discard(owed[1])
+                    continue
                 try:
-                    with engine_run.own_work():
-                        engine_run.run_build(conn, part_id, unbuilt=bool(next_part), attempt=db.new_id())
-                except engine_run.Unwanted:
-                    # Somebody asked for something, and that comes first. What was built of it is kept.
-                    if next_part:
-                        tried.discard(revision_id)
-                    else:
-                        engine_run.want_rebuild([part_id], row["project_id"])
+                    reports.kernel_rebuild(conn)
                 except Exception as exc:
-                    print(f"  background build of {part_id} failed: {exc}", flush=True)
-                    # An import holding the write lock past the busy timeout is not
-                    # the part's fault, so it gets another turn once the lock lifts.
-                    if next_part and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
-                        tried.discard(revision_id)
+                    print(f"  could not report the kernel rebuild: {exc}", flush=True)
+                break
     finally:
         conn.close()
 
@@ -7026,8 +7132,7 @@ def run(port=None):
         print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
-    server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
+    agents, routes, events = _routes(conn, lock, lambda: mcp_server.make_server(conn, url, lock=lock, lent=lent), token, os.getpid(), lent)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
@@ -7045,8 +7150,7 @@ def run(port=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         await threads_ready()
-        # Without manager.run() every request answers "Task group is not initialized".
-        async with events(), manager.run():
+        async with events(), agents.serving():
             yield
         # Quitting with the window focused never blurs it, so the page's last sync
         # may predate the last edit. A failure here must not hold up the exit.

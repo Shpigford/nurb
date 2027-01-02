@@ -51,7 +51,7 @@ def project(tmp_path, **parts):
 
 
 def build(root, name):
-    return engine_run._build_in_process(root, name, {}, defer_render=True)
+    return engine_run._build_in_process(root, name, {})
 
 
 @pytest.fixture
@@ -182,7 +182,9 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     assert built["circuit"]["findings"] == [] and built["findings"] == []
     assert "3 wire soil.VCC > clue.3V red through back" in built["circuit"]["joins"]
     read = json.loads(mcp_server.dispatch(conn, "get_project", {"project_id": project_id}, BASE).content[0].text)
-    assert next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"] == built["circuit"]
+    # As the build answered nurb could still be looking at the screws, and by now it may be done with that.
+    told = lambda circuit: {key: value for key, value in circuit.items() if key not in ("not_ready", "before_you_answer")}  # noqa: E731
+    assert told(next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"]) == told(built["circuit"])
     [said] = circuit.of_project(conn, project_id)
     assert said.pop("part") == "thirsty_plant" and said.pop("stale") is False
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))

@@ -11,8 +11,8 @@ import numpy as np
 
 from . import arrange, db, engine_run, fit_rooms, fit_tests, goes_with, making, plate, refit, saved_sizes, shared, systems
 
-VERSION = 7  # of how a whole is arranged and drawn, for the pictures that are kept
-_shapes, _maps = {}, {}
+VERSION = 8  # of how a whole is arranged and drawn, for the pictures that are kept
+_shapes = {}
 
 
 def _said(conn, project_id):
@@ -186,8 +186,8 @@ def with_meshes(part):
 
     loaded = in_use._open(part["glb"])
     names = [(node, loaded.graph[node][1]) for node in loaded.graph.nodes_geometry]
-    meshes = [(name, in_use._triangles(loaded, node)) for node, name in names if name.split("@")[0] != "context"]
-    return {"name": part["name"], "fits": part["fits"], "meshes": meshes, "beside": in_use.beside(part)}
+    meshes = [(name, in_use._triangles(loaded, node, paint=False)) for node, name in names if name.split("@")[0] != "context"]
+    return {"name": part["name"], "fits": part["fits"], "meshes": meshes, "beside": in_use.beside(part, loaded=loaded)}
 
 
 def _runs(found):
@@ -226,18 +226,11 @@ def where(conn, project_id):
     if (now := _now(conn, project_id)) is None:
         return None
     system, files, built, printed, key = now
-    if key not in _maps:
-        whole = _whole(conn, project_id, built, system, files)
-        with engine_run.store_released():
-            found, names, _ = arrange.where(whole, _mostly(built, printed))
-        ids = {part["name"]: part["id"] for part in built}
-        while len(_maps) > 32:
-            _maps.pop(next(iter(_maps)), None)
-        said = {"key": key, "across": found.shape[1], "parts": [ids[name] for name in names], "left": [ids[name] for name in whole.left if name in ids], "where": _runs(found)}
-        if whole.bare:
-            return said
-        _maps[key] = said
-    return _maps[key]
+    whole = _whole(conn, project_id, built, system, files)
+    with engine_run.store_released():
+        found, names, _ = arrange.where(whole, _mostly(built, printed))
+    ids = {part["name"]: part["id"] for part in built}
+    return {"key": key, "across": found.shape[1], "parts": [ids[name] for name in names], "left": [ids[name] for name in whole.left if name in ids], "where": _runs(found)}
 
 
 def public(conn, project_id, part_ids=None, runs=None):

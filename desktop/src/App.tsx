@@ -33,7 +33,7 @@ import {
   type SharedPeek,
   type SyncStatus,
 } from "@nurb/workbench/api";
-import { reconnect, useLive } from "@nurb/workbench/live";
+import { reconnect, rereading, useLive } from "@nurb/workbench/live";
 import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
 import { useWhole } from "@nurb/workbench/useWhole";
@@ -404,7 +404,9 @@ function App() {
         ? current
         : data.projects[0]?.id ?? null,
     );
+    return library ? Math.min(data.at ?? 0, library.at ?? 0) : undefined;
   }, []);
+  const reloadProjects = useMemo(() => rereading(loadProjects), [loadProjects]);
 
   useEffect(() => {
     if (served) void loadProjects();
@@ -475,7 +477,7 @@ function App() {
   useLive((event) => {
     // The library's part count and built time move on a build, not only on a
     // project event, so both refetch the list. The tools somebody has say if a size is in inches.
-    if (event.kind === "tools" || event.kind === "project" || event.kind === "part" || event.kind === "build") void loadProjects();
+    if (event.kind === "tools" || event.kind === "project" || event.kind === "part" || event.kind === "build") reloadProjects(event.at);
   });
 
   useEffect(() => writeProject(projectId), [projectId]);
@@ -567,7 +569,7 @@ function App() {
     choose(id, name);
     showProject(id, name);
   }, [choose, showProject]);
-  // Nobody asked for one of its parts, so it opens on the whole thing. `part` is what stands in while there is none.
+  // Nobody chose what to see of it, as with a link or an import, so it opens on the whole thing. `part` is what stands in while there is none.
   const openProject = useCallback((id: string, part: string | null = null) => {
     arrive(id);
     showProject(id, part);
@@ -1791,7 +1793,11 @@ function App() {
           error={libraryError ?? error}
           onSelectAll={() => setShowArchived(false)}
           onSelectArchived={() => setShowArchived(true)}
-          onOpenPart={(id, name) => (name ? openPart(id, name) : openProject(id))}
+          onOpenPart={(id, name) => {
+            openPart(id, name);
+            // Its tab may be on the print plate.
+            if (!name) setOverviewKey((key) => key + 1);
+          }}
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}

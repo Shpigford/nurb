@@ -9,7 +9,7 @@ PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", 
 
 
 # Profiles, projects and accounts are pages of another program, and these addresses are handed to it.
-HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")}
+HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")} | {"/projects/systems"}
 
 
 def _block(page, pattern):
@@ -38,7 +38,7 @@ def test_every_page_is_checked():
 
 def test_every_page_is_on_the_sitemap():
     listed = set(re.findall(r"<loc>https://nurb\.app/(.*?)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8")))
-    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects"}
+    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects", "projects/systems"}
 
 
 def test_the_changelog_goes_from_new_to_improved_to_fixed():

@@ -1,6 +1,7 @@
 """The picture of a whole system: everything in it goes where it fits and nothing into anything else, on all five kinds, and what is left
 to print comes with what it hangs on."""
 
+import io
 import json
 import math
 import shutil
@@ -8,10 +9,11 @@ import shutil
 import numpy as np
 import pytest
 import trimesh
+from PIL import Image
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
-from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, share, systems, wholes
+from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, raster, share, systems, wholes
 from nurb import folder as importing
 
 
@@ -239,7 +241,7 @@ def test_an_empty_place_in_a_drawer_looks_like_the_plate_and_not_like_lines_on_w
     (_, floor), *more = boxes(whole, "floor") or [(None, None)]
     plates = np.array([box for _, box in boxes(whole, "base")])
     assert not more and (floor[0][:2] <= plates[:, 0, :2].min(0)).all() and (floor[1][:2] >= plates[:, 1, :2].max(0)).all() and floor[1][2] < plates[:, 0, 2].min()
-    colors = {piece.role: name for piece, (name, _) in zip([piece for piece in whole.pieces for _ in piece.meshes], arrange.shot(whole)[0].meshes)}
+    colors = {piece.role: name for piece, _, meshes in arrange.things(whole) for name, _ in meshes}
     assert colors["floor"] == colors["base"] != colors["wood"]
 
 
@@ -358,9 +360,9 @@ def test_a_tool_hangs_in_its_holder_and_covers_no_other():
     apart(whole)
 
     # Everywhere it is gray, in a picture with printed parts only in those, and a click on it is one on its holder.
-    grays = lambda drawn: sum(name == "color-a8b2c0-0" for name, _ in drawn.meshes)  # noqa: E731
-    everything, some = arrange.shot(whole)[0], arrange.shot(whole, {"h0", "h1"})[0]
-    assert (grays(everything), grays(some)) == (6, 2) and some.used == everything.used
+    grays = lambda drawn: sum(name == "color-a8b2c0-0" for _, _, meshes in drawn for name, _ in meshes)  # noqa: E731
+    everything, some = arrange.things(whole), arrange.things(whole, {"h0", "h1"})
+    assert (grays(everything), grays(some)) == (6, 2) and arrange.shot(whole, {"h0", "h1"})[0].used == arrange.shot(whole)[0].used
     seen, names, _ = arrange.where(whole)
     fewer, _, _ = arrange.where(whole, {"h0"})
     at = names.index("h1") + 1
@@ -456,8 +458,34 @@ def test_the_bought_thing_under_it_is_drawn_by_the_build_worker(conn, kind, name
     assert not whole.bare and any(piece.role == sees and piece.meshes for piece in whole.pieces)
 
 
+def test_the_picture_is_cut_out_where_the_drawing_ends_and_asks_no_part_for_its_back(monkeypatch):
+    """The back is for the picture of one part. Looking for it here took most of the time of a large system."""
+    monkeypatch.setattr(in_use, "back_of", lambda *_: pytest.fail("nobody needs it here"))
+    for kind, (name, make) in KINDS.items():
+        system, shapes = system_of(name)
+        whole = arrange.arrange(system, make(5), shapes)
+        # What is kept of the picture is all that is drawn of it, with at most the room of a line round it, and the map lies exactly on it.
+        size = arrange._size(1400)
+        full = raster.frame(arrange.shot(whole)[0], width=size[0], height=size[1], ghost=False, page=raster.PAGE[False])[..., 3] > 0
+        kept = np.asarray(Image.open(io.BytesIO(arrange.picture(whole))).convert("RGBA"))[..., 3] > 0
+        assert kept.sum() == full.sum(), kind
+        assert all(4 >= at[0] and at[-1] >= long - 7 for axis, long in ((1, kept.shape[0]), (0, kept.shape[1])) for at in [kept.any(axis=axis).nonzero()[0]]), kind
+        part, _, _ = arrange.where(whole)
+        assert part.shape == (kept.shape[0] // 2, kept.shape[1] // 2) and kept[::2, ::2][part > 0].mean() > 0.999, kind
+
+
 def test_a_hole_of_a_board_is_drawn_with_few_triangles():
     """A wall has hundreds of them, and a phone loads no heavy model by itself."""
     round_ = trimesh.creation.cylinder(3.2, 8, sections=400)
     hole = arrange._outline((round_.vertices, round_.faces))
     assert len(hole.faces) < 150 and np.allclose(np.ptp(hole.vertices, axis=0)[:2], 6.4, atol=0.1)
+
+
+def test_a_copy_of_the_project_for_a_trial_draws_no_fit_again(tmp_path, monkeypatch):
+    drawn, was = [], goes_on._drawn
+    monkeypatch.setattr(goes_on, "_drawn", lambda fit, root: drawn.append(root.name) or was(fit, root))
+    for name in ("abc", "abc.trials/one", "abc.trials/two", "other"):
+        shutil.copytree(folder("cobble"), tmp_path / name)
+        root, sources, numbers = systems._here(tmp_path / name)
+        goes_on.pair(systems.read(sources, {**NUMBERS, **numbers})["fits"]["foot"], root, sources, numbers)
+    assert drawn == ["abc", "other"]

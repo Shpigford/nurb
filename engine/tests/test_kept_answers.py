@@ -15,9 +15,9 @@ NURB = pathlib.Path(kept_answers.__file__).parent
 # What may be used beside the files an answer is named by, because it has no say in it, or is in its name in another way.
 BESIDE = {
     ("between", "zbuffer"): {"progress"},
-    ("ropes", "way_in"): {"kept_answers"},
+    ("ropes", "way_in", "shadows"): {"kept_answers"},
     step_moves.MADE_BY: {
-        "kept_answers", "progress", "crew", "drawers", "with_engine", "engine_run.*", "wiring_steps.Wire",
+        "kept_answers", "progress", "crew", "with_engine", "engine_run.*", "wiring_steps.Wire",
         "raster.Shot", "raster.eye", "raster._paint_of",  # the eyes are made anew each time, and the paint of each name is in `same`
         "instructions.recall", "instructions.remembered", "instructions.STEP_PICTURE", "instructions.SEVERAL",
         "instructions.FASTENS", "instructions.TAPE",  # in `same`
@@ -42,7 +42,7 @@ def used(name):
 @pytest.mark.parametrize("files", BESIDE)
 def test_an_answer_is_named_by_all_the_code_that_makes_it(files):
     """When this fails: name the file it now uses in `kept_answers.code(...)` too, and only if it has no say in the answer put it above."""
-    fine = {*files, *BESIDE[files]}
+    fine = {*files, *BESIDE[files], "_native"}  # the compiled part is in the name of every file that uses it, see below
     assert not {one for name in files for one in used(name) if one.split(".")[0] not in fine and one not in fine and f"{one.split('.')[0]}.*" not in fine}
 
 
@@ -89,3 +89,10 @@ def test_how_a_wire_lies_is_worked_out_once_and_anew_where_something_moved(tmp_p
     solid = manifold3d.Manifold.cube((80, 80, 10), True).to_mesh()
     turned = manifold3d.Mesh(np.array(solid.vert_properties, dtype=np.float32), np.array(np.roll(np.asarray(solid.tri_verts)[::-1], 1, axis=1), dtype=np.uint32, order="C"))
     assert (ropes._corners(solid) == ropes._corners(turned)).all()
+
+
+def test_another_compiled_part_takes_away_the_answers_of_the_files_that_use_it(monkeypatch):
+    code = lambda *files: kept_answers.code.__wrapped__(*files)  # noqa: E731
+    with_it, without = code("between", "zbuffer"), code("ropes")
+    monkeypatch.setattr(kept_answers._native, "SOURCES", "another")
+    assert code("between", "zbuffer") != with_it and code("ropes") == without

@@ -78,6 +78,7 @@ The public API is `engine/src/nurb/__init__.py`: everything exported there is a 
 Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
+- A C compiler's linker, because a small part of the engine is compiled Rust (`engine/native/`): Xcode command line tools on macOS, `build-essential` on Linux, Visual Studio Build Tools on Windows. `uv sync` builds it, and fetches Rust for that when you don't have it.
 - Node 22+ and npm for the workbench and desktop.
 - For the desktop app only, a Rust toolchain. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
 

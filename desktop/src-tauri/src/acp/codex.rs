@@ -3,6 +3,8 @@
 //! OpenAI sends each account its own list of models. A model named in `~/.codex/config.toml` wins over that list, so an old
 //! line there starts every chat on a model that is turned down. nurb reads none of that file and never writes to it.
 
+use std::time::{Duration, Instant};
+
 use agent_client_protocol::schema::v1::{ContentBlock, ContentChunk};
 use agent_client_protocol::{Agent, ConnectionTo, UntypedMessage};
 
@@ -73,8 +75,27 @@ pub(super) async fn stale_model(cx: &ConnectionTo<Agent>, kind: AgentKind, rows:
         return None;
     }
     let stale = unlisted(rows)?;
-    let status = cx.send_request(UntypedMessage::new("auth/status", serde_json::json!({})).ok()?).block_task().await.ok()?;
-    status["accounts"][0]["label"].as_str()?.starts_with("ChatGPT").then_some(stale)
+    account(cx).await?.starts_with("ChatGPT").then_some(stale)
+}
+
+/// codex-acp gives Codex 100 ms to name the account and then says "unknown", so on a busy computer it has to be asked again.
+/// It says the same, but at once, about a server of the person's own, and that start must not wait. Three times at once counts
+/// as its answer, because news about the account that comes in between can also cut one short.
+async fn account(cx: &ConnectionTo<Agent>) -> Option<String> {
+    let started = Instant::now();
+    let mut at_once = 0;
+    while at_once < 3 && started.elapsed() < Duration::from_secs(5) {
+        let asked = Instant::now();
+        let status = cx.send_request(UntypedMessage::new("auth/status", serde_json::json!({})).ok()?).block_task().await.ok()?;
+        if status["state"] != "unknown" {
+            return status["accounts"][0]["label"].as_str().map(String::from);
+        }
+        if asked.elapsed() < Duration::from_millis(80) {
+            at_once += 1;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    None
 }
 
 impl Stale {

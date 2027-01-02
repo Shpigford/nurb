@@ -722,6 +722,28 @@ function drawRuler(h: Holder, measurement: Measurement | null | undefined) {
   h.render(true)
 }
 
+/** Those of one kind on one body as a single drawing. A pegboard has hundreds of holes alike, and drawing each by itself took half of every frame. */
+function together(found: Found[]): Found[] {
+  const sets = new Map<string, Found[]>()
+  for (const one of found) {
+    const { kind } = one.feature
+    // A spot and a corner are a dot each.
+    const key = `${one.mesh.uuid}:${kind}${kind === "spot" || kind === "corner" ? sets.size : ""}`
+    const set = sets.get(key)
+    if (set) set.push(one)
+    else sets.set(key, [one])
+  }
+  return [...sets.values()].map((alike) => {
+    const shape = new Float32Array(alike.reduce((sum, one) => sum + one.shape.length, 0))
+    let at = 0
+    for (const one of alike) {
+      shape.set(one.shape, at)
+      at += one.shape.length
+    }
+    return { ...alike[0], shape }
+  })
+}
+
 /** Light the picked feature and the ones like it. */
 function drawPicks(h: Holder, id: string | null | undefined) {
   if (h.chosen && h.chosen.id !== id) h.chosen = null
@@ -730,7 +752,7 @@ function drawPicks(h: Holder, id: string | null | undefined) {
   h.picks.clear()
   if (h.part && h.chosen) {
     h.picks.position.copy(h.part.position)
-    for (const found of h.chosen.found) h.picks.add(pinned(h, found))
+    for (const found of together(h.chosen.found)) h.picks.add(pinned(h, found))
   }
   h.render(true)
 }
@@ -1642,9 +1664,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
     // controls.update() reports the camera is still moving.
-    const frame = () => {
+    let last = 0
+    const frame = (now: number) => {
       h.raf = 0
       if (!h.renderer || !h.controls) return
+      // A frame that starts a move has none right before it.
+      h.controls.settle(now - last > 0 && now - last < 50 ? now - last : 1000 / 60)
+      last = now
       const pushed = cap!.push()
       const moving = h.controls.update() || pushed
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit

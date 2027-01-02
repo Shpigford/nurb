@@ -8,6 +8,7 @@ recorded: screws and pins, snaps, threads, and the joint a part was cut for the 
 """
 
 import concurrent.futures
+import contextvars
 import hashlib
 import io
 import itertools
@@ -341,27 +342,21 @@ def _afterwards(item, whole, block, joins):
 def _touched(leaves, sizes, own=()):
     """{place: the bigger ones it touches} for everything bought, or the nearest when it stands just
     off. Left out when there is none. Tape is often as big as the sensor it holds, one of `own`."""
-    import manifold3d
-    import trimesh
-
     bought = [place for place, leaf in leaves.items() if _holding(leaf)]
     boxes = {place: _span(leaf["meshes"]) for place, leaf in leaves.items()}
-    closed = {}
+    if bought:
+        between.ready([leaf["meshes"] for leaf in leaves.values()])
 
-    def solid(place):
-        if place not in closed:
-            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in leaves[place]["meshes"]])
-            whole.merge_vertices(digits_vertex=3)
-            made = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
-            closed[place] = None if made.is_empty() else made
-        return closed[place]
-
-    def gap(a, b, within):
-        one, other = solid(a), solid(b)
-        if one is None or other is None:  # a shape that does not close as a mesh still has its box
-            (low, high), (others_low, others_high) = boxes[a], boxes[b]
-            return float(np.linalg.norm(np.maximum(0, np.maximum(others_low - high, low - others_high))))
-        return one.min_gap(other, within)
+    def far(place, others):
+        """{other: how far it is from there, in mm, NEAR at the most}."""
+        one, its = between.closed(leaves[place]["meshes"]), {p: between.closed(leaves[p]["meshes"]) for p in others}
+        known = [p for p, solid in its.items() if solid is not None] if one is not None else []
+        out = dict(zip(known, between.apart(one, [its[p] for p in known], NEAR).tolist())) if known else {}
+        for p in others:
+            if p not in out:  # a shape that does not close as a mesh still has its box
+                (low, high), (others_low, others_high) = boxes[place], boxes[p]
+                out[p] = float(np.linalg.norm(np.maximum(0, np.maximum(others_low - high, low - others_high))))
+        return {p: out[p] for p in others}
 
     out = {}
     for n, place in enumerate(bought, 1):
@@ -370,9 +365,9 @@ def _touched(leaves, sizes, own=()):
         # A screw drawn in a drawer holds the drawer together, however close the case it runs in comes.
         inside = place.split(".")[0] + "." if "." in place else ""
         by = [p for p in leaves if (p.startswith(inside) or inside in leaves[p].get("reaches", ())) and (sizes[p] > sizes[place] * 1.05 or p in own and TAPE.search(leaves[place]["label"])) and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
-        touched = [p for p in by if gap(place, p, TOUCH) < TOUCH]
+        gaps = far(place, by)
+        touched = [p for p in by if gaps[p] < TOUCH]
         if not touched and by:
-            gaps = {p: gap(place, p, NEAR) for p in by}
             near = min(gaps, key=gaps.get)
             touched = [near] if gaps[near] < NEAR else []
         if not touched and own and TAPE.search(leaves[place]["label"]) and (rest := [p for p in leaves if p not in bought or p in own]):
@@ -740,7 +735,8 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
             stopped[d, spot[i]] = way @ out < 0.999
     for p, q in covered:
         stopped[:, spot[p], spot[q]] = True  # its screw can't be undone before that is off
-    down = np.array([way[2] < -0.7 for way in ways])
+    down, toward = np.array([way[2] < -0.7 for way in ways]), np.array(ways)
+    known = [(bool(way[2] < -0.7), bool(way[2] < 0.7), tuple(np.round(way, 2))) for way in ways]
     kind = {i: b["label"] if named else i for i, b in blocks.items()}
 
     def forced(d, i, q):
@@ -752,17 +748,17 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
     def best(i, left):
         """Every way out of `left` for this one, easiest first, as (how hard, whether it forces a snap, ...,
         which way): 0 is clear above or beside, 1 clear below, 2 and up catches on something."""
-        here = [spot[j] for j in left]
+        here, me = np.array([spot[j] for j in left]), spot[i]
         low, high = lows[here].min(axis=0), highs[here].max(axis=0)
-        others, me = np.array([n for n in here if n != spot[i]], dtype=int), spot[i]
-        snaps = [ids[n] for n in others if ids[n] in blocks[i].get("snap", ())]
+        others = here[here != me]
+        snaps = [q for q in blocks[i].get("snap", ()) if q != i and spot[q] in others] if "snap" in blocks[i] else ()
+        shut = stopped[:, me, others].any(axis=1).tolist()
+        fars = (np.where(toward > 0, high - lows[me], highs[me] - low) * np.abs(toward)).sum(axis=1).tolist()
         found = []
-        for d, way in enumerate(ways):
-            clear = not stopped[d, me, others].any()
-            rank = (1 if down[d] else 0) if clear else 2 + sum(share for share in caught[d, me, others].tolist() if share)
-            outward = not (clear and not down[d] and tuple(np.round(way, 2)) in pulled[i])
-            far = np.where(way > 0, high - spans[i][0], spans[i][1] - low) @ np.abs(way)
-            found.append((rank, any(forced(d, i, q) for q in snaps), outward, bool(way[2] < 0.7), round(float(far), 1), d))
+        for d, (under, aside, name) in enumerate(known):
+            rank = 2 + sum(share for share in caught[d, me, others].tolist() if share) if shut[d] else int(under)
+            outward = shut[d] or under or name not in pulled[i]
+            found.append((rank, any(forced(d, i, q) for q in snaps), outward, aside, round(fars[d], 1), d))
         return sorted(found)
 
     def together(same, found, left):
@@ -780,18 +776,20 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops, budget = stopped.sum(axis=2), [8000]
+    stops, shares, solids = stopped.sum(axis=2), caught.sum(axis=2), step_moves._Solids()
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
         ranks = np.where(free[~down].any(axis=0), 0, np.where(free[down].any(axis=0), 1, 2))
         found = {}
         if (easiest := int(ranks.min())) > 1:
-            found = {i: best(i, place + left) for i in left}
+            # Only those that catch on the least, give or take what rounding does to a sum.
+            hard = shares[:, here].min(axis=0)
+            found = {i: best(i, place + left) for i, much in zip(left, hard.tolist()) if much < hard.min() + 1e-6}
             easiest = min(ways_out[0][0] for ways_out in found.values())
         kinds = {}
-        for i, rank in zip(left, ranks.tolist()):
-            if (found[i][0][0] if found else rank) == easiest:
+        for i, rank in ((i, ways_out[0][0]) for i, ways_out in found.items()) if found else zip(left, ranks.tolist()):
+            if rank == easiest:
                 kinds.setdefault(kind[i], []).append(i)
         alone = len({kind[i] for i in left}) == 1
         ways_of = lambda some: found or {i: best(i, place + left) for i in some}  # noqa: B023, E731
@@ -805,13 +803,22 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
         else:
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
-            def out_of(i):
-                key = i, frozenset(place + left)  # noqa: B023
-                if key not in asked:
-                    asked[key] = _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)  # noqa: B023
-                return asked[key]
+            def out_of(i, tilts):
+                here = [j for j in place + left if j != i]  # noqa: B023
+                if asked.get((i, "held by"), i) in here:
+                    return None
+                among = i, frozenset(here)
+                if among not in asked:
+                    asked[among] = _room(blocks[i], [blocks[j] for j in here], solids)
+                if (among, tilts) not in asked:
+                    found = asked[among] and (way_in.with_tilt(asked[among], SIDES, TILTS) if tilts else way_in.without_tilt(asked[among], SIDES))
+                    asked[among, tilts] = found and found.kind
+                    if asked[among] and asked[among].holder is not None:
+                        asked[i, "held by"] = [j for j in here if blocks[j]["meshes"]][asked[among].holder]
+                return asked[among, tilts]
 
-            off, how = next((([i], how) for i in likely if (how := out_of(i))), ([likely[0]], None))
+            # Round a corner before with a tilt: that is easier for a hand, and sooner found.
+            off, how = next((([i], how) for tilts in (False, True) for i, how in _side_by_side(lambda i: out_of(i, tilts), likely) if how), ([likely[0]], None))  # noqa: B023
             if or_none and not how:
                 return None
         if easiest < 1 and len(off) == 1 and len(left) == 2 and not place:
@@ -828,7 +835,9 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
         else:
             steps.append({"ids": off, "ways": ways_out, "tilt": easiest >= 2, **({"how": how} if easiest >= 2 and how else {})})
         left = [i for i in left if i not in off]
-        stops -= stopped[:, :, [spot[i] for i in off]].sum(axis=2)
+        gone = [spot[i] for i in off]
+        stops -= stopped[:, :, gone].sum(axis=2)
+        shares -= caught[:, :, gone].sum(axis=2)
     steps = steps[::-1]
     if turns and place:
         # What the clips hold is held flat against the board, from where they go in.
@@ -855,19 +864,28 @@ def _falls_over(meshes):
     return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
 
 
-def _gets_out(block, others, budget):
-    """How this gets out of the others, "straight", "corner" or "tilt", or None when there is no way. `budget` is what is left to look for all of a plan, because somebody waits for it."""
-    import manifold3d
+def _side_by_side(ask, some, many=4):
+    """(one, its answer) for each of these in order, so many of them asked at a time: the compiled part works while another one waits. Whoever takes only the
+    first good one gets the same as one after the other."""
+    some = list(some)
+    if len(some) < 2:
+        yield from ((one, ask(one)) for one in some)
+        return
+    with concurrent.futures.ThreadPoolExecutor(many) as pool:
+        for n in range(0, len(some), many):
+            # Each in a copy of what is set here, like who says stop.
+            answers = [(one, pool.submit(contextvars.copy_context().run, ask, one)) for one in some[n : n + many]]
+            yield from [(one, answer.result()) for one, answer in answers]
 
-    if budget[0] <= 0:
-        return None
-    piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
-    if piece is None or piece.num_tri() > way_in.MANY or any(solid is None for solid in solids):
-        return None
-    room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
-    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(4000, budget[0]))
-    budget[0] -= room.looks
-    return found and found.kind
+
+TILTS = 600  # of `way_in`'s looks, for the order alone: whoever tilts out does so within 213. The film looks longer for the one piece of its step
+SIDES = [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP]
+
+
+def _room(block, others, solids):
+    """This one among the others, to look for a way out of them, or None when one of them doesn't close. `solids` are kept for all of a plan."""
+    piece, stands = solids.of(block["meshes"]), [solids.of(other["meshes"]) for other in others if other["meshes"]]
+    return None if piece is None or any(solid is None for solid in stands) else way_in.Room(piece, stands, kept=solids.small)
 
 
 def _held(steps, blocks, place, way_to, screws=()):
@@ -1395,15 +1413,15 @@ def assembly_pages(glb_bytes, title, named, hardware=()):
     return list(drawn(assembly_plan(glb_bytes, title, named, hardware), title))
 
 
-def drawn(plan, title, number=1):
-    """Every step of a plan as a page, one by one. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
+def drawn(plan, title, number=1, done=lambda image: image):
+    """Every step of a plan as a page, one by one, and what `done` makes of it. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
     onto = lambda shots: [(shot.painted("paper", title, number) if hasattr(shot, "painted") else shot, *rest) for shot, *rest in shots]  # noqa: E731
 
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware", **({"wrong": " ".join(filter(None, [step["wrong"], step.get("ask")]))} if "wrong" in step else {}))
+        return done(page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware", **({"wrong": " ".join(filter(None, [step["wrong"], step.get("ask")]))} if "wrong" in step else {})))
 
-    # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
+    # Threads, because drawing lets go of the GIL. Four, because laying out the words doesn't, and with eight a page comes hardly sooner.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         for n, one in enumerate(pool.map(draw, enumerate(plan, 1)), 1):
             progress.say("picturing", None, n, len(plan))
