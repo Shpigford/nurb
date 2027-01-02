@@ -537,8 +537,18 @@ def _fits(shared, size):
     thick = np.flatnonzero(np.isfinite(far) & (far >= size))
     if not len(thick):
         return False
-    middles = (start + way * far[:, None] / 2)[thick[np.argsort(-far[thick])]][:8]
-    return any(_nearest(middle, corners) >= size / 2 for middle in middles)
+    thick = thick[np.argsort(-far[thick])][:8]
+    # A line can slip through between two slivers and come to the other side of a ring, so the middle has to be inside too.
+    return any(_nearest(middle, corners) >= size / 2 and _inside(middle, corners) for middle in start[thick] + way[thick] * far[thick, None] / 2)
+
+
+def _inside(point, corners):
+    """Is it inside of what these triangles close? Seen from in there they are all round it, and from outside they cancel out."""
+    a, b, c = np.moveaxis(corners - point, 1, 0)
+    la, lb, lc = (np.linalg.norm(one, axis=1) for one in (a, b, c))
+    over = np.einsum("tk,tk->t", a, np.cross(b, c))
+    under = la * lb * lc + np.einsum("tk,tk->t", a, b) * lc + np.einsum("tk,tk->t", b, c) * la + np.einsum("tk,tk->t", c, a) * lb
+    return float(np.arctan2(over, under).sum()) > np.pi
 
 
 def _nearest(point, corners):

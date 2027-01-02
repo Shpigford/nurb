@@ -121,7 +121,7 @@ def look(shape, everything=False, title="", pieces=None):
         return []
     turned = _closed(shape, pieces)
     joined = _joined(getattr(getattr(shape, "_nurb_scene", None), "circuit", None))
-    out, known = [], {}
+    out, known = [], []
     for group in _groups(pieces, joined):
         told = _look(group, pieces, turned, known)
         if told and (everything or told["loose"]):
@@ -340,9 +340,11 @@ def _look(group, pieces, turned, known):
         walls.append(world([turned[id(p)][min(n, len(turned[id(p)]) - 1)] if turned.get(id(p)) else p.solid for p in near]))
     tries = []
     for wall in walls:
-        if (alike := (stands, _form(whole.solid, box[0]), _form(wall, box[0]))) not in known:
-            known[alike] = _shaken(whole, wall, stands)
-        tries.append({**known[alike], "name": whole.name, "where": _middle(box)})
+        form = np.concatenate([_form(whole.solid, box[0]), _form(wall, box[0])])
+        found = next((found for of, its, found in known if of == stands and np.allclose(form, its, rtol=1e-5, atol=0.01)), None)
+        if found is None:
+            known.append((stands, form, found := _shaken(whole, wall, stands)))
+        tries.append({**found, "name": whole.name, "where": _middle(box)})
     told = min(tries, key=lambda told: (told["loose"], told["most"]))
     if not told["loose"] and sum((whole.solid ^ p.solid).volume() for p in near if p.kind != "holds") > INTO:
         return {**told, "unsure": True}  # it is drawn into the plastic, and what holds it there isn't real
@@ -350,9 +352,16 @@ def _look(group, pieces, turned, known):
 
 
 def _form(solid, corner):
-    """The same for two solids of one shape that lie alike from this corner, wherever that is."""
-    points = np.round(np.asarray(solid.to_mesh().vert_properties, dtype=float)[:, :3] - corner, 2) + 0.0
-    return np.unique(points, axis=0).tobytes()
+    """Numbers that two solids of one shape share when they lie alike from this corner, however each was cut into triangles: how much it is, its
+    box, and the first and second moments of its surface, in mm and mm2."""
+    if solid.is_empty():
+        return np.zeros(17)
+    mesh = solid.to_mesh()
+    points = (np.asarray(mesh.vert_properties, dtype=float)[:, :3] - corner)[np.asarray(mesh.tri_verts)]
+    area = np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1) / 2
+    whole, sums = area.sum(), points.sum(axis=1)
+    second = (np.einsum("t,tik,til->kl", area, points, points) + np.einsum("t,tk,tl->kl", area, sums, sums)) / 12 / whole
+    return np.concatenate([[solid.volume() / whole, np.sqrt(whole)], points.min(axis=(0, 1)), points.max(axis=(0, 1)), area @ sums / 3 / whole, second[np.triu_indices(3)]])
 
 
 def _middle(box):
