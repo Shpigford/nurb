@@ -14,6 +14,7 @@ when it would answer differently, and seven functions:
     cases(plan, when)                  a list for "first", "search" and "last". Always the same one, because it is asked for again
     run(shape, plan, cases, fine, stop, hands, show)
                                        an outcome for each case, or None once `stop()` is true. The same with any number of `hands`
+                                       It is asked for the first few cases and then for the rest, and has to say the same as for all at once
     judge(plan, cases, first, chosen)  over the outcomes of the design as it is and, when there is one, of better sizes, in the same cases.
                                        {"holds": True, False or None for can't tell, "search": bool, "may_say": "number", "compare" or "yes_no",
                                        "first": {...}, "chosen": {...}}, where each of the two has "wrong" and "runs", [(a name, which case)] to look at

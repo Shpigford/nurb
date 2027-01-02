@@ -34,6 +34,8 @@ PATIENCE = 240  # seconds for one size, like a build
 SPREAD, ROUNDS = 12, 4  # sizes for each size that varies, and how often it looks closer
 MOST = 8  # sizes at once. Each is a process with a CAD kernel of its own, and their runs take the other cores
 FEW = 4  # cases after which a size is left when more than one of them went wrong
+BEGIN = 40  # cases of the long test in which the best sizes are held against each other
+MOST_CASES = 10_000  # more than any kind has
 ROOM = 0.15  # of a range. A size that is so far from all that fail is in the middle of what works
 OURS = ("runs", "holds", "when")  # what an agent doesn't need of a design's runs
 _found = {}  # part: the sizes that were found for it, until they are in the design or it is another one
@@ -200,6 +202,7 @@ class _Round:
         self.now, self.part, self.ran, self.ranges, self.first = now, now["part"], {}, {}, {}
         self.seen = set()  # every size that was tried
         self.missed = {}  # the sizes that looked good and fell through the long test, with what they came to there
+        self.begun = {}  # what came out of the beginning of it
         self.long = {}  # what came out of the long test, by size
         self.crew, self.wanted = [], queue.SimpleQueue()
         self.folders, self.copies, self.copying = contextlib.ExitStack(), {}, threading.Lock()
@@ -467,24 +470,49 @@ class _Round:
         while self.spread and (wishes or not self._good(turned_down)):
             self._try([self.spread.pop(0) for _ in self.spread[:SPREAD]])
         for near in range(ROUNDS):
-            if (good := self._good(turned_down)) and not (wishes and near < 2):
-                for one in good[:3]:
+            if self._good(turned_down) and not (wishes and near < 2):
+                for _ in range(3):
+                    if not (good := self._good(turned_down)):
+                        break
+                    one = good[0] if wishes else self._inward(good[0], turned_down)
                     if self._stands(one):
                         return one
                     turned_down.add(one)
             centers = [one for one in self._ranked(self.ran) if one not in turned_down and "jobs" in self.ran[one]][:3]
             reach, new = 0.25 / 2**near, []
             for center in centers:
-                at = self._parts(center)
-                for n in range(len(at)):
-                    for way in (-reach, reach):
-                        new.append(self._size([min(max(x + way * (m == n), 0), 1) for m, x in enumerate(at)]))
+                new += self._around(center, reach)
             if len(centers) > 1:
                 new.append(self._size([sum(pair) / 2 for pair in zip(self._parts(centers[0]), self._parts(centers[1]))]))
             self._try(new)
             if all(self._rank(one)[1] == 1 for one in self.ran if "jobs" in self.ran[one]):
                 break  # not one case works anywhere, so it isn't the sizes
         return next((one for one in self._good(turned_down)[:3] if self._stands(one)), None)
+
+    def _around(self, values, reach):
+        """One size after the other a little smaller and larger."""
+        at = self._parts(values)
+        return [self._size([min(max(x + way * (m == n), 0), 1) for m, x in enumerate(at)]) for n in range(len(at)) for way in (-reach, reach)]
+
+    def _inward(self, one, turned_down):
+        """From a size that works to one beside it that works more often. What does it in twelve runs of twelve at the edge of what works
+        fails too often in two hundred, so the best three are held against each other in the first runs of the long test."""
+        for _ in range(2):
+            self._try(self._around(one, ROOM * 2 / 3))
+            self._begin(self._good(turned_down)[:3])
+            best = min((each for each in self._good(turned_down) if each in self.begun), key=self._fails)
+            if best == one or not self._fails(best):
+                return best
+            one = best
+        return one
+
+    def _begin(self, sizes):
+        self.begun |= self.many([one for one in sizes if one not in self.begun], "last", fine=True, pick=list(range(BEGIN)))
+
+    def _fails(self, one):
+        """In how many of the first runs of the long test it didn't do it."""
+        jobs = [job["outcomes"] for job in self.begun[one].get("jobs", []) if job["state"] == "ran"]
+        return sum(any(goal["ok"] is False for job in run for goal in job["goals"]) for run in zip(*jobs)) if "jobs" in self.begun[one] else BEGIN
 
     def _stands(self, values):
         """Whether it still works a little larger and smaller, as a printer makes it."""
@@ -503,8 +531,14 @@ class _Round:
         """What to say of the first design and this one after the long test, or None when it doesn't hold or doesn't print."""
         # Of a first design that clearly fails, the handful says enough, unless the two are compared.
         fails = not self._wishes() and self._rank(())[1] > 0.25
-        self.long |= self.many([one for one in ((), winner)[fails:] if one not in self.long], "last", fine=True)
-        first, chosen = self.first if fails else self.long[()], self.long[winner]
+        todo = [one for one in ((), winner)[fails:] if one not in self.long]
+        if hopeless := winner in self.begun and self._fails(winner) > BEGIN / 10:
+            self.long[winner] = self.begun[winner]
+        else:
+            self._begin(todo)
+            for one, rest in self.many([one for one in todo if "jobs" in self.begun[one]], "last", fine=True, pick=list(range(BEGIN, MOST_CASES))).items():
+                self.long[one] = {**rest, "jobs": [{**job, "outcomes": before["outcomes"] + job["outcomes"]} if job["state"] == "ran" else job for before, job in zip(self.begun[one]["jobs"], rest["jobs"])]} if "jobs" in rest else rest
+        first, chosen = self.first if fails or hopeless else self.long.get((), {}), self.long.get(winner, {})
         if "jobs" not in first or "jobs" not in chosen:
             return None
         rows = []
@@ -514,7 +548,7 @@ class _Round:
                 continue
             if after["state"] != "ran" or before["state"] not in ("ran", *SETTLED):
                 return None
-            alone = fails or before["state"] != "ran"
+            alone = fails or hopeless or before["state"] != "ran"
             judged = self._judged(after, "last", *(one["outcomes"] for one in (before, after)[alone:]))
             if alone:
                 judged["chosen"] = judged.pop("first")
