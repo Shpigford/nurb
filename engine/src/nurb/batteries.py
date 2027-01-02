@@ -16,7 +16,7 @@ from .canvas import Canvas, box
 
 CABLE = re.compile(r"\busb\b.*\bcable\b|\b(data|charging) cable\b", re.I)
 # What somebody hears who wants a bare holder for an 18650, or a pack of their own.
-NO_HOLDER = "nurb doesn't help with bare lithium cells, because nothing protects the joints you would solder between the cell and its fuse. Take a finished box with a slot for the cell and a USB socket, a round battery that is sold with its protection, wires and plug, or known(\"lithium\")"
+NO_HOLDER = "nurb doesn't help with bare lithium cells, because nothing protects the joints you would solder between the cell and its fuse. Take a finished box, a USB power bank with a slot for the cell, a round battery that is sold with its protection, wires and plug, or known(\"lithium\")"
 WIRE = 0.75  # half a wire, in mm
 # What gives power out of cells, by its name, where its record doesn't say so. A power bank has a charger and a plug of its own.
 CELLS = re.compile(r"\b(batter(y|ies)|coin cells?|button cells?|AAA?|[CL]I?R ?\d{4}|li-?(ion|po(ly)?)|18650)\b", re.I)
