@@ -389,6 +389,26 @@ def test_a_part_that_may_read_another_is_built_again_with_it(rack, monkeypatch, 
     assert ("pin" in built) == builds
 
 
+@pytest.mark.parametrize("files, pin, builds", [
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "", False),  # a script of somebody's own beside the parts, which none of them names
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "from try_out import HERE\n", True),
+    ({"tools/__init__.py": "", "tools/more.py": "from tools.deep import X\n", "tools/deep.py": "X = 'plate'\n"}, "from tools.more import X\n", True),
+    ({"tools/__init__.py": "X = 'plate'\n"}, "import tools\n", True),
+])
+def test_a_shared_file_counts_for_the_parts_that_name_it(rack, monkeypatch, files, pin, builds):
+    for path, said in files.items():
+        (rack / path).parent.mkdir(exist_ok=True)
+        (rack / path).write_text(said)
+    path = rack / "parts/pin.py"
+    path.write_text(pin + path.read_text())
+    outcome(rack)
+    built = counted(monkeypatch)
+    plate = rack / "parts/plate.py"
+    plate.write_text(plate.read_text().replace("holes=4", "holes=3"))
+    outcome(rack)
+    assert ("pin" in built) == builds
+
+
 @pytest.fixture
 def stored(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))

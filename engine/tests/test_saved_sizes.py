@@ -191,3 +191,24 @@ def test_each_size_has_its_own_picture_and_looking_stores_no_build(conn, tile, c
     engine_run.run_build(conn, tile["id"], overrides={"size": 60.0})
     assert page.get(changed).status_code == 200
     assert page.get(f"/thumbnail/{tile['project_id']}/tile.png?sizes=../../x").status_code == 404
+
+
+def test_a_change_to_another_part_leaves_the_pictures_as_they_are(conn, tile):  # noqa: F811
+    """Each changed size once had every saved size of every part built and drawn again."""
+    project = tile["project_id"]
+    params = [{"name": "size", "default": 40.0}]
+    key = lambda: saved_sizes.shape_key(conn, tile, params, {"size": 60.0})  # noqa: E731
+    lid = db.create_part(conn, project, "lid", "from nurb import *\nfrom sizes import WIDE\n\n@part\ndef lid():\n    return Box(WIDE, 9, 9)\n")
+    first = key()
+    db.add_revision(conn, lid, "from nurb import *\n\n@part\ndef lid():\n    return Box(7, 9, 9)\n")
+    assert key() == first
+    # What the part can read: a shared file, its own source, and the part that it says.
+    shared = db.create_part(conn, project, "sizes", "WIDE = 9.0\n", kind="module")
+    second = key()
+    db.add_revision(conn, shared, "WIDE = 8.0\n")
+    third = key()
+    source = next(p for p in db.parts_of(conn, project) if p["id"] == tile["id"])["source"]
+    db.add_revision(conn, tile["id"], source + "\nBESIDE = 'lid'\n")
+    fourth = key()
+    db.add_revision(conn, lid, "from nurb import *\n\n@part\ndef lid():\n    return Box(6, 9, 9)\n")
+    assert len({first, second, third, fourth, key()}) == 5
