@@ -1203,7 +1203,8 @@ function Chat({
   };
 
   const keydown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+    if (event.key === "Enter" && !event.shiftKey && event.keyCode !== 229) {
       event.preventDefault();
       submitForm(event.currentTarget.form);
     }

@@ -44,10 +44,21 @@ struct Outgoing: Codable, Identifiable, Equatable, Sendable {
     var files: [FileRef]? = nil
     /// The agent the person agreed to send it to.
     let agent: String
-    /// Starts a part of its own.
+    /// Starts a part of its own, or with `part` one in the project that `chat` names.
     let new: Bool
+    /// The part it is about in a project, and for one that it starts the id this phone made.
     let part: String?
+    /// The part whose conversation it is in, by its id. Nil where a project has only one, and in messages
+    /// kept from before.
+    var talk: String? = nil
     var state = State.waiting
+
+    /// Starts a part in a project that is there.
+    var begins: Bool { new && part != nil }
+    /// What stands for a part that is only words so far.
+    var title: String {
+        text.isEmpty ? (files?.first { $0.role == nil }?.name ?? (scans?.isEmpty == false ? "From a scan" : "From a photo")) : text
+    }
 
     /// Still to go out. Saying it again is safe, because its id is the transcript row's.
     var unsent: Bool { state == .waiting || state == .handing }
