@@ -536,7 +536,10 @@ class _Round:
             self.long[winner] = self.begun[winner]
         else:
             self._begin(todo)
-            for one, rest in self.many([one for one in todo if "jobs" in self.begun[one]], "last", fine=True, pick=list(range(BEGIN, MOST_CASES))).items():
+            # A kind with fewer cases than that has had them all.
+            self.long |= {one: self.begun[one] for one in todo}
+            more = [one for one in todo if any(len(job.get("outcomes", ())) >= BEGIN for job in self.begun[one].get("jobs", ()))]
+            for one, rest in self.many(more, "last", fine=True, pick=list(range(BEGIN, MOST_CASES))).items():
                 self.long[one] = {**rest, "jobs": [{**job, "outcomes": before["outcomes"] + job["outcomes"]} if job["state"] == "ran" else job for before, job in zip(self.begun[one]["jobs"], rest["jobs"])]} if "jobs" in rest else rest
         first, chosen = self.first if fails or hopeless else self.long.get((), {}), self.long.get(winner, {})
         if "jobs" not in first or "jobs" not in chosen:

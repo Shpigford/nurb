@@ -16,6 +16,14 @@ export type OwnProject = Publication & {
   photo: boolean
   /** The day the public version came out. */
   on: string | null
+  /** How many designs it has, when it is a whole project. */
+  designs?: number | null
+  /** Those on its page, for its card: whose picture, and its name there. */
+  pictures?: { of: string; name: string }[]
+  /** The picture itself, of something that nobody else can see yet. */
+  own?: string | null
+  /** The project in this library that all of it is. */
+  here?: string | null
 }
 /** What somebody else made from one of them. */
 export type Build = {
@@ -40,8 +48,9 @@ export function markOf(at: Publication | undefined): Mark | undefined {
   return undefined
 }
 
-/** The same for a project in the library: "Public" when all its designs are, or how many. A piece counts with what it is part of. */
-export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks: Record<string, Mark>): Mark | undefined {
+/** The same for a project in the library: `whole` is its own mark, when all of it is one page. Otherwise "Public" when all its designs are, or how many. A piece counts with what it is part of. */
+export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks: Record<string, Mark>, whole?: Mark): Mark | undefined {
+  if (whole?.seen) return whole
   const designs = parts.filter(({ id, assembly }) => !assembly || marks[id])
   const found = designs.flatMap(({ id }) => marks[id] ?? [])
   const seen = found.filter((one) => one.seen)

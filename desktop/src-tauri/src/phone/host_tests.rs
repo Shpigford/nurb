@@ -787,6 +787,37 @@ async fn a_question_in_a_project_names_the_part_it_is_about() {
     }
 }
 
+#[tokio::test]
+async fn a_phone_talks_about_the_whole_project_in_its_own_conversation() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    phone.get(&mut computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
+    let mut message = sent("all of them 2 mm thicker");
+    (message["new"], message["part"]) = (json!(false), json!(CHAT));
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    // The same as from the computer's own window.
+    assert!(agent.asked.lock().unwrap()[0].0.contains("(On screen: the whole project, no one part.)"));
+    let row = &stored(&computer)[0];
+    assert!(row.as_object().unwrap().contains_key("chat_id") && row["chat_id"].is_null() && row["new_part"].is_null());
+    assert_eq!(computer.desk.project(CHAT).now().0.chat_id.as_deref(), Some(CHAT));
+
+    for (part, phase, elsewhere) in [(CHAT, "working", false), (PART, "idle", true)] {
+        let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": part, "own": true })).await["ok"].clone();
+        assert_eq!((&open["phase"], &open["elsewhere"]), (&json!(phase), &json!(elsewhere)));
+    }
+    // A question there is on no part's screen, so somebody who reads about a part is told.
+    computer.phones.news(CHAT, News::Asked).await;
+    let out = computer.line.alerts(0);
+    let [Put::Push(push)] = out.as_slice() else { panic!("{out:?}") };
+    assert_eq!(serde_json::from_str::<Value>(push).unwrap()["ref"], json!(ops::alert_ref(CHAT)));
+    phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": CHAT, "own": true })).await;
+    computer.phones.news(CHAT, News::Asked).await;
+    assert!(computer.line.alerts(0).is_empty(), "it is on the screen");
+}
+
 /// What the released iPhone apps 1.10 and 1.11 and Android 1.0 send, to the letter, and what they have always got.
 #[tokio::test]
 async fn phones_from_before_parts_in_projects_get_what_they_always_got() {

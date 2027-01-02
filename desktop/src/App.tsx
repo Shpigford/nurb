@@ -1744,6 +1744,7 @@ function App() {
             onFind={() => goFind()}
             onFace={lookAtMine}
             onOpen={(part) => openPart(part.project_id, part.name)}
+            onProject={(id) => openPart(id, null)}
             onPreview={(part) => {
               preview(part.id);
               openPart(part.project_id, part.name);

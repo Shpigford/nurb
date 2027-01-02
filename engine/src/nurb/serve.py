@@ -1659,7 +1659,7 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
-        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {}), **({"designs": many} if row["folder"] and (many := system_desk.many(conn, project_id)) else {})} if systems.OPEN else {}),
         **({"stands_on": below["title"]} if systems.OPEN and (below := system_on.below(conn, project_id)) else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),

@@ -338,3 +338,13 @@ def test_the_first_handful_is_there_while_nurb_still_looks_for_better_sizes(kind
     go.set()
     trying.wait(part["id"])
     assert "better" in trying.looked(conn, part)
+
+
+@pytest.mark.parametrize("many, looks", [(8, 1), (200, 2)])
+def test_the_long_test_has_every_case_once_and_builds_no_size_again_for_nothing(kind, design, monkeypatch, many, looks):
+    monkeypatch.setattr(kind, "cases", lambda plan, when: [{}] * {"first": 12, "search": 12, "last": many}[when], raising=False)
+    kind.right = lambda sizes: sizes["high"] > 55
+    said = done(*design(20), search=True)
+    assert said["jobs"][0]["judged"]["chosen"]["of"] == many
+    winner = {"high": 20.0, "wide": 25.0, **said["better"]}
+    assert [sizes for when, sizes in kind.asked if when == "last"].count(winner) == looks

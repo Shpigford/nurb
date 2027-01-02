@@ -157,6 +157,7 @@ fn resources(app: &tauri::AppHandle) -> Result<Resources, String> {
             .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path()),
+        &app.package_info().version.to_string(),
     )
     .ok_or_else(|| format!("no nurb wheel bundled in {}", dir.display()))?;
     let wheel_hash = file_hash(&wheel, "wheel")?;
@@ -466,17 +467,24 @@ fn wheel_version(name: &str) -> Option<&str> {
 /// the older name wins every time: the app reports its own new version while the
 /// serve answers with the version the stale wheel carried.
 ///
-/// So the choice is by version, not by order. Comparing the numbers rather than
-/// the filenames matters: `1.10.0` sorts below `1.9.0` as text.
-fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+/// Going back to an older nurb leaves a newer wheel behind in the same way, and the
+/// older app then asked for the newer one's CAD engine (NURB-DESKTOP-25).
+///
+/// So the app takes the wheel of its own version, and without one the newest.
+/// Comparing the numbers rather than the filenames matters: `1.10.0` sorts below
+/// `1.9.0` as text.
+fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>, app_version: &str) -> Option<PathBuf> {
     paths
         .into_iter()
         .filter_map(|path| {
             let version = wheel_version(path.file_name()?.to_str()?)?;
             let numbers: Vec<u64> = version.split('.').filter_map(|part| part.parse().ok()).collect();
-            (numbers.len() == version.split('.').count()).then_some((numbers, path))
+            (numbers.len() == version.split('.').count()).then(|| (version == app_version, numbers, path.clone()))
         })
-        .max_by(|(left, _), (right, _)| {
+        .max_by(|(left_own, left, _), (right_own, right, _)| {
+            if left_own != right_own {
+                return left_own.cmp(right_own);
+            }
             let len = left.len().max(right.len());
             for i in 0..len {
                 let a = left.get(i).copied().unwrap_or(0);
@@ -487,7 +495,7 @@ fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
             }
             std::cmp::Ordering::Equal
         })
-        .map(|(_, path)| path)
+        .map(|(_, _, path)| path)
 }
 
 /// The OCCT version behind the pinned kernel bindings: nanocct's version starts with
@@ -520,11 +528,12 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
         .resource_dir()
         .map_err(|e| format!("no resource dir: {e}"))?
         .join("resources");
-    let nurb_version = std::fs::read_dir(&dir)
+    let wheels = std::fs::read_dir(&dir)
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
         .filter_map(|entry| entry.ok())
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
-        .find_map(|name| wheel_version(&name).map(str::to_string))
+        .map(|entry| entry.path());
+    let nurb_version = pick_wheel(wheels, &app_version)
+        .and_then(|wheel| wheel_version(wheel.file_name()?.to_str()?).map(str::to_string))
         .ok_or_else(|| format!("no nurb wheel bundled in {}", dir.display()))?;
     let occt_version = std::fs::read_to_string(dir.join("requirements.lock"))
         .ok()
@@ -1241,9 +1250,18 @@ mod tests {
         let older = PathBuf::from("resources/nurb-1.13.0-py3-none-any.whl");
         let newer = PathBuf::from("resources/nurb-1.14.1-py3-none-any.whl");
         // Listed old-first, which is the order NTFS actually returns.
-        assert_eq!(pick_wheel(vec![older.clone(), newer.clone()]), Some(newer.clone()));
+        assert_eq!(pick_wheel(vec![older.clone(), newer.clone()], "1.14.1"), Some(newer.clone()));
         // And the choice does not depend on the order the folder happened to give.
-        assert_eq!(pick_wheel(vec![newer.clone(), older.clone()]), Some(newer));
+        assert_eq!(pick_wheel(vec![newer.clone(), older.clone()], "1.14.1"), Some(newer));
+    }
+
+    /// Going back to an older nurb leaves the newer one's wheel, and then the app asked
+    /// for a CAD engine that is not its own (NURB-DESKTOP-25).
+    #[test]
+    fn a_leftover_newer_wheel_does_not_win_over_the_apps_own() {
+        let own = PathBuf::from("resources/nurb-1.58.0-py3-none-any.whl");
+        let newer = PathBuf::from("resources/nurb-1.59.0-py3-none-any.whl");
+        assert_eq!(pick_wheel(vec![own.clone(), newer.clone()], "1.58.0"), Some(own));
     }
 
     /// Two-digit components sort wrong as text, so the comparison is numeric:
@@ -1252,14 +1270,14 @@ mod tests {
     fn wheel_versions_compare_as_numbers_not_strings() {
         let ten = PathBuf::from("resources/nurb-1.10.0-py3-none-any.whl");
         let nine = PathBuf::from("resources/nurb-1.9.0-py3-none-any.whl");
-        assert_eq!(pick_wheel(vec![nine, ten.clone()]), Some(ten));
+        assert_eq!(pick_wheel(vec![nine, ten.clone()], "1.11.0"), Some(ten));
     }
 
     #[test]
     fn a_folder_with_no_usable_wheel_has_no_pick() {
         let none: Option<PathBuf> = None;
-        assert_eq!(pick_wheel(vec![PathBuf::from("resources/requirements.lock")]), none);
-        assert_eq!(pick_wheel(Vec::new()), none);
+        assert_eq!(pick_wheel(vec![PathBuf::from("resources/requirements.lock")], "1.0.0"), none);
+        assert_eq!(pick_wheel(Vec::new(), "1.0.0"), none);
     }
 
     #[test]

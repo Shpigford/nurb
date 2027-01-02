@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-KINDS = ("playing", "touching")
+KINDS = ("playing", "touching", "watering")
 
 
 @dataclass
