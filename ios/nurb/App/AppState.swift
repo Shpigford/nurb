@@ -747,8 +747,8 @@ final class AppState {
     }
 
     private func heard(_ now: ChatNow) {
-        // One that was replaced can still say something, and it says whose it is.
-        guard let conversation, conversation.chat == now.chat, (now.elsewhere != nil) == (conversation.talk.part != nil) else { return }
+        // The one on the screen before can still say something. Its last word comes before the answer to opening this one.
+        guard let conversation, conversation.chat == now.chat, conversation.now != nil else { return }
         conversation.heard(now)
         takeBack(now)
     }
