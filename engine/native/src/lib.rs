@@ -113,6 +113,16 @@ mod _native {
         border::bytes(py, h * w * 4, |out| blend::over(upper, lower, out))
     }
 
+    /// Puts a flat shape of this color under `picture`, (h, w, 4) bytes. `outline` has its corners in pixels, (n, 2).
+    #[pyfunction]
+    fn under(py: Python<'_>, mut picture: PyBuffer<u8>, outline: PyBuffer<f64>, color: [u8; 3]) -> PyResult<()> {
+        let [_, w, _] = border::shape(&picture, "picture", [None, None, Some(4)])?;
+        let outline = border::rows::<f64, 2>(py, &outline, "outline")?;
+        let picture = border::room(&mut picture, "picture")?;
+        py.detach(|| blend::under(picture, w, &outline, color));
+        Ok(())
+    }
+
     /// A picture, (h, w, 4) bytes, on a ground of this color, as the bytes of an RGB one.
     #[pyfunction]
     fn flat<'py>(py: Python<'py>, picture: PyBuffer<u8>, ground: [u8; 3]) -> PyResult<Bound<'py, PyByteArray>> {
@@ -121,8 +131,8 @@ mod _native {
         border::bytes(py, h * w * 3, |out| blend::flat(picture, ground, out))
     }
 
-    /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture
-    /// is (h, w, 3) or (h, w, 4) bytes.
+    /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has too many. With more than 256
+    /// the rare ones become one that is close. The picture is (h, w, 3) or (h, w, 4) bytes.
     #[pyfunction]
     #[allow(clippy::type_complexity)]
     fn palette<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Option<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)>> {

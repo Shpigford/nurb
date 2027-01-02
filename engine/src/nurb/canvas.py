@@ -8,6 +8,7 @@ in the same type as every page nurb makes. Up is up on the screen: y grows downw
 import contextlib
 import functools
 import io
+import itertools
 import math
 import threading
 
@@ -83,6 +84,14 @@ def flattened(path, steps=10):
 # ---- letters
 
 
+# The points of a letter where it stands, by how many numbers there are.
+_put = {
+    0: lambda p, at, size: (),
+    2: lambda p, at, size: (at + p[0] * size, -p[1] * size),
+    6: lambda p, at, size: (at + p[0] * size, -p[1] * size, at + p[2] * size, -p[3] * size, at + p[4] * size, -p[5] * size),
+}
+
+
 @functools.lru_cache(8)
 def _font(path):
     from fontTools.ttLib import TTFont
@@ -146,6 +155,10 @@ def _one_at_a_time():
     pdfium.one_at_a_time()
 
 
+# A line of a path by what it does: to a point, straight or bent, or back to where it began.
+_LINES = {"m": "%.3f %.3f m", "l": "%.3f %.3f l", "c": "%.3f %.3f %.3f %.3f %.3f %.3f c", "h": " h"}
+
+
 class Canvas:
     def __init__(self, width, height):
         self.size = width, height
@@ -157,7 +170,8 @@ class Canvas:
         self.out.append(f"/A{self.alphas.setdefault(much, len(self.alphas))} gs")
 
     def _path(self, path):
-        self.out += [" ".join(f"{v:.3f}" for v in at) + f" {what}" for what, at in path]
+        # All numbers in one go: a picture of the wiring has a hundred thousand of them.
+        self.out.append("\n".join([_LINES[what] for what, _ in path]) % tuple(itertools.chain.from_iterable([at for _, at in path])))
 
     def fill(self, path, color, alpha=1.0, holes=False):
         self._alpha(alpha)
@@ -180,7 +194,7 @@ class Canvas:
             for path, part in _runs(text, bold):
                 for ch in part:
                     shape, step = _letter(path, ch)
-                    letters += [(what, tuple(at + v * size if i % 2 == 0 else -v * size for i, v in enumerate(p))) for what, p in shape]
+                    letters += [(what, _put[len(p)](p, at, size)) for what, p in shape]
                     at += step * size
             if letters:
                 over = self.along[-1][0] < -0.3 * math.hypot(*self.along[-1][:2])

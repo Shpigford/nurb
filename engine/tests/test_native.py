@@ -168,10 +168,14 @@ def test_a_palette_gives_every_pixel_back(channels):
         assert (found[numbers.reshape(h, w)][..., :channels] == image).all()
 
 
-def test_more_colors_than_a_byte_counts_have_no_palette():
+def test_what_has_too_many_colors_has_no_palette():
     image = np.zeros((1, 257, 4), np.uint8)
     image[0, :, 0], image[0, 256, 1] = np.arange(257) % 256, 1
-    assert _native.palette(image) is None and _native.palette(image[:, :256].copy())
+    colors, numbers = (np.frombuffer(part, np.uint8) for part in _native.palette(image))
+    off = np.abs(colors.reshape(-1, 4)[numbers].astype(int) - image[0]).max(axis=1)
+    assert len(colors) == 256 * 4 and (off > 0).sum() == 1 and off.max() == 1, "one color more than there is room for becomes the one beside it"
+    assert _native.palette(np.random.default_rng(1).integers(0, 256, (60, 60, 4), dtype=np.uint8)) is None
+    assert _native.palette(np.arange(9000 * 4, dtype=np.uint32).view(np.uint8)[: 9000 * 4].reshape(1, 9000, 4).copy()) is None
     for bad in (image[..., :2].copy(), image[0], image.astype(float), image[:, ::2]):
         with pytest.raises((ValueError, BufferError)):
             _native.palette(bad)
@@ -193,6 +197,19 @@ def test_see_through_things_lie_over_what_is_there():
     assert list(_native.flat(over, (1, 2, 3))) == [7, 8, 9, 1, 2, 3]
     with pytest.raises(ValueError):
         _native.over(over, under[:, :1].copy())
+
+
+def test_a_flat_shape_goes_under_what_is_there():
+    picture = np.zeros((6, 8, 4), np.uint8)
+    picture[2, 2], picture[2, 3] = (9, 9, 9, 255), (200, 0, 0, 51)
+    _native.under(picture, np.array([[1, 1], [7, 1], [7, 5], [1, 5.0]]), (100, 100, 100))
+    assert (picture[..., 3] > 0).sum() == 24 and picture[2, 2].tolist() == [9, 9, 9, 255] and picture[2, 3].tolist() == [120, 80, 80, 255] and picture[1, 1].tolist() == [100, 100, 100, 255]
+    before = picture.copy()
+    for outline in (np.zeros((0, 2)), np.full((3, 2), np.nan), np.array([[1e300, -1e300], [-1e300, 1e300], [1e300, 9]]), np.array([[-9, -9], [-3, -9], [-3, 99.0]])):
+        _native.under(picture, outline, (1, 2, 3))
+        assert (picture[before[..., 3] == 255] == before[before[..., 3] == 255]).all()
+    with pytest.raises(ValueError):
+        _native.under(picture, np.zeros((3, 3)), (1, 2, 3))
 
 
 def test_depths_stay_in_their_own_picture():

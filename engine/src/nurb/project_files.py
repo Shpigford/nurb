@@ -6,6 +6,7 @@ Each file says in words for somebody who never saw nurb what it is and what it i
 tools of whoever designed it. A file nurb can't make is named with its reason, and the others are still there.
 """
 
+import functools
 import itertools
 import json
 import re
@@ -196,7 +197,8 @@ def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title, number), len(steps))
+    packed = functools.partial(document.pack, quality=document.quality_of(len(steps)))
+    body = document.pdf(instructions.drawn(steps, title, number, packed), len(steps))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 

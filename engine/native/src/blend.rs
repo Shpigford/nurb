@@ -69,3 +69,37 @@ fn mixed(color: [f64; 3], share: f64, under: [u8; 4]) -> [u8; 4] {
     let part = |i: usize| ((color[i] * share + under[i] as f64 * there * (1.0 - share)) / all).round_ties_even() as u8;
     [part(0), part(1), part(2), (all * 255.0).round_ties_even() as u8]
 }
+
+/// Puts a flat shape of one color under a picture. `outline` are its corners in pixels, one after the other, and a pixel
+/// belongs to it when its middle does, by counting how often the outline is crossed on the way there.
+pub fn under(picture: &mut [u8], w: usize, outline: &[[f64; 2]], color: [u8; 3]) {
+    let (pixels, _) = picture.as_chunks_mut::<4>();
+    let size = pixels.len();
+    let rows = pixels.chunks_exact_mut(w.max(1)).enumerate();
+    hands::share(rows, size / 4, |(y, row)| {
+        let middle = y as f64 + 0.5;
+        let mut hits = Vec::new();
+        for (i, a) in outline.iter().enumerate() {
+            let b = outline[(i + 1) % outline.len()];
+            if (a[1] <= middle && b[1] > middle) || (b[1] <= middle && a[1] > middle) {
+                hits.push(a[0] + (middle - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+        }
+        hits.sort_unstable_by(f64::total_cmp);
+        for pair in hits.as_chunks::<2>().0 {
+            let (from, to) = ((pair[0] - 0.5).ceil().max(0.0) as usize, (pair[1] - 0.5).floor().min(w as f64 - 1.0));
+            if to < from as f64 {
+                continue;
+            }
+            for pixel in &mut row[from..=to as usize] {
+                *pixel = match pixel[3] {
+                    255 => continue,
+                    0 => [color[0], color[1], color[2], 255],
+                    share => {
+                        mixed([pixel[0], pixel[1], pixel[2]].map(f64::from), share as f64 / 255.0, [color[0], color[1], color[2], 255])
+                    }
+                };
+            }
+        }
+    });
+}
