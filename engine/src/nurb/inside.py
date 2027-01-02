@@ -165,12 +165,20 @@ def _hits(origins, way, triangles):
     return out
 
 
+def _in_strip(triangles, across, deep, wide, thick):
+    """Those that reach into a strip, one way after the other, because few are left after the first."""
+    for way, (low, high) in ((across, wide), (deep, thick)):
+        t = triangles @ way
+        triangles = triangles[(t.max(axis=1) > low + 0.01) & (t.min(axis=1) < high - 0.01)]
+    return triangles
+
+
 def _reach(triangles, along, across, deep, wide, thick, start=None):
     """The extent along one way of what stands in a strip: from the first of it after `start`, or without one to its
     last. Triangles are cut off at the sides of the strip, so a rib thinner than any grid still counts."""
-    t = np.stack([triangles @ along, triangles @ across, triangles @ deep], axis=-1)
+    t = _in_strip(triangles, across, deep, wide, thick)
+    t = np.stack([t @ along, t @ across, t @ deep], axis=-1)
     low, high = np.array([wide[0], thick[0]]) + 0.01, np.array([wide[1], thick[1]]) - 0.01
-    t = t[(t[..., 1:].max(axis=1) > low).all(axis=1) & (t[..., 1:].min(axis=1) < high).all(axis=1)]
     if start is not None:
         t = t[t[..., 0].max(axis=1) > start - TOUCHES]
     first = t[..., 0].min(axis=1) if start is not None else -t[..., 0].max(axis=1)
@@ -199,8 +207,8 @@ def _cut(shape, axis, side, at):
     return out
 
 
-def _free(frame, side, others, wide=12.0, at=()):
-    """(how many mm are free beside a part on that side, from where, to where), or None when nothing is there."""
+def _strip(frame, side, wide, at):
+    """(the way off a part on that side, across it, into it, where the strip there begins, (how wide it is, how deep))."""
     x, y = at if len(at) == 2 else (at[0] if at and side in ("above", "below") else frame.w / 2, at[0] if at and side in ("left", "right") else frame.h / 2)
     if side in ("in front", "behind"):
         way, across, deep, middle = frame.out if side == "in front" else -frame.out, frame.right, frame.up, frame.at(x, y)
@@ -215,7 +223,12 @@ def _free(frame, side, others, wide=12.0, at=()):
         # A hair less, or the ledge its front or back rests on would be beside it.
         inset = min(0.1, (frame.depth - back) / 4)
         thick = max(frame.depth - wide, back) + inset, frame.depth - inset
-    strip = (middle @ across - wide / 2, middle @ across + wide / 2), thick
+    return way, across, deep, middle, ((middle @ across - wide / 2, middle @ across + wide / 2), thick)
+
+
+def _free(frame, side, others, wide=12.0, at=()):
+    """(how many mm are free beside a part on that side, from where, to where), or None when nothing is there."""
+    way, across, deep, middle, strip = _strip(frame, side, wide, at)
     start = _reach(frame.piece.triangles, way, across, deep, *strip)
     if start is None or not len(others):
         return None
@@ -546,7 +559,12 @@ def _lines(record, frames, placed, near, first):
 
 def _nearest(frame, side, others, long):
     """The narrowest place beside an edge, looked for along all of it."""
-    found = [hit for at in np.arange(2.0, long - 1.9, 2.0) if (hit := _free(frame, side, others, 1.0, (float(at),)))]
+    places = [(float(at),) for at in np.arange(2.0, long - 1.9, 2.0)]
+    if places:  # all that is in any of the strips, once
+        _, across, deep, _, (_, thick) = _strip(frame, side, 1.0, places[0])
+        ends = [end for at in (places[0], places[-1]) for end in _strip(frame, side, 1.0, at)[-1][0]]
+        others = _in_strip(others, across, deep, (min(ends), max(ends)), thick)
+    found = [hit for at in places if (hit := _free(frame, side, others, 1.0, at))]
     return min(found, key=lambda hit: hit[0], default=None)
 
 

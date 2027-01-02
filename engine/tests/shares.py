@@ -83,6 +83,24 @@ def machines(only, known, most=6):
     return max(1, min(most, math.ceil(sum(map(takes, dict.fromkeys(only))) / QUICK)))
 
 
+def expected(args, keyword=""):
+    """Seconds that one process takes for what somebody asked pytest for: files, and tests in them. About, because of `-k` only the words count."""
+    times = json.loads(FILE.read_text("utf-8"))["linux"]
+    words = [word for word in re.findall(r"\w+", keyword or "") if word not in ("and", "or", "not")]
+    total = 0.0
+    for arg in args:
+        file, _, test = arg.partition("::")
+        name = os.path.basename(file)
+        if not name.endswith(".py"):
+            return math.inf  # the whole folder
+        named = {one: took for one, took in times["tests"].items() if one.startswith(f"{name}::{test}") and (not words or any(word in one for word in words))}
+        total += sum(named.values())
+        if not test and not words and os.path.exists(file):
+            written = len(re.findall(r"^def test_", pathlib.Path(file).read_text("utf-8"), re.M))
+            total += times["files"].get(name, NEW) * max(written - len({one.split("[")[0] for one in named}), 0)
+    return total
+
+
 def mine(items, shard):
     i, n = map(int, shard.split("/"))
     if sys.platform == "win32":

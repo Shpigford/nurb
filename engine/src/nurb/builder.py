@@ -687,14 +687,23 @@ def _facet(shape, tolerance, angular):
     # Triangles left by a finer request would answer this one, and then what a part looks
     # like would depend on what had been asked about it before.
     BRepTools.Clean_s(shape.wrapped)
-    shape.mesh(tolerance, angular)
+    every = shape.faces()
+    plates = _plates(every, tolerance, angular)
+    if not plates:
+        shape.mesh(tolerance, angular)
     BRepLib.UpdateDeflection_s(shape.wrapped)  # each face says what it was asked for until this measures it
     points, faces, flats, offset = [], [], [], 0
-    every = shape.faces()
     off = np.zeros(len(every))
     # Never off bounding_box() in here: that call quietly destroys the cached triangulation,
     # at shape and face level both, and the symptom is an empty mesh with no error anywhere.
     for at, face in enumerate(every):
+        if at in plates:
+            nodes, triangles = plates[at]
+            flats.append((offset, len(nodes), tuple(face.normal_at(face.center()))))
+            points.append(nodes)
+            faces.append(triangles + offset)
+            offset += len(nodes)
+            continue
         loc = TopLoc_Location()
         poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
         if poly is None:  # a face OCCT declined to triangulate takes no vertices with it
@@ -736,6 +745,94 @@ def _facet(shape, tolerance, angular):
     a, b, c = faces.T
     real = (a != b) & (b != c) & (c != a)
     return _Facets(points, faces[real], flats, owner[faces[real, 0]], off)
+
+
+MANY_HOLES = 24
+
+
+def _plates(faces, tolerance, angular):
+    """The flat faces with many holes, by their place in the list, as (points, triangles) of their own, once all others have
+    theirs from the kernel. Empty where there are none, or when one of them has to be left to the kernel after all.
+
+    The kernel puts one corner after the other into a flat face and looks for its triangle among all that are there, so its
+    time grows with the square of the holes: 11 s for one side of a plate with 625 of them. The corners are known from the
+    walls of the holes, and to cut the outline between them takes a tenth of a second."""
+    from build123d import Compound, GeomType
+
+    crowded = [i for i, face in enumerate(faces) if face.geom_type == GeomType.PLANE and len(face.wires()) > MANY_HOLES]
+    if not crowded:
+        return {}
+    others = [face for i, face in enumerate(faces) if i not in set(crowded)]
+    if not others:
+        return {}
+    Compound(others).mesh(tolerance, angular)
+    plates = {i: _plate(faces[i]) for i in crowded}
+    return plates if all(plates.values()) else {}
+
+
+def _plate(face):
+    """A flat face cut into triangles between the corners its neighbors have along its edges, or None when they don't make whole outlines."""
+    import manifold3d
+    from nanocct.BRepTools import BRepTools_WireExplorer
+
+    way = np.array(tuple(face.normal_at(face.center())))
+    side = np.cross(way, np.eye(3)[np.abs(way).argmin()])
+    side /= np.linalg.norm(side)
+    flat = np.stack([side, np.cross(way, side)], axis=1)
+    loops, areas = [], []
+    for wire in face.wires():
+        run = []
+        for edge in BRepTools_WireExplorer(wire.wrapped, face.wrapped):
+            points = _along(edge)
+            if points is None or run and np.abs(run[-1][-1] - points[0]).max() > 1e-4:
+                return None
+            run.append(points)
+        if not run or np.abs(run[-1][-1] - run[0][0]).max() > 1e-4:
+            return None
+        loop = np.concatenate([points[:-1] for points in run])
+        x, y = (loop @ flat).T
+        loops.append(loop)
+        areas.append(float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2)
+    outer = int(np.argmax(np.abs(areas)))
+    loops = [loop if (area > 0) == (i == outer) else loop[::-1] for i, (loop, area) in enumerate(zip(loops, areas))]
+    points = np.concatenate(loops)
+    if len(np.unique(np.round(points, 6), axis=0)) < len(points):
+        return None  # two holes touch, so one corner belongs to both outlines
+    triangles = np.asarray(manifold3d.triangulate([loop @ flat for loop in loops], allow_convex=False), dtype=np.int64).reshape(-1, 3)
+    a, b, c = (points @ flat)[triangles].swapaxes(0, 1)
+    sizes = ((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]) / 2
+    whole = 2 * abs(areas[outer]) - sum(map(abs, areas))
+    # Triangles that turn over or lie on each other show in the sum, and the sides that only one triangle has are the outline.
+    if abs(np.abs(sizes).sum() - whole) > 1e-6 * whole + 1e-6 or sizes.min() < -1e-6:
+        return None
+    count = len(points)
+    there, back = (np.sort((triangles[:, one] * count + triangles[:, other]).ravel()) for one, other in (([0, 1, 2], [1, 2, 0]), ([1, 2, 0], [0, 1, 2])))
+    starts = np.cumsum([0, *map(len, loops)])
+    outline = np.concatenate([np.arange(a, b) * count + np.roll(np.arange(a, b), -1) for a, b in zip(starts, starts[1:])])
+    once = len(np.unique(there)) == len(there)
+    return (points, triangles) if once and np.array_equal(np.setdiff1d(there, back), np.sort(outline)) else None
+
+
+def _along(edge):
+    """The points along an edge, the way it runs here, as a face beside it has them. A straight one may have none, and has two ends."""
+    from build123d import Edge, GeomType
+    from nanocct.BRep import BRep_Tool
+    from nanocct.TopAbs import TopAbs_Orientation
+    from nanocct.TopLoc import TopLoc_Location
+
+    at = TopLoc_Location()
+    line, triangles = BRep_Tool.PolygonOnTriangulation_s(edge, at)
+    if line is not None:
+        nodes = np.array(triangles.MapNodeArray(), dtype=np.float64).reshape(-1, 3)
+        points = nodes[[line.Node(i) - 1 for i in range(1, line.NbNodes() + 1)]]
+        if not at.IsIdentity():
+            points = _moved(points, at)
+    elif Edge(edge).geom_type == GeomType.LINE:
+        points = np.array([tuple(Edge(edge).position_at(t)) for t in (0, 1)])
+        return points
+    else:
+        return None
+    return points[::-1] if edge.Orientation() == TopAbs_Orientation.TopAbs_REVERSED else points
 
 
 def _moved(points, location):

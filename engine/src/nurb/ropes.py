@@ -47,19 +47,23 @@ class Room:
                 full[..., z] = drawn.T
         far = distance_transform_edt(~full) if full.any() else np.full(self.shape, 1e3)
         self.far = ((far - 0.5 * ~full) - (distance_transform_edt(full) - 0.5) * full).astype(np.float32) * cell
+        self.each, self.steps = self.far.ravel(), np.array([self.shape[1] * self.shape[2], self.shape[2], 1])
+        self.corners = (np.indices((2, 2, 2)).reshape(3, -1).T @ self.steps)[:, None]
 
     def __call__(self, points):
         """(how far each point is from the next thing, the way out of it)."""
         at = np.clip((points - self.low) / self.cell, 0, self.shape - 1.001)
         near = at.astype(int)
         f = (at - near).astype(np.float32)
-        i, j, k = near.T
-        c = [[[self.far[i + a, j + b, k + d] for d in (0, 1)] for b in (0, 1)] for a in (0, 1)]
+        # The eight corners of its cell, and then the middle between two sides of it, one axis after the other.
+        c = self.each[(near @ self.steps) + self.corners].reshape(2, 2, 2, -1)
         x, y, z = f.T
         mix = lambda a, b, t: a + (b - a) * t  # noqa: E731
-        yz = [mix(mix(c[a][0][0], c[a][0][1], z), mix(c[a][1][0], c[a][1][1], z), y) for a in (0, 1)]
-        xz = [mix(mix(c[0][b][0], c[0][b][1], z), mix(c[1][b][0], c[1][b][1], z), x) for b in (0, 1)]
-        xy = [mix(mix(c[0][0][d], c[0][1][d], y), mix(c[1][0][d], c[1][1][d], y), x) for d in (0, 1)]
+        flat = mix(c[:, :, 0], c[:, :, 1], z)
+        yz = mix(flat[:, 0], flat[:, 1], y)
+        xz = mix(flat[0], flat[1], x)
+        flat = mix(c[:, 0], c[:, 1], y)
+        xy = mix(flat[0], flat[1], x)
         way = np.stack([yz[1] - yz[0], xz[1] - xz[0], xy[1] - xy[0]], axis=1)
         way /= np.maximum(np.linalg.norm(way, axis=1), 1e-6)[:, None]
         far = mix(yz[0], yz[1], x)
@@ -121,8 +125,7 @@ class Ropes:
             if (fast := long > MOST).any():
                 self.at[fast] = was[fast] + move[fast] * (MOST / long[fast])[:, None]
             # Its middle never gets into anything, or it would come out on the other side of a wall.
-            lost = self._inside(rooms) & ~self._inside(rooms, was)
-            self.at[lost] = was[lost]
+            self._stay_out(rooms, was)
             speed = (self.at - was) * self.free[:, None]
             if n > 40 and long.max() < 0.002:
                 break
@@ -132,7 +135,11 @@ class Ropes:
             self._bend()
             self._apart()
             self._out(rooms)
-            lost = self._inside(rooms) & ~self._inside(rooms, was)
+            self._stay_out(rooms, was)
+
+    def _stay_out(self, rooms, was):
+        if (lost := self._inside(rooms)).any():
+            lost &= ~self._inside(rooms, was)
             self.at[lost] = was[lost]
 
     def _inside(self, rooms, at=None):
@@ -141,10 +148,8 @@ class Ropes:
 
     def _give(self, rows, much):
         """Move these points by so much, each by the middle of all that is asked of it."""
-        out, many = np.zeros_like(self.at), np.zeros(len(self.at))
-        np.add.at(out, rows, much)
-        np.add.at(many, rows, 1)
-        self.at += out / np.maximum(many, 1)[:, None] * self.free[:, None]
+        out = np.stack([np.bincount(rows, much[:, axis], len(self.at)) for axis in range(3)], axis=1)
+        self.at += out / np.maximum(np.bincount(rows, minlength=len(self.at)), 1)[:, None] * self.free[:, None]
 
     def _stretch(self):
         for odd in (0, 1):  # neighbors one after the other, so none of them pulls against itself
@@ -275,7 +280,7 @@ def laid(ways, held, solid, r, floor=None, inside=None, more=0.0, long=None, tie
         for again in (False, True):
             if again:  # off the edges that the grid is too coarse for
                 ways = [way if one <= DEEP else eased(way, thick, near, ends) for way, one, thick, ends in zip(ways, deep, r, held)]
-            deep = [pressed(way, thick, solid) for way, thick in zip(ways, r)]
+            deep = [pressed(way, thick, near) for way, thick in zip(ways, r)]
             if best is None or sum(max(0, one - DEEP) for one in deep) < sum(max(0, one - DEEP) for one in best[1]):
                 best = ways, deep
             if max(deep) <= DEEP:
@@ -312,9 +317,10 @@ def eased(way, r, solid, held):
 
 
 def within(solid, low, high):
-    for axis in np.eye(3):
-        solid = solid.trim_by_plane(tuple(axis), float(low @ axis)).trim_by_plane(tuple(-axis), -float(high @ axis))
-    return solid
+    """What of it lies in this box. One cut with all six sides is five times as fast as one after the other."""
+    import manifold3d
+
+    return solid ^ manifold3d.Manifold.cube(tuple(map(float, high - low))).translate(tuple(map(float, low)))
 
 
 def clear(way, r, solid):
