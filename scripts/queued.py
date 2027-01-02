@@ -10,6 +10,7 @@ import multiprocessing
 import multiprocessing.connection
 import os
 import pathlib
+import subprocess
 import sys
 import time
 import traceback
@@ -21,6 +22,11 @@ def again():
     if os.name != "nt" and not os.environ.get("NURB_QUEUED"):
         sys.stdout.flush()
         os.execv(pathlib.Path(__file__).with_name("queue.sh"), ["queue.sh", "test", sys.executable, *sys.orig_argv[1:]])
+
+
+def engine():
+    """The engine's environment as the checkout wants it now, its compiled part too. Takes 30 ms when nothing changed."""
+    subprocess.run(["uv", "sync", "--locked", "--inexact", "--quiet", "--project", pathlib.Path(__file__).resolve().parents[1] / "engine"], check=True)
 
 
 def workers():

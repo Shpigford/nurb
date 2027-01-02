@@ -117,7 +117,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/circuitpython-bin"
           cp ports/unix/build-coverage/micropython "$GITHUB_WORKSPACE/circuitpython-bin/"
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_ready_online.py tests/test_board_serial.py tests/test_board_drivers.py
@@ -145,7 +145,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
         timeout-minutes: 3
         with: *uv2
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
       - id: node
         uses: actions/setup-node@v4

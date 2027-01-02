@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { checksum, digest, extractZipMember, verify } from "./artifacts.mjs";
-import { sidecar, targets, UV_VERSION } from "./stage.mjs";
+import { sidecar, targets, UV_VERSION, wheelEnv, wheelTarget } from "./stage.mjs";
 
 test("native Windows staging names the executable sidecar Tauri expects", () => {
   assert.deepEqual(targets({}, "win32", "x64"), ["x86_64-pc-windows-msvc"]);
@@ -20,6 +20,15 @@ test("macOS still stages both signed release architectures", () => {
   assert.deepEqual(targets({ NURB_BUILD_TARGET: "x86_64-pc-windows-msvc" }, "linux", "x64"), ["x86_64-pc-windows-msvc"]);
   assert.throws(() => targets({}, "win32", "arm64"), /supports Windows x64/);
   assert.throws(() => sidecar("../../wrong"), /Unsupported desktop target/);
+});
+
+test("the wheel is for the one system it is built for, and names no folder of this computer", () => {
+  assert.equal(wheelTarget({ TAURI_ENV_TARGET_TRIPLE: "x86_64-apple-darwin" }, "darwin", "arm64"), "x86_64-apple-darwin");
+  assert.equal(wheelTarget({}, "darwin", "arm64"), "aarch64-apple-darwin");
+  assert.equal(wheelTarget({}, "linux", "x64"), "x86_64-unknown-linux-gnu");
+  const env = wheelEnv("x86_64-apple-darwin", { CARGO_HOME: "/maya's tools/cargo" }, "/Users/maya");
+  assert.equal(env.MATURIN_PEP517_ARGS, "--target x86_64-apple-darwin");
+  assert.deepEqual(env.CARGO_ENCODED_RUSTFLAGS.split("\x1f"), ["--remap-path-prefix=/maya's tools/cargo=cargo", `--remap-path-prefix=${path.join("/Users/maya", ".rustup")}=rust`]);
 });
 
 test("a corrupted artifact is rejected before it can be staged", async () => {
