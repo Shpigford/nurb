@@ -5,7 +5,7 @@ import { absolute, type WhatItTakes } from "./api"
 type Thing = WhatItTakes["groups"][number]["things"][number]
 
 /** "100 nF" and "20 × 12 mm" stay on one line. */
-const together = (text: string) => text.replace(/(?<=\d) (?=[×\p{L}Ω]{1,4}\b|×)|(?<=×) (?=\d)/gu, "\u00a0")
+const together = (text: string) => text.replace(/(\d) (?=×|[\p{L}Ω]{1,4}(?![\p{L}\d]))/gu, "$1\u00a0").replace(/× (?=\d)/g, "×\u00a0")
 
 /** What it is called and what it does here. */
 const Words = ({ name, note }: Thing) => (
