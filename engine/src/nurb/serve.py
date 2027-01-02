@@ -1313,6 +1313,8 @@ def _for_phones(conn, entries):
             held.setdefault(entry["project_id"], []).append(entry)
     for project_id, parts in held.items():
         said = {"id": project_id, "main": [part["id"] for part in main_things.of(parts, parts[0]["project_name"])]}
+        if engine_run.needs_approval(conn, project_id):  # so a phone says to trust it first, and not that a part can be made there
+            said["needs_approval"] = True
         if systems.OPEN and wholes.of(conn, project_id) is not None:
             told = wholes.told(conn, project_id)
             said["system"] = {"members": list(told["parts"]), "picture": told["picture"]}
