@@ -38,6 +38,26 @@ def told(tmp_path, source):
     return [f["message"] for f in found["findings"] if f["rule"] == "held"]
 
 
+def test_the_last_of_many_things_is_looked_at_too(monkeypatch):
+    """Only the first forty were, and nobody heard of the others. Magnets in equal pockets are one question, however many there are."""
+    space, asked = {}, []
+    exec("""from nurb import *
+
+@assembly
+def thing():
+    at = [(60 * (n % 7), 60 * (n // 7)) for n in range(45)]
+    plate = Pos(180, 180, 5) * Box(460, 460, 10)
+    for n, (x, y) in enumerate(at):
+        plate -= Pos(x, y, 8.5) * Cylinder(5.3 if n == 44 else 5.05, 3.001)
+    return plate, *[made(Pos(x, y, 8.5) * Cylinder(5, 3), 'bought', 'Round magnet, 10 x 3 mm') for x, y in at]
+""", space)
+    shaken = held._shaken
+    monkeypatch.setattr(held, "_shaken", lambda *its: asked.append(1) or shaken(*its))
+    [loose] = held.look(space["thing"]())
+    assert loose["where"][:2] == (120.0, 360.0) and loose["open"] == ["up"]
+    assert len(asked) < 10
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_each_side_that_is_open_is_said_at_once(name):
     from nurb import builder  # noqa: F401

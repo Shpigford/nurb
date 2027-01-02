@@ -815,6 +815,15 @@ def _faces(shape):
     return _remembered(shape, ("faces", shape.wrapped.Orientation()), lambda: list(shape.faces()))
 
 
+def _flat(face):
+    """Whether a face is a plane. `geom_type` works out the limits of the surface first, along every edge, and a
+    plate with hundreds of holes is asked by the walls of each."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.GeomAbs import GeomAbs_Plane
+
+    return BRepAdaptor_Surface(face.wrapped, False).GetType() == GeomAbs_Plane
+
+
 def _edges(face):
     return _remembered(face, ("edges", face.wrapped.Orientation()), lambda: list(face.edges()))
 
@@ -870,10 +879,9 @@ def is_convex(edge, f1, f2):
     them is where the faces go, not where they face, which is why this uses a
     direction along the face and not the normal.
     """
-    from build123d import GeomType
 
     turn = _turn(edge, f1, f2)
-    if abs(turn) > 1e-3 or f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
+    if abs(turn) > 1e-3 or _flat(f1) and _flat(f2):
         return turn < 0
     # The two run into each other smoothly, or nearly so, like a rounding and its wall.
     point = edge.center()
@@ -886,7 +894,6 @@ def _turn(edge, f1, f2):
     In the face's traversal direction, material lies to the left even around holes. A distance
     probe at every rim scans every other hole and can pick the wrong side on a densely
     perforated face."""
-    from build123d import GeomType
     from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d
     from nanocct.BRepGProp import BRepGProp_Face
     from nanocct.BRepTools import BRepTools
@@ -897,7 +904,7 @@ def _turn(edge, f1, f2):
     middle = (line.FirstParameter() + line.LastParameter()) / 2
     line.D1(middle, spot, ahead)
     for face in (f1, f2):
-        if face.geom_type == GeomType.PLANE:
+        if _flat(face):
             normal = gp_Vec(*_sample_normals(face)[0])
         else:
             at, normal = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(middle), gp_Vec()
@@ -1277,18 +1284,21 @@ def _normals(face, grid):
     Still an approximation on a curved face, bounded by the grid spacing. Planar
     faces, which is nearly all of this library, are exact.
     """
-    from build123d import GeomType
+    from nanocct.BRep import BRep_Tool
     from nanocct.BRepGProp import BRepGProp_Face
     from nanocct.BRepTools import BRepTools
+    from nanocct.GeomLib import GeomLib_IsPlanarSurface
     from nanocct.gp import gp_Pnt, gp_Vec
 
-    if face.geom_type == GeomType.PLANE:
+    if _flat(face):
         return [_plane_normal(face)]
     if grid < 2:
         return [face.normal_at(face.center())]
     # The grid already supplies the surface parameters. Asking for a point
     # and projecting it back onto a loft can cost more than making the loft.
     surface = BRepGProp_Face(face.wrapped)
+    # A loft's flat sides are stored as free surfaces, and one normal says all of theirs too.
+    plane = GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face.wrapped), 1e-6).IsPlanar()
     left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
     point, normal = gp_Pnt(), gp_Vec()
     out = []
@@ -1299,6 +1309,8 @@ def _normals(face, grid):
                 v = bottom + j / (grid - 1) * (top - bottom)
                 surface.Normal(u, v, point, normal)
                 out.append(_unit_normal(face.wrapped, point, normal))
+                if plane:
+                    return out
             except Exception:
                 continue
     return out or [face.normal_at(face.center())]
@@ -1952,14 +1964,14 @@ def hole_ceiling(shape, ctx):
     which steps the transition so each layer bridges only what the one before it laid,
     and whose own stepped stack leaves no pierced ceiling for this rule to find.
     """
-    from build123d import GeomType, Vector
+    from build123d import Vector
 
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     solid = bool(shape.solids())
     found = []
     for face in _faces(shape):
-        if face.geom_type != GeomType.PLANE:
+        if not _flat(face):
             continue
         if _sample_normals(face)[0].dot(up) > -0.97:
             continue  # not a flat ceiling
@@ -2918,13 +2930,12 @@ def concave_cosmetic(shape, ctx):
     this rule is the backstop for a part that rolls its own selector, and a backstop
     that cries wolf at correct geometry gets switched off.
     """
-    from build123d import GeomType
 
     neighbours = edge_faces(shape)
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
     for face in _faces(shape):
-        if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
+        if not _flat(face) or _tooth(face, ctx):
             continue  # the land between a rack's teeth is a tooth space, not a polish strip
         edges = [(edge, _length(edge)) for edge in _edges(face)]
         perimeter = sum(length for _, length in edges)
@@ -2948,7 +2959,7 @@ def concave_cosmetic(shape, ctx):
             other = pair[1] if pair[0] == face else pair[0]
             # A bevel leans against what it joins. A pocket floor is square to its
             # walls, and a pocket is not polish however narrow it is.
-            there = _sample_normals(other)[0] if other.geom_type == GeomType.PLANE else other.normal_at(edge.center())
+            there = _sample_normals(other)[0] if _flat(other) else other.normal_at(edge.center())
             if abs(here.dot(there)) <= 0.3 or is_convex(edge, *pair):
                 break
             tested = True

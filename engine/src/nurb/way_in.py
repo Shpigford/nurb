@@ -9,6 +9,7 @@ where it touches something it is looked at every tenth of a millimeter. The soli
 """
 
 import contextvars
+import copy
 import dataclasses
 import heapq
 import itertools
@@ -17,8 +18,11 @@ import numpy as np
 
 SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a tenth, and what rounding adds
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
+LOOKS = 4000  # how much work a search may take. Of 419 in designs of people, examples and tests, 392 found a way, the last one after 3100. Without an end, one for a loose piece that has no way out would go on for good
+LIGHT = 0.01  # mm that the shapes a way is looked for with may be off
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
+SPOTS = 64  # of an overlap, for a ball that fits in it
 PLENTY = 3000  # triangles from which on `swept` takes longer than a look at outlines
 MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile. It gets only `plain`
 BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
@@ -194,6 +198,14 @@ class Room:
             self.rigid, self.springy = self.rigid - self.piece, [(solid - self.piece, its) for solid, its in self.springy]
             self.stands = self.stands - self.piece
 
+    def lighter(self):
+        """This room with the finest of all curves left out. `bites` and `keys` are for the real one."""
+        out = copy.copy(self)
+        out.piece, out.stands, out.rigid = self.piece.simplify(LIGHT).as_original(), self.stands.simplify(LIGHT), self.rigid.simplify(LIGHT)
+        out.most, out.looks, out.kept, out.facing, out.parts = self.most + 2 * LIGHT, 0.0, {}, {}, {}
+        out.cost = 1 + (out.piece.num_tri() + out.stands.num_tri() / 8) / 3000
+        return out
+
     def bites(self, deep):
         """Is it drawn this deep into what holds it?"""
         return any(_holds(one, deep) for one in self.shared)
@@ -249,13 +261,14 @@ class Room:
         low, high = self.box(pose)
         return bool((low > self.its_high + air).any() or (high < self.its_low - air).any())
 
-    def goes(self, a, b):
-        """(how far from a to b it gets, from 0 to 1, the deepest it was in something on the way)."""
+    def goes(self, a, b, whole=False):
+        """(how far from a to b it gets, from 0 to 1, the deepest it was in something on the way). With `whole` only all of the way
+        counts, and any number below 1 says no: to find out how far it gets takes much longer than to see that it doesn't arrive."""
         _, angle = spin(b.turn @ a.turn.T)
         travel = float(np.linalg.norm(b.off - a.off)) + self.reach * angle
         if travel < 1e-6:
             return 1.0, self.deep(b)[0]
-        if not angle and (found := self._slides(a, b)) is not None:
+        if not angle and (found := self._slides(a, b, whole)) is not None:
             return found
         u, worst, look = 0.0, 0.0, 1.0
         while u < 1:
@@ -278,7 +291,7 @@ class Room:
         deep = self.deep(b)[0]
         return (1.0 if deep <= self.most else max(0.0, 1 - FINE / travel)), max(worst, deep)
 
-    def _slides(self, a, b):
+    def _slides(self, a, b, whole=False):
         """`goes` for a straight move, in one look at all it passes through. None when a spring has to give way for it."""
         key = tuple(a.turn.ravel().round(6))
         if key not in self.facing:
@@ -310,7 +323,9 @@ class Room:
 
         bends = self.springs or self.springy
         free, wall = 0.0, None
-        for far in (0.3, 1.0, 3.0, 8.0, 20.0, 50.0, long):
+        if whole and not bends and any(shut(far) for far in (3.0, 8.0, 1.0, 20.0, 0.3, 50.0) if far < long):  # the likeliest to say no first
+            return 0.0, self.most
+        for far in (long,) if whole and not bends else (0.3, 1.0, 3.0, 8.0, 20.0, 50.0, long):
             if min(far, long) > free:
                 if shut(min(far, long)):
                     wall = min(far, long)
@@ -318,6 +333,8 @@ class Room:
                 free = min(far, long)
         if wall is not None and bends and self.bent(Pose(a.turn, a.off + move * (wall / long)), 1.0) <= self.most:
             return None  # a spring lets it by
+        if wall is not None and whole:
+            return 0.0, self.most
         if wall is None:
             deep = clear(long)
             if deep is None:
@@ -326,7 +343,9 @@ class Room:
                 return None
             if deep <= self.most:
                 return 1.0, deep
-            bends, free, wall = False, 0.0, long
+            if whole:
+                return 0.0, deep
+            free, wall = 0.0, long
         while wall - free > FINE:
             middle = (free + wall) / 2
             free, wall = (free, middle) if shut(middle) else (middle, wall)
@@ -479,18 +498,78 @@ def _thick(shared, most=SLIDES):
 def _holds(shared, size):
     """Is there room for a ball of this size in it anywhere?"""
     many = shared.num_tri() > PLENTY
-    left = shared = _flat(shared) if many else shared
+    axes = _looks(shared)
+    if many:
+        shared, axes = shared.transform(np.column_stack([axes.T, np.zeros(3)])), NONE
+    elif _fits(shared, size):
+        return True
+    # Two faces that lie on each other share a film, and one look across it is enough to say that it is thinner than the ball.
+    if _nothing(shared ^ shared.translate(tuple(axes[:, 2] * size * 0.99))):
+        return False
+    left = shared
     for side in sorted(BALL, key=lambda side: -abs(side[2])) if many else BALL:
         left = left ^ shared.translate(tuple(side * size / 2))
-        if left.is_empty() or left.volume() < 1e-9:
+        if _nothing(left):
             return False
     return True
 
 
-def _flat(shared):
-    """Turned so that most of it looks up or down. Two faces that lie on each other can share a film of 200,000 long, thin
-    triangles. When that is at a slant, or is pushed along itself, each of them is near thousands of others, and cutting it
-    takes hours. Lying flat and pushed up, nothing meets."""
+def _fits(shared, size):
+    """Is there a ball of this size halfway between two sides of it, at one of a few spots? Then nobody has to look everywhere."""
+    mesh = shared.to_mesh()
+    corners = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
+    across = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    area = np.linalg.norm(across, axis=1)
+    largest = np.argsort(-area)[:SPOTS]
+    largest = largest[area[largest] > 1e-9]
+    start, way = corners[largest].mean(axis=1), -across[largest] / area[largest, None]
+    a, u, v = corners[:, 0], corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    # Where a line from the middle of each of these, straight in, comes to the next side.
+    side = np.cross(way[:, None], v)
+    flat = np.einsum("tk,stk->st", u, side)
+    off = start[:, None] - a
+    with np.errstate(all="ignore"):
+        s = np.einsum("stk,stk->st", off, side) / flat
+        turned = np.cross(off, u)
+        t, far = np.einsum("sk,stk->st", way, turned) / flat, np.einsum("tk,stk->st", v, turned) / flat
+        far[~((np.abs(flat) > 1e-12) & (s >= 0) & (t >= 0) & (s + t <= 1) & (far > 1e-6))] = np.inf
+    far = far.min(axis=1)
+    thick = np.flatnonzero(np.isfinite(far) & (far >= size))
+    if not len(thick):
+        return False
+    thick = thick[np.argsort(-far[thick])][:8]
+    # A line can slip through between two slivers and come to the other side of a ring, so the middle has to be inside too.
+    return any(_nearest(middle, corners) >= size / 2 and _inside(middle, corners) for middle in start[thick] + way[thick] * far[thick, None] / 2)
+
+
+def _inside(point, corners):
+    """Is it inside of what these triangles close? Seen from in there they are all round it, and from outside they cancel out."""
+    a, b, c = np.moveaxis(corners - point, 1, 0)
+    la, lb, lc = (np.linalg.norm(one, axis=1) for one in (a, b, c))
+    over = np.einsum("tk,tk->t", a, np.cross(b, c))
+    under = la * lb * lc + np.einsum("tk,tk->t", a, b) * lc + np.einsum("tk,tk->t", b, c) * la + np.einsum("tk,tk->t", c, a) * lb
+    return float(np.arctan2(over, under).sum()) > np.pi
+
+
+def _nearest(point, corners):
+    """How far it is from a point to the nearest of these triangles, slivers too."""
+    off, along = point - corners, np.roll(corners, -1, axis=1) - corners
+    on = np.clip(np.einsum("tek,tek->te", off, along) / np.maximum(np.einsum("tek,tek->te", along, along), 1e-30), 0, 1)
+    edges = float(np.linalg.norm(off - along * on[:, :, None], axis=2).min())
+    across = np.cross(along[:, 0], along[:, 1])
+    over = (np.einsum("tek,tek->te", np.cross(along, off), np.broadcast_to(across[:, None], off.shape)) >= 0).all(axis=1) & (np.linalg.norm(across, axis=1) > 1e-12)
+    faces = np.abs(np.einsum("tk,tk->t", off[over, 0], across[over])) / np.linalg.norm(across[over], axis=1)
+    return min(edges, float(faces.min(initial=np.inf)))
+
+
+def _nothing(solid):
+    return solid.is_empty() or solid.volume() < 1e-9
+
+
+def _looks(shared):
+    """Three axes, the last one the way that most of its surface looks. Turned by them, most of it looks up or down. Two faces that lie on each
+    other can share a film of 200,000 long, thin triangles. When that is pushed along itself, each of them is near thousands of others, and cutting
+    it takes hours. Pushed across itself, nothing meets."""
     mesh = shared.to_mesh64()
     points, faces = np.array(mesh.vert_properties)[:, :3], np.array(mesh.tri_verts)
     across = np.cross(points[faces[:, 1]] - points[faces[:, 0]], points[faces[:, 2]] - points[faces[:, 0]])
@@ -498,7 +577,7 @@ def _flat(shared):
     looks = across[size > 0]
     axes = np.linalg.eigh((looks / size[size > 0, None]).T @ looks)[1]
     axes[:, 0] *= np.sign(np.linalg.det(axes))
-    return shared.transform(np.column_stack([axes.T, np.zeros(3)]))
+    return axes
 
 
 # ---- looking for one ----
@@ -511,16 +590,27 @@ class Way:
     kind: str  # "straight", "corner" or "tilt"
 
 
-def find(room, ways, looks=10_000):
+def find(room, ways, looks=LOOKS):
     """The simplest way out, or None. `ways` are the sides to try, the ones a hand would take first. `looks` is how much work
-    it may take, where one look at two simple shapes is one: about fifteen seconds in all."""
-    room.until = room.looks + looks
-    try:
-        return _straight(room, ways) or _corner(room, ways) or _tilt(room, ways)
-    except TimeoutError:
-        return None
-    finally:
-        room.until = None
+    it may take, where one look at two simple shapes is one.
+
+    It is looked for with lighter shapes, which are off by a hundredth of a millimeter and have a fraction of the triangles, and with that
+    much more room. What is found then has to go through with the real ones."""
+    light = room.lighter()
+    for here in (light, room):
+        here.until = here.looks + looks
+        try:
+            way = _straight(here, ways) or _corner(here, ways) or _tilt(here, ways)
+        except TimeoutError:
+            way = None
+        finally:
+            here.until = None
+            room.looks += here.looks if here is light else 0
+        if way is None or here is room:
+            return way
+        legs = [room.goes(a, b, whole=True) for a, b in zip(way.poses, way.poses[1:])]
+        if all(got >= 1 for got, _ in legs):
+            return dataclasses.replace(way, deep=max(deep for _, deep in legs))
 
 
 def plain(room, ways, more):
@@ -546,7 +636,7 @@ def _leaves(room, pose, ways):
     """(the pose outside, how deep it was on the way) straight from here, or None."""
     for way in ways:
         end = Pose(pose.turn, pose.off + way * _far(room, pose, way))
-        got, deep = room.goes(pose, end)
+        got, deep = room.goes(pose, end, whole=True)
         if got >= 1:
             return end, deep
     return None
@@ -555,7 +645,7 @@ def _leaves(room, pose, ways):
 def drive(room, way, far):
     """Straight along itself, as far as a hand and a driver need, or None. A screw may well be turned in from inside a box."""
     end = Pose(NONE, way * far)
-    got, deep = room.goes(HOME, end)
+    got, deep = room.goes(HOME, end, whole=True)
     return Way([HOME, end], deep, "straight") if got >= 1 else None
 
 
@@ -565,7 +655,7 @@ def quarter(room, way):
         poses = [Pose(turned(way, sign * angle), np.zeros(3)) for angle in np.radians((0, 45, 90))]
         worst = 0.0
         for a, b in zip(poses, poses[1:]):
-            got, deep = room.goes(a, b)
+            got, deep = room.goes(a, b, whole=True)
             worst = max(worst, deep)
             if got < 1:
                 break
@@ -679,8 +769,17 @@ def _tilt(room, ways):
     """Turned about one axis while it moves: small steps, each pushed off what it runs into, the most promising first."""
     move, count = max(room.size / 20, 1.0), itertools.count()
     angle = min(np.radians(5), move / room.reach)
-    todo, seen = [], {}
+    todo, seen, proven = [], {}, {}
     size = np.array([move * 0.7] * 3)
+
+    def goes(steps):
+        """Is every leg of it free? That takes long, so it is asked only once there is a way out at the end, and of each leg once."""
+        for a, b in zip(steps, steps[1:]):
+            if (id(a), id(b)) not in proven:
+                proven[id(a), id(b)] = room.goes(a, b, whole=True)[0] >= 1, a, b  # an id is only a name for as long as the pose is there
+            if not proven[id(a), id(b)][0]:
+                return False
+        return True
 
     def key(axis, pose):
         axis_now, turn = spin(pose.turn)
@@ -695,6 +794,8 @@ def _tilt(room, ways):
         heapq.heappush(todo, (0.0, next(count), int(axis), HOME, (HOME,)))
     while todo:
         _, _, axis, pose, path = heapq.heappop(todo)
+        if any(not proven.get((id(a), id(b)), (True,))[0] for a, b in zip(path, path[1:])):
+            continue
         about = np.eye(3)[axis]
         flat = [way for way in ways if abs(way @ about) < 0.1]
         tries = [Pose(pose.turn, pose.off + way * move * much) for way in flat for much in (1.0, 0.2)]
@@ -712,11 +813,11 @@ def _tilt(room, ways):
             if next_ is None or (name := key(axis, next_)) in seen:
                 continue
             seen[name] = True
-            if room.goes(pose, next_)[0] < 1:
+            if any(room.deep(between(pose, next_, far))[0] > room.most for far in (0.5, 0.25, 0.75)):
                 continue
             steps = (*path, next_)
             local = [*ways, *(next_.turn @ way for way in ways)]
-            if found := _leaves(room, next_, local):
+            if (found := _leaves(room, next_, local)) and goes(steps):
                 return _tidy(room, Way([*steps, found[0]], 0.0, "tilt"), ways)
             heapq.heappush(todo, (worth(next_, len(steps)), next(count), axis, next_, steps))
     return None
@@ -730,7 +831,7 @@ def _tidy(room, way, ways):
         again = False
         for wide in range(len(poses) - 1, 1, -1):
             for at in range(len(poses) - wide):
-                if room.goes(poses[at], poses[at + wide])[0] >= 1:
+                if room.goes(poses[at], poses[at + wide], whole=True)[0] >= 1:
                     del poses[at + 1 : at + wide]
                     again = True
                     break

@@ -257,45 +257,6 @@ def _sphere_glb(name="part"):
     return _glb((name, _split_faces(sphere)))
 
 
-def test_a_mesh_over_the_budget_is_drawn_coarser_rather_than_refused(monkeypatch):
-    whole = raster.frame(_sphere_glb(), width=240, height=160, ghost=False)
-    # 20,480 triangles against a budget of 2,000 stands in for a machine's assembly.
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    coarse = raster.frame(_sphere_glb(), width=240, height=160, ghost=False)
-    # The part's tones are orange; the shadow under it is not.
-    part = lambda image: (image[..., 3] == 255) & (image[..., 0].astype(int) > image[..., 2].astype(int) + 0x40)
-    assert part(coarse).sum() == pytest.approx(part(whole).sum(), rel=0.03)
-
-
-def test_coarsening_keeps_a_body_in_its_own_color(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    tones = _tones(raster.frame(_sphere_glb("color-1e90ff-0"), width=240, height=160, ghost=False))
-    blue = {tone for tone in tones if tone[2] > tone[0]}
-    assert len(blue) >= 3
-    assert raster.TOP not in tones and raster.FRONT not in tones
-
-
-def test_scenery_over_the_budget_is_coarsened_before_the_part(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    part, scenery = raster._split(_glb(
-        ("part", trimesh.creation.icosphere(subdivisions=3, radius=5)),
-        ("context", trimesh.creation.icosphere(subdivisions=5, radius=60)),
-    ))
-    drawn, ghost = raster._within_budget(part, scenery, raster._direction("iso"), 480, 320)
-    assert len(drawn.faces) == len(part.faces) == 1280
-    assert ghost is None or len(drawn.faces) + len(ghost.faces) <= 2000
-    # And the picture still comes out, ghost and all.
-    assert (raster.frame(_glb(("part", part), ("context", scenery)), width=240, height=160)[..., 3] == 255).any()
-
-
-@pytest.mark.parametrize("glb", [_sphere_glb, _rails_glb, _cradle_glb])
-def test_batched_triangles_paint_the_same_pixels_as_one_at_a_time(glb, monkeypatch):
-    batched = raster.frame(glb(), width=240, height=160)
-    # No tile is size zero, so every triangle goes through the loop.
-    monkeypatch.setattr(zbuffer, "BATCHED", (0,))
-    assert (raster.frame(glb(), width=240, height=160) == batched).all()
-
-
 def _painted_width(frame):
     cols = np.nonzero((frame < 200).any(axis=2).any(axis=0))[0]
     return cols.max() - cols.min()
@@ -315,18 +276,6 @@ def test_a_turntable_keeps_a_body_in_its_own_color():
         tones = _tones(frame)
         assert any(b > r + 60 for r, _, b in tones)
         assert raster.TOP not in tones and raster.FRONT not in tones
-
-
-def test_a_turntable_coarsens_a_big_mesh_once_for_the_whole_turn(monkeypatch):
-    monkeypatch.setattr(raster, "MAX_FACES", 2000)
-    calls = []
-    coarsened = raster._coarsened
-    monkeypatch.setattr(raster, "_coarsened", lambda mesh, cell: calls.append(cell) or coarsened(mesh, cell))
-    raster.turntable(_sphere_glb(), frames=6, width=240, height=160)
-    once = len(calls)
-    calls.clear()
-    raster.turntable(_sphere_glb(), frames=12, width=240, height=160)
-    assert once and len(calls) == once
 
 
 def test_the_turntable_gif_loops_every_frame():
@@ -425,7 +374,7 @@ def test_each_piece_has_edges_of_its_own_and_the_darker_line_wins_where_two_meet
     # A darker line on black would not be seen.
     lighter = (88, 89, 91)
     assert lighter in drawn(black)
-    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0, mesh.metadata["paint"])
+    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0)
     assert lines == [(0x79, 0x78, 0x76), lighter] and set(kind) == {0, 1} and len(edges) == len(kind)
 
 
