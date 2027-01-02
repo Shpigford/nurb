@@ -2679,7 +2679,7 @@ export async function comparePrint(partId: string, exportId: string, kind: strin
 export interface BoardState {
   state:
     | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
-    | "which" | "press" | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+    | "which" | "press" | "ready" | "other_project" | "other_design" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
     /** nurb's own test for the wheels is on it. */
     | "testing"
   /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
@@ -2687,6 +2687,8 @@ export interface BoardState {
   /** With "working": what the person has to do now, like pressing the board's button. */
   press?: string
   board?: string
+  /** With "other_design": what the design of this project is called whose code is on this board. */
+  other?: string
   version?: string | null
   /** Whether somebody pressed the button for this project on this board. Until then no agent may load it. */
   pressed?: boolean
@@ -2797,27 +2799,32 @@ export interface BoardPicture {
   screen: [number, number, number, number] | null
 }
 
+/** Which board of a project this page is about, as "design.board". Every design can have one of its own. */
+const about = new Map<string, string>()
+export const aboutBoard = (projectId: string, which: string | null) => void (which ? about.set(projectId, which) : about.delete(projectId))
+const boardUrl = (projectId: string, path = "") => `${projectUrl(projectId, `board${path}`)}${about.has(projectId) ? `?board=${encodeURIComponent(about.get(projectId)!)}` : ""}`
+
 /** Asking keeps nurb looking for the board for half a minute. */
-export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(projectId, "board"))
-export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
+export const fetchBoard = (projectId: string) => get<BoardAnswer>(boardUrl(projectId))
+export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(boardUrl(projectId, "/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
-export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(boardUrl(projectId, "/load"), {})
 /** nurb's own test for the wheels, before any other code. */
-export const testOnBoard = (projectId: string) => post<{ rev: string }>(projectUrl(projectId, "board/try"), {})
+export const testOnBoard = (projectId: string) => post<{ rev: string }>(boardUrl(projectId, "/try"), {})
 /** What somebody saw as that test turned one motor: which wheel, and whether it went forward. */
-export const sawWheel = (projectId: string, turn: string, wheel: string, forward: boolean) => post<{ board: BoardState }>(projectUrl(projectId, "board/saw"), { turn, wheel, forward })
+export const sawWheel = (projectId: string, turn: string, wheel: string, forward: boolean) => post<{ board: BoardState }>(boardUrl(projectId, "/saw"), { turn, wheel, forward })
 /** Brings that version back in the history and on the board. `window` is for one that needs the app's own window for its last press. */
-export const goBackOnBoard = (projectId: string, rev: string) => post<{ rev?: string; copy?: string | null; window?: boolean }>(projectUrl(projectId, "board/back"), { rev })
+export const goBackOnBoard = (projectId: string, rev: string) => post<{ rev?: string; copy?: string | null; window?: boolean }>(boardUrl(projectId, "/back"), { rev })
 /** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
-export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(projectUrl(projectId, "board/which"), { which, yes })
+export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(boardUrl(projectId, "/which"), { which, yes })
 /** Nobody is at the step with the buttons any more. */
-export const leaveBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/leave"), {})
+export const leaveBoard = (projectId: string) => post<unknown>(boardUrl(projectId, "/leave"), {})
 /** A new board can't be asked anything yet, so this gives it CircuitPython before the first check of a wire. */
-export const updateBoard = (projectId: string) => post<{ copy: string | null }>(projectUrl(projectId, "board/update"), {})
+export const updateBoard = (projectId: string) => post<{ copy: string | null }>(boardUrl(projectId, "/update"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
 /** nurb is still at the last test, like the one of a page that somebody just left. That is over in a moment and says nothing about a wire. */
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
-export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
+export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(boardUrl(projectId, "/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
 /** What became of the prints somebody has, after the fit of their system changed. */
 export interface Refit {
@@ -2842,9 +2849,9 @@ export const undoFollowed = (projectId: string, messageId: string) => post<unkno
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */
-export const turnServo = (projectId: string, device: string) => post<WireTest & { wires: number[] }>(projectUrl(projectId, "board/turn"), { device })
-export const letGoServo = (projectId: string) => post<unknown>(projectUrl(projectId, "board/let-go"), {})
-export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
+export const turnServo = (projectId: string, device: string) => post<WireTest & { wires: number[] }>(boardUrl(projectId, "/turn"), { device })
+export const letGoServo = (projectId: string) => post<unknown>(boardUrl(projectId, "/let-go"), {})
+export const restBoard = (projectId: string) => post<unknown>(boardUrl(projectId, "/rest"), {})
 
 /** A design's wires and programs, as the engine tells them. */
 export interface Circuit {

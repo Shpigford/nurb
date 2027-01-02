@@ -217,3 +217,13 @@ def test_a_shared_design_gives_no_laser_file_until_the_person_says_yes(conn, cli
         assert (asked.status_code, asked.json().get("needs_approval")) == (409, True), path
     client.post(f"/api/projects/{shared}/approve")
     assert client.post(f"/api/parts/{part_id}/laser/file", json={"values": {}, "sheet": 1}).content.startswith(b"<svg")
+
+
+def test_a_phone_hears_which_project_waits_for_a_yes(conn, client):
+    theirs, own = landed(conn)[0], db.create_project(conn, "Own", folder=True)
+    conn.execute("UPDATE projects SET folder = 1 WHERE id = ?", (theirs,))
+    db.create_draft_part(conn, own, "A tray")
+    said = lambda: {row["id"]: row.get("needs_approval", False) for row in client.get("/api/parts").json()["projects"]}  # noqa: E731
+    assert said() == {theirs: True, own: False}
+    client.post(f"/api/projects/{theirs}/approve", json={})
+    assert said() == {theirs: False, own: False}

@@ -27,7 +27,7 @@ import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, costs, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, costs, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, trying, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -503,6 +503,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
     payload["circuit"] = _wiring(conn, part_row, result["stats"])
+    payload["job"] = trying.brief(trying.looked(conn, part_row, search=True))
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row, result["params"], result["stats"]))
     links, image = [], None
@@ -3635,8 +3636,11 @@ def _ready(conn, project, name):
         raise Refused(f"nurb has no ready program {name}. It has {', '.join(has)}: write any other one yourself.")
     # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
-    wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
-    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + [folder.parent / one / f"{one}.py" for one in sorted(moving.READY & wanted)] + own
+    brings = lambda path: programs.imports(path.read_text(encoding="utf-8"))  # noqa: E731
+    wanted = {one for path in own for one in brings(path)}
+    pieces = [folder.parent / one / f"{one}.py" for one in has if one in wanted and one != name]
+    wanted |= {one for path in pieces for one in brings(path)}
+    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + pieces + own
     # Nobody changes the piece that goes online or the one that drives, so another text there is an older one or a mistake, and stays in its history.
     if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and not own_pieces.same(row["source"], path.read_text(encoding="utf-8"))]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
@@ -3658,12 +3662,17 @@ def _on_board(conn, args, lent, work):
     """One thing with the board that is plugged in. It can take a while, so it runs without the library's lock."""
     from .board_finding import Trouble
 
-    project = _project(conn, args["project_id"])
+    from . import board_link
+
+    project, board = _project(conn, args["project_id"]), args.get("board")
     desk = _lent_action(lent, "board")
+    there = board_link.boards(conn, project["id"])
+    if len(there) > 1 and board not in there or board and board not in there and board not in [one.rpartition(".")[2] for one in there]:
+        raise Refused(f"say which board you mean: board is one of {', '.join(there)}" if there else "this project has no design that runs a program on a board, or it isn't built yet")
 
     def later():
         try:
-            return _ok(work(desk, project["id"]))
+            return _ok(work(desk, project["id"], board))
         except Trouble as wrong:
             raise Refused(wrong.plain) from None
 
@@ -3671,8 +3680,8 @@ def _on_board(conn, args, lent, work):
 
 
 def look_at_board(conn, args, base_url, lent):
-    def work(desk, project):
-        if (seen := desk.look(project)) is None:
+    def work(desk, project, board):
+        if (seen := desk.look(project, board)) is None:
             raise Refused("this project has no design that runs a program on a board, or it isn't built yet")
         return {**seen, "note": PRINTED}
 
@@ -3680,12 +3689,12 @@ def look_at_board(conn, args, base_url, lent):
 
 
 def check_wire(conn, args, base_url, lent):
-    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", kind=args["test"], step=args.get("step", "first"), moving=args.get("moving")))
+    return _on_board(conn, args, lent, lambda desk, project, board: desk.test(project, args["wire"], "agent", kind=args["test"], step=args.get("step", "first"), moving=args.get("moving"), device=board))
 
 
 def load_board(conn, args, base_url, lent):
-    def work(desk, project):
-        done = desk.load(project, "agent")
+    def work(desk, project, board):
+        done = desk.load(project, "agent", board)
         return {"rev": done["rev"], "kept_a_copy": bool(done["copy"]), **({"stopped": done["stopped"]} if done["stopped"] else {}), "next": "Call look_at_board: it says whether the program runs."}
 
     return _on_board(conn, args, lent, work)
@@ -3893,9 +3902,11 @@ def read_findings(conn, args, base_url, waited=False):
     }
     payload["fit_note"] = _fit_note(payload["stats"])
     payload["circuit"] = _wiring(conn, row, stats)
-    if not waited and run["status"] == "ok" and reach.looking(row["id"]):
+    payload["job"] = trying.brief(trying.looked(conn, row, search=True))
+    if not waited and run["status"] == "ok" and (reach.looking(row["id"]) or trying.looking(row["id"])):
         with engine_run.store_released():
             reach.wait(row["id"])
+            trying.wait(row["id"])
         return read_findings(conn, args, base_url, waited=True)  # the design can be another one by now
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},

@@ -27,7 +27,7 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
     on_it          the pins of what else is on it for programs, like a buzzer
     held_low       the pins that a resistor on the board holds at 0 V
     also           the boards that a design for this one runs on too
-    modules        what its CircuitPython has built in, beside the language's own
+    modules        what its CircuitPython has built in, beside the language's own. `_bleio`, its Bluetooth, only where the chip itself has the radio
     why_not        why nurb puts nothing on it, for the person: nobody has written down yet what its chip survives, or how a program gets onto it
     python         the maker's file, with its size and hash. The only one nurb ever puts on. Missing where nurb doesn't know it
 
@@ -42,6 +42,7 @@ import pathlib
 import re
 from collections.abc import Mapping
 
+RADIO = ("nrf5", "esp32", "efr32", "mgm")  # the chips whose own Bluetooth CircuitPython can use. Elsewhere, also on a Pico W, its _bleio only talks to a second chip beside it
 CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # a pin in code. nurb writes it into files that run on a board, so nothing else
 _ROOM = 128 * 1024 * 1024  # what the boot program in these chips says of its made-up drive
 _DOUBLE = {  # what the loaders of these chips share
@@ -167,7 +168,7 @@ def _read():
 def _record(kind, it, now, modules):
     out = {
         "sketch": (), "loader": (), "measures": (), "maker": None, **CHIPS.get(it["chip"], {}), **{key: it[key] for key in ("name", "maker", "chip", "flash", "install", "carry", "pins") if key in it},
-        "tried": kind in TRIED, "runs": tuple(map(tuple, it["usb"])), "modules": frozenset(m for n, m in enumerate(modules) if int(it["has"], 16) >> n & 1), **MORE.get(kind, {}),
+        "tried": kind in TRIED, "runs": tuple(map(tuple, it["usb"])), "modules": frozenset(m for n, m in enumerate(modules) if int(it["has"], 16) >> n & 1 and (m != "_bleio" or it["chip"].startswith(RADIO))), **MORE.get(kind, {}),
     }
     if "loader" in it:
         usb, out["loader_id"], label = it["loader"]

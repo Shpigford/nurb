@@ -11,7 +11,7 @@ def phone_stand(width=80.0, angle=65.0, back_height=115.0, phone_thickness=12.0,
 
     width: how wide the stand is
     angle: how far up the back leans, from flat on the desk
-    back_height: length of the leaning back. One that ends far below a finger lets the phone rock over it
+    back_height: length of the leaning back
     phone_thickness: room in the seat, case included
     lip: how high the lip stands in front of the phone
     thickness: of the foot, back, strut and lip

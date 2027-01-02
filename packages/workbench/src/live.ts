@@ -19,6 +19,8 @@ export interface LiveEvent {
   progress?: Progress | null
   /** With "board": the hobby board of the project whose id this is, or null when nobody asked for it lately. */
   board?: BoardState | null
+  /** Which board of the project that is, as "design.board". */
+  about?: string | null
   /** With "place": where somebody is now in the steps of the part whose id this is. */
   place?: Place | null
 }
