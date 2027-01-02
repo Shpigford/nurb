@@ -33,8 +33,13 @@ fn dsn() -> Option<&'static str> {
     DSN.filter(|dsn| !dsn.is_empty())
 }
 
+/// A published nurb that a trial starts on one of GitHub's machines met nobody (NURB-DESKTOP-25).
+fn wanted(dir: &Path, on_github: bool) -> bool {
+    !on_github && !dir.join(OFF_FILE).exists()
+}
+
 pub fn init(dir: &Path, version: &str) -> CrashReports {
-    ENABLED.store(!dir.join(OFF_FILE).exists(), Ordering::Relaxed);
+    ENABLED.store(wanted(dir, std::env::var_os("GITHUB_ACTIONS").is_some()), Ordering::Relaxed);
     let release = format!("nurb@{version}");
     if let Some(dsn) = dsn() {
         // Forgotten on purpose: the client lives as long as the process, and
@@ -378,6 +383,13 @@ mod tests {
         let tags = &events[0].tags;
         assert_eq!((tags["engine_file"].as_str(), tags["os_error"].as_str(), tags["during"].as_str()), ("missing", "2", "start"));
         assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
+    }
+
+    #[test]
+    fn a_trial_on_githubs_machines_reports_nothing() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        assert!(super::wanted(&dir, false));
+        assert!(!super::wanted(&dir, true));
     }
 
     #[test]
