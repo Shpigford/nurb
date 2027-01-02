@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, goBackOnBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
+import { ApiError, aboutBoard, fetchBoard, goBackOnBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import { subscribe } from "./live"
 import { goesOnline, onlineWords, wifiWords, type Wifi, type WifiDoor, type WifiWindow } from "./wifi"
@@ -34,7 +34,7 @@ export interface Desk extends BoardAnswer {
 const during = (was: BoardState | null, now: BoardState | null) => (now?.state === "working" && was?.story ? { ...now, board: was.board, story: was.story, values: was.values } : now)
 
 /** The board on the desk for one project, or null: for a design without a program, and until nurb has looked. */
-export function useBoard(projectId: string | null, wired: boolean, circuit: Circuit | null = null, door: WifiDoor | null = null): Desk | null {
+export function useBoard(projectId: string | null, wired: boolean, circuit: Circuit | null = null, door: WifiDoor | null = null, /** The design on the page: a project can have several, each with a board of its own. */ design: string | null = null): Desk | null {
   const [answer, setAnswer] = useState<{ of: string; it: BoardAnswer } | null>(null)
   const [putting, setPutting] = useState(false)
   const [copy, setCopy] = useState<string | null>(null)
@@ -46,6 +46,7 @@ export function useBoard(projectId: string | null, wired: boolean, circuit: Circ
   const of = wired ? projectId : null
   const device = circuit?.programs[0]?.device ?? ""
   const messages = !!circuit?.programs[0]?.tells
+  const key = design && device ? `${design}.${device}` : null
 
   const refresh = useCallback(async () => {
     if (!of) return
@@ -61,7 +62,9 @@ export function useBoard(projectId: string | null, wired: boolean, circuit: Circ
 
   useEffect(() => {
     if (!of) return
+    aboutBoard(of, key)
     const mine = ++live.current
+    setAnswer(null)
     setPutting(false)
     setConnecting(null)
     setCopy(null)
@@ -75,6 +78,7 @@ export function useBoard(projectId: string | null, wired: boolean, circuit: Circ
       // The code or the wires are others now, and so may be what the board still has.
       if (event.kind === "part" || event.kind === "build") return void refresh()
       const { board } = event
+      if (event.about && key && event.about !== key) return
       if (event.kind === "board" && board) setAnswer((was) => (was?.of === of ? { of, it: { ...was.it, board: during(was.it.board, board) } } : was))
     })
     return () => {
@@ -82,7 +86,7 @@ export function useBoard(projectId: string | null, wired: boolean, circuit: Circ
       clearInterval(timer)
       stop()
     }
-  }, [of, refresh])
+  }, [of, key, refresh])
 
   const it = answer && answer.of === of ? answer.it : null
   const board = it?.board
@@ -305,7 +309,7 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
   }
   if (board.blocked) return { big: "This isn’t ready for the board yet.", small: curly(board.blocked), cable: "in", offer: { do: "fix" } }
   if (board.ask) {
-    const old = board.loses ? GONE : board.theirs || board.state === "other_project" ? "nurb first saves a copy of what is on the board now." : ""
+    const old = board.loses ? GONE : board.theirs || board.state === "other_project" || board.state === "other_design" ? "nurb first saves a copy of what is on the board now." : ""
     const question = board.ask
     if (question === "project") return { big: "Somebody else made this project.", small: "Allow it to build first. Then nurb shows you what its code can do.", question, ...still }
     return {
@@ -333,6 +337,8 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
       return { big: `The ${name} is here.`, small: board.fetches ? `The first time, nurb gets about ${board.fetches} MB from the internet that it needs for this board.` : "There’s nothing to install.", ...put() }
     case "other_project":
       return { big: `Another project’s code is on this ${name}.`, small: "It runs one project at a time. That project itself stays as it is.", ...put() }
+    case "other_design":
+      return { big: `This ${name} has the code of your ${board.other}.`, small: `If you want to keep that one, unplug it and plug in the ${name} for this design.`, ...put("Put this code on it instead") }
     case "changed_there":
       return { big: `Somebody changed the code on the ${name} itself.`, small: "nurb leaves that where it is, and puts its own beside it.", ...put() }
     case "newer_here":

@@ -11,7 +11,7 @@ WHILE = 60  # seconds
 
 def of(program, project, rev):
     """What to note of a program as `board_link.wants` gives it."""
-    return {"rev": rev, "project": project, "device": program["device"], "board": program["board"], "code": program["code"], "signals": program["signals"]}
+    return {"rev": rev, "project": project, "device": program["device"], "key": program.get("key"), "board": program["board"], "code": program["code"], "signals": program["signals"]}
 
 
 def sound(versions):
@@ -42,7 +42,7 @@ def known(versions, project, was, rev):
 def back(versions, program, project, rev, broken):
     """The version to go back to from `rev`, or None: the last one that worked when this one is broken, and otherwise the one that
     was on the board before."""
-    mine = [v for v in versions if (v["project"], v["device"]) == (project, program["device"])]
+    mine = [v for v in versions if (v["project"], v["device"]) == (project, program["device"]) and v.get("key") in (None, program.get("key"))]
     others = [v for v in mine if v["rev"] != rev]
     if not others or len(others) == len(mine):
         return None

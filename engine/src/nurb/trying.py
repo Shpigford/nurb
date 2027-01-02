@@ -1,0 +1,596 @@
+"""Playing out the jobs of a design: when, at which sizes, and what it came to. It runs in the serve, beside everything else.
+
+The frame knows nothing of marbles or hooks. A kind of job (`job_runs.KINDS`) has seven functions: `plain`, `shape`, `worth`, `known`,
+`cases`, `run` and `judge`. Six of them are called in the build worker by `job_runs`, and `judge` in here, on plain numbers. An outcome
+is a list of goals, each with `ok`, `off` and perhaps a `number`, and that is all the search needs.
+
+A design without a job costs one look for a word in its source. One with a job is built and shown as always, and only then it is
+played, after whatever a person asks for. What it came to is kept under everything it came from, so a version that is restored
+has its own, and a design that changed has none until it is played again.
+"""
+
+import collections
+import contextlib
+import hashlib
+import json
+import math
+import os
+import queue
+import threading
+import time
+import traceback
+
+from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, shared
+
+# The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
+# NURB_PLAY=1 opens it for one run, to try it.
+OPEN = os.environ.get("NURB_PLAY") == "1"
+VERSION = 1  # of how it is searched and judged
+KEPT = 300  # results on disk
+WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
+PATIENCE = 240  # seconds for one size, like a build
+SPREAD, GOOD, ROUNDS = 12, 8, 4  # sizes for each size that varies, how many of them go on, and how often it looks closer
+FEW = 4  # cases after which the worse half of the sizes is left
+MOST_CASES = 100  # in a search, more than any kind has
+_lock, _jobs, _worker = threading.Condition(), collections.OrderedDict(), None
+
+
+class Over(Exception):
+    """The design has changed, or nobody wants it any more."""
+
+
+# ---------------------------------------------------------------- what is known already
+
+
+def key_of(conn, part):
+    said = [VERSION, part["name"], saved_sizes._files(conn, part["project_id"], part["name"])]
+    return hashlib.blake2b(json.dumps(said).encode(), digest_size=16).hexdigest()
+
+
+def _file(key):
+    return db.home() / "jobs" / f"{key}.json"
+
+
+def _read(key):
+    """What was kept, when the kinds it is of still play the same way."""
+    try:
+        said = json.loads(_file(key).read_text(encoding="utf-8"))
+        return said if all(job_runs.kind_of(job["kind"]).VERSION == job["version"] for job in said["jobs"] if "kind" in job) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _keep(key, said):
+    from .weeks import _write
+
+    try:
+        _write(_file(key), said)
+        for old in sorted(_file(key).parent.glob("*.json"), key=lambda one: -one.stat().st_mtime)[KEPT:]:
+            old.unlink(missing_ok=True)
+    except OSError as exc:  # a full disk: it is played again the next time somebody looks
+        print(f"  could not keep a played job: {exc}", flush=True)
+
+
+def looked(conn, part, search=False):
+    """What the jobs of this design came to, None for a design without one, and how far it is while it runs. `search` is for an
+    agent that is at work on it: then nurb also looks for better sizes."""
+    if not OPEN or not job_runs.has(part["source"]) or engine_run.needs_approval(conn, part["project_id"]):
+        return None
+    run = db.latest_run(conn, part["id"], part["current_revision_id"])
+    if run is None or run["status"] != "ok":
+        return None  # its shape comes first
+    global _worker
+    key = key_of(conn, part)
+    with _lock:
+        now = _jobs.get(part["id"])
+        if now and now["key"] != key:
+            now["stop"].set()  # the design has changed since
+            now = None
+        if now is None or now["stop"].is_set():
+            said = _read(key)
+            if said and not (search and said.get("could_search")):
+                return said
+            path = conn.execute("PRAGMA database_list").fetchone()["file"]
+            now = _jobs[part["id"]] = {"key": key, "path": path, "part": dict(part), "stop": threading.Event(), "search": search, "stage": "playing", "tried": 0, "first": said}
+            _jobs.move_to_end(part["id"])
+        now["search"] |= search
+        if _worker is None:
+            _worker = threading.Thread(target=_work, name="jobs", daemon=True)
+            _worker.start()
+        return {"state": "running", "stage": now["stage"], "tried": now["tried"]}
+
+
+def looking(part_id):
+    return part_id in _jobs
+
+
+def wait(part_id):
+    with _lock:
+        _lock.wait_for(lambda: part_id not in _jobs, WAIT)
+
+
+def stop(part_id):
+    with _lock:
+        if now := _jobs.get(part_id):
+            now["stop"].set()
+
+
+# ---------------------------------------------------------------- the work
+
+
+def _work():
+    """What changed last comes first."""
+    global _worker
+    while True:
+        with _lock:
+            if not _jobs:
+                _worker = None
+                return
+            part_id, now = next(reversed(_jobs.items()))
+        try:
+            with (one := _Round(now)).folders:
+                said = one.go()
+        except Over:
+            said = None
+        except Exception:
+            traceback.print_exc()
+            said = {"state": "done", "jobs": [], "why": "nurb failed while it played this. That is a fault in nurb and says nothing about the design"}
+        if said and not now["stop"].is_set():
+            _keep(now["key"], said)
+        with _lock:
+            if _jobs.get(part_id) is now:
+                del _jobs[part_id]
+            _lock.notify_all()
+        db.changed("project", now["part"]["project_id"], now["part"]["project_id"])
+
+
+def _nice(value, lo, hi, whole):
+    """A size somebody would write down."""
+    if whole:
+        return int(min(max(round(value), math.ceil(lo)), math.floor(hi)))
+    step = 10.0 ** math.floor(math.log10((hi - lo) / 20))
+    step *= 5 if (hi - lo) / 20 >= 5 * step else 2 if (hi - lo) / 20 >= 2 * step else 1
+    return round(min(max(round(value / step) * step, lo), hi), 4)
+
+
+class _Round:
+    """One design, from its first run to what there is to say."""
+
+    def __init__(self, now):
+        self.now, self.part, self.ran, self.ranges, self.first = now, now["part"], {}, {}, {}
+        self.seen = set()  # every size that was tried
+        self.missed = {}  # the sizes that looked good and fell through the long test, with what they came to there
+        self.folders, self.copies, self.copying = contextlib.ExitStack(), {}, threading.Lock()
+
+    # ------------------------------------------------ asking a worker
+
+    def ask(self, values, when, hands=1, **more):
+        """What the jobs did at these sizes. Asked again when somebody's own build went first."""
+        while True:
+            if self.now["stop"].is_set():
+                raise Over
+            request = {"op": "job", "scratch_root": None, "database_path": self.now["path"], "project_id": self.part["project_id"], "revision_id": self.part["current_revision_id"],
+                       "part_name": self.part["name"], "overrides": {name: value for name, value in values if "." not in name} or None, "attempt": f"job-{id(self.now)}", "quiet": not self.now["search"], "when": when, "hands": hands, **more}
+            if others := tuple((name, value) for name, value in values if "." in name):
+                request |= {"scratch_root": self._copy(others), "database_path": None, "revision_id": None}
+            try:
+                said = engine_run._on_worker(request, PATIENCE)
+            except engine_run.TooLong:
+                return {"out": "this size took too long to build"}
+            except engine_run.Unwanted:
+                said = {"unwanted": True}
+            if not said.get("unwanted"):
+                return said if "jobs" in said or "out" in said else {"out": str(said.get("error") or "this size didn't build")[:300]}
+            self.now["stop"].wait(0.2)
+
+    def _copy(self, others=()):
+        """A folder with the project in which these sizes of other parts and shared files are what they are tried at."""
+        with self.copying:
+            if others not in self.copies:
+                folder = self.folders.enter_context(materialize.trial_folder(self.part["project_id"]))
+                with contextlib.closing(db.connect(self.now["path"])) as conn:
+                    root = materialize.materialize(conn, self.part["project_id"], into=folder, revision_id=self.part["current_revision_id"])
+                for name, value in others:
+                    file, _, size = name.partition(".")
+                    at = root / "parts" / f"{file}.py"
+                    if at.exists():
+                        source, _, skipped = edit.apply_to_source(at.read_text(encoding="utf-8"), {size: value})
+                        if skipped:
+                            raise ValueError(f"{name} {skipped[0][1]}")
+                    else:
+                        at = root / f"{file}.py"
+                        source = shared.set_setting(at.read_text(encoding="utf-8"), size, value)
+                    at.write_text(source, encoding="utf-8")
+                self.copies[others] = str(root)
+            return self.copies[others]
+
+    def _now(self, name, sizes):
+        """What a size is in the design as it stands."""
+        file, dot, size = name.partition(".")
+        if not dot:
+            return sizes[name]
+        with contextlib.closing(db.connect(self.now["path"])) as conn:
+            row = next((one for one in db.parts_of(conn, self.part["project_id"]) if one["name"] == file), None)
+        if row is None:
+            raise ValueError(f"{name} can't vary, because this project has no part or shared file called {file}")
+        numbers = {one["name"]: one["value"] for one in shared.settings(row["source"])} if row["kind"] == "module" else edit.numbers(row["source"])
+        if size not in numbers:
+            raise ValueError(f"{name} can't vary, because {file} has no size called {size} that is written as a plain number. It has {', '.join(numbers) or 'none'}")
+        return numbers[size]
+
+    def alone(self, values, when, **more):
+        """On the project's own worker, which has the design already, on nearly every core. What somebody builds goes before it. While
+        nobody waits for the answer it is quiet too, which on a Mac means the slow cores."""
+        with engine_run.own_work():
+            return self.ask(values, when, hands=max(1, ((os.cpu_count() or 1) - 1) // (1 if self.now["search"] else 2)), **more)
+
+    def many(self, sizes, when, pick=None):
+        """Several sizes side by side. The project's own worker takes its share, and as many helpers as this computer has room for."""
+        waiting = queue.SimpleQueue()
+        for values in sizes:
+            waiting.put(values)
+        answers, hands = {}, max(1, min(len(sizes), crew.size() + 1, 8))
+
+        def some(beside):
+            with engine_run.beside() if beside else engine_run.own_work():
+                while True:
+                    try:
+                        values = waiting.get_nowait()
+                    except queue.Empty:
+                        return
+                    try:
+                        answers[values] = self.ask(values, when, pick=pick)
+                    except Over:
+                        return
+                    self.seen.add(values)
+                    self.now["tried"] = len(self.seen)
+
+        helpers = [threading.Thread(target=some, args=(n > 0,), daemon=True) for n in range(hands)]
+        for one in helpers:
+            one.start()
+        for one in helpers:
+            one.join()
+        if self.now["stop"].is_set():
+            raise Over
+        return answers
+
+    # ------------------------------------------------ the whole way
+
+    def go(self):
+        said = self.now["first"]
+        if said is None:
+            first = self.alone((), "first", check=True)
+            if "out" in first:
+                return None  # the build of it says what is wrong
+            said = self._first(first)
+        if self.now["search"] and said.get("could_search"):
+            said = self._search(said)
+        return said
+
+    def _first(self, first):
+        """The handful, and the long test when that looks well."""
+        kinds = {job["name"]: job for job in first["jobs"]}
+        judged = {name: self._judged(job, "first", job["outcomes"]) for name, job in kinds.items() if job["state"] == "ran"}
+        told = all(job["state"] != "cant" for job in kinds.values())
+        if judged and told and all(one["holds"] for one in judged.values()):
+            self.now["stage"] = "testing"
+            last = self.alone((), "last", fine=True)
+            for job in last.get("jobs", []):
+                if job["state"] == "ran":
+                    kinds[job["name"]], judged[job["name"]] = job, self._judged(job, "last", job["outcomes"])
+        jobs = [self._row(job, judged.get(name), self.now["stage"] == "testing" and "last" or "first") for name, job in kinds.items()]
+        can = told and any(one["search"] for one in judged.values())
+        return {"state": "done", "jobs": jobs, "sizes": first["sizes"], "could_search": can and any(job["vary"] for job in kinds.values()), "searched": False}
+
+    def _judged(self, job, when, first, chosen=None):
+        kind = job_runs.kind_of(job["kind"])
+        return kind.judge(job["plan"], kind.cases(job["plan"], when), first, chosen)
+
+    @staticmethod
+    def _row(job, judged, when="first"):
+        row = {k: job[k] for k in ("name", "goal", "kind", "version", "vary", "state", "why") if k in job}
+        return {**row, **({"judged": judged, "when": when} if judged else {})}
+
+    # ------------------------------------------------ the search
+
+    def _search(self, said):
+        for job in said["jobs"]:
+            for name, (lo, hi) in job["vary"].items():
+                old = self.ranges.get(name, (lo, hi))
+                self.ranges[name] = max(lo, old[0]), min(hi, old[1])
+        try:
+            self.base = {name: self._now(name, said["sizes"]) for name in self.ranges}
+        except ValueError as exc:
+            return {**said, "could_search": False, "not_searched": str(exc)}
+        # The design as it is lies within, whatever was written.
+        self.ranges = {name: (min(lo, self.base[name]), max(hi, self.base[name])) for name, (lo, hi) in self.ranges.items() if lo < hi}
+        self.now["stage"] = "searching"
+        self.ran[()] = self.first = self.alone((), "search")
+        if "out" in self.first:
+            return {**said, "could_search": False}
+        turned_down = set()
+        for again in range(2):
+            self.now["stage"] = "searching"
+            winner = self._winner(turned_down)
+            if winner is None:
+                break
+            self.now["stage"] = "testing"
+            tested = self._tested(winner, said)
+            if tested:
+                return tested
+            turned_down.add(winner)
+        left = {**said, "could_search": False, "searched": True, "tried": self.now["tried"]}
+        if self.missed:  # good in a few runs, and not good enough in many
+            sizes = max(self.missed, key=lambda one: sum(row["judged"]["chosen"].get("worked", 0) for row in self.missed[one]))
+            jobs = [{"goal": row["goal"], **row["judged"]["chosen"]} for row in self.missed[sizes]]
+        else:
+            sizes = next(iter(self._ranked([one for one in self.ran if one and "jobs" in self.ran[one]])), ())
+            jobs = [{"goal": job["goal"], **self._judged(job, "search", job["outcomes"])["first"]} for job in self.ran[sizes].get("jobs", []) if job["state"] == "ran"]
+        if sizes:  # the nearest miss says more of what is wrong with the shape than the first design does
+            left["nearest"] = {"sizes": dict(sizes), "jobs": [{k: v for k, v in job.items() if k not in ("runs", "holds")} for job in jobs]}
+        return left
+
+    def _size(self, parts):
+        """Numbers from 0 to 1 as sizes, without those that stay as they are."""
+        out = []
+        for part, (name, (lo, hi)) in zip(parts, self.ranges.items()):
+            value = _nice(lo + part * (hi - lo), lo, hi, type(self.base[name]) is int)
+            if value != self.base[name]:
+                out.append((name, value))
+        return tuple(out)
+
+    def _parts(self, values):
+        values = {**self.base, **dict(values)}
+        return [(values[name] - lo) / (hi - lo) for name, (lo, hi) in self.ranges.items()]
+
+    def _far(self, values):
+        now = self._parts(())
+        return sum(abs(a - b) for a, b in zip(self._parts(values), now))
+
+    def _try(self, sizes):
+        """Each of these in all cases, or only in a few when it is among the worse half by then."""
+        new = [one for one in dict.fromkeys(sizes) if one not in self.ran]
+        few = self.many(new, "search", pick=list(range(FEW)))
+        self.ran.update({one: {**said, "few": True} for one, said in few.items()})
+        whole = [one for one in self._ranked(new) if "jobs" in self.ran[one]][:max(GOOD, len(new) // 2)]
+        for one, rest in self.many(whole, "search", pick=list(range(FEW, MOST_CASES))).items():
+            self.ran[one] = rest if "jobs" not in rest else {**rest, "jobs": [
+                {**job, "outcomes": before["outcomes"] + job["outcomes"]} if "outcomes" in job and "outcomes" in before else job for before, job in zip(few[one]["jobs"], rest["jobs"])]}
+
+    def _rank(self, values):
+        """Smaller is better: out, how many cases fail, how far off, the wishes, and how far from the first design."""
+        said = self.ran[values]
+        if "out" in said:
+            return 1, 0, 0, 0, self._far(values)
+        failed = many = off = 0
+        wish = 0.0
+        for job, first in zip(said["jobs"], self.first["jobs"]):
+            if job["state"] == "safe":
+                continue
+            if job["state"] != "ran" or first["state"] != "ran":
+                return 1, 0, 0, 0, self._far(values)
+            for outcome, before in zip(job["outcomes"], first["outcomes"]):
+                if outcome.get("out"):
+                    return 1, 0, 0, 0, self._far(values)
+                many += 1
+                well = True
+                for goal, was in zip(outcome["goals"], before["goals"]):
+                    if goal["kind"] in ("least", "most") and was.get("number"):
+                        ratio = goal["number"] / was["number"]
+                        wish = max(wish, ratio if goal["kind"] == "least" else 1 / max(ratio, 1e-9))
+                    elif goal["kind"] == "no_more":
+                        over = goal["number"] / was["number"] - 1.01 if was.get("number") else 0
+                        well &= over <= 0
+                        off += max(over, 0)
+                    elif not goal["ok"]:
+                        well = False
+                        off += goal["off"]
+                failed += not well
+        return 0, round(failed / max(many, 1), 4), round(off / max(many, 1), 4), round(wish, 2), self._far(values)
+
+    def _ranked(self, sizes):
+        return sorted((one for one in sizes if one in self.ran), key=self._rank)
+
+    def _well(self, values):
+        out, failed, *_ = self._rank(values)
+        return not out and failed == 0 and not self.ran[values].get("few")
+
+    def _winner(self, turned_down):
+        """The size to test, or None. First spread over the ranges, then closer and closer around the best."""
+        wishes = any(goal["kind"] in ("least", "most") for job in self.first["jobs"] if job["state"] == "ran" for goal in job["outcomes"][0]["goals"])
+        if len(self.ran) == 1:
+            many = min(SPREAD * len(self.ranges), 36)
+            # Spread evenly however many there are, the same way each time.
+            steps = [(1 / (1 + phi)) for phi in (0.6180339887, 1.3247179572, 1.2207440846, 1.1673039783)[: len(self.ranges)]]
+            self._try([self._size([(0.5 + n * step) % 1 for step in steps]) for n in range(1, many + 1)])
+        for near in range(ROUNDS):
+            good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
+            if good and not (wishes and near < 2):
+                for one in good[:3]:
+                    if self._stands(one):
+                        return one
+                    turned_down.add(one)
+            centers = [one for one in self._ranked(self.ran) if one not in turned_down and "jobs" in self.ran[one]][:3]
+            reach, new = 0.25 / 2**near, []
+            for center in centers:
+                at = self._parts(center)
+                for n in range(len(at)):
+                    for way in (-reach, reach):
+                        new.append(self._size([min(max(x + way * (m == n), 0), 1) for m, x in enumerate(at)]))
+            if len(centers) > 1:
+                new.append(self._size([sum(pair) / 2 for pair in zip(self._parts(centers[0]), self._parts(centers[1]))]))
+            self._try(new)
+            if all(self._rank(one)[1] == 1 for one in self.ran if "jobs" in self.ran[one]):
+                break  # not one case works anywhere, so it isn't the sizes
+        good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
+        return next((one for one in good[:3] if self._stands(one)), None)
+
+    def _stands(self, values):
+        """Whether it still works a little larger and smaller, as a printer makes it."""
+        around = []
+        for name, (lo, hi) in self.ranges.items():
+            now = {**self.base, **dict(values)}[name]
+            if type(now) is int:
+                continue
+            for way in (-1, 1):
+                around.append(tuple(sorted({**dict(values), name: round(now + way * max(0.2, (hi - lo) / 100), 4)}.items())))
+        if not around:
+            return True
+        ran = self.many(around, "search")
+        self.ran.update(ran)
+        failed = [self._rank(one)[:2] for one in ran]
+        return all(out == 0 and share <= 0.1 for out, share in failed)
+
+    def _tested(self, winner, said):
+        """What to say of the first design and this one after the long test, or None when it doesn't hold or doesn't print."""
+        first, chosen = self.alone((), "last", fine=True), self.alone(winner, "last", fine=True)
+        if "jobs" not in first or "jobs" not in chosen:
+            return None
+        rows = []
+        for before, after in zip(first["jobs"], chosen["jobs"]):
+            if after["state"] == "safe":
+                rows.append(self._row(after, None))
+                continue
+            if before["state"] != "ran" or after["state"] != "ran":
+                return None
+            judged = self._judged(after, "last", before["outcomes"], after["outcomes"])
+            rows.append(self._row(after, judged, "last"))
+        rows, safe = [row for row in rows if "judged" in row], [row for row in rows if "judged" not in row]
+        if not all(row["judged"]["holds"] for row in rows):
+            self.missed[winner] = rows
+            return None
+        if not self._prints(winner):
+            return None
+        return {**said, "jobs": [*rows, *safe], "could_search": False, "searched": True, "tried": self.now["tried"], "better": dict(winner)}
+
+    def _prints(self, winner):
+        """nurb's own checks: nothing may be wrong with it that isn't wrong with the first design. Of an assembly each part that was
+        changed is looked at too."""
+        own = {name: value for name, value in winner if "." not in name}
+        others = tuple((name, value) for name, value in winner if "." in name)
+        names = {self.part["name"]}
+        if others:
+            with contextlib.closing(db.connect(self.now["path"])) as conn:
+                parts = {one["name"]: one["source"] for one in db.parts_of(conn, self.part["project_id"]) if one["kind"] == "part"}
+            names |= {name.partition(".")[0] for name, _ in others} & set(parts)
+            if any(name.partition(".")[0] not in parts for name, _ in others):  # a shared file reaches every part in it
+                todo = [self.part["name"]]
+                while todo:
+                    for name in set(shared.placed(parts[todo.pop()])) & set(parts) - names:
+                        names.add(name)
+                        todo.append(name)
+
+        def wrong(root, name, values):
+            while True:
+                with engine_run.own_work():
+                    made = engine_run.trial_build(root, name, values, False, time.monotonic() + PATIENCE, self.now["stop"].is_set, project_id=self.part["project_id"])
+                if self.now["stop"].is_set():
+                    raise Over
+                if not (made and made.get("unwanted")):
+                    break
+                self.now["stop"].wait(0.2)
+            if made is None or made["glb_bytes"] is None:
+                return {"build"}
+            return {one["rule"] for one in made["findings"] if one["severity"] == "fail"}
+
+        return all(wrong(self._copy(others), name, own if name == self.part["name"] else None) <= wrong(self._copy(), name, None) for name in sorted(names))
+
+
+# ---------------------------------------------------------------- what a person can watch
+
+
+def _whole(conn, part):
+    """This part with its source, which a page's row doesn't have."""
+    return next((one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"]), None)
+
+
+def watched(conn, part):
+    """[{job, which, url}] of the runs of this design as it is, for the page to play under Move."""
+    if not OPEN:
+        return []
+    part = _whole(conn, part)
+    said = part and looked(conn, part)
+    if not said or said["state"] != "done":
+        return []
+    key = key_of(conn, part)
+    return [{"job": job["name"], "which": name, "url": f"/api/parts/{part['id']}/played/{key}/{job['name']}/{name}"}
+            for job in said["jobs"] if "judged" in job for name, _ in job["judged"]["first"]["runs"]]
+
+
+def film(conn, part, key, job, which):
+    """One of those runs, recorded. It is played once more for that, exactly as it went, and then kept."""
+    part = _whole(conn, part)
+    said = _read(key) if part and key == key_of(conn, part) else None
+    row = next((one for one in (said or {}).get("jobs", []) if one["name"] == job and "judged" in one), None)
+    number = dict(map(tuple, row["judged"]["first"]["runs"])).get(which) if row else None
+    if number is None:
+        return None
+    kept = _file(key).parent / "ways" / f"{key}-{hashlib.sha256(f'{job} {which}'.encode()).hexdigest()[:8]}.json"
+    try:
+        return json.loads(kept.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    now = {"key": key, "path": conn.execute("PRAGMA database_list").fetchone()["file"], "part": dict(part), "stop": threading.Event(), "search": True, "stage": "playing", "tried": 0, "first": None}
+    with engine_run.store_released():
+        ran = _Round(now).ask((), row["when"], fine=row["when"] == "last", only=[job], pick=[number], show=True)
+    ways = next((one["outcomes"][0]["show"]["ways"] for one in ran.get("jobs", []) if one["state"] == "ran"), None)
+    if ways is None:
+        return None
+    first = row["judged"]["first"]
+    told = {"job": job, "goal": row["goal"], "which": which, "count": first["worked"] if which == "worked" else first["of"] - first["worked"], "a_second": ways["a_second"], "frames": ways["count"],
+            "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"]}
+    from .weeks import _write
+
+    try:
+        _write(kept, told)
+        for old in sorted(kept.parent.glob("*.json"), key=lambda one: -one.stat().st_mtime)[KEPT:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass  # it is played again the next time
+    return told
+
+
+# ---------------------------------------------------------------- what an agent hears
+
+BEFORE = (
+    "Tell the person in one or two everyday sentences what this showed, with before and after, and say the word simulated once. No caveat, never that a print will work, "
+    "never what it holds, and nothing about friction, runs of a kind or settings."
+)
+
+
+def brief(said):
+    """The same for an agent, or None when there is nothing to hear."""
+    if said is None:
+        return None
+    if said["state"] == "running":
+        stage = {"playing": "nurb is playing out the job in the background", "searching": "nurb is trying other sizes", "testing": "nurb is testing it in many more runs"}[said["stage"]]
+        return {"state": "running", "say": f"{stage}{f', {said['tried']} so far' if said['tried'] else ''}. Show the person the shape, then call read_findings: it waits for the answer."}
+    if "why" in said:
+        return {"state": "failed", "why": said["why"]}
+    jobs = []
+    for job in said["jobs"]:
+        row = {"goal": job["goal"]}
+        if "judged" not in job:
+            # Far on the safe side is nothing to talk about.
+            jobs.append({**row, "holds": "yes"} if job["state"] == "safe" else {**row, "state": "not played", "why": job["why"]})
+            continue
+        judged = job["judged"]
+        for name in ("first", "chosen"):
+            if name in judged:
+                one = {k: v for k, v in judged[name].items() if k not in ("runs", "holds")}
+                row["this design" if name == "first" else "with the better sizes"] = one
+        row["holds"] = {True: "yes", False: "no", None: "nurb can't tell"}[judged["holds"]]
+        jobs.append(row)
+    out = {"state": "done", "jobs": jobs}
+    if "better" in said:
+        where = " One with a dot is in the file named before it." if any("." in name for name in said["better"]) else ""
+        out |= {"better_sizes": said["better"], "sizes_tried": said["tried"], "next": f"Put the better sizes in as the defaults with edit_part_source, unless they spoil something the person asked for.{where} " + BEFORE}
+    elif "not_searched" in said:
+        out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
+    elif said.get("searched"):
+        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
+    elif any(job["holds"] == "no" for job in jobs if "holds" in job):
+        out["next"] = "It doesn't work as it is, and no size was free to vary. Read why and where, and change the shape or give job() sizes to vary."
+    elif any("judged" in job for job in said["jobs"]) and all(job.get("holds") == "yes" for job in jobs):
+        out["next"] = "It works as it is. " + BEFORE
+    return out

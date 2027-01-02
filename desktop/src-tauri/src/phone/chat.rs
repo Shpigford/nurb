@@ -133,6 +133,22 @@ fn message(message: &Message, phone: &str) -> Value {
     })
 }
 
+/// What of it belongs to one conversation of the project. When the turn that runs is in another one,
+/// that is only what waits here, and `elsewhere` says so. A chat with no id is one from before the
+/// project had several, which nobody can tell apart.
+pub fn only(chat: &str, (status, entries): &(Status, Vec<Entry>)) -> ((Status, Vec<Entry>), bool) {
+    let (mut status, mut entries) = (status.clone(), entries.clone());
+    status.queue.retain(|waiting| waiting.chat_id.as_deref() == Some(chat));
+    let other = status.chat_id.as_deref().is_some_and(|id| id != chat);
+    let elsewhere = other && !matches!(status.phase, Phase::Idle | Phase::Restoring);
+    if other {
+        (status.phase, status.current, status.trouble, status.retry) = (Phase::Idle, None, None, false);
+        status.permissions.clear();
+        entries.clear();
+    }
+    ((status, entries), elsewhere)
+}
+
 /// The conversation right now, less the finished blocks this phone was already given.
 pub fn view(chat: &str, phone: &str, who: &Who, agent_id: &str, ((status, entries), returned): &((Status, Vec<Entry>), Vec<String>), given: &mut HashSet<String>) -> Value {
     let name = label(agent_id);
@@ -184,6 +200,8 @@ pub fn view(chat: &str, phone: &str, who: &Who, agent_id: &str, ((status, entrie
 pub struct Watching {
     pub chat: String,
     pub project: Arc<Project>,
+    /// The part on the phone's screen, for a phone that sees nothing of the others.
+    pub only: Option<String>,
     watcher: u32,
     telling: tokio::task::JoinHandle<()>,
     /// The request that opened it, until it has its answer.
@@ -196,7 +214,9 @@ impl Watching {
     /// Starts watching, and answers request `id` with what the phone should show first once
     /// `part_chat` says whose conversation it is. Its None follows the one the computer has
     /// on screen, for a phone that names no part.
-    pub fn start(project: Arc<Project>, chat: String, part_chat: Later<Option<Option<String>>>, phone: String, who: Who, conn: u32, id: u32, out: mpsc::UnboundedSender<Out>) -> Self {
+    /// With `only_part` it gets nothing of the project's other conversations.
+    pub fn start(project: Arc<Project>, chat: String, part_chat: Later<Option<Option<String>>>, only_part: Option<String>, phone: String, who: Who, conn: u32, id: u32, out: mpsc::UnboundedSender<Out>) -> Self {
+        let own = only_part.is_some();
         let stirred = Arc::new(Notify::new());
         let stir = stirred.clone();
         // Called with the conversation locked, so it only says that something changed.
@@ -212,7 +232,15 @@ impl Watching {
                     Some(chat) => watched.agent_for(chat.as_deref()),
                     None => (seen.0).0.agent.clone(),
                 };
-                view(&chat, &phone, &who, answering.as_deref().unwrap_or(&who.agent), &seen, &mut given)
+                let (seen, elsewhere) = match &target {
+                    Some(Some(chat)) if own => { let (now, elsewhere) = only(chat, &seen.0); ((now, seen.1), elsewhere) }
+                    _ => (seen, false),
+                };
+                let mut said = view(&chat, &phone, &who, answering.as_deref().unwrap_or(&who.agent), &seen, &mut given);
+                if own {
+                    said["elsewhere"] = json!(elsewhere);
+                }
+                said
             };
             let mut last = see();
             // The answer before any event, so the first view is on the socket before anything that changes in it.
@@ -235,7 +263,7 @@ impl Watching {
                 last = next;
             }
         });
-        Self { chat: of, project, watcher, telling, opening, conn, out }
+        Self { chat: of, project, only: only_part, watcher, telling, opening, conn, out }
     }
 }
 
@@ -251,12 +279,44 @@ impl Drop for Watching {
     }
 }
 
+/// The rows of one part's conversation, by the desktop's rule (projectChat.ts): the pieces of an
+/// assembly share one, and a part nobody wrote about yet shows the one it was made in.
+fn conversation<'a>(read: &'a Value, part: &str) -> Vec<&'a Value> {
+    let parts = read["parts"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let all = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let named = |name: &Value| parts.iter().find(|part| name.is_string() && part["name"] == *name);
+    let owner = |name: &Value| named(name).map(|part| &named(&part["assembly"]).unwrap_or(part)["id"]);
+    let Some(mut id) = parts.iter().find(|row| row["id"] == part || row["name"] == part).and_then(|row| owner(&row["name"])) else {
+        return Vec::new();
+    };
+    let of = |id: &Value| all.iter().filter(|row| owner(&row["part"]) == Some(id)).collect::<Vec<_>>();
+    for _ in 0..parts.len() {
+        let own = of(id);
+        if own.iter().any(|row| row["role"] == "user") {
+            return own;
+        }
+        let Some(made) = all.iter().find(|row| row["payload"]["type"] == "part_written" && row["payload"]["part_id"] == *id) else { return own };
+        match owner(&made["part"]) {
+            Some(at) if at != id => id = at,
+            None if made["project_chat"] == true => {
+                return all.iter().filter(|row| row["part"].is_null() && row["project_chat"] == true).collect();
+            }
+            _ => return own,
+        }
+    }
+    of(id)
+}
+
 /// The transcript as a phone shows it: what was said, the plan, a size that changed, and a
 /// part that was written. The steps in between stay on the computer, as they do there.
-pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
-    let all = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let seq = |row: &Value| row["sequence_number"].as_i64().unwrap_or(0);
-    let last = all.iter().map(seq).max().unwrap_or(0);
+/// With `part` only that part's conversation, and otherwise all of the project's.
+pub fn history(read: &Value, after: i64, lost: &[&str], part: Option<&str>) -> Value {
+    let whole = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    // A part on its own has one conversation, filed under no part.
+    let part = part.filter(|_| read["folder"] == true);
+    let all = part.map_or_else(|| whole.iter().collect(), |part| conversation(read, part));
+    let seq = |row: &&Value| row["sequence_number"].as_i64().unwrap_or(0);
+    let last = whole.iter().map(|row| seq(&row)).max().unwrap_or(0);
     let mut room = PICTURES;
     // Reserve space for the open questions before spending the picture budget on older photos.
     let asks: Vec<_> = all.iter().filter(|row| row["payload"]["type"] == "ask")
@@ -264,20 +324,27 @@ pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
     let mut rows: Vec<Value> = all
         .iter()
         .rev()
-        .filter(|row| seq(row) > after)
+        .filter(|row| seq(*row) > after)
         .filter_map(|row| shown(row, &mut room))
         .take(ROWS)
         .collect();
     rows.reverse();
     // This computer does not have these, and will not send them.
-    let lost: Vec<_> = lost.iter().filter(|id| !all.iter().any(|row| row["id"] == **id)).collect();
+    let lost: Vec<_> = lost.iter().filter(|id| !whole.iter().any(|row| row["id"] == **id)).collect();
+    // How far a new part is. The project's own sizes and plan say nothing about it.
+    let of = |kind: &str| all.iter().filter(|row| row["payload"]["type"] == kind).collect::<Vec<_>>();
+    let (sizes, planned) = if part.is_some() {
+        (of("measurement").iter().map(|row| row["payload"]["measurement"]["name"].as_str()).collect::<HashSet<_>>().len(), !of("spec").is_empty())
+    } else {
+        (read["measurements"].as_array().map_or(0, Vec::len), !read["spec"].is_null())
+    };
     json!({
         "rows": rows,
         "asks": asks,
         "lost": lost,
         "last": last,
-        "sizes": read["measurements"].as_array().map_or(0, Vec::len),
-        "planned": !read["spec"].is_null(),
+        "sizes": sizes,
+        "planned": planned,
     })
 }
 
@@ -449,12 +516,12 @@ mod tests {
                     "name": "rail_width", "measure": "Across it.", "why": "It slides.", "unit": "in", "guess_mm": 25.0, "state": "open", "value_mm": null, "told": false } } },
             ],
         });
-        let all = history(&read, 0, &["6", "x"]);
+        let all = history(&read, 0, &["6", "x"], None);
         let ids: Vec<_> = all["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["1", "4", "5", "6"]);
         assert_eq!((&all["last"], &all["sizes"], &all["planned"]), (&json!(9), &json!(1), &json!(true)));
         // Even when nothing new was said, because an answer changes a row read before.
-        assert_eq!(history(&read, 9, &[])["asks"], json!([{
+        assert_eq!(history(&read, 9, &[], None)["asks"], json!([{
             "id": "9", "name": "Rail width", "measure": "Across it.", "why": "It slides.", "unit": "in",
             "guess_mm": 25.0, "open": true, "guessed": false, "mm": null }]));
         assert_eq!(all["rows"][0]["files"], json!([{ "name": "pasted-image.jpg", "picture": "AAAA" }]));
@@ -464,35 +531,88 @@ mod tests {
         assert_eq!((&all["rows"][3]["from_library"], &all["rows"][0]["from_library"]), (&json!(true), &Value::Null));
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
-        assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(history(&read, 5, &[], None)["rows"].as_array().unwrap().len(), 1);
+    }
+
+    /// A box of two pieces, a hook, the project's own chat, and a hook that the box's agent made on the way.
+    fn several() -> Value {
+        let said = |seq: i64, part: Value, text: &str, scoped: bool| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": text, "part": part, "project_chat": part.is_null() && scoped });
+        let made = |seq: i64, part: &str, id: &str| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "event", "content": null, "part": part, "payload": { "type": "part_written", "part_id": id } });
+        json!({
+            "folder": true, "spec": { "summary": "the hook's" }, "measurements": [{ "name": "a" }, { "name": "b" }],
+            "parts": [
+                { "id": "box", "name": "box", "assembly": null }, { "id": "lid", "name": "lid", "assembly": "box" },
+                { "id": "hook", "name": "hook", "assembly": null }, { "id": "peg", "name": "peg", "assembly": null },
+                { "id": "new", "name": "new_part_7", "assembly": null }, { "id": "bare", "name": "bare", "assembly": null },
+            ],
+            "messages": [
+                said(1, json!("box"), "a box", true), said(2, json!("lid"), "a lid on it", true), said(3, json!("hook"), "a hook", true),
+                json!({ "id": "4", "sequence_number": 4, "role": "event", "content": null, "part": "hook", "payload": { "type": "spec", "spec": { "summary": "x" } } }),
+                said(5, Value::Null, "all of them 2 mm thicker", true), made(6, "lid", "peg"), said(7, json!("new_part_7"), "a tray", true),
+                json!({ "id": "8", "sequence_number": 8, "role": "assistant", "content": null, "part": "hook", "payload": { "type": "ask", "ask": { "name": "rod", "state": "open" } } }),
+            ],
+        })
+    }
+
+    fn ids(said: &Value) -> Vec<&str> {
+        said["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_part_of_a_project_has_only_its_own_conversation() {
+        let read = several();
+        let of = |part: &str| history(&read, 0, &["3", "x"], Some(part));
+        assert_eq!(ids(&of("hook")), ["3", "4"]);
+        assert_eq!(ids(&of("new")), ["7"], "a new part doesn't open with what was said about others");
+        // The pieces of an assembly share its chat, as on the desktop, by their id or name.
+        for piece in ["box", "lid"] {
+            assert_eq!(ids(&of(piece)), ["1", "2", "6"]);
+        }
+        assert_eq!(ids(&of("peg")), ["1", "2", "6"], "nobody wrote about it yet, so it shows where it was made");
+        assert!(ids(&of("bare")).is_empty() && ids(&of("gone")).is_empty());
+        // A size that is asked for belongs to one part too, and so does how far it is.
+        assert_eq!((of("hook")["asks"].as_array().unwrap().len(), of("new")["asks"].as_array().unwrap().len()), (1, 0));
+        assert_eq!((&of("hook")["planned"], &of("new")["planned"], &of("new")["sizes"]), (&json!(true), &json!(false), &json!(0)));
+        // Read on from the same place in every chat, and a message in another one isn't lost.
+        assert_eq!((&of("new")["last"], &of("new")["lost"]), (&json!(8), &json!(["x"])));
+        let mut single = read.clone();
+        single["folder"] = json!(false);
+        assert_eq!(history(&single, 0, &[], Some("hook")), history(&single, 0, &[], None));
+    }
+
+    #[test]
+    fn a_phone_that_names_no_part_gets_the_whole_project_as_before() {
+        let all = history(&several(), 0, &[], None);
+        assert_eq!(ids(&all), ["1", "2", "3", "4", "5", "6", "7"]);
+        assert_eq!((&all["asks"].as_array().unwrap().len(), &all["sizes"], &all["planned"]), (&1, &json!(2), &json!(true)));
     }
 
     #[test]
     fn what_a_new_system_asks_with_pictures_is_a_question_in_words() {
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "step", "tool": "offer_joints", "step": { "status": "done", "asks": "**How should they hold?**" } } });
-        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        let said = history(&json!({ "messages": [row] }), 0, &[], None);
         assert_eq!((&said["rows"][0]["text"], &said["rows"][0]["mine"]), (&json!("**How should they hold?**"), &json!(false)));
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "payload": { "type": "step", "tool": "get_project", "step": { "status": "done" } } });
-        assert_eq!(history(&json!({ "messages": [row] }), 0, &[])["rows"], json!([]));
+        assert_eq!(history(&json!({ "messages": [row] }), 0, &[], None)["rows"], json!([]));
     }
 
     #[test]
     fn a_question_about_tools_is_one_to_answer_in_words() {
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine", "Shaper Origin"] } });
-        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        let said = history(&json!({ "messages": [row] }), 0, &[], None);
         assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine, Shaper Origin."));
         assert_eq!((&said["rows"][0]["mine"], &said["rows"][0]["agent"], &said["asks"]), (&json!(false), &json!("Claude"), &json!([])));
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["3D printer", "Hand saw"] } });
-        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        let said = history(&json!({ "messages": [row] }), 0, &[], None);
         assert_eq!(said["rows"][0]["text"], "What can you use for this? For example: 3D printer, hand saw. Answer in your own words. nurb asks this once.");
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw"], "printers": ["X1C"] } });
-        assert!(history(&json!({ "messages": [row] }), 0, &[])["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this, besides your printer?"));
+        assert!(history(&json!({ "messages": [row] }), 0, &[], None)["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this, besides your printer?"));
     }
 
     #[test]
     fn what_the_person_did_is_theirs_and_no_agent_signs_it() {
         let row = json!({ "id": "1", "sequence_number": 1, "role": "event", "content": "You added a 4 mm hole on the top.", "agent": null, "payload": { "type": "build", "tool": "hand_edit" } });
-        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        let said = history(&json!({ "messages": [row] }), 0, &[], None);
         assert_eq!((&said["rows"][0]["agent"], &said["rows"][0]["mine"]), (&json!("You"), &json!(false)));
         assert_eq!(said["rows"][0]["text"], "You added a 4 mm hole on the top.");
     }
@@ -507,7 +627,7 @@ mod tests {
     fn pictures_stop_at_what_one_message_may_carry_and_the_newest_win() {
         let big = format!("data:image/jpeg;base64,{}", "A".repeat(PICTURES / 2 + 1));
         let row = |seq: u32| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": "", "files": ["a.jpg"], "thumbnails": [big] });
-        let said = history(&json!({ "messages": [row(1), row(2)] }), 0, &[]);
+        let said = history(&json!({ "messages": [row(1), row(2)] }), 0, &[], None);
         assert!(said["rows"][0]["files"][0]["picture"].is_null() && said["rows"][1]["files"][0]["picture"].is_string());
     }
 

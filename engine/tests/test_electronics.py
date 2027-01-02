@@ -133,6 +133,9 @@ def eyes(two=True):
     assert said["programs"][0]["signals"] == {"eye_cs": "board.D1", "eye_dc": "board.D2"}
     assert [join.get("wire") for join in said["joins"]] == ["Jumper wire, socket to socket"] * 2 + [None]
     assert {"how": "bought", "name": "Jumper wire, socket to socket", "count": 2} in found["stats"]["making"]["rows"]
+    record = found["stats"]["_circuit"]
+    twice = circuit.told(circuit.clean({**record, "programs": {"board": "look", "eye": "look"}}))
+    assert "one_board_each" in [one["rule"] for one in twice["findings"]] and "one_board_each" not in [one["rule"] for one in said["findings"]]
 
 
 ALARM = '''from nurb import *

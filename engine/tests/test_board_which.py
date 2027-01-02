@@ -95,7 +95,7 @@ class Bench:
 
 @pytest.fixture
 def desk(library, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (None, {"devices": {"clue": {"face": {"color": "black"}}}}))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (None, {"devices": {"clue": {"face": {"color": "black"}}}}))
     library[3]["devices"][0].update(name="ESP32", runs=KIND)
     bench = Bench(tmp_path)
     it = board_link.Desk(library[2], look=lambda: [], wire=bench.wire, ports=lambda: list(bench.ports))
