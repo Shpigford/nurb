@@ -110,13 +110,14 @@ impl Piece<'_> {
         let middle = add(self.middle, pose.off);
         let mut all: Vec<Push> = Vec::new();
         let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        let mut last = None;
         for spot in &self.spots {
             let at = pose.turn.map(|row| dot(row, *spot));
             let here = add(middle, at);
             for k in 0..3 {
                 (low[k], high[k]) = (low[k].min(here[k]), high[k].max(here[k]));
             }
-            if let Some(out) = way_out(stands, here) {
+            if let Some(out) = way_out(stands, here, &mut last) {
                 let far = long(out);
                 all.push(Push { way: by(out, 1.0 / far), at, far });
             }
@@ -140,6 +141,7 @@ impl Piece<'_> {
         let every = near.len() * 3 / SIDES + 1;
         let apart = self.reach / 12.0;
         for (n, t) in near.iter().step_by(every).map(|n| stands.triangles[*n as usize]).enumerate() {
+            let mut last = None;
             for k in 0..3 {
                 let (p, q) = (t[k], t[(k + 1) % 3]);
                 let many = ((long(sub(q, p)) / apart) as usize + 1).min(64);
@@ -148,7 +150,7 @@ impl Piece<'_> {
                     if (0..3).any(|k| here[k] < low[k] || here[k] > high[k]) {
                         continue;
                     }
-                    if let Some(out) = way_out(self.solid, back.of(here)) {
+                    if let Some(out) = way_out(self.solid, back.of(here), &mut last) {
                         // The piece goes the other way until its surface is there.
                         let out = by(place.turn.map(|row| dot(row, out)), -1.0);
                         let far = long(out);
@@ -174,12 +176,17 @@ impl Piece<'_> {
     }
 }
 
-/// From a place in something to the nearest one on its surface, or None when it isn't in it.
-fn way_out(solid: &Solid, p: V) -> Option<V> {
-    if (0..3).any(|k| p[k] < solid.nodes[0].low[k] || p[k] > solid.nodes[0].high[k]) || !solid.inside(p) {
+/// From a place in something to the nearest one on its surface, or None when it isn't in it. `last` is the last one that was asked about, and how far it was:
+/// this one is no farther than that and the way from there, so nothing beyond is looked at.
+fn way_out(solid: &Solid, p: V, last: &mut Option<(V, f64)>) -> Option<V> {
+    if (0..3).any(|k| p[k] < solid.nodes[0].low[k] || p[k] > solid.nodes[0].high[k]) || !solid.within(p) {
         return None;
     }
-    solid.nearest_point(p, f64::INFINITY).map(|q| sub(q, p)).filter(|out| long(*out) > 1e-6)
+    let most = last.map_or(f64::INFINITY, |(q, far)| (far + long(sub(p, q))) * 1.000001 + 1e-9);
+    let out = sub(solid.nearest_point(p, most)?, p);
+    let far = long(out);
+    *last = Some((p, far));
+    (far > 1e-6).then_some(out)
 }
 
 /// A turn about `half`, as long as the tangent of half its angle, after another one.

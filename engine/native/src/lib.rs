@@ -8,6 +8,7 @@ mod apart;
 mod blend;
 mod border;
 mod boxes;
+mod cells;
 mod depth;
 mod field;
 mod front;

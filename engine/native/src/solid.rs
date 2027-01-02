@@ -3,6 +3,11 @@
 //! Plain additions, products and square roots only, so that every processor gets the same answer to the last bit. What a system's
 //! own math library works out, like a sine, comes in from Python as numbers or is not used.
 
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicU64;
+
+use crate::cells::Cells;
+
 pub type V = [f64; 3];
 
 #[inline(always)]
@@ -56,6 +61,9 @@ pub struct Solid {
     pub slabs: Vec<Slab>,
     /// One corner of each surface that closes by itself.
     pub parts: Vec<V>,
+    cells: OnceLock<Cells>,
+    /// What was lately in the way of it, for whoever asks the next question: see `moves`. No answer depends on it.
+    pub lately: [AtomicU64; 64],
 }
 
 const LEAF: usize = 4;
@@ -96,7 +104,7 @@ impl Solid {
         let triangles: Vec<[V; 3]> = order.iter().map(|n| corners[*n as usize]).collect();
         let slabs = slabs(&nodes, &triangles);
         let hollow = order.iter().map(|n| hollow[*n as usize]).collect();
-        (Solid { triangles, hollow, nodes, slabs, parts: parts.iter().map(|n| points[*n]).collect() }, order, parts)
+        (Solid { triangles, hollow, nodes, slabs, parts: parts.iter().map(|n| points[*n]).collect(), cells: OnceLock::new(), lately: [const { AtomicU64::new(u64::MAX) }; 64] }, order, parts)
     }
 
     /// The same triangles with their corners a little way off, by what `made` says of them: its tree is as good for those, and only its boxes are measured anew.
@@ -115,7 +123,7 @@ impl Solid {
             (nodes[n].low, nodes[n].high) = (low, high);
         }
         let slabs = slabs(&nodes, &triangles);
-        Solid { triangles, nodes, hollow: self.hollow.clone(), slabs, parts: parts.iter().map(|n| points[*n]).collect() }
+        Solid { triangles, nodes, hollow: self.hollow.clone(), slabs, parts: parts.iter().map(|n| points[*n]).collect(), cells: OnceLock::new(), lately: [const { AtomicU64::new(u64::MAX) }; 64] }
     }
 
     /// All of these as one. Where two of them lie on each other both surfaces stay.
@@ -177,6 +185,12 @@ impl Solid {
     /// the same numbers in the same order for both, so the line never slips between them.
     pub fn inside(&self, p: V) -> bool {
         self.round(p, |_| true) > 0
+    }
+
+    /// The same, for thousands of points: where no triangle is near, it's looked up.
+    #[inline]
+    pub fn within(&self, p: V) -> bool {
+        self.cells.get_or_init(|| Cells::new(self)).inside(self, p)
     }
 
     /// Whether all of another one is in a hollow of it.
