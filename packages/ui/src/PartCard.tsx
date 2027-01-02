@@ -106,7 +106,7 @@ export default function PartCard({
   return (
     <div
       onContextMenu={(e) => context.open(e, renaming ? undefined : menu)}
-      className="group relative flex flex-col rounded-[6px] border border-panel-edge bg-ground transition-shadow focus-within:shadow-[var(--shadow-panel)] hover:shadow-[var(--shadow-panel)]"
+      className="chrome group relative flex flex-col rounded-[6px] border border-panel-edge bg-ground transition-shadow focus-within:shadow-[var(--shadow-panel)] hover:shadow-[var(--shadow-panel)]"
     >
       {context.menu}
       <button

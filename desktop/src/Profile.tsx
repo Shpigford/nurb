@@ -205,7 +205,7 @@ function Who({ person, name, about, words, face, faceWaits, open, offline, alone
           <div className="min-w-0 flex-1">
             <h1 className="line-clamp-2 wrap-anywhere font-display text-[32px] leading-[38px] font-bold tracking-[-0.03em] text-ink">{shown}</h1>
             {about ? <p className="line-clamp-2 text-[15px] leading-[22px] text-pretty wrap-anywhere text-ink-soft">{about}</p> : null}
-            {open || offline ? <p className="truncate text-[14px] leading-[22px] text-on-stage-muted select-text">{person.address}</p> : (
+            {open || offline ? <p className="truncate text-[14px] leading-[22px] text-on-stage-muted">{person.address}</p> : (
               <p className="flex items-center gap-6 pt-1 text-ink">
                 <span className="flex items-center gap-2">{about ? null : <Icon name="plus" className="size-3!" />}<button type="button" className={quietLink} onClick={() => setEditing(true)}>{about ? "Change your name or sentence" : "Say in a sentence what you make"}</button></span>
                 <span className="flex items-center gap-2"><Icon name="camera" className="size-3.5!" /><button type="button" className={quietLink} disabled={photo.busy} onClick={photo.pick}>{photo.busy ? "Sending your photo…" : photo.picked || face ? "Use another photo" : "Use a photo"}</button></span>

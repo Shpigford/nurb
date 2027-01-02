@@ -42,7 +42,7 @@ export default function ProjectCard({
   const { system } = project
   const count = system?.parts ?? project.parts
   return (
-    <div onContextMenu={(e) => context.open(e, menu)} className="group relative">
+    <div onContextMenu={(e) => context.open(e, menu)} className="chrome group relative">
       {context.menu}
       <div aria-hidden="true" className="absolute inset-x-4 -top-2 h-6 rounded-t-[6px] border border-line bg-raised" />
       <div aria-hidden="true" className="absolute inset-x-2 -top-1 h-6 rounded-t-[6px] border border-panel-edge bg-ground" />
