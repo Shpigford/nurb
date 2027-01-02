@@ -509,6 +509,8 @@ export interface Finished {
   steps?: { count: number; on: string }
   /** When its print finished. */
   printed?: string
+  /** When a file to print or cut was last saved, of it or one of its pieces. That alone doesn't say that it was made. */
+  saved?: string
   /** nurb has asked about it, or shall never ask. */
   asked: boolean
 }
@@ -2964,8 +2966,8 @@ export interface PagePlan {
 }
 
 export const fetchFinished = (partId: string) => get<Finished>(partUrl(partId, "finished"))
-/** `file` is the whole design handed out to print, and `never` ends the question for every project. */
-export const sayFinished = (partId: string, said: { steps?: number; file?: string; asked?: true; never?: true }) => post<Finished>(partUrl(partId, "finished"), said)
+/** `file` is the whole design handed out to print, `saved` is any file to print or cut, and `never` ends the question for every project. */
+export const sayFinished = (partId: string, said: { steps?: number; file?: string; saved?: true; asked?: true; never?: true }) => post<Finished>(partUrl(partId, "finished"), said)
 
 const publishUrl = (id: string, tail = "") => partUrl(id, `publishing${tail}`)
 

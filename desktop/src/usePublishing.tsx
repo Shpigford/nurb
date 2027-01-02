@@ -6,6 +6,7 @@ import { exportPublishable, fetchPublishWords, keepPublishWords } from "@nurb/wo
 import type { PublishView } from "@nurb/workbench/PartView";
 import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
+import PublishedAddress, { showsAddress, willShowAddress } from "@nurb/workbench/PublishedAddress";
 import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
 import AfterMade from "./AfterMade";
 import { MyFace } from "./Face";
@@ -105,7 +106,7 @@ export function usePublishing(): {
     return () => clearInterval(timer);
   }, [stands, look]);
   // What was sent is not on the screen any more.
-  useEffect(() => { if (stands === "checking") setHere(null); }, [stands]);
+  useEffect(() => { if (stands === "checking" || (part && (stands === "held" || stands === "public") && showsAddress(part))) setHere(null); }, [stands]);
 
   const publish = useMemo<PublishView | undefined>(() => {
     if (!person || !(offers || publication)) return undefined;
@@ -175,8 +176,15 @@ export function usePublishing(): {
           ownName={person.email === null ? null : person.name}
           // Signed in, the site says it. Signed out, nurb remembers no page of theirs here.
           free={at?.part === design.partId ? standing(publication) === "none" : !signedIn}
-          onPreview={() => setHere(design.partId)}
+          onPreview={async (built) => {
+            // They have just said so, and can still change it on the screen.
+            if (built) await fetchPublishWords(design.partId).then(({ words }) => keepPublishWords(design.partId, { ...words, built })).catch(() => {});
+            setHere(design.partId);
+          }}
         />
+      ),
+      address: (design) => (
+        <PublishedAddress key={design.partId} partId={design.partId} title={design.title} publication={publication} onCopy={writeText} onVisit={(address) => void openUrl(address).catch(() => {})} />
       ),
       screen: (design) => (
         <PublishScreen
@@ -192,6 +200,7 @@ export function usePublishing(): {
           doing={design.doing}
           onAsk={async (mark) => {
             setFailed(null);
+            if (!publication?.project?.shown) willShowAddress(design.partId);
             try {
               await question("publish", { part: design.partId, mark });
             } catch (e) {

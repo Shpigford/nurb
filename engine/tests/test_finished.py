@@ -49,3 +49,17 @@ def test_one_project_is_asked_about_once_and_one_press_ends_it_for_all(conn, cli
     assert not client.get(f"/api/parts/{other}/finished").json()["asked"]
     client.post(path, json={"never": True})
     assert client.get(f"/api/parts/{other}/finished").json()["asked"]
+
+
+def test_a_saved_file_is_asked_about_once_for_its_project_whichever_piece_it_was(conn, client):  # noqa: F811
+    project = db.create_project(conn, "Desk", folder=True)
+    lid, cup = db.create_part(conn, project, "lid", "x = 1"), db.create_part(conn, project, "cup", "lid = use(\"lid\")")
+    at = lambda part: f"/api/parts/{part}/finished"  # noqa: E731
+    assert "saved" not in client.get(at(cup)).json()
+    client.post(at(lid), json={"saved": True})
+    told = client.get(at(cup)).json()
+    # The cup is what its lid was printed for, and a saved file alone doesn't say that it was made.
+    assert told["saved"] and not told["asked"] and finished.of(lid) == {}
+    client.post(at(cup), json={"asked": True})
+    client.post(at(lid), json={"saved": True, "steps": 3})
+    assert client.get(at(lid)).json()["asked"] and client.get(at(cup)).json()["asked"]

@@ -4757,6 +4757,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 finished.handed(part["id"], part["project_id"], sent["file"][:512])
                 run = db.latest_ok_run(conn, part["id"])
                 refit.handed(conn, part["project_id"], sent["file"][:512], [(part["id"], run and json.loads(run["overrides"] or "{}"))])
+            if sent.get("saved") is True:
+                finished.saved([part["id"]])
             if isinstance(sent.get("printed"), bool):
                 try:
                     wholes.say_printed(conn, part["id"], part["project_id"], sent["printed"])
@@ -4766,7 +4768,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 finished.ask_no_more(part["id"])
             if sent.get("never") is True:
                 finished.ask_no_more()
-            return finished.of(part["id"]) | {"asked": finished.asked([one["id"] for one in db.parts_of(conn, part["project_id"])])}
+            rows = db.parts_of(conn, part["project_id"])
+            owners = _grouping(conn, part["project_id"], rows)[0]
+            last = finished.last_saved([one["id"] for one in rows if one["id"] == part["id"] or owners.get(one["name"]) == part["name"]])
+            return finished.of(part["id"]) | ({"saved": last} if last else {}) | {"asked": finished.asked([one["id"] for one in rows])}
 
         return JSONResponse(await query(work))
 
@@ -5938,17 +5943,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        if systems.OPEN:
-            await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))
+        await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
 
     def plate_handed(conn, project_id, sent, filename):
-        """Once this file is printed, each part of a system on it is."""
-        if wholes.of(conn, project_id) is None:
-            return
+        """Each design on it was saved to print. Once this file is printed, each part of a system on it is."""
         index, machine_id = sent.get("plate", 0), sent.get("machine_id")
         names = set().union(*(parts for (mid, i), parts in plate_parts.get(project_id, {}).items() if index in ("all", i) and machine_id in (None, mid)))
-        if ids := [part["id"] for part in db.parts_of(conn, project_id) if part["name"] in names]:
+        ids = [part["id"] for part in db.parts_of(conn, project_id) if part["name"] in names]
+        finished.saved(ids)
+        if ids and systems.OPEN and wholes.of(conn, project_id) is not None:
             finished.plate_handed(ids, project_id, filename)
 
     async def export_plate(project_id, index, machine_id=None, nozzle=None):
