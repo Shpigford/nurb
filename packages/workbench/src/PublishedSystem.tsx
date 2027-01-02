@@ -32,6 +32,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
     const at = thumb(id)
     return at ? <img src={at} alt="" draggable={false} loading="lazy" className={className} /> : null
   }
+  const about = words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null
   const row = (key: string, id: string | null, name: string, say: string | null) => (
     <li key={key} className={clsx("flex gap-4 border-t border-line py-3.5", id && sizes(id).length ? "items-start" : "items-center")}>
       <span className="grid h-[72px] w-[92px] shrink-0 place-items-center rounded-[8px] bg-raised">{id ? shot(id, "max-h-14 max-w-[72px]") : draft.buy_picture ? <img src={draft.buy_picture} alt="" draggable={false} className="max-h-14 max-w-[72px]" /> : <Icon name="tag" className="text-muted" />}</span>
@@ -57,11 +58,12 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
             ) : set ? <span>{many(parts.length, "design")} by <span className="font-semibold text-ink">{by ?? "Your name"}</span></span> : <>A system by <span className="font-semibold text-ink">{by ?? "Your name"}</span></>}
           </p>
           {set ? (wide ? null : <div className="my-4 grid aspect-[3/2] grid-cols-3 grid-rows-2">{parts.slice(0, 6).map((part) => <span key={part.id} className="grid place-items-center">{shot(part.id, "max-h-[76px] max-w-[76%]")}</span>)}</div>) : <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>}
-          {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
+          {set && wide ? null : about}
           <div inert className="mt-6 grid grid-cols-2 gap-2.5">
             <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">{!set ? "Download all" : parts.length === 1 ? "Download" : `Download all ${parts.length}`}</span>
             <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">{set && parts.length !== 1 ? "Open all in nurb" : "Open in nurb"}</span>
           </div>
+          {set && wide && about ? <div className="mt-6">{about}</div> : null}
           <dl className="mt-6 text-[15px] leading-[22px]">
             {[...(set ? (needs ? [{ name: "Needs", say: needs[0].toUpperCase() + needs.slice(1) }] : []) : [{ name: "Needs", say: draft.buy ? `A 3D printer and ${draft.buy}` : "Only a printer. Nothing to buy" }]), ...draft.facts].map((fact) => (
               <div key={fact.name} className="flex gap-6 border-t border-stage-line py-2.5"><dt className="w-16 shrink-0 text-muted">{fact.name}</dt><dd className="font-medium text-pretty text-ink">{fact.say}</dd></div>

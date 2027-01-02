@@ -735,9 +735,9 @@ def offer(conn, ask, host, part_id, packed, project, after):
 TRIES, PAUSE = 20, 3  # for a file whose connection broke, and seconds between them: a laptop was closed, or the train went through a tunnel
 
 
-def send(ask, packed, project, version, stop, missing=None):
+def send(ask, packed, project, version, stop, missing=None, far=None):
     """The files the site doesn't have yet for this version: `missing`, when it has just said so. Once `stop` is set, no other one begins. One
-    that broke off is sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes."""
+    that broke off is sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes. `far` goes to the app in place of how far it is."""
     if missing is None:
         waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
         if waits.get("version") != version or waits["state"] != "draft":
@@ -758,7 +758,7 @@ def send(ask, packed, project, version, stop, missing=None):
 
     # A wired project has more than forty files, and each takes the site most of a second.
     everything, still = sum(map(len, by.values())), sum(len(by[one]) for one in missing)
-    private_line.together(one, missing, {"round": uuid.uuid4().hex, "before": everything - still, "all": everything})
+    private_line.together(one, missing, far or {"round": uuid.uuid4().hex, "before": everything - still, "all": everything})
 
 
 def publish(conn, ask, host, part_id, project, version, mark, yes=None):

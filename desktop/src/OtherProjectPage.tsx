@@ -86,7 +86,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex w-[350px] shrink-0 flex-col border-r border-line px-7 pt-6 pb-7 min-[1300px]:w-[440px]">
-          <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
+          <h1 className="-mb-1.5 line-clamp-3 shrink-0 pb-1.5 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
           <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             {by.name && by.name === me ? <MyFace name={by.shown} className="size-7 rounded-[4px] bg-raised" /> : <Face name={by.shown} face={by.picture} of={project.id} className="size-7 rounded-[4px] bg-raised" />}
             <span className="min-w-0 wrap-anywhere">

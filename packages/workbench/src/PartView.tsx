@@ -2076,7 +2076,7 @@ export default function PartView({
         state: buildKey,
         whole: project.system?.picture ? wholePicture(project.id, project.system.picture, dark) : project.designs ? systemPicture(project.id, project.designs) : null,
         many: !project.system,
-        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? absolute(url) : null },
+        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? `${absolute(url)}${dark ? "&theme=dark" : ""}` : null },
         onAgent: ask ? (text) => { publishSystem.leave(); ask(text) } : undefined,
       }
     : null

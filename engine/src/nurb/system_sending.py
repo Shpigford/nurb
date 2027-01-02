@@ -48,7 +48,7 @@ def _begin(project_id, said, rows, latest):
         for data in (row.packed.raw, *row.packed.files.values()):
             if not (file := _file(project_id, published.fingerprint(data))).exists():
                 file.write_bytes(data)
-        kept.append({"part": row.part, "title": row.title, "mark": row.packed.mark, "state": "next", "latest": latest.get(row.part, 0)})
+        kept.append({"part": row.part, "title": row.title, "mark": row.packed.mark, "bytes": sum(map(len, row.packed.files.values())), "state": "next", "latest": latest.get(row.part, 0)})
     # Last, so that a journal always has its files.
     _save(project_id, {**said, "rows": kept})
 
@@ -82,7 +82,21 @@ def _told(going):
 
 # --- its projects, several at a time ---------------------------------------------
 
-AT_ONCE = 8  # of the projects, so that somebody watching sees it move
+AT_ONCE, HEAVY = 24, 24 * 1024 * 1024  # projects in one step, and bytes: on a slow line a step of big ones would stand still for minutes
+
+# Files of something that somebody has said yes to already. The modal is just closing then, and the app ends the files of a question that is closed.
+BEHIND = {"modal": False}
+
+
+def _step(rows):
+    """Those that go next, all at once: nearly all of the time is waiting for the site, and not the line."""
+    step, heavy = [], 0
+    for row in rows:
+        heavy += row.get("bytes") or 0  # a journal from before 1.62 doesn't say
+        if step and (len(step) >= AT_ONCE or heavy > HEAVY):
+            break
+        step.append(row)
+    return step
 
 
 def _place(conn, host, project_id, going, row):
@@ -119,7 +133,7 @@ def _send(project_id, project, mark, after, key, yes):
         packing._asked(ask, "DELETE", f"/projects/{project}/versions/{waits['version']}")  # nobody said yes to that one
         version = offer()
     if version["state"] == "draft":
-        packing.send(ask, packed, project, version["version"], threading.Event(), version["missing"])
+        packing.send(ask, packed, project, version["version"], threading.Event(), version["missing"], BEHIND)
         version = packing._asked(ask, "POST", f"/projects/{project}/versions/{version['version']}/publish", {"mark": mark, **({"yes": yes} if yes else {})})
     return version, packed
 
@@ -167,7 +181,7 @@ def _next(conn, host, project_id, going, rows):
                 row |= _sends_to(row, made[row["part"]])
         _save(project_id, going)
 
-    with private_line.hands(AT_ONCE) as do:
+    with private_line.hands(AT_ONCE, BEHIND) as do:
         tried(None, places)
         for row in rows if not stops else ():
             tried(row, lambda row=row: _place(conn, host, project_id, going, row))
@@ -233,7 +247,7 @@ def go(conn, host, project_id):
         if db.get_project(conn, project_id) is None:
             publish_desk.forget(project_id)
             return None
-        rows = [one for one in going["rows"] if one["state"] == "next"][:AT_ONCE]
+        rows = _step(one for one in going["rows"] if one["state"] == "next")
         if not rows:
             with publish_desk._said():
                 _look(conn, going)
@@ -348,7 +362,7 @@ def questions(library):
                 [["Then everybody can see them,", True], [f" with your name, {about['shown']}.", False]],
                 [[f"You can take down one {word} or all of it any time.", True], [" Copies people already have stay with them.", False]],
             ] if first else [
-                [["New parts don’t go on what people printed before,", True], [" so everything goes up together. A program checks it first.", False]] if refit else [["Everything else stays as it is.", True], [" A program checks these first, and then everybody can see them.", False]],
+                [["New parts don’t go on what people printed before,", True], [" so everything goes up together. A program checks it first.", False]] if refit else [["Everything else stays as it is.", True], [f" A program checks {'it' if len(parts) == 1 and not whole else 'these'} first, and then everybody can see {'it' if len(parts) == 1 and not whole else 'them'}.", False]],
                 *([[[f"{'It stands' if len(parts) == 1 else 'They stand'} on {publish_desk.named(link['name'])} page with your name, {about['shown']}.", True]]] if theirs and link["name"] else []),
             ],
             "buttons": [{"act": "look", "label": "Look first", "look": "plain", "empty": True} if about.get("short") is True else {"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Publish all of it" if first and parts else "Publish it" if first else "Update it" if whole or not new else "Add it" if len(parts) == 1 else "Add them", "busy": "One moment…", "look": "accent", "empty": True}],

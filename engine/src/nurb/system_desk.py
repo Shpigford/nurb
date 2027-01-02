@@ -267,6 +267,9 @@ def parts_of(conn, project_id, system, made="own"):
         (core if row["name"] in (*main, *test) else parts).append(said)
     order = {name: n for n, name in enumerate(system["first"])}
     parts.sort(key=lambda one: order.get(one.row["name"], len(order)))
+    if many:  # as on the page: those that went up first stand first, and a new one is the last
+        went = {id: n for n, (id,) in enumerate(conn.execute("SELECT part_id FROM publications ORDER BY rowid"))}
+        parts.sort(key=lambda one: went.get(one.row["id"], len(went)))
     core.sort(key=lambda one: _is_test(one.row["name"]))
     return parts, core
 

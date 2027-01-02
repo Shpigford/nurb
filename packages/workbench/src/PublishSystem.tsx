@@ -158,7 +158,7 @@ function useMakeReady(project: string, round: string, part: string | undefined, 
  * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, two at a time, and nothing leaves
  * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
  */
-export default function PublishSystem({ projectId, state, by, face, publication, thumb, writer, onVideos, onAsk, onAgent, onLeave }: {
+export default function PublishSystem({ projectId, state, by, face, publication, thumb: small, writer, onVideos, onAsk, onAgent, onLeave }: {
   projectId: string
   /** Changes with every build in the project: then what changed is made ready anew. */
   state: string
@@ -190,6 +190,8 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const project = publication?.project ?? null
   const theirs = publication?.theirs ?? null
   const one: One = draft?.whole === "set" ? "design" : "part"
+  // Designs that don't fit one another stand on their page cut out and without a shadow.
+  const thumb = (id: string) => (one === "design" && small(id) ? `${systemPicture(projectId, [id])}&v=${encodeURIComponent(state)}` : small(id))
   const before = project?.latest ? project.list ?? null : null
   const update = !!before
   const start = useRef(before)

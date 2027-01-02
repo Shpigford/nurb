@@ -86,7 +86,8 @@ def hands(many=8, far=None):
 
 def together(work, each, far=None):
     """`work` done with every one of `each`, eight at a time, all for the request that this thread runs. The first error ends it,
-    once what is on its way has come back. `far` tells the app of a project's files how much of it was there before, of how much."""
+    once what is on its way has come back. `far` tells the app of a project's files how much of it was there before, of how much, or with
+    {"modal": False} that they don't belong to the question in the modal and go on when it closes."""
     with hands(far=far) as do:
         return [one.result() for one in [do(work, it) for it in each]]
 

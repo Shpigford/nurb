@@ -3,13 +3,15 @@ somebody took out of the list."""
 
 import contextlib
 import functools
+import io
 import json
 
 import pytest
+from PIL import Image
 from test_system_desk import Desk, said_of
 from test_system_desk import worker as worker  # a fixture
 
-from nurb import db, engine_run, many_designs, publish_desk, published, raster, share, system_desk, system_open, system_routes, systems
+from nurb import db, engine_run, many_designs, publish_desk, published, raster, share, system_desk, system_open, system_routes, system_sending, systems
 
 WORDS = {"title": "Yard", "about": "Small things for a model yard.", "license": "CC-BY-4.0", "built": True}
 SIZES = '"""What some of them share."""\n\nWALL = 2.0\n'
@@ -118,6 +120,9 @@ def test_later_one_more_one_changed_and_one_down(desk):
     desk.press(seen)
     desk.through()
     assert set(up(desk)) == {"Yard", "Block", "Post", "Bench"} and not desk.state()["whole"]
+    # By its name this one would stand first. On the page it comes last.
+    db.create_part(desk.conn, desk.project, "anvil", PARTS["block"].replace("def block", "def anvil"))
+    assert [one["title"] for one in system_routes.told(desk.conn, desk.project)["parts"]] == ["Bench", "Block", "Post", "Anvil"]
 
     db.add_revision(desk.conn, ids["block"], PARTS["block"].replace("20.0", "24.0"))
     _, told = engine_run.run_build(desk.conn, ids["block"])
@@ -164,3 +169,24 @@ def test_a_nurb_without_it_says_that_it_needs_an_update(monkeypatch):
     with pytest.raises(published.Refused) as why:
         published.look("design", "design.json", json.dumps(many_designs.design("Yard")).encode())
     assert why.value.code == "newer"
+
+
+def test_small_designs_go_all_at_once_and_big_ones_in_steps():
+    small, big = [{"bytes": 400_000}] * 30, [{"bytes": 10 * 1024 * 1024}] * 5
+    assert len(system_sending._step(small)) == system_sending.AT_ONCE
+    assert len(system_sending._step(big)) == 2 and len(system_sending._step([{"bytes": 90 * 1024 * 1024}])) == 1
+    assert len(system_sending._step([{}, {}])) == 2  # of a nurb before 1.62
+
+
+def test_the_screen_shows_each_design_as_its_page_will(desk, monkeypatch):
+    opened = lambda png: Image.open(io.BytesIO(png))  # noqa: E731
+    shown = lambda name: opened(system_routes.picture(desk.conn, desk.project, [desk.ids()[name]]))  # noqa: E731
+    desk.press(desk.ask_for("block", "post", "bench", words=WORDS))
+    desk.through()
+    for name in ("block", "post", "bench"):
+        its = up(desk)[name.title()]
+        public = opened(its["have"][next(one["sha256"] for one in desk.site._public_list(its)["files"] if one["path"] == "picture.png")])
+        now = shown(name)
+        assert max(now.size) == 480 and abs(now.width / now.height - public.width / public.height) < 0.02
+    monkeypatch.setattr(share, "cutout", None)  # each is drawn once
+    assert shown("block").size
