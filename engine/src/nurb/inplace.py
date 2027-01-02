@@ -207,8 +207,12 @@ def findings(shape, ctx, meshes=None):
 
 def _too_close(parts, gap, meshes):
     """(i, j, whether they overlap, how far apart) for every pair of `parts` under `gap`."""
+    import numpy as np
+
+    from .assembly import _matrix
     from .checks import _box
 
+    known = {}
     # Mesh the underlying solids: each wrapper is unique even when all
     # the links in a chain share the same geometry.
     placed = {}
@@ -228,11 +232,17 @@ def _too_close(parts, gap, meshes):
                 for lo1, hi1, lo2, hi2 in zip(p.min, p.max, q.min, q.max)
             ):
                 continue
-            a, b = mesh(i), mesh(j)
-            overlap = (a ^ b).volume() > 0.01
-            # min_gap returns the search radius when nothing is closer.
-            # Searching beyond the declared gap only adds triangle pairs.
-            near = 0.0 if overlap else a.min_gap(b, gap)
+            # Two links of a chain stand to each other like the two before them, and are as far apart.
+            one, other = (parts[k].solids()[0] for k in (i, j))
+            stand = np.round(np.linalg.inv(_matrix(one)) @ _matrix(other), 6) + 0.0
+            pair = (one.wrapped.TShape(), other.wrapped.TShape(), one.wrapped.Orientation(), other.wrapped.Orientation(), stand.tobytes())
+            if pair not in known:
+                a, b = mesh(i), mesh(j)
+                overlap = (a ^ b).volume() > 0.01
+                # min_gap returns the search radius when nothing is closer.
+                # Searching beyond the declared gap only adds triangle pairs.
+                known[pair] = overlap, 0.0 if overlap else a.min_gap(b, gap)
+            overlap, near = known[pair]
             if near < gap - 0.02:
                 yield i, j, overlap, near
 
