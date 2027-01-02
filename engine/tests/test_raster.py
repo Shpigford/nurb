@@ -1,8 +1,7 @@
 """The flat-shaded renderer, asserted on pixels rather than on file size."""
 
 import base64
-import struct
-import zlib
+import io
 
 import numpy as np
 import pytest
@@ -48,13 +47,6 @@ def _rails_glb():
     return _glb(("part", trimesh.util.concatenate(parts)))
 
 
-def _ihdr(png):
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
-    assert png[12:16] == b"IHDR"
-    w, h, depth, color_type = struct.unpack(">IIBB", png[16:26])
-    return w, h, depth, color_type
-
-
 def _tones(image):
     rgb = image[..., :3] if image.shape[2] == 4 else image
     flat = rgb.reshape(-1, 3)
@@ -65,7 +57,8 @@ def _tones(image):
 
 def test_png_is_transparent_at_the_asked_size():
     png = raster.render(_box_glb(), width=200, height=120)
-    assert _ihdr(png) == (200, 120, 8, 6)
+    pixels = _decode_png(png)
+    assert pixels.shape == (120, 200, 4) and not pixels[0, 0, 3] and pixels[60, 100, 3] == 255
 
 
 def test_a_box_paints_the_palette_and_a_darker_stroke():
@@ -140,7 +133,7 @@ def test_rails_do_not_paint_over_the_top_face():
 def test_named_views_come_back_in_order():
     out = raster.looks(_box_glb(), list(raster.VIEWS), width=160, height=120)
     assert list(out) == ["iso", "back", "top", "under", "front"]
-    assert all(_ihdr(png) == (160, 120, 8, 6) for png in out.values())
+    assert all(_decode_png(png).shape == (120, 160, 4) for png in out.values())
 
 
 def test_under_has_no_shadow_and_back_differs_from_iso():
@@ -170,20 +163,12 @@ def test_a_cut_removes_the_half_above_the_plane():
 
 
 def _decode_png(png):
-    """The pixels back out of an encode_png file: one zlib stream, filter 0 on every row."""
-    w, h, depth, color_type = _ihdr(png)
-    channels = {2: 3, 6: 4}[color_type]
-    idat = b""
-    pos = 8
-    while pos < len(png):
-        length = struct.unpack(">I", png[pos : pos + 4])[0]
-        kind = png[pos + 4 : pos + 8]
-        if kind == b"IDAT":
-            idat += png[pos + 8 : pos + 8 + length]
-        pos += 12 + length
-    rows = np.frombuffer(zlib.decompress(idat), dtype=np.uint8).reshape(h, 1 + w * channels)
-    assert (rows[:, 0] == 0).all()
-    return rows[:, 1:].reshape(h, w, channels)
+    """The pixels as somebody sees them, by a reader that isn't nurb's own."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(png)) as image:
+        clear = image.mode == "RGBA" or "transparency" in image.info
+        return np.asarray(image.convert("RGBA" if clear else "RGB"))
 
 
 def test_the_composite_is_the_four_views_in_order_under_their_labels():
@@ -208,27 +193,20 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
     assert len(base64.b64encode(png)) < 80_000
 
 
-def test_encode_png_takes_rgb_and_rgba():
-    rgb = np.zeros((4, 6, 3), dtype=np.uint8)
-    rgba = np.zeros((4, 6, 4), dtype=np.uint8)
-    assert _ihdr(raster.encode_png(rgb)) == (6, 4, 8, 2)
-    assert _ihdr(raster.encode_png(rgba)) == (6, 4, 8, 6)
+@pytest.mark.parametrize("colors", [2, 256, 257, 5000])
+@pytest.mark.parametrize("channels", [3, 4])
+def test_a_png_shows_every_pixel_whatever_the_number_of_colors(colors, channels):
+    numbers = np.arange(80 * 90).reshape(80, 90) % colors
+    image = np.stack([numbers % 256, numbers // 256, numbers * 7 % 256, 255 - numbers % 200], axis=2)[..., :channels].astype(np.uint8)
+    png = raster.encode_png(image)
+    assert png == raster.encode_png(image) and (_decode_png(png) == image).all()
+    # A palette is for 256 at most.
+    assert (b"PLTE" in png) == (colors <= 256)
+
+
+def test_only_a_picture_becomes_a_png():
     with pytest.raises(ValueError):
         raster.encode_png(np.zeros((4, 6, 2), dtype=np.uint8))
-
-
-def test_encode_png_round_trips_through_zlib():
-    import zlib
-
-    array = np.random.default_rng(0).integers(0, 255, (5, 7, 3), dtype=np.uint8)
-    png = raster.encode_png(array)
-    start = 8 + 25
-    length = struct.unpack(">I", png[start : start + 4])[0]
-    raw = zlib.decompress(png[start + 8 : start + 8 + length])
-    stride = 7 * 3 + 1
-    rows = np.frombuffer(raw, dtype=np.uint8).reshape(5, stride)
-    assert (rows[:, 0] == 0).all()
-    assert (rows[:, 1:].reshape(5, 7, 3) == array).all()
 
 
 def test_a_cut_past_the_part_says_where_the_part_is():
