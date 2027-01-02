@@ -205,6 +205,10 @@ def findings(shape, ctx, meshes=None):
     return found
 
 
+def _gap(a, b, far):
+    return a.min_gap(b, far)
+
+
 def _too_close(parts, gap, meshes):
     """(i, j, whether they overlap, how far apart) for every pair of `parts` under `gap`."""
     import numpy as np
@@ -241,7 +245,7 @@ def _too_close(parts, gap, meshes):
                 overlap = (a ^ b).volume() > 0.01
                 # min_gap returns the search radius when nothing is closer.
                 # Searching beyond the declared gap only adds triangle pairs.
-                known[pair] = overlap, 0.0 if overlap else a.min_gap(b, gap)
+                known[pair] = overlap, 0.0 if overlap else _gap(a, b, gap)
             overlap, near = known[pair]
             if near < gap - 0.02:
                 yield i, j, overlap, near

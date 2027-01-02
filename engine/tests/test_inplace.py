@@ -50,3 +50,21 @@ def test_the_viewer_gets_each_body_by_itself_and_the_print_does_not(tmp_path):
     builder.write_3mf(halves, tmp_path / "halves.3mf")
     model = zipfile.ZipFile(tmp_path / "halves.3mf").read("3D/3dmodel.model").decode()
     assert "displaycolor" not in model and "extruder" not in model
+
+
+def test_links_that_stand_alike_are_measured_once(monkeypatch):
+    """And one that stands another way is measured by itself, however alike the two look."""
+    from build123d import Box, Pos
+
+    from nurb import inplace
+    from nurb.assembly import _Meshes
+
+    link = Box(10, 10, 4)
+    row = [Pos(x, 0, 0) * link for x in (0, 10.2, 20.4, 30.6, 40.7)]
+    asked, meshes = [], _Meshes()
+    real = type(meshes(row[0].solids()[0])).min_gap
+    monkeypatch.setattr(inplace, "_gap", lambda a, b, far: asked.append(far) or real(a, b, far))
+    found = list(inplace._too_close(row, 0.3, meshes))
+    assert [(i, j, over) for i, j, over, _ in found] == [(0, 1, False), (1, 2, False), (2, 3, False), (3, 4, False)]
+    assert [near for *_, near in found] == [pytest.approx(far, abs=1e-4) for far in (0.2, 0.2, 0.2, 0.1)]
+    assert len(asked) == 2
