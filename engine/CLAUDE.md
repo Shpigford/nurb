@@ -11,6 +11,7 @@ engine/src/nurb/sandbox.py       the walls around the build worker on macOS, Lin
 engine/src/nurb/appcontainer.py  Windows' walls: starts a process inside them, with an identity of its own that a project's folders name while it works on it, and says once at each start whether they hold
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
+engine/src/nurb/walls.py         the thinnest wall of a solid: each probe on its skin against the few triangles near it, all at once, which says what no wall there is thinner than, and only the thinnest of those measured on the exact faces. The kernel looks at every face for every question, so asking it about each probe took half a minute on a board of 1,200 faces
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where

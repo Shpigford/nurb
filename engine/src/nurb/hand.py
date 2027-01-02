@@ -244,18 +244,10 @@ def ring(face, at, radius, count=16):
 
 def ways_out(solid, at, starts, inward):
     """How deep the first way out of the solid is below each start, seen from `at`'s plane. Zero where there is none."""
-    from build123d import Axis
-    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+    from .walls import through
 
-    from .checks import _wall_hits
-
-    ray = BRepIntCurveSurface_Inter()
-    ray.Load(solid.wrapped, 1e-6)
-    out = []
-    for start in starts:
-        deep = [(q - at).dot(inward) for q, way in _wall_hits(ray, Axis(start, inward), 1e4) if way is not None and way.dot(inward) > 1e-6]
-        out.append(min((d for d in deep if d > 1e-3), default=0.0))
-    return out
+    return [min((deep for far, cos in through(solid, tuple(start), tuple(inward), 1e4)
+                 if cos > 1e-6 and (deep := far + (start - at).dot(inward)) > 1e-3), default=0.0) for start in starts]
 
 
 def drill(solid, face, at, diameter, name):

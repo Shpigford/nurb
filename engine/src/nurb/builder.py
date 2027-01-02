@@ -588,10 +588,12 @@ def _build(path, overrides, draft):
 class _Facets:
     """One shape's triangles where it was modeled, before anything placed it."""
 
-    def __init__(self, points, faces, flats):
+    def __init__(self, points, faces, flats, owner=None, off=None):
         self.points = points  # (n, 3), split at every B-rep face
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.owner = owner  # (m,), which B-rep face each triangle is of
+        self.off = off  # how far the triangles of each B-rep face lie off it, 0 where it is flat
         self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
@@ -675,7 +677,9 @@ def _facet(shape, tolerance, angular):
     """
     from build123d import GeomType
     from nanocct.BRep import BRep_Tool
+    from nanocct.BRepLib import BRepLib
     from nanocct.BRepTools import BRepTools
+    from nanocct.GeomLib import GeomLib_IsPlanarSurface
     from nanocct.TopAbs import TopAbs_Orientation
     from nanocct.TopLoc import TopLoc_Location
 
@@ -683,19 +687,22 @@ def _facet(shape, tolerance, angular):
     # like would depend on what had been asked about it before.
     BRepTools.Clean_s(shape.wrapped)
     shape.mesh(tolerance, angular)
+    BRepLib.UpdateDeflection_s(shape.wrapped)  # each face says what it was asked for until this measures it
     points, faces, flats, offset = [], [], [], 0
+    every = shape.faces()
+    off = np.zeros(len(every))
     # Never off bounding_box() in here: that call quietly destroys the cached triangulation,
     # at shape and face level both, and the symptom is an empty mesh with no error anywhere.
-    for face in shape.faces():
+    for at, face in enumerate(every):
         loc = TopLoc_Location()
         poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
         if poly is None:  # a face OCCT declined to triangulate takes no vertices with it
+            points.append(np.zeros((0, 3)))
+            faces.append(np.zeros((0, 3), dtype=np.int64))
             continue
         nodes = np.array(poly.MapNodeArray(), dtype=np.float64).reshape(-1, 3)
         if not loc.IsIdentity():
-            at = loc.Transformation()
-            turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
-            nodes = nodes @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
+            nodes = _moved(nodes, loc)
         triangles = np.array(poly.MapTriangleArray(), dtype=np.int64).reshape(-1, 3) - 1
         if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
             triangles = triangles[:, [0, 2, 1]]
@@ -704,11 +711,14 @@ def _facet(shape, tolerance, angular):
                 flats.append((offset, len(nodes), tuple(face.normal_at(face.center()))))
         except Exception:
             pass
+        # A loft's flat sides are flat too, and the kernel measures those along their lines, which are spaced unevenly.
+        if not GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face.wrapped), 1e-6).IsPlanar():
+            off[at] = poly.Deflection()
         points.append(nodes)
         faces.append(triangles + offset)
         offset += len(nodes)
-    if not points:
-        return _Facets(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), [])
+    if not offset:
+        return _Facets(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), [], np.zeros(0, dtype=np.int64), off)
     owner = np.repeat(np.arange(len(points)), [len(n) for n in points])
     points, faces = np.concatenate(points), np.concatenate(faces)
     # OCCT duplicates a node where a face meets itself (a cylinder's seam), and which
@@ -723,7 +733,14 @@ def _facet(shape, tolerance, angular):
     # OCCT can emit a triangle whose nodes are distinct indices at the same xyz (a zero-area
     # needle). Named alike now, they show.
     a, b, c = faces.T
-    return _Facets(points, faces[(a != b) & (b != c) & (c != a)], flats)
+    real = (a != b) & (b != c) & (c != a)
+    return _Facets(points, faces[real], flats, owner[faces[real, 0]], off)
+
+
+def _moved(points, location):
+    at = location.Transformation()
+    turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
+    return points @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
 
 
 def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):

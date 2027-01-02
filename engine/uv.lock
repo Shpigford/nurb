@@ -792,7 +792,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = ">=0.15.0" },
-    { name = "manifold3d", specifier = ">=3.0" },
+    { name = "manifold3d", specifier = ">=3.5.5" },
     { name = "mcp", specifier = ">=2.2.0" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "pypdfium2", specifier = ">=5,<6" },

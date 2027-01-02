@@ -71,14 +71,13 @@ def test_a_check_pass_measures_each_face_at_most_once(monkeypatch):
 
 def test_rules_and_inspection_share_face_areas_only_within_a_pass(monkeypatch):
     shape = Box(10, 20, 30)
-    area = Shape.area
+    remembered = checks._remembered
     seen = []
 
-    def measure(face):
-        seen.append(face)
-        return area.fget(face)
+    def remember(face, key, measure):
+        return remembered(face, key, (lambda: seen.append(face) or measure()) if key == ("mass",) else measure)
 
-    monkeypatch.setattr(Shape, "area", property(measure))
+    monkeypatch.setattr(checks, "_remembered", remember)
     for count in (6, 12):
         with checks.shared_spans():
             checks.run(shape, only=["sliver", "min_wall"])
