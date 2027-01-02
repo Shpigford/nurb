@@ -19,11 +19,12 @@ MOST_PAGES = 6  # of two calls with three
 SIGNS = {"USD": "$", "EUR": "€", "GBP": "£"}
 DOLLARS = {"AUD", "CAD", "HKD", "NZD", "SGD"}
 ONCE = r"^solder\b(?!ing)|(?<!to )\bsolder\s*(,|$)"
-# What else is bought for nearly every one of these, and a page that sells it.
-SUPPLIES = [(re.compile(pattern, re.I), f"https://www.adafruit.com/product/{number}") for pattern, number in (
-    (r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 592), (r"\bcr\W?1220\b", 380), (r"\bscd\W?40\b", 5187), (r"^soft tube\b.*\b6 mm\b", 4545),
-    (r"\bjumper wires?\b.*\bsockets? to sockets?\b", 1950), (r"\bjumper wires?\b(?!.*\b(both ends|pins? to pins?)\b)", 1954), (r"\bhook-?up wire\b.*\bsolid\b", 1311), (r"\bhook-?up wire\b", 3111),
-    (r"\blead.free\b.*\bsolder\b|\bsolder\b.*\blead.free\b", 2473), (ONCE, 1886), (r"\bheat.?shrink\b", 344), (r"\bwire stripper", 147), (r"\bwire cutter", 152), (r"^small (phillips|flat) screwdriver$", 3284),
+# What else is bought for nearly every one of these, and a page that sells it: (its name, what its name or the line below has to say too, the page).
+SUPPLIES = [(re.compile(name, re.I), re.compile(also, re.I), f"https://www.adafruit.com/product/{number}") for name, also, number in (
+    (r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", "", 592), (r"\bcr\W?1220\b", "", 380), (r"\bscd\W?40\b", "", 5187), (r"^soft tube\b", r"\b6 mm\b", 4545),
+    (r"\bjumper wires?\b", r"\bsockets? to sockets?\b|\bfemale\W+(to )?female\b", 1950), (r"\bjumper wires?\b", r"^(?!.*\b(both ends|pins? to pins?|male\W+(to )?male)\b)", 1954),
+    (r"\bhook-?up wire\b", r"\bsolid\b", 1311), (r"\bhook-?up wire\b", "", 3111), (ONCE, r"\blead.free\b", 2473), (ONCE, "", 1886),
+    (r"\bheat.?shrink\b", "", 344), (r"\bwire stripper", "", 147), (r"\bwire cutter", "", 152), (r"^small (phillips|flat) screwdriver$", "", 3284),
 )]
 LASTS = re.compile(rf"\bhook-?up wire\b|{ONCE}|\bheat.?shrink\b|\bwire (?:stripper|cutter)", re.I)  # they are there for the next project too
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
@@ -44,7 +45,7 @@ def own_page(thing):
         return page
     if thing.get("known"):
         return None
-    return next((page for pattern, page in SUPPLIES if pattern.search(thing["name"]) or pattern.search(f"{thing['name']}, {thing.get('note') or ''}")), None)
+    return next((page for name, also, page in SUPPLIES if name.search(thing["name"]) and also.search(f"{thing['name']}, {thing.get('note') or ''}")), None)
 
 
 def _abroad():
@@ -155,13 +156,13 @@ def _count(name):
 
 
 def included(things):
-    """{a thing's name: the one before it on the list whose pack has it too}: three colors of wire are one set, and one small
+    """{a thing, by its name and line: the one before it on the list whose pack has it too}: three colors of wire are one set, and one small
     screwdriver has both ends."""
     first, out = {}, {}
     for one in things:
         if _bought(one) and IN_PACKS.search(one["name"]) and (found := record(one)):
-            if (other := first.setdefault(found["link"], one["name"])) != one["name"]:
-                out[one["name"]] = other
+            if (other := first.setdefault(found["link"], one)) is not one:
+                out[one["name"], one["note"]] = other["name"]
     return out
 
 
@@ -176,7 +177,7 @@ def shown(thing, message=None, things=()):
     packs = _packs(price, many)
     each = packs * price["for"]
     return {"price": {"says": money(price["amount"] * packs, price["currency"]), "for": f"for {each}" if each > 1 else None, "sold_out": price["stock"] == "out",
-                      "link": found["link"], "page": found["name"], "read": day(found["read"]), "with": included(things).get(thing["name"])}}
+                      "link": found["link"], "page": found["name"], "read": day(found["read"]), "with": included(things).get((thing["name"], thing["note"]))}}
 
 
 def looking(things, message=None):

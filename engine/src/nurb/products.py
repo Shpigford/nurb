@@ -167,6 +167,22 @@ PINS = re.compile(r"\bpico\s*2?\s*w?h\b|\bheaders?\b|\bpins?\b|stiftleiste", re.
 NO_PINS = re.compile(r"\b(?:without|no|ohne|sans)\s+(?:\w+\s+)?(?:headers?|pins?|stiftleiste\w*)", re.I)
 
 
+FOR = re.compile(r"\s(?:for|für|pour|para|compatible with|kompatibel mit)\b", re.I)
+
+
+def _flat(text):
+    return re.sub(r"[^a-z0-9]", "", text.casefold())
+
+
+def _next_to(model, page):
+    """Another model of the same family in the page's name, like the ESP32S3 beside an ESP32C3: two in one, or not this one."""
+    for other in (_flat(word) for word in MODEL.findall(page)):
+        same = next((n for n, (a, b) in enumerate(zip(model, other)) if a != b), min(len(model), len(other)))
+        if same >= 4 and model not in other and other not in model:
+            return other
+    return None
+
+
 def another(thing, record):
     """Why this page sells another product than `thing` of a list ({"name", "note"}), or None. In doubt it is another one: the price of
     a kit, a case for it or the next version is no price of the thing."""
@@ -178,6 +194,11 @@ def another(thing, record):
             cell = re.fullmatch(r"cr(\d\d)\d\d", word) if re.search(r"\bholder\b", listed, re.I) else None
             if not any(word in one if not word.isdigit() else word == one for one in [*record["numbers"], *([word] if cell and f"{cell[1]}mm" in record["numbers"] else [])]):
                 return f"its page never names {model}"
+            if not word.isdigit() and word in _flat(page):
+                if word not in _flat(FOR.split(page, maxsplit=1)[0]):
+                    return f"it is something for the {model}"
+                if other := _next_to(word, page):
+                    return f"its page also names {other}"
     if (mine := PICO.search(listed)) and (theirs := PICO.search(page)):
         which = lambda found: (bool(found["two"] or found["two_"]), bool(found["radio"] or found["radio_"]))  # noqa: E731
         pins = lambda text: bool(PINS.search(NO_PINS.sub("", text)))  # noqa: E731

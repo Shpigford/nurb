@@ -411,3 +411,15 @@ def test_assemble_shows_the_same_drawing_and_no_screw_as_big_as_a_charger():
     assert not needed.Named("M3 × 8 mm screw").rather, "a design has the very screw"
     high = lambda name: (rows := needed.Named(name).pixels(150, 84)[..., 3].any(axis=1).nonzero()[0])[-1] - rows[0]  # noqa: E731
     assert high("M3 × 8 mm screw") < 0.9 * high("USB charger")
+
+
+@pytest.mark.parametrize("name, there", [("Seeed XIAO ESP32C3", True), ("XIAO ESP32C3", True), ("Seeed XIAO", False), ("Case for Seeed XIAO ESP32C3", False), ("Bluetooth module MS50SFB1", False)])
+def test_a_board_nurb_knows_is_drawn_by_its_name_alone(name, there):
+    """The agent wrote only the name, and the board stood there with an empty place until a shop's photo came, which never did."""
+    assert (needed.shown(thing(name)) is not None) == there
+
+
+@pytest.mark.parametrize("name, note, ends", [("Jumper wires", "Socket to socket", ("socket", "socket")), ("Female-female jumper wires", "", ("socket", "socket")), ("Jumper wires", "Pin to socket", ("pin", "socket")), ("Jumper wires", "For the sensor", ("pin", "pin"))])
+def test_the_line_below_says_what_is_at_the_ends_of_a_wire(name, note, ends):
+    assert part_pictures._ends(f"{name}, {note}") == ends
+    assert part_pictures.named(name, below=note).kind == "jumper_wires" and part_pictures.named("Resistor", below="Socket to socket").kind == "resistor"

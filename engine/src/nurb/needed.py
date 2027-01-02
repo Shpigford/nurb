@@ -369,6 +369,15 @@ def of(conn, part):
 # ---------------------------------------------------------------- the pictures
 
 
+def _board_drawn(name):
+    """nurb's own drawing of a board that is called so, also when the agent didn't say that nurb knows it."""
+    try:
+        face = (kind := board_book.named(name)) and electronics.known(kind).record.get("face")
+    except ValueError:  # one whose chip nurb knows too little about
+        return None
+    return part_pictures.board(face, name) if face and part_pictures.tells(face) else None
+
+
 def shown(thing):
     """The picture of a thing, or None for one that nobody has a picture of, which then stands there with its name alone. What it
     is called decides, the same as in the list of Assemble. What the agent wrote of its looks comes after that, and only when
@@ -380,7 +389,7 @@ def shown(thing):
     told = face and part_pictures.tells(face)
     if thing.get("looked_up") and told:
         return part_pictures.board(face, thing["name"])
-    if found := part_pictures.named(thing["name"]):
+    if found := part_pictures.named(thing["name"], below=thing.get("note") or "") or _board_drawn(thing["name"]):
         return found
     if told:
         return part_pictures.board(face, thing["name"])

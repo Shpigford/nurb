@@ -215,3 +215,19 @@ def test_one_opening_of_a_page_serves_the_price_and_the_photo(conn, basil, monke
     for _ in range(3):
         needed.of(conn, db.draft_of(conn, basil))
     assert opened == [link, "https://cdn.example/probe.jpg"]
+
+
+@pytest.mark.parametrize(("name", "note", "number"), [
+    ("Jumper wires", "Socket to socket", 1950), ("3 jumper wires, pin to socket", "For the sensor", 1954), ("Jumper wires", "Pins at both ends", None), ("Solder, lead-free", "A small tube", 2473), ("Solder", "Lead-free", 2473),
+    ("Solder, 0.8 mm", "With a rosin core", 1886), ("Hook-up wire, six colors", "22 AWG, solid", 1311), ("Soft tube", "6 mm inside", 4545), ("Soft tube", "4 mm inside", None), ("Breadboard", "For the jumper wires", None), ("Small flat screwdriver", "For the screws that hold the wires", 3284),
+])
+def test_the_line_below_a_supply_says_which_one_and_never_what_it_is(name, note, number):
+    assert costs.own_page(thing(name, note=note)) == (number and f"https://www.adafruit.com/product/{number}")
+
+
+def test_one_pack_covers_the_next_thing_of_it_and_not_another_of_the_same_name():
+    wires = [{"name": "Jumper wires", "note": note, "where": "get"} for note in ("Socket to socket", "Pin to socket", "Pin to socket, for the lamp")]
+    for number, amount in ((1950, 1.95), (1954, 2.5)):
+        page(f"https://www.adafruit.com/product/{number}", amount, "Jumper wires")
+    assert [costs.shown(one, None, wires)["price"]["with"] for one in wires] == [None, None, "Jumper wires"]
+    assert costs.told(wires).startswith("About $4.45 to buy")
