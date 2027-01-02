@@ -8,7 +8,7 @@ import json
 
 import pytest
 from PIL import Image
-from test_system_desk import Desk, said_of
+from test_system_desk import HOST, Desk, said_of
 from test_system_desk import worker as worker  # a fixture
 
 from nurb import db, engine_run, many_designs, publish_desk, published, raster, share, system_desk, system_open, system_routes, system_sending, systems
@@ -107,6 +107,8 @@ def test_one_that_is_public_already_keeps_its_id_and_nurb_says_so_before(desk):
     desk.through()
     now = up(desk)
     assert now["Block"]["id"] == alone and now["Block"]["public"] == 2 and desk.site._public_list(now["Block"])["for"]["system"] == now["Yard"]["id"]
+    (card,) = desk.now("page")["said"]["projects"]  # their profile has one card for all of it, with its designs in the order of the page
+    assert card["designs"] == 3 and card["here"] == desk.project and [one["of"] for one in card["pictures"]] == [alone, now["Bench"]["id"], now["Post"]["id"]]
 
 
 def test_later_one_more_one_changed_and_one_down(desk):
@@ -190,3 +192,32 @@ def test_the_screen_shows_each_design_as_its_page_will(desk, monkeypatch):
         assert max(now.size) == 480 and abs(now.width / now.height - public.width / public.height) < 0.02
     monkeypatch.setattr(share, "cutout", None)  # each is drawn once
     assert shown("block").size
+
+
+def test_a_design_made_from_one_that_nobody_may_sell_keeps_those_terms_and_the_others_get_mine(desk):
+    ids = desk.ids()
+    db.add_origin(desk.conn, ids["block"], {"host": HOST, "id": "k3F9xQ2mPa", "version": 2, "title": "Tom’s block", "name": "Tom", "license": "CC-BY-NC-4.0"})
+    assert [one["title"] for one in system_routes.told(desk.conn, desk.project)["parts"] if not one["on"]] == ["Block"]  # as it came, so it stays theirs
+    db.add_revision(desk.conn, ids["block"], PARTS["block"].replace("20.0", "26.0"))
+    assert engine_run.run_build(desk.conn, ids["block"])[1]["error"] is None
+    assert all(one["on"] for one in system_routes.told(desk.conn, desk.project)["parts"])
+    assert system_desk.ready(desk.conn, desk.project, ids["block"])["nc"] and not system_desk.ready(desk.conn, desk.project, ids["post"])["nc"]
+    desk.ask_for("block", "post", "bench", words=WORDS)
+    lists = [json.loads(row.packed.raw) for row in system_desk._asked[desk.project][2]]  # what the yes would be to
+    assert {one["title"]: one["license"] for one in lists} == {"Yard": "CC-BY-4.0", "Block": "CC-BY-NC-4.0", "Post": "CC-BY-4.0", "Bench": "CC-BY-4.0"}
+
+
+def test_what_still_waits_for_its_first_look_can_be_called_off_and_what_was_public_before_stays(desk):
+    alone = by_itself(desk, "block", "Block")
+    desk.press(desk.ask_for("block", "post", "bench", words=WORDS))
+    while desk.go()["said"]["left"]:
+        pass
+    yard, post = (next(one for one in desk.site.projects.values() if one["versions"][1]["read"].said["title"] == title) for title in ("Yard", "Post"))
+    desk.site.look(yard["id"], 1, "hold")
+    desk.site.look(post["id"], 1, "fine")  # faster than the project
+    seen = desk.look("take-down-system", project=desk.project)
+    assert seen["shows"]["title"] == "Don’t publish Yard?" and seen["shows"]["buttons"][1]["label"] == "Don’t publish it"
+    desk.press(seen)
+    assert {one["id"] for one in desk.site.projects.values() if one["state"] != "down"} == {alone} and set(up(desk)) == {"Block"}
+    assert desk.site.projects[alone]["public"] == 1 and not desk.site._waiting(desk.site.projects[alone])
+    assert desk.state()["project"] is None

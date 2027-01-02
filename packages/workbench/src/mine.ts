@@ -18,6 +18,10 @@ export type OwnProject = Publication & {
   on: string | null
   /** How many designs it has, when it is a whole project. */
   designs?: number | null
+  /** Those on its page, for its card: whose picture, and its name there. */
+  pictures?: { of: string; name: string }[]
+  /** The project in this library that all of it is. */
+  here?: string | null
 }
 /** What somebody else made from one of them. */
 export type Build = {

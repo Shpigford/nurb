@@ -509,7 +509,7 @@ def _public_scans(host, told):
 
 
 def _ours(conn, host):
-    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (host,))}
+    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ? ORDER BY rowid", (host,))}
 
 
 def _shown(host, id, address):
@@ -575,6 +575,9 @@ def answers(library):
             me, ours = packing._asked(private_line.ask, "GET", "/me"), _ours(conn, host)
             told = packing._asked(private_line.ask, "GET", "/me/projects")["projects"]
             there = {one["id"] for one in told if one["shown"]}
+            here = {row["system"]: row["project_id"] for row in conn.execute("SELECT project_id, system FROM system_links WHERE host = ? AND made = 'own'", (host,)) if db.get_project(conn, row["project_id"])}
+            order = {id: n for n, id in enumerate(ours)}  # as they went up, which is how they stand on the page
+            on = lambda id: sorted((one for one in reversed(told) if one.get("of") == id and one["shown"] and one.get("picture")), key=lambda one: order.get(one["id"], len(order)))  # noqa: E731
             for one in told:
                 if one.get("of") in there and one["shown"]:
                     continue  # it stands on the page of its project, which has the one card
@@ -584,7 +587,8 @@ def answers(library):
                 projects.append({
                     "project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one),
                     "title": one.get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
-                    "designs": (one.get("set") or {}).get("designs"),
+                    "designs": (one.get("set") or {}).get("designs"), "here": here.get(one["id"]),
+                    "pictures": [{"of": its["id"], "name": name} for its in on(one["id"])[:6] if (name := _shown(host, its["id"], its["picture"]))] if "set" in one else [],
                 })
         # The newest first, as on the page itself. What has no day yet stands before it.
         projects.sort(key=lambda one: one["on"] or "9", reverse=True)

@@ -366,6 +366,8 @@ class Site:
 
     def drop_system(self, who, body, id):
         project = self._own(who, id, change=False)
+        if not project["public"]:
+            no(404, "unknown")  # it is one only once it was public
         for one in [project, *self.projects.values()]:
             last = one["versions"].get(max(one["versions"], default=0))
             if one["by"] == who and one["state"] not in ("down", "removed") and (one is project or last and last["read"].said.get("for", {}).get("system") == id):
@@ -557,6 +559,9 @@ class Site:
             files = [one for one in project["versions"][project["public"]]["read"].said["files"] if one["kind"] in ("photo", "picture") and one["sha256"] not in project["hidden"]]
             first = min(files, key=lambda one: (one["kind"] != "photo", one["path"]), default=None)
             out |= {"title": self._title(project), "picture": first and f"https://files.example.com/p/{project['id']}/{first['sha256']}", "is_photo": bool(first) and first["kind"] == "photo", "on": "2027-01-04"}
+            of = (self._public_list(project).get("for") or {}).get("system")
+            if of in self.projects and self._seen(self.projects[of]) and self._public_list(self.projects[of]).get("system", {}).get("whole") == "set":
+                out["of"] = of
         return out
 
     def _public(self):

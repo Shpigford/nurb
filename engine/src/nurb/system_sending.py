@@ -400,6 +400,8 @@ def questions(library):
             told = packing._asked(private_line.ask, "GET", f"/projects/{link['system']}")
             if told["state"] in ("down", "removed"):
                 raise private_line.No("It isn’t public any more.", "gone")
+            if not told.get("latest"):
+                return _call_off(conn, project_id, host, link["system"])
         try:
             png = publish_desk.public_picture(project_id)
         except ValueError:
@@ -420,7 +422,10 @@ def questions(library):
     def taken_down(that, act, words, stop, thing):
         end(that["project"])
         with library() as conn, publish_desk._said(UNKNOWN):
-            packing._asked(private_line.ask, "DELETE", f"/systems/{that['system']}")
+            if that.get("waits"):
+                _called_off(that)
+            else:
+                packing._asked(private_line.ask, "DELETE", f"/systems/{that['system']}")
             # A part with a page of its own that never stood on this one stays up.
             gone = {one["id"] for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"] if one["state"] in ("down", "removed")}
             for part, there in _ours(conn, that["project"], that["host"]).items():
@@ -433,6 +438,30 @@ def questions(library):
         publish_desk._write(that["project"], "going.json", {})
 
     return {"publish-system": (publish, said_yes), "take-down-system": (down, taken_down)}
+
+
+def _call_off(conn, project_id, host, id):
+    """The question for one that nobody has seen yet, because its first look isn't over. The site knows it as a system only once it is public, so each thing is called off by itself."""
+    system = system_desk._of(conn, project_id)
+    title, one = system_desk.draft(project_id).get("title") or db.get_project(conn, project_id)["name"], "design" if system and many_designs.is_many(system) else "part"
+    shows = {
+        "account": True, "title": f"Don’t publish {title}?", "about": None,
+        "before": [[[f"It never goes public, and neither do the {one}s that go with it.", True], [f" A {one} that was public before stays up as it was.", False]], [["Nothing changes on this computer.", True], [" You can publish it again later.", False]]],
+        "buttons": [{"act": "leave", "label": "Keep waiting", "look": "plain"}, {"act": "yes", "label": "Don’t publish it", "look": "ink", "empty": True}],
+    }
+    return shows, {"project": project_id, "host": host, "system": id, "waits": sorted(_ours(conn, project_id, host).values()), "new": sorted(row["project"] for row in of(project_id).get("rows", ()) if row.get("project") and not row["latest"])}
+
+
+def _called_off(that):
+    known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
+    for id in (that["system"], *that["waits"]):
+        if (one := known.get(id)) is None or one["state"] in ("down", "removed"):
+            continue
+        if one["latest"] and id not in that["new"]:  # public by itself before: only what waits goes
+            if waits := one.get("waiting"):
+                packing._asked(private_line.ask, "DELETE", f"/projects/{id}/versions/{waits['version']}")
+        else:
+            packing._asked(private_line.ask, "DELETE", f"/projects/{id}")
 
 
 def _as_it_is(link, system):

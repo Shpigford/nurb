@@ -4,6 +4,7 @@ import contextlib
 import functools
 import json
 import pathlib
+import time
 
 import people_site
 import pytest
@@ -420,7 +421,15 @@ def test_the_library_is_free_while_files_go_up(desk, monkeypatch):
 
     monkeypatch.setattr(engine_run, "store_released", released)
     send, seen = packing.send, []
-    monkeypatch.setattr(packing, "send", lambda *args: (seen.append(bool(held)), send(*args)))
+
+    def sends(*args):  # beside the loop that starts them, which has the library for a moment more
+        until = time.monotonic() + 5
+        while not held and time.monotonic() < until:
+            time.sleep(0.01)
+        seen.append(bool(held))
+        return send(*args)
+
+    monkeypatch.setattr(packing, "send", sends)
     desk.press(desk.ask_for("pen_cup"))
     desk.through()
     assert seen == [True, True]

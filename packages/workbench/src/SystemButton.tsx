@@ -109,7 +109,7 @@ export default function SystemButton({ one = "part", publication, title, here, b
               ) : theirs && page ? <div><Button onClick={leave(() => actions.visit(page))}>Open the page</Button></div> : at === "down" || at === "refused" ? <div><Button variant={at === "refused" ? "accent" : "outline"} onClick={leave(actions.open)}>{at === "refused" ? "Change it" : "Publish it again"}</Button></div> : null}
               <p className="flex flex-wrap gap-x-3 gap-y-1">
                 {project?.shown || theirs ? <button type="button" className={quiet} onClick={leave(actions.open)}>{theirs ? "Choose the parts…" : "Update the page…"}</button> : null}
-                {project && at !== "down" && at !== "removed" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down…</button> : null}
+                {project && at !== "down" && at !== "removed" ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>{project.latest ? "Take it down…" : "Don’t publish it…"}</button> : null}
                 {at === "removed" || at === "hidden" ? <button type="button" className={quiet} onClick={leave(() => actions.write(title))}>Write to a person</button> : null}
               </p>
             </>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
+import { Several } from "./Tile";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Face, { MyFace } from "./Face";
@@ -76,6 +77,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
 
   const picture = seen?.picture ? otherPicture(seen.id, seen.picture) : project.picture ? otherPicture(project.id, project.picture) : null;
   const photo = seen ? seen.photo : project.photo;
+  const several = many ? seen!.parts?.flatMap((part) => (part.picture ? [otherPicture(seen!.id, part.picture)] : [])) : project.pictures?.map((name) => otherPicture(project.id, name));
   return (
     <section aria-label={project.title} className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
       <div className="flex h-12 shrink-0 items-center border-b border-line px-2.5">
@@ -102,7 +104,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
             ) : null}
           </div>
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-            {picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
+            {several?.length ? <Several pictures={several} className="max-h-[300px]" /> : picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
           </div>
           {seen?.about ? <p className="mb-[18px] max-h-[40%] shrink-0 overflow-y-auto text-[15px] leading-[22px] text-pretty wrap-anywhere whitespace-pre-wrap text-ink-soft">{seen.about}</p> : null}
           {error ? <p role="alert" className="mb-3 shrink-0 text-[14px] leading-5 font-medium text-pretty text-fail">{error}</p> : null}
@@ -169,6 +171,7 @@ function Takes({ seen }: { seen: OtherDetails }) {
           </ul>
         </Section>
       ) : null}
+      {seen.system?.whole === "set" && seen.photo && seen.picture ? <Section title={`A photo by ${seen.by.shown.split(" ")[0]}`}><img src={otherPicture(seen.id, seen.picture)} alt="" draggable={false} className="max-h-[480px] max-w-full rounded-[6px]" /></Section> : null}
       <PlanSections plan={plan} buy={seen.buy} shot={shot} wide beside={beside} />
       {!seen.plan && seen.pieces.length ? (
         <Section title="The pieces">
