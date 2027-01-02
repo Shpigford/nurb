@@ -27,7 +27,7 @@ import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, costs, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2246,14 +2246,61 @@ def show_things_needed(conn, args, base_url):
     # Whatever outline was up gives way to it, and the next sketch or build takes its place.
     sketch.drop(row["id"])
     _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"], **({message_offer.OFFERS: True} if offers else {})})
+    message, _ = needed.latest(conn, row)
+    if asked := costs.asks(things):
+        costs.expect(message, project["id"])
     db.changed("sketch", row["id"], project["id"])
+    links = costs.read(things, lambda: db.changed("project", project["id"], project["id"]))
+    if not asked:
+        with engine_run.store_released():
+            costs.wait_for(links, costs.OWN_SECONDS)
+    answer = "Then answer" if asked else "Now answer"
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
-        "under_it": needed.words(things),
+        "under_it": needed.words(things, message),
+        **asked,
         **({"faces_to_fix": wrong} if wrong else {}),
-        "next": "It is on the person's screen, so don't list it in the chat. Say the total of under_it in your answer too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
+        "next": f"It is on the person's screen, so don't list it in the chat. {f'{costs.ASK} {costs.RULES} ' if asked else ''}{answer}: what it will be, in two or three sentences, and at most one question. {UNDER_IT} "
                 "With a question, end your turn. Without one, go on with sketch_part.",
         **({"offer_messages": message_offer.SAY} if offers else {}),
+    })
+
+
+UNDER_IT = (
+    "Say the total of under_it too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. "
+    "Without a total there, name no price."
+)
+
+
+def look_up_prices(conn, args, base_url):
+    """The pages an agent found for the things on the list, opened side by side. It reads none of the prices itself."""
+    project = _project(conn, args["project_id"])
+    row = _to_sketch(conn, project, args.get("part_name"))
+    found = needed.latest(conn, row)
+    if found is None:
+        raise Refused("There is no list on the stage. show_things_needed puts it there first.")
+    message, things = found
+    if args["things"]:
+        try:
+            costs.name_pages(conn, message, args["things"])
+        except costs.Refused as why:
+            raise Refused(str(why)) from None
+        things = needed.latest(conn, row)[1]
+    links = costs.read(things, lambda: db.changed("project", project["id"], project["id"]))
+    costs.over(message)
+    db.changed("message", message, project["id"])
+    with engine_run.store_released():
+        costs.wait_for(links, costs.SECONDS)
+    wanted = [one for one in things if one["where"] == needed.GET and not needed.SCREWS.match(one["name"])]
+    prices = {one["name"]: costs.shown(one, message, things)["price"] for one in wanted}
+    without = {one["name"]: costs.why_not(one) for one in wanted if not prices[one["name"]]}
+    return _ok({
+        "prices": {name: f"{it['says']}{' ' + it['for'] if it['for'] else ''}{', not in stock there' if it['sold_out'] else ''}, for \"{it['page']}\"" for name, it in prices.items() if it},
+        **({"without_a_price": without} if without else {}),
+        "under_it": needed.words(things, message),
+        "next": "Read the name of each page: when one is another product than the thing, or a part isn't in stock, call this again with better pages for only these. Once more is the most, and a thing without a price is fine. "
+                f"The prices are on the person's screen, so list none in the chat. Then answer: what it will be, in two or three sentences, and at most one question. {UNDER_IT} "
+                "A much cheaper common part that does the same may be worth one sentence. Never change what you advise for a price alone, and recommend no shop. With a question, end your turn. Without one, go on with sketch_part.",
     })
 
 
@@ -4336,6 +4383,7 @@ HANDLERS = {
     "create_project": create_project,
     "sketch_part": sketch_part,
     "show_things_needed": show_things_needed,
+    "look_up_prices": look_up_prices,
     "save_component": save_component,
     "show_inside": show_inside,
     "read_guide": read_guide,

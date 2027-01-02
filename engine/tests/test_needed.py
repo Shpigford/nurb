@@ -2,11 +2,12 @@
 
 import io
 import json
+import time
 
 import pytest
 from PIL import Image
 
-from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, products, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -247,19 +248,26 @@ def test_a_list_for_a_later_wish_says_nothing_of_an_older_design(conn, basil):
     assert [one["name"] for one in needed.list_of(conn, {**old, "id": "another", "created_at": "2099-01-01"})] == ["Tape"]
 
 
+def reads(**prices):
+    """What the pages of these parts say today."""
+    for name, amount in prices.items():
+        page = known_parts.PAGES.get(name) or f"https://www.adafruit.com/product/{name.removeprefix('n')}"
+        products.change(page, name=name, price={"amount": amount, "currency": "USD", "for": 1, "stock": "in"}, read=time.time())
+
+
 def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
+    reads(pico=5, co2=49.95, cable=1.25, n592=2.95, n3284=1.5)
     things = [thing("Raspberry Pi Pico H", known="pico"), thing("CO2 sensor, Adafruit SCD-41", known="co2"), {**thing("2 small cables"), "known": "cable"}, thing("USB-A to Micro USB data cable, 1 m"), thing("Small screws"), thing("Double-sided tape"), thing("USB charger", "house")]
     rows, _ = needed.checked(things, [], False, [])
-    cost, wait, computer = needed.words(rows)
-    assert cost.startswith("About $62 to buy, without shipping and the screws.") and "has no price: Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
+    wait, computer, cost = needed.words(rows)  # the sum is last, because it comes later than the others and nothing may move then
+    assert cost == "About $62 to buy, without shipping and the screws. Prices from today. Not counted: Double-sided tape."  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
     assert "computer with a USB port, once" in computer and "carry data" in computer
     assert wait.startswith("Wait with the screws") and rows[4]["note"] == "Wait: the design says which ones"
-    assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
-
+    assert needed.words([{**thing("Hook"), "note": "x"}]) == [], "what nobody has a price for needs no line"
 
 
 def test_only_a_board_with_a_micro_usb_plug_asks_for_that_cable():
-    assert "micro USB cable" in needed.words([thing("Raspberry Pi Pico H", known="pico")])[-1]
+    assert "micro USB cable" in needed.words([thing("Raspberry Pi Pico H", known="pico")])[0]
     said = needed.words([{**thing("Feather RP2040", "have"), "known": "adafruit_feather_rp2040"}])[-1]
     assert "computer with a USB port" in said and "micro" not in said
 
@@ -272,7 +280,8 @@ def test_the_parts_of_the_plant_all_have_a_price():
     """The chat said $24 and the list $22, because only the guide knew what jumper wires cost. They come 20 in a pack."""
     names = {"pico": "Raspberry Pi Pico H", "soil": "Soil sensor", "pump": "Submersible pump with tube", "driver": "Motor driver", "driver_cable": "Cable for the motor driver", None: "3 jumper wires, pin to socket"}
     rows, _ = needed.checked([*({**thing(name), **({"known": part} if part else {})} for part, name in names.items()), thing("Micro USB data cable")], [], False, [])
-    assert needed.words(rows)[0] == f"About $24 to buy, without shipping. Prices from {known_parts.READ}, in US dollars."
+    reads(pico=5, soil=5.9, pump=2.9, driver=3.95, driver_cable=1.25, n1954=1.95, n592=2.95)
+    assert needed.words(rows)[-1] == "About $24 to buy, without shipping. Prices from today."
 
 
 def test_a_counted_thing_is_drawn_as_often_as_the_list_says():

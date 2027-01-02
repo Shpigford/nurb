@@ -1,5 +1,5 @@
 import { owned, totalHardware, type HardwareItem } from "@nurb/ui"
-import { makingOf, type Part } from "./api"
+import { makingOf, type Part, type RowPrice } from "./api"
 import { spokenName } from "./cards"
 
 /** One thing to buy for a whole project. */
@@ -10,6 +10,9 @@ export interface ToBuy {
   note?: string
   /** They said so in the chat, or it is in the hardware saved in Settings. */
   have: boolean
+  price?: RowPrice | null
+  /** It comes in the pack of another row. */
+  covered?: boolean
   /** The hardware it is, when the design placed it as such. */
   item?: HardwareItem
 }
@@ -36,10 +39,10 @@ const snapped = (rows: number[]) => `Snap off ${[...new Set(rows)].map((many) =>
  * assembly's build already counts every copy of every part in it. */
 export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1): ToBuy[] {
   const rows = new Map<string, ToBuy>()
-  const add = (name: string, count: number, more: Pick<ToBuy, "have" | "note" | "item">) => {
+  const add = (name: string, count: number, more: Pick<ToBuy, "have" | "note" | "item" | "price">) => {
     const key = same(name)
     const row = rows.get(key)
-    if (row) rows.set(key, { ...row, count: row.count + count, have: row.have || more.have, note: row.note ?? more.note, item: row.item ?? more.item })
+    if (row) rows.set(key, { ...row, count: row.count + count, have: row.have || more.have, note: row.note ?? more.note, item: row.item ?? more.item, price: row.price ?? more.price })
     else rows.set(key, { name, count, ...more })
   }
   // A bottle drawn in the design is still "some": nobody can say how many it takes.
@@ -49,7 +52,7 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1
   const once = /^solder\b|\bsoldering iron|\bscrewdriver|\bwire (cutter|stripper)|\bhex key|\bwrench|\bdrill/i
   for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought" && !row.board) {
     const snap = row.snap && Array.from({ length: many }, () => row.snap!).flat()
-    add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: !!row.have || mine.has(same(row.name)), note: snap && snapped(snap) })
+    add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: !!row.have || mine.has(same(row.name)), note: snap && snapped(snap), price: row.price })
   }
   for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note, item })
   // What is still to buy comes first, and glue, which has no number, after what does.

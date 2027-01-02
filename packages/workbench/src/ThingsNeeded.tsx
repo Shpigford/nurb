@@ -1,5 +1,6 @@
 import { useIsDark } from "@nurb/ui"
 import { absolute, type WhatItTakes } from "./api"
+import { LookingUp, StagePrice } from "./costs"
 
 /** As wide as it is drawn, and less when the words and the other lines of pictures leave no more height, or four of them no more width. */
 const roomFor = (width: number, titles: number, lines: number) =>
@@ -12,7 +13,7 @@ const A_LINE = 4
  */
 export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
   const dark = useIsDark()
-  const titles = needed.groups.length + (needed.words?.length ? 2 : 0)
+  const titles = needed.groups.length + (needed.words?.length || needed.looking ? 2 : 0)
   const lines = needed.groups.reduce((sum, { things }) => sum + Math.ceil(things.length / A_LINE), 0)
   return (
     <div className="@container-[size] absolute inset-0">
@@ -35,16 +36,18 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
                   />
                   <span className="mt-2.5 text-[13px] [@container(max-height:680px)]:mt-1.5 leading-[18px] font-medium text-ink">{thing.name}</span>
                   <span className="text-[12px] leading-4 text-on-stage-muted">{thing.note}</span>
+                  <StagePrice name={thing.name} price={thing.price} />
                 </li>
               ))}
             </ul>
           </section>
         ))}
-        {needed.words?.length ? (
+        {needed.words?.length || needed.looking ? (
           <div className="flex max-w-[860px] flex-col gap-1.5 border-t border-panel-edge py-4 text-[14px] leading-5 text-ink [@container(max-height:680px)]:gap-0.5 [@container(max-height:680px)]:py-2.5">
-            {needed.words.map((words) => (
+            {needed.words?.map((words) => (
               <p key={words}>{words}</p>
             ))}
+            {needed.looking ? <LookingUp /> : null}
           </div>
         ) : null}
       </div>

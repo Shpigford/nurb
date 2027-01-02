@@ -142,10 +142,13 @@ export interface MadeRow {
   board?: boolean
   /** How many pins each row has that is snapped off this strip of 40, for one of the design. */
   snap?: number[]
+  price?: RowPrice | null
 }
 
 /** How a build's pieces are made, when they are not all printed. Without it, they are. */
 export interface Making {
+  /** Prices are still coming. */
+  looking?: boolean
   /** What to look at before buying, where a maker doesn't publish it. */
   check?: string
   /** How many of the pieces are prints. */
@@ -644,12 +647,21 @@ export function resolveBase(): Promise<string> | null {
 }
 
 /** A root-relative url from the server, made reachable from wherever the page runs. */
+/** What one thing on the stage costs, as the page of a shop says it. */
+export interface ThingPrice { says: string; /** "for 25", when it comes in packs. */ for: string | null; sold_out: boolean; link: string; /** What the shop calls it. */ page: string; /** "today", or "December 27". */ read: string; /** The thing before it on the list whose pack has this one too. */ with?: string | null }
+/** `price` is missing for what nobody buys, and null while there is none. */
+export interface ThingNeeded { name: string; note: string; url: string; width: number; height: number; price?: ThingPrice | null }
+/** The same for a row of a finished design: one pack of `for` costs `amount`. */
+export interface RowPrice { amount: number; currency: string; for: number; stock: "in" | "out" | "later" | null; link: string; page: string; /** When the page was read, in seconds. */ read: number; /** Counted one by one and only sold in packs. */ packed: boolean; /** The money where they live. */ home: string | null }
+
 /** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
 export interface WhatItTakes {
   id: string
   /** What it costs together, and that a computer is needed once. Older engines send none. */
   words?: string[]
-  groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+  /** Prices are still coming. */
+  looking?: boolean
+  groups: { title: string; things: ThingNeeded[] }[]
 }
 
 /** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */

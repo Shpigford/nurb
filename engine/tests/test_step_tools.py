@@ -8,7 +8,7 @@ import time
 import once
 import pytest
 
-from nurb import board_link, circuit, engine_run, instructions, needed, reach, step_tools, wiring_steps
+from nurb import board_link, circuit, engine_run, instructions, known_parts, needed, products, reach, step_tools, wiring_steps
 
 WIRED = pathlib.Path(__file__).parent / "wired"
 
@@ -76,7 +76,9 @@ def test_the_first_list_gets_its_screwdrivers_by_itself():
     assert listed(both, [("precision screwdriver set", "Precision screwdriver set")])[2:] == [("Small Phillips screwdriver", "have"), ("Small flat screwdriver", "have")]
     assert listed([thing("Raspberry Pi Pico H", known="pico")])[1:] == []
     assert listed([thing("Scale board", known="scale")])[1:] == [("Small flat screwdriver", "get")], "its four wires go under screws too"
-    assert needed.words(needed.checked(both, [], False, [])[0])[0].startswith("About $16 to buy"), "12.50 and two of 1.50"
+    for page, amount in ((known_parts.PAGES["screws"], 12.5), ("https://www.adafruit.com/product/3284", 1.5)):
+        products.change(page, name="It", price={"amount": amount, "currency": "USD", "for": 1, "stock": "in"}, read=time.time())
+    assert needed.words(needed.checked(both, [], False, [])[0])[-1].startswith("About $14 to buy"), "12.50 and one of 1.50 that has both ends"
 
 
 def test_a_tool_the_first_list_lacks_is_said_and_one_too_many_is_not():
