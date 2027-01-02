@@ -1,5 +1,5 @@
 place: 4
-covers: a small battery that is charged by USB inside the gadget, for what goes along or stands where no cable is
+covers: a small battery that USB charges in the gadget, for what goes along
 
 ## A lithium battery with a plug
 

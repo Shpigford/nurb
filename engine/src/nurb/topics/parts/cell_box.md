@@ -1,5 +1,5 @@
 place: 5
-covers: loose 18650 cells, which only go into a finished box with a USB socket
+covers: loose 18650 cells
 
 ## An 18650 cell in a finished box
 
