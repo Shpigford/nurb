@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import batteries, circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
+from . import batteries, battery_kinds, circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
 from .assembly import _recorder, obstacle
 from .scenery import glass_of_water, potted_plant
 from .seats import hold_board, slide_in, snap_cover, snap_frame, snap_opening
@@ -70,17 +70,19 @@ def _pin(does, **said):
     return Pin(does=does, **said)
 
 
-def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, watts=None):
+def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, watts=None, empty=None):
     """A pin that gives power: `volts`, and `gives` mA at most to what is wired to it. `fed` names the needs of the same thing
     its power comes in by. `converter` for one that turns one voltage into another by switching, a buck or a boost. `parallel`
-    only when its maker says it may be joined with others like it. `watts` is the heat its maker allows a regulator."""
-    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, watts=watts)
+    only when its maker says it may be joined with others like it. `watts` is the heat its maker allows a regulator. `empty` is
+    what a battery still gives when it is used up, and `volts` what it gives when it is new or just charged."""
+    return _pin("supply", empty=empty, volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, watts=watts)
 
 
-def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None):
+def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None, charges=None, plug=None):
     """A pin that takes power: made for `volts`, works from `low`, survives `high`. `takes` mA while it runs, `peak` as it
-    starts. `optional` when the thing runs without it."""
-    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count)
+    starts. `optional` when the thing runs without it. `charges` on the battery's pin of a charger for one lithium cell: how many mA
+    it charges with. `plug` is the maker whose batteries go into it the right way round, as that maker says: the same plug is wired the other way round elsewhere."""
+    return _pin("need", charges=charges, plug=plug, volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count)
 
 
 def ground(at=None, *, label=None, end=None, count=None):
@@ -139,7 +141,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=(), cells=None):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=(), cells=None, battery=None):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -164,10 +166,18 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
     face: what it looks like: read_guide(topic="part-faces"). Without it, a plain board with its names.
     comes_with: what else its package has for this, like [("screw", 5)].
     cells: for a battery holder, what goes in, how many and how it opens: ("AA battery", 3, "Slide its lid off.").
+    battery: what gives the power, when it is a battery: {"kind": "lithium", "mah": 500, "charge": 500, "protected": True}.
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("component() needs the name to ask for in the shop")
-    if LOOSE.search(name) and "power bank" not in name.lower():
+    if battery is not None:
+        if not battery_kinds.OPEN:
+            raise ValueError(f"{name}: nurb doesn't know batteries by their kind yet. Use a finished holder for AA or AAA batteries, or a USB power bank")
+        try:
+            battery = battery_kinds.clean(battery)
+        except ValueError as why:
+            raise ValueError(f"{name}: {why}") from None
+    elif LOOSE.search(name) and "power bank" not in name.lower():
         raise ValueError(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries")
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
@@ -225,6 +235,10 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
         if not (isinstance(cells, (tuple, list)) and len(cells) == 3 and all(isinstance(one, str) and one.strip() for one in (cells[0], cells[2])) and type(cells[1]) is int and 0 < cells[1] <= 16):
             raise ValueError(f'{name}: cells is what goes in, how many and how it opens, like ("AA battery", 3, "Slide its lid off.")')
         record["cells"] = list(cells)
+    if battery is not None:
+        if not any(it["does"] == "supply" for it in pins.values()):
+            raise ValueError(f'{name}: a battery gives its power at a pin, like "red": supply(4.2, empty=3.0, gives=1000)')
+        record["battery"] = battery
     if same:
         record["same"] = groups(same, "same")
     if one_of:

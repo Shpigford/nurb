@@ -99,6 +99,9 @@ LABELS = {
     "tipping": "may tip over",
     "standing": "tips over",
     "held": "not held",
+    "battery_room": "battery too tight",
+    "battery_screw": "screw at the battery",
+    "battery_sharp": "sharp at the battery",
     "dead_space": "empty space",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
@@ -252,6 +255,9 @@ ACROSS = (
     "vase",
     "standing",  # Whether the finished thing stays up where it stands: `standing`.
     "held",  # Whether a board, a battery or a phone stays in its place: `held`.
+    "battery_room",  # The place of a lithium battery in its case, all three in `battery_room`.
+    "battery_screw",
+    "battery_sharp",
     "dead_space",  # A case much larger than what is in it: `held.roomy`.
     "fit_blocked",  # Whether a part of a system goes on where it says, all of them in `goes_on`.
     "fit_off_step",
