@@ -1624,6 +1624,7 @@ function App() {
           onShareVideo={isMac ? (path) => void invoke("share_video", { path }).catch(() => showFolder(path)) : undefined}
           wifiDoor={wifiDoor}
           onCopyText={writeText}
+          onCopyPicture={async (picture) => void (await invoke("copy_picture", new Uint8Array(await picture.arrayBuffer())))}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
           publishSystem={publishSystem}

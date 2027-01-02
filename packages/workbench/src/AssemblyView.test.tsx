@@ -1,12 +1,12 @@
-import { useEffect, type ReactNode } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { useEffect, type ReactNode, type RefObject } from "react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { ChatPanel, type Selected } from "@nurb/ui"
+import { ChatPanel, type PictureWish, type Selected, type TakePicture } from "@nurb/ui"
 import PartView from "./PartView"
 import type { PegboardRow } from "./api"
 import { part, project } from "./fixtures"
 
-const seen = vi.hoisted(() => ({ pieces: [] as { part: string; index: number }[] }))
+const seen = vi.hoisted(() => ({ pieces: [] as { part: string; index: number }[], wishes: [] as object[], fails: false }))
 
 // A viewer that finds the pieces it was given, hands a click on one back, and shows how far
 // apart they are, which are hidden and what stands beside the one that was clicked.
@@ -20,16 +20,25 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       explode,
       hiddenPieces,
       piece,
+      names,
+      picture,
     }: {
       onPiece?: ((piece: { part: string; index: number } | null, at?: Selected | null) => void) | null
       onPieces?: (pieces: { part: string; index: number }[]) => void
       explode?: number
       hiddenPieces?: readonly number[]
       piece?: { index: number; node: ReactNode } | null
+      names?: ((part: string) => string) | null
+      picture?: RefObject<TakePicture | null>
     }) => {
+      if (picture) picture.current = async (wish: PictureWish) => {
+        seen.wishes.push(wish)
+        if (seen.fails) throw new Error("This computer has no room for the picture.")
+        return new Blob(["a picture"])
+      }
       useEffect(() => onPieces?.(seen.pieces), [onPieces, seen.pieces])
       return (
-        <div data-testid="viewer" data-explode={explode ?? 0} data-hidden={hiddenPieces?.join(",")}>
+        <div data-testid="viewer" data-explode={explode ?? 0} data-hidden={hiddenPieces?.join(",")} data-names={names ? seen.pieces.map((one) => names(one.part)).join(",") : undefined}>
           <button onClick={() => onPiece?.({ part: "peg", index: 2 }, { kind: "face", at: [1, 2, 3], normal: [0, 0, 1], piece: 2, slack: 0, on: "part", id: "top", count: 1 })}>Click the peg</button>
           <button onClick={() => onPiece?.(null)}>Click the bed</button>
           {piece?.node}
@@ -47,6 +56,8 @@ const home = project("p1", "Chores", [chart, board, peg])
 
 beforeEach(() => {
   seen.pieces = []
+  seen.wishes = []
+  seen.fails = false
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
 })
@@ -165,6 +176,42 @@ it("pulls the pieces apart, which only an assembly the viewer can split offers",
   seen.pieces = []
   render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
   expect(screen.queryByRole("button", { name: "Pull apart" })).toBeNull()
+})
+
+it("names the pieces until somebody turns that off, and a title wins over the file", () => {
+  seen.pieces = three
+  render(<PartView project={project("p1", "Chores", [chart, { ...board, title: "Chore board" }, peg])} partName="chore_chart" />)
+  expect(viewer().names).toBe("Chore board,Peg,Peg")
+  press("View")
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Piece names" }))
+  expect(viewer().names).toBeUndefined()
+})
+
+it("saves the pulled-apart view with one press, and copies it or saves it another way from the menu", async () => {
+  seen.pieces = three
+  const files: string[] = []
+  const copied: Blob[] = []
+  render(<PartView project={home} partName="chore_chart" onSaveFile={async (name) => (files.push(name), "Downloads")} onCopyPicture={async (picture) => void copied.push(picture)} />)
+  press("Pull apart")
+  const other = async (name: string) => {
+    press("Other ways to save the picture")
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name })))
+  }
+  await act(async () => press("Save picture"))
+  expect(files).toEqual(["Chore chart, pulled apart.png"])
+  expect(screen.getByRole("button", { name: "Saved" })).toBeInTheDocument()
+  await other("Copy picture")
+  expect(copied).toHaveLength(1)
+  await other("Save without a background")
+  await other("Save as a line drawing (SVG)")
+  expect(files.slice(1)).toEqual(["Chore chart, pulled apart.png", "Chore chart, pulled apart.svg"])
+  expect(seen.wishes).toEqual([{ ground: "light", as: "png" }, { ground: "light", as: "png" }, { ground: "none", as: "png" }, { ground: "light", as: "svg" }])
+
+  seen.fails = true
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  await other("Save on a dark background")
+  expect(files).toHaveLength(3)
+  expect(screen.getByRole("button", { name: "Not saved" })).toBeEnabled()
 })
 
 it("swaps the bar for a tool's own controls, one tool at a time", () => {

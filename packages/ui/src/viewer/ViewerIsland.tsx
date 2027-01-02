@@ -30,6 +30,9 @@ import { capMoves } from "./spaceMouse"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims } from "./holeRims"
+import { AWAY, BESIDE } from "./columns"
+import { NamesOnPage, PieceNames } from "./names"
+import { takePicture, type TakePicture } from "./picture"
 import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from "./sketch"
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl } from "../types"
@@ -201,6 +204,10 @@ export interface ViewerIslandProps {
   covers?: RefObject<HTMLElement | null>[]
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
+  /** Says what the design a piece is made from is called. With it, each piece has its name beside it while they are pulled apart. */
+  names?: ((part: string) => string) | null
+  /** Gets what draws the stage as a picture of its own, larger than the screen and with the same names. */
+  picture?: RefObject<TakePicture | null>
   playback?: Playback
   /** Draw the path what moves takes, before it has moved. */
   trail?: boolean
@@ -286,6 +293,13 @@ const reducedMotion = (): boolean => {
     return false
   }
 }
+
+/** How far the pieces are apart when their names begin to come, and how much further until they are all there. */
+const NAMED = [0.25, 0.2] as const
+/** How far apart they are when the names have all the room they need. The camera makes it on the way there, so the view never jumps. */
+const ROOMY = 0.6
+/** What the bar under the part takes of the free stage. */
+const BAR = 76
 
 /** Solves a CSS cubic-bezier for y at x, so an rAF loop can move on the same curve the CSS tokens do. */
 function eased(x: number, curve: readonly [number, number, number, number]): number {
@@ -442,6 +456,8 @@ interface Holder {
   /** How far the pieces are pulled apart right now, so plating can put them back first. */
   previewing: boolean
   explode: number
+  /** The names of its pieces, when it has some and they are wanted. */
+  names: PieceNames | null
   /** What the View menu says about hardware; it also hides while the pieces are pulled apart. */
   hardware: boolean
   /** The part whose pieces are lit under the pointer. */
@@ -593,6 +609,7 @@ function fittedBed(h: Holder): [number, number] | null {
 function pullApart(h: Holder, amount: number, up?: Vec3): void {
   h.explode = h.part && h.pieces ? amount : 0
   if (h.part) explodePieces(h.part, h.explode, up)
+  h.names?.measure()
   h.previewing = false
   h.marks.visible = h.explode === 0 && !h.hiding
   showHardware(h)
@@ -838,7 +855,12 @@ function keepInView(h: Holder): void {
     const needs = (box: Box3) => (box.getBoundingSphere(new Sphere()).radius / Math.sin(half)) * EASE_MARGIN
     const reach = h.camera.position.clone().sub(h.controls.target)
     const length = reach.length()
-    const added = Math.max(0, needs(apart) - Math.max(length, needs(h.box)))
+    let added = Math.max(0, needs(apart) - Math.max(length, needs(h.box)))
+    if (h.names) {
+      const much = Math.min(1, h.explode / ROOMY)
+      shift.lerp(apart.getCenter(new Vector3()).sub(h.controls.target), much)
+      added += (roomFor(h, h.names, h.part, apart, reach) - length - added) * much
+    }
     h.controls.target.add(shift)
     h.camera.position.copy(h.controls.target).addScaledVector(reach.normalize(), length + added)
     h.eased = { shift, added }
@@ -846,6 +868,32 @@ function keepInView(h: Holder): void {
   h.controls.update()
   h.quiet = false
   h.render()
+}
+
+/** How far away the camera has to be for the pieces and a column of names on either side, seen along `reach`. */
+function roomFor(h: Holder, names: PieceNames, part: Group, apart: Box3, reach: Vector3): number {
+  const { elements } = h.camera.projectionMatrix
+  const wide = Math.max(60, h.free.width / 2 - names.wide - AWAY - BESIDE - 12)
+  const high = Math.max(60, h.free.height / 2 - BAR - 12)
+  let far = Math.hypot(names.reach, (names.reach * elements[0] * h.lastW) / 2 / wide)
+  const back = reach.clone().normalize()
+  const up = new Vector3().setFromMatrixColumn(h.camera.matrixWorld, 1)
+  const middle = apart.getCenter(new Vector3())
+  const p = new Vector3()
+  for (const mesh of printed(part) as Mesh[]) {
+    const at = mesh.geometry.getAttribute("position")
+    for (let i = 0; i < at.count; i += Math.ceil(at.count / SAMPLES)) {
+      mesh.localToWorld(p.fromBufferAttribute(at, i)).sub(middle)
+      far = Math.max(far, p.dot(back) + (Math.abs(p.dot(up)) * elements[5] * h.lastH) / 2 / high)
+    }
+  }
+  return far
+}
+
+/** The names again, for other pieces or after somebody turned them on or off. */
+function nameIt(h: Holder, called: ((part: string) => string) | null | undefined): void {
+  h.names?.dispose()
+  h.names = h.part && called && h.pieces > 1 ? new PieceNames(h.part, called, false, reducedMotion()) : null
 }
 
 /** Whether the geometry already lies where it prints on the bed. */
@@ -1617,6 +1665,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       glows: [],
       previewing: false,
       explode: 0,
+      names: null,
       hardware: true,
       lit: null,
       pieces: 0,
@@ -1712,6 +1761,34 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.place()
       if (moving) h.render(true)
     }
+    const onPage = new NamesOnPage(container)
+    let again = 0
+    const placeNames = () => {
+      const { names, renderer } = h
+      if (!names || !renderer || h.explode <= NAMED[0] || h.loaded !== h.generation) return onPage.draw([], 0)
+      const now = performance.now()
+      const look = () => {
+        again = 0
+        const moved = names.look(renderer, view, h.lastW, h.lastH, performance.now())
+        if (moved instanceof Promise) void moved.then((yes) => yes && names === h.names && h.render(true))
+      }
+      if (names.due(now)) look()
+      // The last look is at the view as it came to rest.
+      else if (!again) again = window.setTimeout(() => names === h.names && h.explode && look(), 150)
+      const { left, top, width, height } = h.free
+      const room = { left: left + 12, top: top + 8, right: left + width - 12, bottom: top + height - BAR }
+      const [cover] = h.covers
+      onPage.draw(names.place(view, h.lastW, h.lastH, { ...room, card: cover && [cover[0] - 8, cover[1] - 8] }, now), Math.min(1, (h.explode - NAMED[0]) / NAMED[1]))
+      if (names.moving(now)) h.render(true)
+    }
+    const { picture } = latest.current
+    if (picture) picture.current = async (wish) => {
+      if (!h.renderer || !h.part) throw new Error("There is nothing to take a picture of.")
+      const scenery = h.part.children.filter((child) => child.name === "context")
+      const taken = await takePicture({ renderer: h.renderer, scene, camera: view, part: h.part, studio, away: [h.plate, marks, ruler, picks, hover, trail, h.rims, ...scenery], called: h.names && h.explode > NAMED[0] ? latest.current.names ?? null : null }, wish)
+      h.render()
+      return taken
+    }
     h.place = () => {
       const ground = container.getBoundingClientRect()
       h.covers = (latest.current.covers ?? []).flatMap(({ current }) => {
@@ -1802,6 +1879,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
       }
       placeRulers(latest.current.rulers ?? [], h.inside ? h.part : null, view, [h.lastW, h.lastH], h.free, typeof latest.current.inside === "object" ? latest.current.inside?.box ?? null : null, rulerLines.current, rulerWords.current)
+      placeNames()
       placePiece(h, latest.current.piece?.index, pieceEl.current)
       placeHandle(h, handleEl.current)
       placeMotion(h, latest.current.playback, motionEls.current, handleEl.current, marked)
@@ -1894,7 +1972,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       setAtView(null)
       letGo()
       if (h.camTimer) clearTimeout(h.camTimer)
-      h.camTimer = setTimeout(reportCamera, 250)
+      // Pulled apart, it stands where the pieces and their names need it. Together again, it says where the person left it.
+      if (!h.explode) h.camTimer = setTimeout(reportCamera, 250)
     }
     h.controls?.addEventListener("change", onChange)
     /** All of the part again, from the same side or the one it opened on. */
@@ -1943,6 +2022,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       themeWatch.disconnect()
       observer.disconnect()
       freeWatch?.disconnect()
+      clearTimeout(again)
+      onPage.remove()
+      h.names?.dispose()
+      h.names = null
+      if (picture) picture.current = null
       if (h.freeRaf) cancelAnimationFrame(h.freeRaf)
       h.outline?.dispose()
       if (h.raf) cancelAnimationFrame(h.raf)
@@ -2057,6 +2141,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const pieces = piecesOf(part)
         h.pieces = pieces.length
         hide(h, part, latest.current.hiddenPieces ?? [])
+        nameIt(h, latest.current.names)
         settle(h, latest.current.camera)
         pullApart(h, latest.current.explode ?? 0, latest.current.up)
         h.posed = ""
@@ -2372,6 +2457,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (h.measured.length && h.explode !== (explode ?? 0)) latest.current.onMeasure?.(null)
     pullApart(h, explode ?? 0, latest.current.up)
     // Pieces that were apart could not take a pose until now.
+    if (!explode && h.touched) h.report()
     if (!explode && h.loadedUrl === glbUrl) preview(h, latest.current.playback, { ...latest.current, section: null })
     for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   }, [explode])
@@ -2426,8 +2512,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const h = holderRef.current
     if (!h?.part) return
     hide(h, h.part, latest.current.hiddenPieces ?? [])
+    nameIt(h, latest.current.names)
     applySection(h, latest.current.section)
   }, [hiddenKey])
+
+  const named = !!props.names
+  const wasNamed = useRef(named)
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h || wasNamed.current === named) return
+    wasNamed.current = named
+    nameIt(h, latest.current.names)
+    keepInView(h)
+  }, [named])
 
   // After the pieces and the cut, which move the camera themselves when pieces come apart.
   useEffect(() => {

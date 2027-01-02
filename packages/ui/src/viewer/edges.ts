@@ -1,4 +1,4 @@
-import { MathUtils, type BufferGeometry } from "three"
+import { MathUtils, Vector3, type BufferGeometry } from "three"
 
 /** Corners closer than this are one corner, the way EdgesGeometry rounds them. */
 const ROUND = 1e4
@@ -11,18 +11,8 @@ const mix = (a: number, b: number, c: number) => {
   return h ^ (h >>> 13)
 }
 
-/**
- * Three's EdgesGeometry, the same lines in the same order, without a string for every corner
- * and every edge. On an assembly of 700,000 triangles those strings held the page still for
- * over a second each time it opened. Pairs of end points, x, y, z each.
- */
-export function edgesOf(geometry: BufferGeometry, degrees: number): Float32Array {
-  const at = geometry.getAttribute("position")
-  const index = geometry.getIndex()
-  const count = index ? index.count : at.count
-  const flat = Math.cos(MathUtils.DEG2RAD * degrees)
-
-  // Which corner each vertex stands on.
+/** Which corner each vertex stands on, as the first vertex that stands there. */
+function cornersOf(at: BufferGeometry["attributes"][string]): Int32Array {
   const corner = new Int32Array(at.count)
   const [qx, qy, qz] = [new Int32Array(at.count), new Int32Array(at.count), new Int32Array(at.count)]
   const corners = slots(at.count)
@@ -38,6 +28,21 @@ export function edgesOf(geometry: BufferGeometry, degrees: number): Float32Array
     if (corners[slot] < 0) corners[slot] = i
     corner[i] = corners[slot]
   }
+  return corner
+}
+
+/**
+ * Three's EdgesGeometry, the same lines in the same order, without a string for every corner
+ * and every edge. On an assembly of 700,000 triangles those strings held the page still for
+ * over a second each time it opened. Pairs of end points, x, y, z each.
+ */
+export function edgesOf(geometry: BufferGeometry, degrees: number): Float32Array {
+  const at = geometry.getAttribute("position")
+  const index = geometry.getIndex()
+  const count = index ? index.count : at.count
+  const flat = Math.cos(MathUtils.DEG2RAD * degrees)
+
+  const corner = cornersOf(at)
 
   // Every edge the way its first triangle went round it, until the triangle beyond it turns up.
   const edges = slots(count)
@@ -85,4 +90,27 @@ export function edgesOf(geometry: BufferGeometry, degrees: number): Float32Array
   }
   for (let e = 0; e < known; e++) if (open[e]) draw(from[e], to[e])
   return new Float32Array(out)
+}
+
+/** Where a shape turns away from the eye, `from` in its own mm: the edges between a face it sees and one it doesn't. Pairs of end points, x, y, z each. */
+export function turningAway(geometry: BufferGeometry, from: Vector3): number[] {
+  const at = geometry.getAttribute("position")
+  const index = geometry.getIndex()
+  const count = index ? index.count : at.count
+  const corner = cornersOf(at)
+  const seen = new Map<number, boolean>()
+  const out: number[] = []
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()]
+  for (let i = 0; i + 2 < count; i += 3) {
+    const own = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k))
+    ;[a, b, c].forEach((v, k) => v.fromBufferAttribute(at, own[k]))
+    const facing = b.sub(a).cross(c.sub(a)).dot(a.sub(from)) < 0
+    for (let k = 0; k < 3; k++) {
+      const [p, q] = [own[k], own[(k + 1) % 3]]
+      const beyond = seen.get(corner[q] * at.count + corner[p])
+      if (beyond === undefined) seen.set(corner[p] * at.count + corner[q], facing)
+      else if (beyond !== facing) out.push(at.getX(p), at.getY(p), at.getZ(p), at.getX(q), at.getY(q), at.getZ(q))
+    }
+  }
+  return out
 }

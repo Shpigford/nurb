@@ -41,6 +41,7 @@ import {
   type Section,
   type Selected,
   type SharpEdge,
+  type TakePicture,
   type SavedChange,
   type HandSpot,
   type ViewerAnchor,
@@ -73,6 +74,7 @@ import FirstSet from "./FirstSet"
 import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
+import { usePicture } from "./usePicture"
 import {
   archivePart,
   absolute,
@@ -205,6 +207,7 @@ function scannedNames(stats: unknown): string[] {
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
+const NAMES_HIDDEN_KEY = "nurb.piece-names-hidden"
 const HANDLES_HIDDEN_KEY = "nurb.move-handles-hidden"
 
 function readHidden(key: string): boolean {
@@ -408,6 +411,7 @@ export default function PartView({
   onShareVideo,
   wifiDoor = null,
   onCopyText,
+  onCopyPicture,
   onOpenLink,
   publish,
   publishSystem,
@@ -506,6 +510,8 @@ export default function PartView({
   wifiDoor?: WifiDoor | null
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
+  /** Puts a PNG on the clipboard. */
+  onCopyPicture?: (picture: Blob) => Promise<void>
   onOpenLink?: (url: string) => void
   publish?: PublishView
   publishSystem?: PublishSystemView
@@ -540,6 +546,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
+  const [namesHidden, setNamesHidden] = useHidden(NAMES_HIDDEN_KEY)
   const [handlesHidden, setHandlesHidden] = useHidden(HANDLES_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
   // Kept for one part: another opens solid.
@@ -1508,6 +1515,8 @@ export default function PartView({
     ? playback.track.run ? undefined : `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
   if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
+  const takePicture = useRef<TakePicture | null>(null)
+  const picture = usePicture({ take: takePicture, title: part ? spokenName(part) : "", apart: apart > 0, keep, copy: onCopyPicture })
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
   // Every tool this part can use, in the order the bar shows them.
   const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
@@ -2599,6 +2608,8 @@ export default function PartView({
             flow={drinking(desk?.board, circuit, making, pieces)}
             // A past revision shows assembled, with no slider to pull it apart.
             explode={viewing || show ? 0 : apart}
+            names={namesHidden ? null : nameOf}
+            picture={takePicture}
             section={show ? shownCut : section}
             onSection={show ? undefined : setSection}
             follow={show && !theirs ? show : null}
@@ -2726,6 +2737,7 @@ export default function PartView({
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
               ...(motion ? [{ label: "Move handles", checkbox: true, checked: !handlesHidden, keepOpen: true, onSelect: () => setHandlesHidden((v) => !v) }] : []),
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
+              ...(pieces.length >= 2 ? [{ label: "Piece names", checkbox: true, checked: !namesHidden, keepOpen: true, onSelect: () => setNamesHidden((v) => !v) }] : []),
             ]}
             tools={usable}
             tool={tool}
@@ -2743,6 +2755,7 @@ export default function PartView({
               setOver(on)
               setMeasurement(null)
             }}
+            picture={picture}
             moving={moving}
             boards={(Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((next) => ({
               label: BOARDS[next].label,

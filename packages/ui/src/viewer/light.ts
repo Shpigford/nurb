@@ -98,6 +98,29 @@ export class Studio {
     this.ground.material.opacity = this.dark() ? 0.6 : 0.24
   }
 
+  /** The floor and its shadow as a large picture needs them, on that ground. What comes back puts them as they were. */
+  forPicture(ground: "light" | "dark" | "none"): () => void {
+    const { shadow } = this.lamp
+    const fine = (side: number, radius: number) => {
+      shadow.mapSize.set(side, side)
+      shadow.radius = radius
+      // Three makes one of the new size when it draws the next.
+      shadow.map?.dispose()
+      shadow.map = null
+    }
+    const was = { dark: this.dark, shown: this.ground.visible }
+    this.dark = () => ground === "dark"
+    this.tint()
+    if (ground === "none") this.ground.visible = false
+    fine(4096, 12)
+    return () => {
+      this.dark = was.dark
+      this.tint()
+      this.ground.visible = was.shown
+      fine(1024, 5)
+    }
+  }
+
   dispose(): void {
     this.room?.dispose()
     this.lamp.dispose()

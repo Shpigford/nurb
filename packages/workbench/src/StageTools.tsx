@@ -90,6 +90,8 @@ interface StageToolsProps {
   /** Measuring while the part is cut, pulled apart or swung, beside that tool's own controls. */
   measuring?: boolean
   onMeasuring?: (on: boolean) => void
+  /** Saves the pieces as they stand, pulled apart and with their names. `said` is what came of it, until it is old. */
+  picture?: { onSave: () => void; items: MenuItem[]; busy: boolean; said: string | null }
   /** The label waiting for its new spot. */
   moving: string | null
   boards: MenuItem[]
@@ -106,7 +108,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, caption, shown,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, picture, moving, boards, motion, caption, shown,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -207,6 +209,28 @@ export default function StageTools({
               >
                 <Icon name="ruler" />
               </button>
+            ) : null}
+            {on.tool === "apart" && picture ? (
+              <span className="flex h-8 shrink-0 items-stretch rounded-[4px] border border-line text-ink pointer-coarse:h-11">
+                <button
+                  type="button"
+                  disabled={picture.busy}
+                  title="Save this view as a picture, with the names"
+                  onClick={picture.onSave}
+                  className="text-label flex items-center gap-2 rounded-l-[3px] px-2.5 font-medium transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  <Icon name="image" />
+                  <span role="status">{picture.said ?? "Save picture"}</span>
+                </button>
+                <Menu
+                  label="Other ways to save the picture"
+                  above
+                  gap={8}
+                  trigger={() => <Icon name="chevron-up" />}
+                  triggerClassName="grid h-full w-7 place-items-center rounded-r-[3px] border-l border-line transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:w-11"
+                  items={picture.items}
+                />
+              </span>
             ) : null}
             <Button variant="ink" className={`${tool === "section" ? "@max-[940px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
               Done
