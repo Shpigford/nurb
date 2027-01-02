@@ -44,6 +44,16 @@ def test_a_page_about_this_very_thing_is_known(name, called):
     assert product_photos.same(name, called)
 
 
+@pytest.mark.parametrize("name, called, sure", [
+    ("Seeed XIAO ESP32C3", "Cost Effective RISC-V MCU with Wi-Fi, BLE - XIAO ESP32C3", True), ("Seeed Studio XIAO ESP32C3", "XIAO ESP32-C3", True), ("MinewSemi MS50SFB1 module", "nRF52832-MS50SFB1", True),
+    ("Seeed XIAO ESP32C3", "ESP32C3 development board", False), ("Seeed XIAO ESP32C3", "XIAO ESP32S3", False), ("Seeed XIAO ESP32C3", "XIAO ESP32C3 and XIAO ESP32S3", False),
+    ("Seeed XIAO ESP32C3", "Grove shield for XIAO ESP32C3", False), ("Seeed XIAO ESP32C3", "XIAO ESP32C3 starter kit", False), ("Seeed XIAO ESP32C3", "XIAO ESP32C3, 3 pcs", False),
+    ("Raspberry Pi Debug Probe", "Debug Probe", False),
+])
+def test_a_shop_may_leave_out_the_maker_and_nothing_else(name, called, sure):
+    assert product_photos.same(name, called) == sure
+
+
 @pytest.mark.parametrize("name, called", [
     ("Raspberry Pi Debug Probe", "Raspberry Pi Debug Probe Kit for Pico and RP2040"), ("Raspberry Pi Pico", "Raspberry Pi Pico 2"), ("Raspberry Pi Pico", "Raspberry Pi Pico W"), ("Raspberry Pi Pico", "Raspberry Pi Pico H"),
     ("Seeed XIAO ESP32C3", "Seeed Studio XIAO ESP32C3 (3 pcs)"), ("Seeed XIAO ESP32C3", "Seeed Studio XIAO ESP32S3"), ("Seeed XIAO ESP32C3", "Seeed Studio XIAO ESP32C3 Pre-Soldered"), ("SCD41 CO2 sensor", "SCD40 CO2 sensor"),

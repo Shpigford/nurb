@@ -112,7 +112,7 @@ KINDS = [
     (r"screw terminals?( blocks?)?|terminal blocks?", lambda n: ("screw_terminal", {"many": _pins(n, 3)})), (r"jst(-?(ph|xh|sh|gh))? (connectors?|plugs?)", lambda n: ("jst", {"many": _pins(n, 4)})),
     (r"(female |socket )(pin )?headers?|header sockets?|rows? of 20 sockets|rows?", lambda n: "sockets" if not re.match(r"\s*\d* ?rows?\b", n, re.I) or re.search(r"\brows? of 20 sockets\b", n, re.I) else None),
     (r"(male )?(pin |pins )?headers?( pins?| strips?)?", lambda n: "sockets" if re.search(r"\b(female|sockets?)\b", n, re.I) else "pin_header"), (r"strips?", lambda n: "pin_header" if re.search(r"\bstrips? of 40 pins\b", n, re.I) else None),
-    (r"(dupont |jumper |breadboard )(jumper )?(wires?|cables?|leads?)", "jumper_wires"), (r"servo( adapter)? cables?", "servo_cable"),
+    (r"((fe)?male[ /-](to[ -])?(fe)?male )?(dupont |jumper |breadboard )(jumper )?(wires?|cables?|leads?)", "jumper_wires"), (r"servo( adapter)? cables?", "servo_cable"),
     (r"(.*\b)?cables?", _cable),
     (r"(circuit |own )?boards?", lambda n: "own_board" if re.search(r"\b(your|own) (circuit )?boards?\b|\bcircuit board\b", n, re.I) else None), (r"(perf|strip|proto|prototyping |prototype )-?boards?", "perfboard"),
     (r"(stranded |solid |solid[- ]core |silicone |hook-?up |connection |insulated )+wires?", lambda n: ("hookup_wire", {"color": found} if (found := color(n)) else {})),

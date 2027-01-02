@@ -2,7 +2,7 @@ from nurb import *
 
 
 @part
-def buckle_socket(arm_length=24.0, arm_thickness=2.0, height=6.0, wall=2.0):
+def buckle_socket(arm_length=28.0, arm_thickness=2.0, height=6.0, wall=2.0):
     """The socket buckle_tongue clicks into, with a window each side for its hooks.
 
     arm_length: of each snap arm on the tongue, mm
@@ -19,7 +19,7 @@ def buckle_socket(arm_length=24.0, arm_thickness=2.0, height=6.0, wall=2.0):
     left = Plane((0, spread, 0), x_dir=(1, 0, 0), z_dir=(0, 0, 1))
     right = Plane((0, -spread, height), x_dir=(1, 0, 0), z_dir=(0, 0, -1))
     for at in (left, right):
-        _, catch = snap_arm(arm_length, arm_thickness, width=height, at=at, often=True, on_this_part=False)
+        _, catch = snap_arm(arm_length, arm_thickness, width=height, at=at, opens="press", on_this_part=False)
         # Through the wall, so a thumb can press the hook in to let go.
         body -= catch + Pos(0, wall if at is left else -wall, 0) * catch
     # Standing on its mouth: every wall prints upright and each window's top is a short bridge.

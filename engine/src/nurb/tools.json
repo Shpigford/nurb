@@ -580,6 +580,66 @@
   }
  },
  {
+  "name": "look_up_prices",
+  "title": "Look up what it costs",
+  "description": "Name the shops' pages for what is on the list of show_things_needed. nurb opens them side by side, reads the prices itself, and puts them on the person's screen with the sum. Call it once, with everything in look_up, after one round of web searches side by side. Never for a thing that isn't on that list, and never with a price of your own.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "things"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Only when the list is about one part of a project with others."
+    },
+    "things": {
+     "type": "array",
+     "maxItems": 16,
+     "description": "Empty when you can't search the web: then the list stops waiting for prices.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "pages"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "Its name on the list, letter by letter."
+       },
+       "pages": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "items": {
+         "type": "string",
+         "maxLength": 800
+        },
+        "description": "The https pages of this very product, the best first, each in another shop that delivers to them."
+       }
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "openWorldHint": true
+  }
+ },
+ {
   "name": "save_component",
   "title": "Remember a part nurb doesn't know",
   "description": "Save a board, sensor, motor or display that nurb has never heard of, after you looked it up, so nurb knows it in this project and every later one. nurb checks each number against the page you quote and puts a drawing and what you found on the stage. Read read_guide(topic=\"electronics-new\") first. With something left in open it isn't saved yet: ask that, then call again with the same name and only what is new.",

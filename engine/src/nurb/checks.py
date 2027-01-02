@@ -114,6 +114,7 @@ LABELS = {
     "strip_tab": "strip tab",
     "oring": "o-ring seal",
     "snap_strain": "snap strain",
+    "snap_cracks": "clip cracks",
     "snap_layers": "snap on layers",
     "spring_strain": "spring strain",
     "spring_layers": "spring layers",
@@ -244,6 +245,7 @@ ACROSS = (
     "strip_tab",
     "oring",
     "snap_strain",
+    "snap_cracks",  # Whether an old clip is strained so far that it will hardly hold. Not said of one that is printed: `finished.unprinted`.
     "snap_layers",
     "spring_strain",
     "spring_layers",

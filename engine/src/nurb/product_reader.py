@@ -13,8 +13,9 @@ import json
 import pathlib
 import re
 import sys
+import urllib.parse
 
-PICTURES = 3
+PICTURES, NUMBERS = 3, 800
 ONES = {"Product", "ProductGroup", "ProductModel", "IndividualProduct"}
 OTHERS = {"isRelatedTo", "isSimilarTo", "isAccessoryOrSparePartFor", "isConsumableFor", "itemListElement", "review"}  # what else such a page names
 STOCK = {"instock": "in", "limitedavailability": "in", "onlineonly": "in", "instoreonly": "in", "outofstock": "out", "soldout": "out", "discontinued": "out",
@@ -158,7 +159,7 @@ def _seen(text):
 def _places(amount, seen):
     """Where this number stands on the page, however it writes it."""
     usual = f"{amount:,.2f}"
-    forms = {f"{amount:.2f}", usual, f"{amount:.2f}".replace(".", ","), usual.translate(str.maketrans(",.", ".,"))} | ({f"{amount:g}"} if amount == int(amount) else set())
+    forms = {f"{amount:.2f}", usual, f"{amount:.2f}".replace(".", ","), usual.translate(str.maketrans(",.", ".,"))} | ({f"{amount:g}"} if amount == int(amount) or round(amount, 2) != amount else set())
     return [found.start() for form in forms for found in re.finditer(rf"(?<![\d.,]){re.escape(form)}(?!\d)", seen)]
 
 
@@ -192,6 +193,12 @@ def _price(offers, seen, url, name):
     return {"amount": one["amount"], "currency": one["currency"], "for": each or _pack(name) or 1, "stock": one["stock"]}, None
 
 
+def _numbers(seen, url):
+    """Each number of a part or a model that stands on the page, as one word: "KY-040" is ky040. A name that has one is told by it."""
+    found = re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", f"{urllib.parse.urlsplit(url).path} {seen}")
+    return list(dict.fromkeys(word.replace("-", "").lower() for word in found if sum(letter.isdigit() for letter in word) > 1 and len(word) > 2))[:NUMBERS]
+
+
 def _pack(name):
     found = PACK.search(name)
     return int(next(many for many in found.groups() if many)) or None if found else None
@@ -202,6 +209,8 @@ def read(page, url=""):
     headed, called = (_plain(found[1]) if (found := re.search(rf"(?is)<{tag}\b[^>]*>(.*?)</{tag}", text)) else "" for tag in ("h1", "title"))
     title = headed or called
     alike = lambda one: bool(one["name"]) and (one["name"].casefold() in title.casefold() or title.casefold() in one["name"].casefold())  # noqa: E731
+    seen = _seen(text)
+    numbers = _numbers(seen, url)
     found = _written(text)
     if not any(one["offers"] for one in found):
         found = _marked(text) or found
@@ -211,13 +220,13 @@ def read(page, url=""):
     if len(found) > 1:  # a page with more than one is about the one in its title, and a list of them about none
         found = ([one for one in found if alike(one) and one["offers"]] or [one for one in found if alike(one)])[:1]
         if not found:
-            return {"name": title or None, "pictures": [], "price": None, "why": "its page is about more than one product"}
+            return {"name": title or None, "pictures": [], "numbers": numbers, "price": None, "why": "its page is about more than one product"}
     one = found[0] if found else {"name": "", "offers": [], "pictures": []}
     # A kit, a pack or another version is told from the name, and shops leave the last words out of what they write down.
     # Marked in the page itself, the first name can be its maker's.
     name = title if title and (not alike(one) if one.get("marked") else headed and one["name"].casefold() in title.casefold()) else one["name"] or title
-    price, why = _price(one["offers"], _seen(text), url, name)
-    return {"name": name or None, "pictures": list(dict.fromkeys(one["pictures"]))[:PICTURES], "price": price, "why": why}
+    price, why = _price(one["offers"], seen, url, name)
+    return {"name": name or None, "pictures": list(dict.fromkeys(one["pictures"]))[:PICTURES], "numbers": numbers, "price": price, "why": why}
 
 
 if __name__ == "__main__":

@@ -265,6 +265,15 @@ def find(asked_for):
     return [kind for *_, kind in sorted(rank)[:5]]
 
 
+@functools.lru_cache(maxsize=1000)
+def named(name):
+    """The id of the one board whose whole name this is, with or without its maker's, or None: "XIAO ESP32C3" is one, and "XIAO" or a case for it isn't."""
+    makers = set().union(*(words(known["maker"] or "") for known in BOARDS.values()))  # not each board says who makes it
+    asked = words(name) - makers
+    those = [kind for kind, known in BOARDS.items() if asked and words(known["name"]) - makers == asked]
+    return those[0] if len(those) == 1 else None
+
+
 def words(text):
     text = re.sub(r"\b(esp32|rp|nrf)[ _-]+(?=[a-z]?\d)", r"\1", text.lower().replace("_", " "))  # "ESP32-S3" and "esp32 s3" are one word
     return set(re.findall(r"[a-z]+(?=\d+\b)|[a-z0-9]+", text)) - {"the", "a", "an", "with", "board", "my", "small", "little", "from", "industries", "llc", "inc"}

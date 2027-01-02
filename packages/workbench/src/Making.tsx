@@ -122,7 +122,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
               The last change did not build. This list is for the design before it.
             </p>
           ) : null}
-          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} /> : null}
+          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} looking={making.looking} /> : null}
           <MadeSections making={making} ways={connected ? ["loose"] : ["bought", "loose"]} />
           {making.check ? <p className="border-b border-line-soft px-4 py-3 text-[13px] leading-[18px] text-ink last:border-b-0">{making.check}</p> : null}
           {hardware.length && !connected ? (

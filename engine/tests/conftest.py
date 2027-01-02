@@ -164,6 +164,22 @@ def no_board_runs_on():
 
 
 @pytest.fixture(autouse=True)
+def no_real_shops(monkeypatch, request):
+    """A list with a part nurb knows has its page read. In the suite nobody is online, and everybody lives in the US."""
+    from nurb import costs, pages, products, region
+
+    if request.module.__name__ != "test_region":
+        monkeypatch.setattr(region, "country", lambda: "US")
+    monkeypatch.setattr(products, "_held_back", {})
+    monkeypatch.setattr(costs, "OWN_SECONDS", 2)
+    if request.module.__name__ != "test_products":
+        def offline(link):
+            raise pages.Later(link)
+
+        monkeypatch.setattr(products, "_read", offline)
+
+
+@pytest.fixture(autouse=True)
 def no_real_pages(monkeypatch, request):
     """A design names the pages its numbers come from, and nurb opens them. The suite never goes online:
     test_quotes.py tries the opening itself and test_read_page.py the reading, against names and pages of their own."""
