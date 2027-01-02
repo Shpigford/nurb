@@ -317,7 +317,7 @@ def foreign(conn, project_id, link):
     texts += [bytes(row["content"]).decode("utf-8", "ignore") for row in db.project_files_of(conn, project_id) if row["path"].endswith(".py")]
     if not any(bare in text for text in texts):
         return False
-    return conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND role = 'user' AND instr(content, ?) > 0", (project_id, bare)).fetchone() is None
+    return conn.execute("SELECT 1 FROM messages WHERE project_id IN (?, ?) AND role = 'user' AND instr(content, ?) > 0", (project_id, db.LIBRARY_CHAT, bare)).fetchone() is None
 
 
 def allow_project(conn, project_id):

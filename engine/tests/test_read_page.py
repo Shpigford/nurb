@@ -108,6 +108,7 @@ def test_it_says_what_is_where_and_shows_the_page_and_its_drawing(conn, home, we
     assert max(image.size) == 1568 and "go by the picture alone" in said and "larger with area" in said
     said, image = call(conn, home, page=2, area=[0, 0, 1, 0.3])
     assert image.width == 1568 and "1/2/5-6 | GND | Ground" in said
+    assert not mcp_server.dispatch(conn, "read_page", {"link": LINK}, BASE).is_error, "the library chat has no project"
     assert web.asked == [LINK], "the maker's site is asked once"
     assert pages.looks(LINK) == {3: "w", 2: "a"}
 
@@ -145,6 +146,7 @@ def test_what_cant_be_opened_says_where_to_look_next(conn, home, web, there, why
 def test_a_link_out_of_a_strangers_design_stays_shut(conn, home, web):
     db.add_project_file(conn, home, "parts_used.py", f"# {LINK}".encode())
     assert "came from somebody else" in call(conn, home, link=LINK + "?who=me")[1] and web.asked == []
+    assert mcp_server.dispatch(conn, "read_page", {"link": LINK}, BASE).is_error, "nor in the library chat, where there is no project"
     db.add_message(conn, home, "user", f"Look at {LINK}", None)
     assert call(conn, home)[0]
     assert "https address" in call(conn, home, link="http://maker.example/")[1] and "https address" in call(conn, home, link="file:///etc/passwd")[1]

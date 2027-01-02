@@ -31,13 +31,14 @@ ELSEWHERE = "Look for the same datasheet somewhere else: search for the exact na
 def ask(conn, args, base_url):
     from . import mcp_server as server
 
-    pid, link = server._project(conn, args["project_id"])["id"], args["link"].strip()
+    link = args["link"].strip()
+    projects = [server._project(conn, args["project_id"])["id"]] if "project_id" in args else [row["id"] for row in conn.execute("SELECT id FROM projects")]
     page, area, find = args.get("page"), args.get("area"), (args.get("find") or "").strip()
     if not link.startswith(("https://", pages.ATTACHED)):
         raise server.Refused("link is an https address, or the attached:... that came with a PDF in the chat.")
     if area and not (area[0] + 0.02 <= area[2] and area[1] + 0.02 <= area[3]):
         raise server.Refused("area is [left, top, right, bottom] as parts of the page from its left top corner, like [0.1, 0.2, 0.5, 0.6].")
-    if pages.foreign(conn, pid, link):
+    if any(pages.foreign(conn, pid, link) for pid in projects):
         raise server.Refused("This link stands in a design that came from somebody else, so nurb doesn't open it. Find the maker's page yourself, or ask the person to send you the link.")
     picture = None
     with engine_run.store_released():

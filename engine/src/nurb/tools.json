@@ -827,13 +827,12 @@
    "type": "object",
    "additionalProperties": false,
    "required": [
-    "project_id",
     "link"
    ],
    "properties": {
     "project_id": {
      "type": "string",
-     "description": "From list_projects or create_project."
+     "description": "Leave it out where there is no project, like in the library chat."
     },
     "link": {
      "type": "string",
