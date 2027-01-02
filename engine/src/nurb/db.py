@@ -361,9 +361,6 @@ MIGRATIONS = [
     lambda conn: _add_printed_fits(conn),
     # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
     lambda conn: _add_system_links(conn),
-    # A row of build_runs has the model and its picture in front of these, and SQLite walks through all of both to reach
-    # them. Listing a library of 1,000 parts read every model in it from the disk. Read by `_SUMMARY`.
-    "CREATE INDEX build_runs_behind_glb ON build_runs (id, started_at, finished_at, slice, fit_export);",
 ]
 
 
@@ -735,6 +732,13 @@ def _read_journal_mode(conn, deadline_seconds=10.0):
             time.sleep(0.1)
 
 
+# A row of build_runs has the model and its picture in front of these, and SQLite walks through all of both to reach them.
+# Listing a library of 1,000 parts read every model in it from the disk. Read by `_SUMMARY`. It changes no data and every
+# nurb can work with a library that has it, so it is no migration: an older nurb would refuse the library, and sync would
+# stop until each computer is updated. Where it is there already this only reads, and waits for nobody who writes.
+_BEHIND_GLB = "CREATE INDEX IF NOT EXISTS build_runs_behind_glb ON build_runs (id, started_at, finished_at, slice, fit_export)"
+
+
 def connect(db_path=None, check_same_thread=True):
     p = pathlib.Path(db_path) if db_path else path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -773,6 +777,7 @@ def connect(db_path=None, check_same_thread=True):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     migrate(conn)
+    conn.execute(_BEHIND_GLB)
 
     if private:
         for candidate in (p, pathlib.Path(f"{p}-wal"), pathlib.Path(f"{p}-shm")):
