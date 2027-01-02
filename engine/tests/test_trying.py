@@ -19,7 +19,7 @@ class Kind(types.ModuleType):
 
     def __init__(self):
         super().__init__("pretend")
-        self.right, self.sag, self.asked, self.vary, self.why, self.state = lambda sizes: True, None, [], {"high": [0.0, 100.0], "wide": [0.0, 50.0]}, None, "cant"
+        self.right, self.sag, self.asked, self.vary, self.why, self.state, self.late = lambda sizes: True, None, [], {"high": [0.0, 100.0], "wide": [0.0, 50.0]}, None, "cant", lambda sizes: True
 
     def cases(self, plan, when):
         return [{}] * {"first": 12, "search": 12, "last": 40}[when]
@@ -38,10 +38,10 @@ def kind(monkeypatch):
         sizes = {"high": 20.0, "wide": 25.0, **(request["overrides"] or {})}
         pretend.asked.append((request["when"], sizes))
         cases = pretend.cases(None, request["when"])
-        cases = [cases[n] for n in request["pick"]] if request.get("pick") else cases
+        cases = [cases[n] for n in request["pick"] if n < len(cases)] if request.get("pick") else cases
         if pretend.why:
             return {"jobs": [{"name": "lands", "goal": "It has to land.", "vary": {}, "state": pretend.state, "why": pretend.why}], "sizes": sizes}
-        ok = pretend.right(sizes)
+        ok = pretend.right(sizes) and (request["when"] != "last" or pretend.late(sizes))
         goals = [{"kind": "must", "ok": ok, "off": 0 if ok else abs(sizes["high"] - 80) + 1, "name": "lands"}]
         if pretend.sag:
             goals.append({"kind": "least", "ok": True, "off": 0, "number": pretend.sag(sizes), "name": "sag"})
@@ -257,3 +257,14 @@ def test_a_size_that_is_not_there_is_said_and_nothing_is_searched(kind, design):
     kind.right, kind.vary = lambda sizes: False, {"lid.high": [1.0, 9.0]}
     told = trying.brief(done(*design(20), search=True))
     assert "no part or shared file called lid" in told["next"] and {when for when, _ in kind.asked} == {"first"}
+
+
+def test_sizes_that_fall_through_the_long_test_are_named_with_what_they_came_to(kind, design):
+    kind.right, kind.late = lambda sizes: sizes["high"] > 55, lambda sizes: False
+    said = done(*design(20), search=True)
+    assert "better" not in said and said["nearest"]["sizes"]["high"] > 55 and said["nearest"]["jobs"][0]["of"] == 40
+
+
+def test_a_search_ends_soon_when_nothing_works_anywhere(kind, design):
+    kind.right = lambda sizes: False
+    assert done(*design(20), search=True)["tried"] < 45

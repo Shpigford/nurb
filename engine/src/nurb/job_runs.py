@@ -119,7 +119,7 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
                 continue
             cases = kind.cases(plan, when)
             if pick is not None:
-                cases = [cases[n] for n in pick]
+                cases = [cases[n] for n in pick if n < len(cases)]
             outcomes = kind.run(stage, plan, cases, fine, stop, hands, show)
         except Exception as exc:
             said |= {"state": "cant", "why": f"{'' if isinstance(exc, ValueError) else type(exc).__name__ + ': '}{exc}"[:500]}
