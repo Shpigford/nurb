@@ -5,14 +5,14 @@ covers: a small battery that USB charges in the gadget, for what goes along
 
 `known("lithium", mah=500)`, from Adafruit, with its protection built in. Thin, light, and charged through the board's own USB socket while it stays in. **First choice for a small thing that is carried or worn, or used some hours a day.**
 
-| mah | mm | Price |
-|---|---|---|
-| 150 | 20.3 x 26.1 x 4.3 | $5.95 |
-| 500 | 30.1 x 36 x 5.1 | $7.95 |
-| 1200 | 35.3 x 62.3 x 5.3 | $9.95 |
-| 2500 | 50.5 x 62.5 x 8.1 | $14.95 |
+| mah | mm |
+|---|---|
+| 150 | 20.3 x 26.1 x 4.3 |
+| 500 | 30.1 x 36 x 5.1 |
+| 1200 | 35.3 x 62.3 x 5.3 |
+| 2500 | 50.5 x 62.5 x 8.1 |
 
-**Only on a board that charges it:** `known("adafruit_feather_rp2040")`, $11.95, `known("adafruit_feather_esp32_v2")` with Wi-Fi and Bluetooth, $19.95, `adafruit_feather_esp32s3_nopsram`, `feather_nrf52840_express` with Bluetooth, `feather_m4_express`. 150 mAh fits only the last one: the others charge too fast for it. A Pico, a CLUE and an Uno take AA batteries.
+**Only on a board that charges it:** `known("adafruit_feather_rp2040")`, `known("adafruit_feather_esp32_v2")` with Wi-Fi and Bluetooth, `adafruit_feather_esp32s3_nopsram`, `feather_nrf52840_express` with Bluetooth, `feather_m4_express`. 150 mAh fits only the last one: the others charge too fast for it. A Pico, a CLUE and an Uno take AA batteries.
 
 `plug(cell, feather, {"red": "BAT", "black": "BAT GND"})`. No charger and no cable in the design: nurb lists the cable, and has the steps for the plug, last of all, and for charging.
 

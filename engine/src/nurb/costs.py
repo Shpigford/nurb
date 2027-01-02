@@ -41,6 +41,8 @@ IN_PACKS = re.compile(rf"\bjumper wires?\b|^small (?:phillips|flat) screwdriver$
 
 def own_page(thing):
     """The page nurb itself has for a part it knows or a supply, or None."""
+    if thing.get("known") == "lithium":
+        return known_parts.lithium_page(thing["name"], thing.get("note") or "")
     if page := known_parts.PAGES.get(thing.get("known")):
         return page
     if thing.get("known"):

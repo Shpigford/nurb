@@ -160,6 +160,21 @@ def test_its_plug_is_the_last_step_on_the_table_and_charging_the_last_of_all(cha
     assert "while you’re at home" in more and "about 3 hours" in more
 
 
+def test_without_a_case_its_plug_still_comes_after_everything_else():
+    @assembly
+    def thing():
+        feather, pack = known("adafruit_feather_rp2040"), known("lithium")
+        board, cell = device(feather, true_shape(feather), called="feather", front="+Z", top="+Y"), device(pack, Pos(0, -40, 0) * true_shape(pack), called="battery", front="+Z", top="+Y")
+        plug(cell, board, {"red": "BAT", "black": "BAT GND"})
+        runs(board, "glow", says={"on": "It glows."}, tries=("Look.", "It glows.", "on"))
+        return [board, cell]
+
+    shape = thing()
+    record = circuit.clean({**shape._nurb_scene.circuit, "looks": looks(shape._nurb_scene)})
+    said = [step["text"] for step in instructions.assembly_plan(builder.to_glb(shape), "Lamp", str, hardware=[], wired=wiring_steps.of(record))]
+    assert said.index("Put the code on the board.") < said.index("Unplug USB.") < next(n for n, text in enumerate(said) if text.startswith("Push the battery’s plug")) < said.index("When it is empty: charge it."), said
+
+
 def test_the_socket_it_is_charged_by_has_to_stay_open(charged):
     from nurb import inside
 

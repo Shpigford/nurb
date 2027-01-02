@@ -481,7 +481,12 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0, clear=
     half = POST / 2
     out = frame
     for x, y in spots:
-        for one in grown((x - half, x + half, y - half, y + half)):
+        box = [x - half, x + half, y - half, y + half]
+        for (px, py), (_, oy) in () if closes else b.ports:
+            # A plug's way that only grazes a post would leave a sliver of it, so the post ends there.
+            low, mid = (0, px) if oy else (2, py)
+            box[low], box[low + 1] = (edge if 0 < way_in * (edge - end) < 0.1 else end for end, edge, way_in in ((box[low], mid + b.plug[0] / 2, 1), (box[low + 1], mid - b.plug[0] / 2, -1)))
+        for one in grown(box):
             out += one
     if not closes and not screwed:
         past = b.thick if front else 0.0

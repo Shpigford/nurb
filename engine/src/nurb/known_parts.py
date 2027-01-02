@@ -383,6 +383,13 @@ def _lithium(mah=500):
     )
 
 
+def lithium_page(*said):
+    """The shop's page of the size these words name, like "1200 mAh" or its number, 258. Without one it is the size known("lithium") has."""
+    words = " ".join(said)
+    mah = next((mah for mah, (number, *_) in LITHIUM.items() if re.search(rf"\b{mah} ?mAh\b|\b{number}\b", words.replace(",", ""), re.I)), 500)
+    return f"https://www.adafruit.com/product/{LITHIUM[mah][0]}"
+
+
 def _diode():
     """What lets the current of batteries out and none of a USB cable's in: the circuit Raspberry Pi draws for a Pico."""
     shop = "https://www.sparkfun.com/products/10926"

@@ -225,6 +225,11 @@ def test_the_line_below_a_supply_says_which_one_and_never_what_it_is(name, note,
     assert costs.own_page(thing(name, note=note)) == (number and f"https://www.adafruit.com/product/{number}")
 
 
+@pytest.mark.parametrize(("name", "number"), [("Lithium battery, 2500 mAh, with a plug (328)", 328), ("Lithium battery 1,200 mAh", 258), ("Lithium battery", 1578)])
+def test_a_lithium_battery_costs_what_its_own_size_does(name, number):
+    assert costs.own_page({**thing(name), "known": "lithium"}) == f"https://www.adafruit.com/product/{number}"
+
+
 def test_one_pack_covers_the_next_thing_of_it_and_not_another_of_the_same_name():
     wires = [{"name": "Jumper wires", "note": note, "where": "get"} for note in ("Socket to socket", "Pin to socket", "Pin to socket, for the lamp")]
     for number, amount in ((1950, 1.95), (1954, 2.5)):

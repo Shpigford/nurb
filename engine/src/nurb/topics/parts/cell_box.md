@@ -5,7 +5,7 @@ covers: loose 18650 cells
 
 **nurb never wires up a bare cell or a holder for one:** nothing protects the joints somebody would solder between the cell and its fuse. Say that in one sentence when they ask for a holder, and offer one of these two:
 
-- **A USB power bank with a slot for one cell,** like the Fenix ARE-X1 V2.0: 5 V, 1 A, 109 x 33.5 x 32.5 mm, $12.95. Its maker names protection against a cell that is turned round, a short circuit and too much current. The cell comes out and is changed, or charged in it. It feeds the board like `known("charger")`, over a USB cable.
+- **A USB power bank with a slot for one cell,** like the Fenix ARE-X1 V2.0: 5 V, 1 A, 109 x 33.5 x 32.5 mm. Its maker names protection against a cell that is turned round, a short circuit and too much current. The cell comes out and is changed, or charged in it. It feeds the board like `known("charger")`, over a USB cable.
 - **A round lithium battery that is sold with its protection, wires and plug,** or `known("lithium")`, which is flat.
 
 **Such a box switches itself off when little is drawn.** Its maker doesn't say how little. So take it for a lamp, a fan or a speaker, and never for something that sleeps, waits or only blinks: that one takes AA batteries or `known("lithium")`.
