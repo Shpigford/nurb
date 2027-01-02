@@ -508,6 +508,12 @@ impl Supervisor {
         tail.lines.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
     }
 
+    /// The serve's last lines for a person: without the reports that go to Sentry in one line each.
+    pub fn said(&self) -> String {
+        let tail = self.tail.lock().unwrap();
+        tail.lines.iter().map(String::as_str).filter(|line| !line.starts_with(crash::REPORT_MARK)).collect::<Vec<_>>().join("\n")
+    }
+
     pub fn home(&self) -> PathBuf {
         if let Some(home) = &self.home {
             return home.clone();
@@ -1086,6 +1092,14 @@ mod tests {
             PathBuf::from("/test/data"),
             "1.2.0".into(),
         )
+    }
+
+    #[test]
+    fn the_log_a_person_sees_is_what_the_serve_said_without_its_reports() {
+        let supervisor = supervisor();
+        let report = format!("{}{{}}", crash::REPORT_MARK);
+        supervisor.tail.lock().unwrap().lines.extend(["  waking".into(), report, "OSError: disk full".into()]);
+        assert_eq!(supervisor.said(), "  waking\nOSError: disk full");
     }
 
     #[test]
