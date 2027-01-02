@@ -1,6 +1,9 @@
 import type { Spherical, Vector3 } from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 
+/** How much of the coast is used up in a sixtieth of a second. */
+const COAST = 0.22
+
 // OrbitControls has no public inertia reset and no public way to aim a zoom.
 export class PartControls extends OrbitControls {
   private declare _sphericalDelta: Spherical
@@ -19,7 +22,7 @@ export class PartControls extends OrbitControls {
   override zoomToCursor = true
   override enableDamping = true
   // A short coast makes it easier to line up a face by hand.
-  override dampingFactor = 0.22
+  override dampingFactor = COAST
 
   override connect(element: HTMLElement) {
     super.connect(element)
@@ -47,6 +50,12 @@ export class PartControls extends OrbitControls {
     this._rotateLeft(left)
     this._rotateUp(up)
     this._dollyOut(ratio)
+  }
+
+  /** Before the update of a frame that comes this many ms after the last. Three takes the same share of the coast in each
+   * frame, so on a screen with 120 of them it would last half as long. */
+  settle(ms: number) {
+    this.dampingFactor = 1 - (1 - COAST) ** ((ms * 60) / 1000)
   }
 
   hasPointer() {

@@ -673,9 +673,13 @@ pub fn run() {
                     window.with_webview(|web| {
                         extern "C" {
                             fn nurb_attach_viewer_touch(web: *mut std::ffi::c_void);
+                            fn nurb_full_frame_rate(web: *mut std::ffi::c_void);
                         }
                         // with_webview lends the WKWebView on the main thread.
-                        unsafe { nurb_attach_viewer_touch(web.inner()) };
+                        unsafe {
+                            nurb_attach_viewer_touch(web.inner());
+                            nurb_full_frame_rate(web.inner());
+                        }
                     })?;
                 }
             }
