@@ -91,6 +91,15 @@ def test_the_depth_left_out_is_the_deepest_for_how_it_opens(recorded, material, 
         assert (hook & catch).volume == pytest.approx(hook.volume, rel=1e-3)
 
 
+def test_a_hook_that_turns_too_far_to_hold_is_refused_for_a_pull(recorded):
+    with pytest.raises(Rejected, match="press") as refused:
+        snap_arm(30, 1, depth=5, material="petg", opens="pull")
+    assert refused.value.param == "depth"
+    deepest = float(str(refused.value).split("make it ")[1].split("mm")[0])
+    snap_arm(30, 1, depth=deepest, material="petg", opens="pull")
+    snap_arm(30, 1, depth=5, material="petg", opens="press")
+
+
 def test_an_arm_says_how_it_opens_in_one_way(recorded):
     with pytest.raises(ValueError, match="pull"):
         snap_arm(30, opens="often")

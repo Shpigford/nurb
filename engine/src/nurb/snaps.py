@@ -161,7 +161,15 @@ def snap_arm(
         back, hook = _hook(depth, LEAD if release else 0)
     else:
         depth = _depth(depth, _deepest(length, thickness, taper, limit, release))
-        back, hook = _hook(depth, _back(_bent(length, thickness, depth, taper)[1]) if release else 0)
+        slope_back = _back(_bent(length, thickness, depth, taper)[1]) if release else 0
+        if slope_back >= STEEPEST:
+            most = _deepest(length, thickness, taper, math.inf, True)
+            reject(
+                f"a {depth:g}mm hook turns so far as this arm bends that no back holds well and still pulls open: "
+                f'make it {most:g}mm deep or less, the arm longer, or open it with a finger, opens="press"',
+                param="depth",
+            )
+        back, hook = _hook(depth, slope_back)
     tip = thickness / 2 if taper else thickness
     if hook > length / 2:
         reject(
@@ -357,7 +365,7 @@ def findings(shape, ctx):
             use = " for a catch that opens often" if spec["often"] else ""
             if spec["kind"] == "arm":
                 if spec.get("opens"):
-                    most = _deepest(spec["length"], spec["thickness"], spec["taper"], limit, False)
+                    most = _deepest(spec["length"], spec["thickness"], spec["taper"], limit, spec["release"])
                 else:
                     most = math.floor(limit * (1.09 if spec["taper"] else 0.67) * spec["length"] ** 2 / spec["thickness"] * 20) / 20
                 fix = f"make the hook {most:g}mm deep, the arm longer, or thinner"
