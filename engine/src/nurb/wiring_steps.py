@@ -245,7 +245,7 @@ class Table:
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
         out, pushed, power, last = [*self._board(), *self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
-        late = [n for n, join in enumerate(self.record["joins"], 1) if battery_kinds.plugs_in(self.record["devices"], join)]
+        late = self.late()
         every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords and n not in late), default=0)
         batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
         onto = self._onto_board()
@@ -285,7 +285,15 @@ class Table:
         if power:
             out.append(self._unplug(last, None))
         # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
-        return self._leds(out + [self._join(n) for n in late] + batteries.fill(self.record, self._said_of))
+        return self._leds(out + batteries.fill(self.record, self._said_of))
+
+    def late(self):
+        """The numbers of the plugs that bring a battery's power."""
+        return [n for n, join in enumerate(self.record["joins"], 1) if battery_kinds.plugs_in(self.record["devices"], join)]
+
+    def power_in(self):
+        """Their steps, for right before the box closes: until then nothing in it has power, whatever a hand or a screw touches."""
+        return [{**step, "more": f"Only now, so that nothing had power while you worked on it. {step['more']}".strip()} for step in map(self._join, self.late())]
 
     def _said_of(self, called):
         return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"

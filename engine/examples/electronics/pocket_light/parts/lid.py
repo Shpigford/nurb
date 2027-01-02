@@ -3,7 +3,7 @@ from system import *
 
 
 @part
-def glow_lid(draft=False):
+def lid(draft=False):
     """The lid that glows. Print it in white or natural filament. Four soft feet on it keep the battery in its bay, and press on nothing."""
     cover = snap_cover(OPEN_W, OPEN_D)
     low = H - (WALL + CELL_THICK + SWELLS)

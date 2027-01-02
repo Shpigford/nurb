@@ -1686,10 +1686,14 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         order = [*_order(held, [], [item for item in _driven(joins) if any(item["piece"] in b["leaves"] for b in held.values())]), {"ids": [], "ways": {}, "page": {"text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)}}, *rest]
     if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
         wired_only = True
+        plan += wired.power_in()
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
     elif len(blocks) > 1 or joins:
+        power = wired.power_in() if wired else []
+        if power and (shuts := next((n for n, step in enumerate(order or ()) if step.get("said", "").startswith("Close it")), None)) is not None:
+            order[shuts:shuts], power = [{"ids": [], "ways": {}, "page": step} for step in power], []
         pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far, puts, blocked)
-        plan += pages
+        plan += pages + power
     else:
         standing = [m for meshes in fitted.values() for m in meshes]
     for kind, words in FINISH.items():

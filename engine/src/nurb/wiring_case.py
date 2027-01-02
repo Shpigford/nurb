@@ -358,7 +358,8 @@ class _Case:
         within = {self.table.devices[p] for i in {i for step in steps for i in step["ids"]} for p in self.blocks[i]["leaves"] if p in self.table.devices}
         self.table.lies = [it for it in self.table.lies if not (it.leaves and within.issuperset(it.ends))]
         several = len(self.blocks[self.boards]["leaves"]) > 1
-        kept = f"{'Their' if several else 'Its'} wires stay on." if not hang and through is None else ""
+        on_it = any(n not in self.table.map.cords and n not in self.table.late() for n in range(1, len(self.table.record["joins"]) + 1))
+        kept = f"{'Their' if several else 'Its'} wires stay on." if not hang and through is None and on_it else ""
         port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
         if words := " ".join(filter(None, [boards.get("more", ""), port if not several and self.boards in halves[hold] else "", kept])):
             boards["more"] = words
