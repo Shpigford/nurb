@@ -148,6 +148,18 @@ def test_a_new_build_of_the_part_queues_its_built_fit_test(tmp_path, monkeypatch
     assert engine_run.take_rebuild() is None
 
 
+def test_a_part_saved_twice_in_one_tick_of_the_clock_is_another_part(tmp_path):
+    import os
+
+    _project(tmp_path, {"rail": RAIL})
+    path, said = tmp_path / "parts" / "rail.py", []
+    for source in (RAIL, RAIL.replace("360.0", "300.0")):
+        path.write_text(source)
+        os.utime(path, (1, 1))
+        said.append(engine_run._part_key(tmp_path, path, None))
+    assert said[0] != said[1]
+
+
 def test_the_plate_lays_a_fit_test_out_again_when_its_part_changes(tmp_path):
     _project(tmp_path, {"rail": RAIL, "rail_fit_test": TEST, "other": "from nurb import *\n"})
 

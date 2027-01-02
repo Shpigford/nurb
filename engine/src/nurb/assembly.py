@@ -220,7 +220,7 @@ _in_use = set()  # what the build in hand has placed, however much that is
 
 
 @functools.lru_cache(maxsize=512)
-def _digest(path, mtime, size):
+def _digest_of_large(path, mtime, size):
     return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
 
 
@@ -263,16 +263,23 @@ class _Look:
     def __init__(self, root):
         files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
         self.parts = {f.stem: f for f in files if f.parent == root / "parts" and f.suffix == ".py"}
-        # Each with the part it belongs to, and by its place in the project: a size is checked in a copy of the folder, and
-        # what says the same is the same.
-        self.files = [
-            (f.stem if f.parent == root / "parts" and f.suffix in (".py", ".md") and f.stem in self.parts else None,
-             repr((f.relative_to(root).as_posix(), _digest(str(f), stat.st_mtime_ns, stat.st_size))).encode())
-            for f in files for stat in [f.stat()]
-        ]
+        self.files, self.text = [], {}
+        for file in files:
+            stat = file.stat()
+            if stat.st_size > 1_000_000 and file.suffix != ".py":  # a mesh, which takes a while to read
+                digest = _digest_of_large(str(file), stat.st_mtime_ns, stat.st_size)
+            else:
+                # Never by its time: two versions saved in one tick of a slow clock can be of one length.
+                said = file.read_bytes()
+                digest = hashlib.blake2b(said, digest_size=16).digest()
+                if file.suffix == ".py":
+                    self.text[file] = said.decode("utf-8", errors="replace")
+            # With the part it belongs to, and by its place in the project: a size is checked in a copy of the folder, and
+            # what says the same is the same.
+            part = file.stem if file.parent == root / "parts" and file.suffix in (".py", ".md") and file.stem in self.parts else None
+            self.files.append((part, repr((file.relative_to(root).as_posix(), digest)).encode()))
         self.names = frozenset(self.parts)
         self.shared = [f for f in files if f.suffix == ".py" and f.parent != root / "parts"]
-        self.text = {f: f.read_text(encoding="utf-8", errors="replace") for f in files if f.suffix == ".py"}
         self.table = sum(len(re.findall(r"\bSYSTEM\b", one)) for one in self.text.values()) > 1
 
 
