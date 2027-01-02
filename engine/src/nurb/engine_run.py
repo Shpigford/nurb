@@ -1741,6 +1741,10 @@ class TooLong(Unwanted):
 GRACE = 3
 
 
+# What the checks of nearly every part load, while nobody asks for anything yet.
+SOON = ("scipy.spatial", "nurb.walls", "nurb.skin", "nurb.probe", "nurb.standing", "nurb.reading", "nurb.dimensions", "nurb.known_parts")
+
+
 def _worker_main(connection):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
@@ -1754,6 +1758,10 @@ def _worker_main(connection):
     from .assembly import Interrupted, _built
     from nanocct.OSD import OSD_ThreadPool
 
+    for more in SOON:
+        if connection.poll():
+            break
+        importlib.import_module(more)
     gc.collect()
     gc.freeze()  # what was just loaded stays, so nobody looks through it again
     building = False  # only a build has an answer for being called off

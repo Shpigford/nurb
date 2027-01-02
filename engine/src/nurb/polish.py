@@ -17,7 +17,6 @@ import collections.abc
 import contextvars
 import functools
 import hashlib
-import io
 
 from build123d import chamfer as _chamfer
 
@@ -176,14 +175,14 @@ LANDED_LIMIT = 256
 def _key(shape, edges, size):
     """The body to the byte, and the edges asked for, by where each sits in it. None for
     edges of some other body, and for a list of solids, which is no one body to write out."""
-    from build123d import Shape, export_brep
+    from build123d import Shape
+    from nanocct.BinTools import BinTools, BinTools_FormatVersion
 
     place = {e: i for i, e in enumerate(shape.edges())}
     if not edges or not isinstance(shape, Shape) or any(e not in place for e in edges):
         return None
-    body = io.BytesIO()
-    export_brep(shape, body, binary=True, triangulation=False)
-    return hashlib.blake2b(body.getvalue(), digest_size=16).digest(), tuple(place[e] for e in edges), size
+    body = BinTools.Write_s(shape.wrapped, False, False, BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
+    return hashlib.blake2b(body, digest_size=16).digest(), tuple(place[e] for e in edges), size
 
 
 def polish(shape, edges, size):
