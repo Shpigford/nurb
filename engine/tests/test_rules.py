@@ -891,7 +891,7 @@ def test_a_message_that_is_already_plain_needs_no_twin():
 
 def test_lines_through_a_part_match_independent_queries_across_a_hole():
     from build123d import Vector
-    from nurb import checks, walls
+    from nurb import checks, skin
 
     part = Box(30, 30, 10) - Cylinder(5, 12)
     with checks.shared_spans():
@@ -899,10 +899,9 @@ def test_lines_through_a_part_match_independent_queries_across_a_hole():
         for y in (0, 4, 8, 20, 0):
             axis = Axis((-20, y, 0), (1, 0, 0))
             expected = sorted((v.X + 20, f.normal_at(Vector(v)).X) for f in part.faces() for v in f.intersect(axis).vertices())
-            assert sorted(walls.through(part, (-20, y, 0), (1, 0, 0), 40)) == [pytest.approx(hit) for hit in expected]
-            for x in (0, 15, 20):
-                point = Vector(x, y, 0)
-                assert checks._inside(solid, point) == solid.is_inside(point)
+            assert sorted(skin.through(part, (-20, y, 0), (1, 0, 0), 40)) == [pytest.approx(hit) for hit in expected]
+            points = [Vector(x, y, 0) for x in (0, 15, 20)]
+            assert list(checks._within(part, points)) == [solid.is_inside(p) for p in points]
 
 
 def test_shared_normals_keep_opposite_orientations_distinct():
@@ -958,10 +957,11 @@ def test_wall_probes_keep_only_points_on_the_trimmed_face():
 def test_no_wall_is_thinner_than_its_triangles_say(make):
     """What is skipped for its bound is never measured, so a bound that is too high would lose a wall."""
     from nurb import walls
+    from nurb.skin import Skin
 
     shape = Pos(17, -2, 6) * Rot(20, 35, 11) * make()
     at, inward = walls.probes(shape.faces())
-    skin = walls.Skin(shape)
+    skin = Skin(shape)
     limit, found = 2.5, 0
     for p, d, ball, straight in zip(at, inward, *walls.bounds(skin, at, inward, limit)):
         size = walls.measure(skin, p, d, 0, limit, 0.01)
