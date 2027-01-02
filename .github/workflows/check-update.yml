@@ -3,95 +3,245 @@ name: check-update
 on: { push: { branches: [check-app-162] } }
 permissions: { contents: read, actions: read }
 jobs:
-  build-mac:
-    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+  mac-many:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
       - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
       - run: |
-          npm ci && npm run build --workspace packages/ui && npm run build --workspace packages/workbench; export NURB_BUILD_TARGET=aarch64-apple-darwin
-          sed -i '' 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
-          cd desktop && npx tauri build --debug --target aarch64-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'; cd src-tauri/target/aarch64-apple-darwin/debug/bundle/macos && tar -czf $GITHUB_WORKSPACE/app.tar.gz nurb.app
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/many.py $PWD/nurb.app
       - uses: actions/upload-artifact@v4
-        with: { name: app-mac, path: app.tar.gz, retention-days: 1, compression-level: 0 }
-  build-linux:
-    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+        if: always()
+        with: { name: out-mac-many, path: trial/out, retention-days: 3 }
+  mac-small:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/small.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-small, path: trial/out, retention-days: 3 }
+  mac-getlist:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/getlist.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-getlist, path: trial/out, retention-days: 3 }
+  mac-old161:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/old161.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-old161, path: trial/out, retention-days: 3 }
+  mac-update:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/update.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-update, path: trial/out, retention-days: 3 }
+  mac-fresh:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/fresh.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-fresh, path: trial/out, retention-days: 3 }
+  mac-made:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: gh run download 53329048426 -n app-mac && tar -xzf app.tar.gz
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false || true
+          IT=$PWD python3 -u trial/made.py $PWD/nurb.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-mac-made, path: trial/out, retention-days: 3 }
+  linux-many:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: .github/scripts/apt.sh libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
+      - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: astral-sh/setup-uv@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
       - run: |
-          npm ci && npm run build --workspace packages/ui && npm run build --workspace packages/workbench && npm run stage --workspace desktop
-          sed -i 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
-          cd desktop && npx tauri build --debug --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'; mkdir $GITHUB_WORKSPACE/o; cp src-tauri/target/debug/bundle/appimage/*.AppImage $GITHUB_WORKSPACE/o/nurb.AppImage; cp src-tauri/target/debug/bundle/deb/*.deb $GITHUB_WORKSPACE/o/nurb.deb
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/many.py $PWD/given"
       - uses: actions/upload-artifact@v4
-        with: { name: app-linux, path: o, retention-days: 1, compression-level: 0 }
-  build-windows:
-    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
-    runs-on: windows-2022
-    timeout-minutes: 90
-    env: { NURB_BUILD_TARGET: x86_64-pc-windows-msvc, PYTHONUTF8: "1" }
+        if: always()
+        with: { name: out-linux-many, path: trial/out, retention-days: 3 }
+  linux-getlist:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
+      - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: astral-sh/setup-uv@v5
-        with: { version: "0.12.1" }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: x86_64-pc-windows-msvc }
-      - shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
-          git diff --stat
-          npm ci; npm run build --workspace packages/ui; npm run build --workspace packages/workbench; npm run stage --workspace desktop
-          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
-          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
-      - shell: pwsh
-        working-directory: desktop
-        run: npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
-      - shell: bash
-        run: mkdir o; cp desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe o/setup.exe; cp "$RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip" o/
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/getlist.py $PWD/given"
       - uses: actions/upload-artifact@v4
-        with: { name: app-windows, path: o, retention-days: 1, compression-level: 0 }
-  build-windows-debug:
-    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
-    runs-on: windows-2022
-    timeout-minutes: 90
-    env: { NURB_BUILD_TARGET: x86_64-pc-windows-msvc, PYTHONUTF8: "1" }
+        if: always()
+        with: { name: out-linux-getlist, path: trial/out, retention-days: 3 }
+  linux-small:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
+      - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: astral-sh/setup-uv@v5
-        with: { version: "0.12.1" }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: x86_64-pc-windows-msvc }
-      - shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
-          git diff --stat
-          npm ci; npm run build --workspace packages/ui; npm run build --workspace packages/workbench; npm run stage --workspace desktop
-          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
-          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
-      - shell: bash
-        run: sed -i 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
-      - shell: pwsh
-        working-directory: desktop
-        run: npm run tauri -- build --debug --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
-      - shell: bash
-        run: mkdir o; cp desktop/src-tauri/target/x86_64-pc-windows-msvc/debug/bundle/nsis/*.exe o/setup.exe; cp "$RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip" o/
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/small.py $PWD/given"
       - uses: actions/upload-artifact@v4
-        with: { name: app-windows-debug, path: o, retention-days: 1, compression-level: 0 }
+        if: always()
+        with: { name: out-linux-small, path: trial/out, retention-days: 3 }
+  linux-old161:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/old161.py $PWD/given"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-linux-old161, path: trial/out, retention-days: 3 }
+  linux-update:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/update.py $PWD/given"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-linux-update, path: trial/out, retention-days: 3 }
+  deb-getlist:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; sudo apt-get install -y ./nurb.deb; export PROGRAM=/usr/bin/nurb; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/getlist.py $PWD/given"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-deb-getlist, path: trial/out, retention-days: 3 }
+  deb-ime:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad ibus ibus-anthy ibus-gtk3
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; sudo apt-get install -y ./nurb.deb; export PROGRAM=/usr/bin/nurb; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/ime.py $PWD/given"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-deb-ime, path: trial/out, retention-days: 3 }
+  linux-stool:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh run download 53329048426 -n app-linux; chmod +x nurb.AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          .github/scripts/apt.sh xvfb dbus-x11 openbox imagemagick ffmpeg xdg-user-dirs xdg-utils wmctrl xdotool xclip libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 gstreamer1.0-plugins-bad
+          mkdir -p ~/Apps ~/Downloads; xdg-user-dirs-update; export LC_ALL=C.UTF-8; export PROGRAM=$HOME/Apps/nurb.AppImage; cp nurb.AppImage $PROGRAM; chmod +x $PROGRAM; mv nurb.AppImage given
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash -c "openbox & sleep 1; IT=$PWD python3 -u trial/stool.py $PWD/given"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-linux-stool, path: trial/out, retention-days: 3 }

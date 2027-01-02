@@ -52,7 +52,7 @@ class Accounts(Site):
         email = self.tokens.get(token)
         match method, path:
             case "GET", "/hello":
-                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None, "systems": True}
+                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None, "systems": not (pathlib.Path(__file__).parents[2] / "trial/closed").exists()}
             case "GET", "/projects":
                 return 200, self.newest(query.get("next"))
             case "POST", "/sign-in/code":
@@ -294,7 +294,7 @@ if __name__ == "__main__":
     Handler.site.person("maya")
     Handler.closed = "closed" in sys.argv[2:]
     if "full" in sys.argv[2:]:
-        for folder, by, shown in (("plate", "sam", "Sam Whitlock"), ("fixed", "tom", "Tom Brandt"), ("riser", "ruth", "Ruth Adair"), ("box", "ines", "Ines Moreau"), ("gadget", "sam", "Sam Whitlock"), ("hook", "tom", "Tom Brandt"), ("bench", "ruth", "Ruth Adair")):
+        for folder, by, shown in (("plate", "sam", "Sam Whitlock"), ("tiles", "ruth", "Ruth Adair"), ("fixed", "tom", "Tom Brandt"), ("riser", "ruth", "Ruth Adair"), ("box", "ines", "Ines Moreau"), ("gadget", "sam", "Sam Whitlock"), ("hook", "tom", "Tom Brandt"), ("bench", "ruth", "Ruth Adair")):
             Handler.site.put_up(folder, by, shown, clear=True)
     if "mine" in sys.argv[2:]:
         bench, box, hook = (Handler.site.put_up(folder, "maya", "Maya Okafor", clear=True, **more) for folder, more in (("bench", {}), ("box", {"title": "Tea chest"}), ("hook", {"title": "Bag hooks"})))
