@@ -801,19 +801,26 @@ def _on_screen(drawn, side):
 
 def _cut_out(flat, depth, faces, size):
     """(first row, last row, first column, last column) of what is drawn, with two pixels round it, which is how wide a line is. Only triangles
-    that reach far to a side can end there, so those are drawn, and more of them until no other one can reach further."""
+    that reach far to a side can end there, so those are drawn, on a strip along that side, and a wider one until no other can reach further."""
     from .zbuffer import _rasterize
 
     ends = []
-    for axis, out in ((1, -1), (1, 1), (0, -1), (0, 1)):
-        reach, near, end = (out * flat[faces, axis]).max(axis=1), 1, -out * math.inf
-        most, some = reach.max(), ()
-        while len(some) < len(faces) and most - near > out * (end + out + 0.5) - 1e-6:  # the middle of the next pixel
-            near *= 4
-            some = faces[reach >= most - near]
-            on = (_rasterize(flat, depth, some, np.ones(len(some), dtype=bool), *size)[1] >= 0).any(axis=axis).nonzero()[0]
-            end = (on[0] if out < 0 else on[-1]) if len(on) else -out * math.inf
-        ends.append(int(end))
+    for axis in (1, 0):
+        corners = [flat[faces[:, k], axis] for k in range(3)]
+        for out in (-1, 1):
+            reach = np.maximum.reduce([out * corner for corner in corners])
+            most, near, end, wide = reach.max(), 1, None, 0
+            while wide < size[axis] and (end is None or most - near > out * (end + out + 0.5) - 1e-6):  # the middle of the next pixel
+                near *= 4
+                wide = min(near + 2, size[axis])
+                start = min(max(math.floor(-most if out < 0 else most + 1 - wide), 0), size[axis] - wide)
+                some = faces[reach >= most - near].ravel()
+                points, strip = flat[some], list(size)
+                points[:, axis] -= start
+                strip[axis] = wide
+                on = (_rasterize(points, depth[some], np.arange(len(some)).reshape(-1, 3), np.ones(len(some) // 3, dtype=bool), *strip)[1] >= 0).any(axis=axis).nonzero()[0]
+                end = start + on[0 if out < 0 else -1] if len(on) else None
+            ends.append(int(end))
     return max(ends[0] - 2, 0), ends[1] + 3, max(ends[2] - 2, 0), ends[3] + 3
 
 
