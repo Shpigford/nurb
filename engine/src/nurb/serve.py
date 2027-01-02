@@ -6191,6 +6191,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             try:
                 png = await anyio.to_thread.run_sync(draw)
             except Exception:
+                traceback.print_exc()
                 return PlainTextResponse("no thumbnail", status_code=404)
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
