@@ -51,7 +51,7 @@ function topLevel<T extends Design>(parts: T[]) {
 }
 
 /**
- * What a project makes, the main thing first: its picture shows these and nothing else, and it opens on the first.
+ * What a project makes, the main thing first: its picture shows these and nothing else, and `toShow` goes to the first.
  * An assembly goes before loose parts, and the ones with the most pieces before a small one. Between those the public
  * one goes first, then the one with the project's name. Another one stands beside it only when it is something else,
  * and not an earlier version made of the same pieces. Without an assembly it is the public ones, or the one

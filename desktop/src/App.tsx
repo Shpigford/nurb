@@ -569,7 +569,7 @@ function App() {
     choose(id, name);
     showProject(id, name);
   }, [choose, showProject]);
-  // Nobody asked for one of its parts, so it opens on the whole thing. `part` is what stands in while there is none.
+  // Nobody chose what to see of it, as with a link or an import, so it opens on the whole thing. `part` is what stands in while there is none.
   const openProject = useCallback((id: string, part: string | null = null) => {
     arrive(id);
     showProject(id, part);
@@ -1793,7 +1793,11 @@ function App() {
           error={libraryError ?? error}
           onSelectAll={() => setShowArchived(false)}
           onSelectArchived={() => setShowArchived(true)}
-          onOpenPart={(id, name) => (name ? openPart(id, name) : openProject(id))}
+          onOpenPart={(id, name) => {
+            openPart(id, name);
+            // Its tab may be on the print plate.
+            if (!name) setOverviewKey((key) => key + 1);
+          }}
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}
