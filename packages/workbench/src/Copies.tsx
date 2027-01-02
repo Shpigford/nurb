@@ -144,11 +144,14 @@ export function useCopies({
     fetchCopies(partId, undefined, controller.signal)
       .then((now) => {
         if (controller.signal.aborted) return
+        // One more copy turned it on. `ask` turns it on again when the engine holds no plate that fits.
+        setAsking(false)
         if (now && now.asked === wanted.current.copies && (wanted.current.gap === null || now.gap === wanted.current.gap)) return follow(partId, now, full, controller.signal)
         if (printerKey) return ask(wanted.current, true)
       })
       .catch((failure) => {
         if (aborted(failure)) return
+        setAsking(false)
         setError(
           failure instanceof ApiError && failure.status === 404
             ? "The computer running this project has an older nurb. Update it to lay out copies."

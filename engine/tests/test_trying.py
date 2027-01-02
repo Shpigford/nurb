@@ -318,6 +318,38 @@ def test_what_only_compares_shows_the_first_design_and_the_chosen_one_before_and
     assert seen(conn, part) == {"chosen": 20.0, "first": 20.0} and kind.asked[-1][1]["high"] == 20.0
 
 
+def test_the_first_handful_is_there_while_nurb_still_looks_for_better_sizes(kind, design, monkeypatch):
+    kind.right = lambda sizes: sizes["high"] > 55
+    go, before = threading.Event(), engine_run._on_worker
+
+    def slow(request, timeout):
+        if request.get("few"):
+            go.wait(10)
+        return before(request, timeout)
+
+    monkeypatch.setattr(engine_run, "_on_worker", slow)
+    conn, part = design(20)
+    trying.looked(conn, part, search=True)
+    end = time.monotonic() + 10
+    while not trying.watched(conn, part) and time.monotonic() < end:
+        time.sleep(0.01)
+    told = trying.brief(trying.looked(conn, part))
+    assert told["state"] == "running" and told["this design"][0]["worked"] == 0 and [one["which"] for one in trying.watched(conn, part)] == ["worked"]
+    go.set()
+    trying.wait(part["id"])
+    assert "better" in trying.looked(conn, part)
+
+
+@pytest.mark.parametrize("many, looks", [(8, 1), (200, 2)])
+def test_the_long_test_has_every_case_once_and_builds_no_size_again_for_nothing(kind, design, monkeypatch, many, looks):
+    monkeypatch.setattr(kind, "cases", lambda plan, when: [{}] * {"first": 12, "search": 12, "last": many}[when], raising=False)
+    kind.right = lambda sizes: sizes["high"] > 55
+    said = done(*design(20), search=True)
+    assert said["jobs"][0]["judged"]["chosen"]["of"] == many
+    winner = {"high": 20.0, "wide": 25.0, **said["better"]}
+    assert [sizes for when, sizes in kind.asked if when == "last"].count(winner) == looks
+
+
 class Weights:
     """A job of weight, where the design bends less the larger `high` is, and takes as much plastic as both sizes together say."""
 

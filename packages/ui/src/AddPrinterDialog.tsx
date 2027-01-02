@@ -4,6 +4,7 @@ import clsx from "clsx"
 import Button, { IconButton } from "./Button"
 import Icon from "./Icon"
 import PanelStrip from "./PanelStrip"
+import { typedNumber } from "./panels/paramsState"
 import SegmentedControl from "./motion/SegmentedControl"
 import { useModal } from "./motion/useModal"
 
@@ -45,6 +46,20 @@ export interface AddPrinterDialogProps {
 export const bedLine = (bed: number[] | null | undefined) =>
   bed && bed.length === 3 ? bed.map((n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10))).join(" × ") : ""
 
+const plain = (text: string) => text.toLowerCase().replace(/×/g, "x").replace(/[\s-]/g, "")
+
+/** The printers a search finds: every word has to be in the name or the brand, or be a side or all of the bed. */
+export function findPrinters(catalogue: PrinterCatalogueEntry[], query: string) {
+  // "256 x 256" is one size and not three words.
+  const words = query.replace(/(\d)\s*[x×]\s*(?=\d)/gi, "$1x").split(/\s+/).map(plain).filter(Boolean)
+  return catalogue.filter((entry) => {
+    const names = [plain(entry.label), plain(entry.brand)]
+    const bed = plain(bedLine(entry.bed))
+    // The 3 of "Ender 3" is not the start of a bed of 300.
+    return words.every((word) => names.some((name) => name.includes(word)) || (/^\d{3}|\dx\d/.test(word) && bed.includes(word)))
+  })
+}
+
 const fieldClass =
   "h-8 w-full rounded-[3px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none focus:border-accent"
 const labelClass = "text-caption text-muted"
@@ -80,15 +95,7 @@ export default function AddPrinterDialog({
   }, [onClose])
 
   const groups = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    const matched = needle
-      ? catalogue.filter(
-          (entry) =>
-            entry.label.toLowerCase().includes(needle) ||
-            entry.brand.toLowerCase().includes(needle) ||
-            bedLine(entry.bed).toLowerCase().includes(needle)
-        )
-      : catalogue
+    const matched = findPrinters(catalogue, query)
     const order: string[] = []
     const byBrand = new Map<string, PrinterCatalogueEntry[]>()
     for (const entry of matched) {
@@ -114,7 +121,7 @@ export default function AddPrinterDialog({
       setLocalError("Give this printer a name.")
       return
     }
-    const nums = [Number(bedX), Number(bedY), Number(bedZ)]
+    const nums = [bedX, bedY, bedZ].map(typedNumber)
     if (nums.some((n) => !Number.isFinite(n) || n < 10 || n > 2000)) {
       setLocalError("Build volume width, depth and height must each be between 10 and 2000 mm.")
       return

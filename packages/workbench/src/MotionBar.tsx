@@ -131,6 +131,7 @@ export function RunGoal({ playback }: { playback?: Playback }) {
             options={mine.map((one) => ({ value: one.run!.which, label: howMany(one.run!) }))} />
         </span>
       ) : run.count && run.count > 1 ? <span className="text-label shrink-0 font-normal text-muted">All {howMany(run)}</span> : null}
+      {run.average ? <p className="text-label basis-full font-normal text-muted">{run.average} get there on average</p> : null}
       {run.bent ? (
         <p className="text-label flex basis-full items-center gap-2 font-normal text-muted">
           <span aria-hidden="true" className="h-1.5 w-10 shrink-0 rounded-[2px]" style={{ background: pulledColors }} />
