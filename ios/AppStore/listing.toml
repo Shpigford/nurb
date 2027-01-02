@@ -1,4 +1,4 @@
-# The App Store listing. `ios/bin/appstore push` writes it to App Store Connect as a draft,
+# The App Store listing. `ios/bin/appstore push --send` writes it to App Store Connect as a draft,
 # with the pictures in iphone/ and ipad/. Change it here: the next push overwrites what
 # somebody changed there.
 #
@@ -79,7 +79,7 @@ Building steps: a part with pieces to put together has an "Assemble" button on i
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a computer. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
 
-# What people see in TestFlight, and what Apple's beta reviewers read. `ios/bin/appstore beta`
+# What people see in TestFlight, and what Apple's beta reviewers read. `ios/bin/appstore beta --send`
 # sends these. The people who join come through a link, so they may know nothing about nurb.
 [testflight]
 feedback = "hello@nurb.app"
