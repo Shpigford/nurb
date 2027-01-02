@@ -90,6 +90,13 @@ def test_a_starter_for_other_tools_stays_clean_at_other_sizes(name, values):
     assert checks.run(shape, checks.from_card(starters.path(name))) == []
 
 
+# Its strut, seat and foot depend on each other, so both ends of the angle count, and a back long enough for a tablet.
+@pytest.mark.parametrize("values", [{"cable_slot": False}, {"angle": 50.0}, {"angle": 80.0, "cable_slot": False}, {"thickness": 8.0}, {"back_height": 180.0}], ids=str)
+def test_the_phone_stand_stays_clean_at_other_sizes(values):
+    shape = builder.build(starters.path("phone_stand"), values)[0]
+    assert checks.run(shape, checks.from_card(starters.path("phone_stand"))) == []
+
+
 @pytest.mark.parametrize("name", list(starters.MAKERS))
 def test_a_starter_for_other_tools_prints_only_with_a_printer(name, tmp_path):
     row = starters.MAKERS[name]
