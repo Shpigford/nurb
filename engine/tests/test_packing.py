@@ -157,15 +157,42 @@ def test_a_missing_machine_is_said_with_the_way_to_pick_it(conn):
     assert not [one for one in told["files"] if one["kind"] == "svg"] and {piece["how"] for piece in told["pieces"]} == {"laser"}
 
 
-def test_a_wired_thing_carries_its_code_without_comments(conn):
+def test_nothing_that_goes_up_has_a_price(conn, monkeypatch):
+    """A price is for one day and one country. The list of what to buy and the steps come from the same functions as at home, so a
+    price there would go up with them, and nobody would see it happen."""
+    from nurb import costs, known_parts, needed, products, serve
+
     project, _ = importing.import_folder(conn, ENGINE / "examples" / "electronics" / "pico_plant")
-    out, told = packed(conn, *built(conn, next(row["id"] for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")), {**SAID, "title": "Thirsty plant"})
+    part, run = built(conn, next(row["id"] for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant"))
+    link = "https://shop.example/tube"
+    for page in (link, *known_parts.PAGES.values()):
+        products.change(page, name="A thing 7731", price={"amount": 77.31, "currency": "USD", "for": 1, "stock": "in"}, read=1.0)
+    db.add_message(conn, project, "assistant", None, {"tool": needed.TOOL, "for_part": part["id"], "things": [{"name": "Soft tube", "note": "6 mm inside", "where": "get", "pages": [link]}]})
+    at_home = serve._page_stats(conn, part, json.loads(run["stats"]))["making"]["rows"]
+    assert sum(bool(row.get("price")) for row in at_home) > 3 and "77.31" in costs.on_paper(at_home)["text"], "at home it has them"
+
+    def asked(*_, **__):
+        raise AssertionError("something that goes up asked for a price")
+
+    for name in ("record", "shown", "told", "of_rows", "on_paper", "money"):
+        monkeypatch.setattr(costs, name, asked)
+    out, told = packed(conn, part, run, {**SAID, "title": "Thirsty plant"})
+    assert {"files/shopping-list.pdf", "plan.json"} <= set(out.files), sorted(out.files)
+    exposed, told = told["exposed"], json.dumps(told, default=str)
+    for path, data in {**out.files, "the list": out.raw, "what the person is shown": told.encode()}.items():
+        text = data
+        if path.endswith(".pdf"):
+            import pypdfium2
+
+            with pypdfium2.PdfDocument(data) as pdf:
+                text = "".join(pdf[n].get_textpage().get_text_range() for n in range(len(pdf))).encode()
+        assert not re.search(rb"77[.,]31|shop\.example|What it costs|without shipping", text), path
+    # And a wired thing carries its code without comments. It is the same build, which takes a while.
     code = {path for path in out.files if path.startswith("code/")}
-    assert {"code/code.py", "code/thirsty.py", "code/watering.py", "code/wiring.py"} <= code
-    assert "files/wiring.pdf" in out.files
+    assert {"code/code.py", "code/thirsty.py", "code/watering.py", "code/wiring.py"} <= code and "files/wiring.pdf" in out.files
     source = (ENGINE / "examples/electronics/pico_plant/code/watering.py").read_text(encoding="utf-8")
     assert out.files["code/watering.py"].decode() == published.quiet(source) != source
-    assert told["exposed"] == []
+    assert exposed == []
 
 
 def test_a_design_that_can_not_come_along_whole_goes_as_its_shape(conn):

@@ -50,13 +50,26 @@ def _words(text):
     return {re.sub(r"[^a-z0-9]", "", word) for word in re.findall(r"[a-z0-9][a-z0-9-]*", text.casefold())} - {""}
 
 
+MAKERS = {"studio", "electronics", "industries", "systems", "semiconductor", "technology", "technologies", "instruments"}  # the second word of many of them
+
+
+def _maker(words):
+    """The words at the front that only say who makes it, when a model follows: shops leave them out. "Seeed" of "Seeed XIAO ESP32C3"."""
+    model = lambda word: bool(re.search(r"\d", word) and re.search(r"[a-z]", word)) and not re.fullmatch(thing_names.SIZED, word)  # noqa: E731
+    if len(words) < 2 or model(words[0]) or not any(map(model, words[1:])):
+        return set()
+    return {words[0]} | ({words[1]} & MAKERS)
+
+
 def same(name, called):
-    """Whether a page that calls its product `called` is surely about the thing a list calls `name`."""
-    if not called or BUNDLE.search(called) and not BUNDLE.search(name):
+    """Whether a page that calls its product `called` is surely about the thing a list calls `name`. What makes it another product for a
+    price (products.another) does here too, and what only looks different comes on top: a pack, soldered pins, another antenna."""
+    if not called or products.another({"name": name}, {"name": called, "numbers": [*_words(called)]}) or BUNDLE.search(called) and not BUNDLE.search(name):
         return False
     mine, theirs = _words(name), _words(called)
     first = ASIDE.split(name.strip(), maxsplit=1)[0]
     asked = {word for word in _words(first) if len(word) > 1 and word not in SMALL} | {word for word in mine if re.search(r"\d", word) and re.search(r"[a-z]", word) and not re.fullmatch(thing_names.SIZED, word)}
+    asked -= _maker([re.sub(r"[^a-z0-9]", "", word) for word in re.findall(r"[a-z0-9][a-z0-9-]*", first.casefold())])
     flat = re.sub(r"[^a-z0-9]", "", called.casefold())
     if not asked or not all(word in theirs or len(word) > 4 and word in flat or word.removesuffix("s") in theirs for word in asked):
         return False

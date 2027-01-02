@@ -833,13 +833,19 @@ def _batteries_4():
 KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once", "_arduino")}
 
 
-# What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
-READ = "December 27, 2026"
-PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
-    "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
-    "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
-    "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
+# A page that sells each, looked at by hand. nurb reads what it costs there when somebody looks at a list (costs.py), and keeps no price itself.
+PAGES = {
+    **{name: f"https://www.adafruit.com/product/{number}" for name, number in {
+        "pico": 5525, "pico_2": 6328, "pico_w": 5544, "pico_2_w": 6315, "pico_on_batteries": 5525, "pico_bare": 4864, "pico_2_bare": 6006, "pico_w_bare": 5526, "pico_2_w_bare": 6087, "pico_on_batteries_bare": 4864,
+        "screws": 5907, "breadboard": 64, "breadboard_alone": 64, "cable": 5384, "air": 4566, "clock": 5189, "co2": 5190, "daylight": 4162, "knob": 5880, "screen": 326, "shaking": 2809, "scale": 4538, "load_cell": 4541,
+        "microphone": 4346, "servo": 169, "servo_cable": 5515, "driver": 5648, "driver_cable": 3894, "fan": 3368, "pump_3v": 4546, "buckaroo": 4534, "batteries": 4779, "batteries_with_wires": 771, "robot_board": 6080,
+        "gear_motor": 4639, "wheel": 4205,
+    }.items()},
+    **{name: f"https://www.sparkfun.com/{page}.html" for name, page in {
+        "cable_to_sockets": "flexible-qwiic-cable-female-jumper-4-pin", "cable_to_pins": "flexible-qwiic-cable-breadboard-jumper-4-pin", "button": "sparkfun-qwiic-button-red-led", "lights": "sparkfun-qwiic-led-stick-apa102c",
+        "motion": "sparkfun-qwiic-pir-170ua-ekmc4607112k", "distance": "sparkfun-ultrasonic-distance-sensor-tct40-qwiic", "beeper": "sparkfun-qwiic-buzzer", "door": "magnetic-door-switch-set",
+    }.items()},
+    "expander": "https://www.waveshare.com/pico-dual-expander.htm", "pump": "https://www.dfrobot.com/product-2321.html", "soil": "https://www.dfrobot.com/product-1385.html", "batteries_4": "https://www.pololu.com/product/1159",
 }
 
 
@@ -905,19 +911,28 @@ def misread(part, name, note=""):
     return bool(bare(f"{name} {note}") & bare(_made(part).record["name"])) and not _told(f"{name}, {note}") & by_number().keys()
 
 
+@functools.lru_cache(maxsize=2)
+def _whole_names(open_now):
+    return {_made(name).record["name"].casefold(): name for name in reversed(names())} | {WITHOUT_PINS[name].casefold(): f"{name}_bare" for name in reversed(names()) if name in WITHOUT_PINS}
+
+
+def called(name):
+    """The part that a design's list calls by this whole name, or by a shop's number in it, or None."""
+    return _whole_names(moving.OPEN).get(name.casefold()) or numbered(name)
+
+
 # mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.
 LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
 BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w", "arduino_uno": "uno", "arduino_nano": "nano"}
-# A Pico without its pins, for wires that are soldered into its holes: (what it is called in a shop, its price there on December 28, 2026).
+# A Pico without its pins, for wires that are soldered into its holes, and what it is called in a shop.
 WITHOUT_PINS = {
-    "pico": ("Raspberry Pi Pico, without pins (4864)", 4.00), "pico_2": ("Raspberry Pi Pico 2, without pins (6006)", 6.25),
-    "pico_w": ("Raspberry Pi Pico W, with Wi-Fi and without pins (5526)", 6.00), "pico_2_w": ("Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", 7.00),
-    "pico_on_batteries": ("Raspberry Pi Pico, without pins (4864)", 4.00),
+    "pico": "Raspberry Pi Pico, without pins (4864)", "pico_2": "Raspberry Pi Pico 2, without pins (6006)", "pico_w": "Raspberry Pi Pico W, with Wi-Fi and without pins (5526)",
+    "pico_2_w": "Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", "pico_on_batteries": "Raspberry Pi Pico, without pins (4864)",
 }
-BARE = {f"{name}_bare": price for name, (_, price) in WITHOUT_PINS.items()}
+BARE = {f"{name}_bare" for name in WITHOUT_PINS}
 # The holes at the edge of a board with the small plug: (the first and the last one, in mm from the left upper corner of its
 # face, what is printed at each). Read with what each is joined to from the makers' board files, December 28, 2026: the
 # repositories are HOLES_FROM. A screen has them too, and stays on its plug, because wires in front of it keep it from its window.
@@ -987,7 +1002,7 @@ def _soldered(name):
         pins = {p: {**it, "end": "hole"} if it.get("end") == "pin" else dict(it) for p, it in record["pins"].items()}
         pins["GND"]["count"] = sum(row["pins"].count("GND") for row in rows)
         face = {**record["face"], "pieces": [*rows, *(piece for piece in record["face"]["pieces"] if piece["piece"] != "pins")]}
-        return Component(WITHOUT_PINS[name][0], {**record, "name": WITHOUT_PINS[name][0], "pins": pins, "face": face, "sources": [*record["sources"], *([what, link] for what, link in pads.sources[:1])]})
+        return Component(WITHOUT_PINS[name], {**record, "name": WITHOUT_PINS[name], "pins": pins, "face": face, "sources": [*record["sources"], *([what, link] for what, link in pads.sources[:1])]})
     if name in HOLES:
         kind = _made(name)
         start, end, printed = HOLES[name]
