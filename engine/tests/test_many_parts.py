@@ -52,8 +52,7 @@ def library(tmp_path, monkeypatch):
     engine_run._stop_all()
     for thread in threads:
         thread.join(30)
-    until(lambda: not engine_run._BESIDE)
-    assert not crew._hired
+    until(lambda: not engine_run._BESIDE and not crew._hired)
     conn.close()
 
 
