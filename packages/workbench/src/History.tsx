@@ -442,7 +442,7 @@ export function RevisionBanner({
       ref={ref}
       role="status"
       aria-label="Earlier revision on stage"
-      className="panel chrome flex max-w-full flex-col gap-1 rounded-[8px] py-1.5 pr-1.5 pl-3"
+      className="panel flex max-w-full flex-col gap-1 rounded-[8px] py-1.5 pr-1.5 pl-3"
     >
       <div className="flex flex-wrap items-center gap-3">
         <span className="size-1.5 shrink-0 rounded-full bg-accent" />

@@ -38,7 +38,7 @@ export default function Trouble({ wrong, onAsk }: { wrong: Wrong | null; onAsk?:
   const picked = wrong.kind === "problems" && wrong.highlight != null ? problems[wrong.highlight]?.message : undefined
   const title = wrong.kind === "build" ? wrong.title : `${lines.length} ${lines.length === 1 ? "problem" : "problems"} to fix`
   return (
-    <section aria-label="What is wrong" className="chrome border-b border-line bg-fail-wash">
+    <section aria-label="What is wrong" className="border-b border-line bg-fail-wash">
       <button
         type="button"
         aria-expanded={open}

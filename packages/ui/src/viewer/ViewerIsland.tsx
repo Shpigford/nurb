@@ -2600,7 +2600,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   return (
     <div
       ref={containerRef}
-      className={clsx("relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
+      className={clsx("chrome relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
       onPointerDown={(e) => {
         const h = holderRef.current
         const play = latest.current.playback
