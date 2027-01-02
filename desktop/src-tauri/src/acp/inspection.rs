@@ -137,3 +137,19 @@ async fn a_writer_thinks_little_and_says_what_went_wrong() {
     }
     std::fs::remove_dir_all(cwd).unwrap();
 }
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_lost_model_is_replaced_also_when_the_account_is_named_late() {
+    let cwd = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&cwd).unwrap();
+    // With an API key or a server of their own, the list doesn't say what the person can use.
+    for (scenario, model) in [("late", "other"), ("api-key", "lost"), ("own-server", "lost")] {
+        let log = cwd.join(scenario);
+        let config = AcpAgentConfig::new("node").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/inspection.mjs"), scenario, log.to_str().unwrap()]);
+        let blocks = vec![ContentBlock::Text(TextContent::new("write"))];
+        run_prompt(config, AgentKind::Codex, cwd.clone(), None, blocks, Purpose::Write(Trouble::default())).await;
+        assert_eq!(std::fs::read_to_string(log).unwrap(), format!("{model},edit,text"), "{scenario}");
+    }
+    std::fs::remove_dir_all(cwd).unwrap();
+}

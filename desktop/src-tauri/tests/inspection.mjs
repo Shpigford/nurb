@@ -10,6 +10,10 @@ const notify = (update) => send({ method: "session/update", params: { sessionId,
 let model = "other";
 let mode = "edit";
 let thought = "high";
+// Codex as it is set to a model that the account lost, with codex-acp's way of saying who is signed in.
+const signedIn = { late: "ChatGPT Plus", "api-key": "API key", "own-server": null }[scenario];
+let asked = 0;
+if (signedIn !== undefined) model = "lost";
 if (scenario === "grok") {
   assert.deepEqual(process.argv.slice(4), ["--deny", "*", "--no-memory", "--disable-web-search", "--permission-mode", "plan"]);
   mode = "launch";
@@ -31,6 +35,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   const reply = (result) => send({ id, result });
   if (method === "initialize") {
     reply({ protocolVersion: 1, _meta: scenario === "mcp" ? { mcpServers: ["external"] } : {}, agentCapabilities: { promptCapabilities: { image: scenario !== "text" } } });
+  } else if (method === "auth/status") {
+    asked += 1;
+    if (signedIn && asked < 5) setTimeout(() => reply({ state: "unknown" }), 100);
+    else reply(signedIn ? { state: "authenticated", accounts: [{ label: signedIn }] } : { state: "unknown" });
   } else if (method === "session/new" || method === "session/set_config_option") {
     if (scenario === "grok" && method === "session/new") {
       assert.equal(params._meta.modelId, "picked");
@@ -43,7 +51,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       mode = params.value;
       if (scenario === "reset") model = "other";
     }
-    reply({ sessionId, configOptions: [option("model", model, ["other", "picked"]), option("mode", mode, ["edit", "read-only", "ask", "plan"]), option("thought_level", thought, ["low", "high"])] });
+    const models = option("model", model, ["other", "picked"]);
+    if (signedIn !== undefined) {
+      models.options.forEach(listed => { listed.description = "On the account's list."; });
+      if (model === "lost") models.options.unshift({ name: model, value: model });
+    }
+    reply({ sessionId, configOptions: [models, option("mode", mode, ["edit", "read-only", "ask", "plan"]), option("thought_level", thought, ["low", "high"])] });
   } else if (method === "session/prompt") {
     appendFileSync(file, [model, mode, ...params.prompt.map(b => b.type)].join(","));
     if (scenario === "limit") {
