@@ -720,8 +720,9 @@ def _export_in_process(
 
     import tempfile
 
-    from build123d import Compound, export_step
+    from build123d import Compound
 
+    from .stepfile import write
     from .text import lettering
 
     root, shape, ctx = _solid(
@@ -809,7 +810,7 @@ def _export_in_process(
                 )
             if shape.is_empty:
                 raise builder.BuildError(f"{part_name} has no geometry to export; the build's findings say why")
-            export_step(shape, str(target))
+            write(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned, "piece_count": len(plate)}

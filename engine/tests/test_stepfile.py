@@ -4,8 +4,11 @@ import collections
 import re
 
 import pytest
-from build123d import Axis, Box, Circle, Compound, Cylinder, Ellipse, Pos, Rectangle, Rot, Solid, export_step, fillet, loft
+from build123d import Axis, Box, Circle, Compound, Cylinder, Ellipse, Plane, Pos, Rectangle, RegularPolygon, Rot, Solid, export_step, extrude, fillet, loft, mirror
 from build123d import import_step as reader
+from nanocct.ShapeProcess import ShapeProcess
+from nanocct.STEPCAFControl import STEPCAFControl_Writer
+from nanocct.XSControl import XSControl_WorkSession
 
 from nurb import builder, db, engine_run, mcp_server, scan, share, stepfile
 
@@ -232,3 +235,32 @@ def test_it_stays_exact_through_the_library_a_move_and_a_shared_link(conn, tmp_p
     landed, _ = share.land(conn, bundle)
     db.approve_project(conn, landed)
     same(bracket(), exported(conn, row(conn, landed)["id"], tmp_path))
+
+
+def told(shape, write, text):
+    """What a file says, without the moment it was written and the kernel's count of what it wrote."""
+    write(shape, str(text))
+    return re.sub(r"FILE_NAME\(.*?;|NEXT_ASSEMBLY_USAGE_OCCURRENCE\('\d+'", "", text.read_text(), flags=re.S)
+
+
+@pytest.mark.parametrize("shape, repairs", [
+    (Box(20, 20, 4) - Pos(-5, 0) * Cylinder(3, 4) - Pos(5, 0) * Cylinder(3, 4), set()),
+    (extrude(Rectangle(30, 20) - Pos(-3, 0) * RegularPolygon(3, 4) - Pos(3, 0) * RegularPolygon(3, 4), 2), {ShapeProcess.Operation.SplitCommonVertex}),
+    (mirror(Pos(5, 5) * Cylinder(3, 4), about=Plane.YZ), {ShapeProcess.Operation.DirectFaces}),
+], ids=["nothing", "two holes that touch", "mirrored"])
+def test_a_repair_is_only_left_out_where_it_changes_nothing(shape, repairs, tmp_path):
+    def every_repair(shape, path):
+        STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags({ShapeProcess.Operation.DirectFaces, ShapeProcess.Operation.SplitCommonVertex})
+        export_step(shape, path)
+
+    assert stepfile._repairs(shape) == repairs
+    assert told(shape, stepfile.write, tmp_path / "ours.step") == told(shape, every_repair, tmp_path / "all.step")
+    back = reader(tmp_path / "ours.step")
+    assert back.is_valid and back.volume == pytest.approx(shape.volume) and len(back.faces()) == len(shape.faces())
+
+
+def test_what_one_writer_is_told_holds_for_the_next():
+    """`stepfile.write` is only fast while it does."""
+    for repairs in (set(), {ShapeProcess.Operation.DirectFaces}):
+        STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(repairs)
+        assert STEPCAFControl_Writer(XSControl_WorkSession(), False).GetShapeProcessFlags() == (repairs, True)
