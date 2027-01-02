@@ -308,3 +308,72 @@ def test_a_move_of_something_that_is_no_move_is_refused():
         with pytest.raises((ValueError, TypeError, IndexError)):
             wrong()
     assert np.frombuffer(_native.Solid.shrunk(*CUBE, 1.0).depths(np.array([[4.5, 4.5, 4.5], [4.5, 4.5, 0.5]]))) == pytest.approx([3.5, -0.5], abs=1e-2)
+
+
+def test_how_much_two_shapes_share_is_what_a_cut_leaves():
+    """Also where they only touch, lie flat on each other, or are one and the same."""
+    import manifold3d
+
+    from nurb import shadows
+
+    random, solid = np.random.default_rng(4), manifold3d.Manifold
+    plate = solid.cube((30, 30, 8), True) - solid.cylinder(20, 5.05, 5.05, 96, True)
+    some = [solid.cube((8, 6, 4), True), solid.cylinder(5, 5, 5, 64, True), solid.sphere(5, 32), plate, solid.cube((14, 14, 14), True) - solid.cube((10, 10, 10), True)]
+    for n in range(300):
+        a, b = (some[k].translate(tuple(map(float, random.integers(-4, 5, 3)))) for k in random.integers(0, len(some), 2))
+        turn = np.linalg.qr(random.normal(size=(3, 3)))[0] if n % 2 else np.eye(3)
+        at = np.ascontiguousarray(np.column_stack([turn * np.sign(np.linalg.det(turn)), random.uniform(-3, 3, 3) * (n % 2)])[None])
+        cut = (a.transform(at[0]) ^ b).volume()
+        one, other = shadows.native(a), shadows.native(b)
+        assert np.frombuffer(one.shares([other], at))[0] == pytest.approx(cut, abs=1e-3)
+        for most in (cut - 0.01, cut + 0.01):
+            if most > 0:
+                assert np.frombuffer(one.stops([other], [], at, 1, most), np.int64)[0] == (cut <= most)
+        # What is taken off again is as good as never there.
+        assert np.frombuffer(one.stops([other], [other], at, 1, 0.01), np.int64)[0] == 1
+
+
+def test_a_try_ends_where_it_meets_something():
+    from nurb import shadows
+
+    import manifold3d
+
+    cube = manifold3d.Manifold.cube((10, 10, 10), True)
+    at = np.tile(np.eye(4)[:3], (2, 5, 1, 1))
+    at[0, :, 0, 3], at[1, :, 0, 3] = range(5), range(0, -5, -1)
+    one, wall = shadows.native(cube), shadows.native(cube.translate((12, 0, 0)))
+    ask = lambda at, steps, most=0.4: np.frombuffer(one.stops([wall], [], at, steps, most), np.int64).tolist()  # noqa: E731
+    assert ask(at.reshape(-1, 3, 4), 5) == [3, 5] and ask(at.reshape(-1, 3, 4)[:0], 5) == []
+    for wrong, steps in ((at.reshape(-1, 3, 4), 3), (at.reshape(-1, 3, 4), 0), (at, 5), (np.full((5, 3, 4), np.nan), 5), (np.zeros((5, 4, 3)), 5)):
+        with pytest.raises(ValueError):
+            ask(wrong, steps)
+    with pytest.raises(ValueError):
+        one.shares([wall], at.reshape(-1, 3, 4))
+
+
+def test_what_blocks_that_line_up_share_is_the_cells_they_share():
+    """Faces in one plane, edges on edges and corners on corners: rounding must not say there which one is in front."""
+    import manifold3d
+
+    from nurb import shadows
+
+    random = np.random.default_rng(1)
+
+    def blocks():
+        solid, cells = manifold3d.Manifold(), np.zeros((12, 12, 12), bool)
+        for _ in range(random.integers(1, 7)):
+            low = random.integers(0, 9, 3)
+            high = np.minimum(low + random.integers(1, 9, 3), 12)
+            block, there = manifold3d.Manifold.cube(tuple(map(float, high - low))).translate(tuple(map(float, low))), tuple(map(slice, low, high))
+            more = solid.is_empty() or random.random() < 0.7
+            solid, cells[there] = solid + block if more else solid - block, more
+        return solid, cells
+
+    looked = 0
+    for _ in range(600):
+        (a, its), (b, others) = blocks(), blocks()
+        if all(solid.volume() == pytest.approx(cells.sum(), abs=1e-3) and not solid.is_empty() for solid, cells in ((a, its), (b, others))):
+            looked += 1
+            shared = np.frombuffer(shadows.native(a).shares([shadows.native(b)], np.eye(4)[None, :3]))[0]
+            assert shared == pytest.approx((its & others).sum(), abs=1e-3)
+    assert looked > 500

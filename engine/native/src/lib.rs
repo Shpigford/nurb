@@ -21,6 +21,7 @@ mod picture;
 mod push;
 mod scene;
 mod shadows;
+mod shared;
 mod skin;
 mod solid;
 mod tone;
@@ -37,7 +38,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{apart, blend, border, depth, front, lines, locked, moves, picture, push, scene, shadows, skin, solid, words};
+    use crate::{apart, blend, border, depth, front, lines, locked, moves, picture, push, scene, shadows, shared, skin, solid, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -445,6 +446,44 @@ mod _native {
             let at: Vec<_> = at.as_chunks::<12>().0.iter().map(place).collect();
             let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
             border::bytes(py, at.len() * 8, |out| apart::gaps(&self.solid, &stands, &at, within.max(0.0), out))
+        }
+
+        /// How much of this is in each of what `stands` there, in mm3: float64 in bytes.
+        fn shares<'py>(&self, py: Python<'py>, stands: Vec<Py<Solid>>, at: PyBuffer<f64>) -> PyResult<Bound<'py, PyByteArray>> {
+            border::shape(&at, "at", [Some(1), Some(3), Some(4)])?;
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            let at = place(&at.as_chunks::<12>().0[0]);
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, stands.len() * 8, |out| {
+                for (one, out) in stands.iter().zip(out.chunks_exact_mut(8)) {
+                    out.copy_from_slice(&shared::shared(&self.solid, one, &at, f64::INFINITY).to_ne_bytes());
+                }
+            })
+        }
+
+        /// `at`, (n, 3, 4), are tries of so many `steps` each, one place after the other: how many of them this gets through before it shares more than
+        /// `most` mm3 with what `stands` there, where what those have `twice` is taken off again. int64 in bytes, one for each try.
+        fn stops<'py>(
+            &self,
+            py: Python<'py>,
+            stands: Vec<Py<Solid>>,
+            twice: Vec<Py<Solid>>,
+            at: PyBuffer<f64>,
+            steps: usize,
+            most: f64,
+        ) -> PyResult<Bound<'py, PyByteArray>> {
+            let [many, _, _] = border::shape(&at, "at", [None, Some(3), Some(4)])?;
+            if steps == 0 || !many.is_multiple_of(steps) {
+                return Err(PyValueError::new_err(format!("{many} places are no tries of {steps} steps")));
+            }
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            places(&[most], "most")?;
+            let at: Vec<_> = at.as_chunks::<12>().0.iter().map(place).collect();
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            let twice: Vec<&solid::Solid> = twice.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, many / steps * 8, |out| shared::stops(&self.solid, &stands, &twice, &at, steps, most.max(0.0), out))
         }
 
         /// All of these as one. Where two of them lie on each other both surfaces stay.
