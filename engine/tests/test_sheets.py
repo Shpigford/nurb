@@ -31,7 +31,7 @@ def build(name, tmp_path_factory, source=None, **values):
         (root / "parts").mkdir()
         (root / "parts" / f"{name}.py").write_text(source or plywood.DESIGNS[name], encoding="utf-8")
         forget()
-        found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+        found = engine_run._build_in_process(root, name, overrides=values or None)
         assert found["error"] is None, found["traceback"]
         if source:
             return found
@@ -619,7 +619,7 @@ def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
     for name, source in (("drawer", plywood.DRAWER), ("unit", plywood.UNIT)):
         (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
     forget()
-    found = engine_run._build_in_process(tmp_path, "unit", defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "unit")
     assert found["error"] is None, found["traceback"]
     assert not {"screw_through", "screw_hold"} & set(rules(found)), found["findings"]
     steps = [s for s in instructions.assembly_plan(found["glb_bytes"], "Unit", str) if s["heading"].isdigit()]
@@ -774,7 +774,7 @@ def test_a_shelf_brings_its_wall_into_a_bigger_assembly(tmp_path):
     (tmp_path / "parts" / "shelf.py").write_text(SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS), encoding="utf-8")
     (tmp_path / "parts" / "room.py").write_text('from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * Rot(0, 0, 90) * use("shelf")\n', encoding="utf-8")
     forget()
-    found = engine_run._build_in_process(tmp_path, "room", defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "room")
     assert found["error"] is None and "screw_hold" not in rules(found) and bought(found)["1/4 × 3 in lag screw"] == 2
 
 
@@ -815,7 +815,7 @@ def box(open_deg=0.0):
     forget()
     stats = {}
     for name in ("shelf", "bare", "room", "box", "short", "named", "turned", "press"):
-        found = engine_run._build_in_process(tmp_path, name, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, name)
         assert found["error"] is None, found["traceback"]
         stats[name] = found["stats"]
     # Neither the studs nor the screws that end up in them, which the page still cuts through.

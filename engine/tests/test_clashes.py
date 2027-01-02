@@ -115,7 +115,7 @@ def test_a_change_asks_only_about_the_pairs_it_touched(made, monkeypatch):
 
 def test_an_agent_gets_it_with_the_guide_that_answers_it(made):
     made(BOX)
-    found = engine_run._build_in_process(made.root, "whole", defer_render=True)
+    found = engine_run._build_in_process(made.root, "whole")
     [row] = [f for f in found["findings"] if f["rule"] == "pieces_overlap"]
     assert row["message"].startswith("Cover cuts 0.7 mm into Tub") and row["severity"] == "fail"
     assert "0.70 mm further along +Z" in "\n".join(found["inspect"])

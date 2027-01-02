@@ -20,7 +20,7 @@ def project(tmp_path, body, **parts):
 
 
 def built(root, name="rig"):
-    result = engine_run._build_in_process(root, name, defer_render=True)
+    result = engine_run._build_in_process(root, name)
     assert result["error"] is None, result["traceback"]
     return result
 

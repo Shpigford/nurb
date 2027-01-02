@@ -84,7 +84,7 @@ def test_mesh_check_reuses_only_a_matching_viewer_mesh(tmp_path, monkeypatch, to
         return triangulate(shape, tolerance, *args)
 
     monkeypatch.setattr(builder, "_triangulate", record)
-    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance, defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance)
     assert result["glb_bytes"] and not result["findings"]
     assert calls == expected
 

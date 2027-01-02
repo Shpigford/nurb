@@ -275,4 +275,4 @@ def test_the_picture_of_a_sculpted_build_knows_that_it_is_sculpted():
     from nurb import engine_run, raster
 
     result = engine_run._build_in_process(PARTS.parent, "pebble_knob")
-    assert result["render"] and raster._split(result["glb_bytes"])[0].sculpted.all()
+    assert raster.composite(result["glb_bytes"]) and raster._split(result["glb_bytes"])[0].sculpted.all()

@@ -81,7 +81,7 @@ def build(tmp_path_factory):
             (root / "parts").mkdir()
             (root / "parts" / f"{name}.py").write_text("from nurb import *\n" + (source or DESIGNS[name]), encoding="utf-8")
             forget()
-            found = engine_run._build_in_process(root, name, defer_render=True)
+            found = engine_run._build_in_process(root, name)
             assert found["error"] is None, found["traceback"]
             found["stats"] = json.loads(json.dumps(found["stats"]))
             if source:
