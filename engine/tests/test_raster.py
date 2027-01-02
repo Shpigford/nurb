@@ -2,6 +2,7 @@
 
 import base64
 import io
+import zlib
 
 import numpy as np
 import pytest
@@ -352,8 +353,32 @@ def test_each_piece_has_edges_of_its_own_and_the_darker_line_wins_where_two_meet
     # A darker line on black would not be seen.
     lighter = (88, 89, 91)
     assert lighter in drawn(black)
-    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0)
-    assert lines == [(0x79, 0x78, 0x76), lighter] and set(kind) == {0, 1} and len(edges) == len(kind)
+    kind, lines = raster._strokes(raster._split(raster.Shot([box(0, white), box(20, black), box(40, white)]))[0].paint)
+    assert lines == [(0x79, 0x78, 0x76), lighter] and kind.tolist() == [0, 1, 0]
+
+
+def test_a_shape_at_many_places_is_drawn_as_if_each_was_one_of_its_own():
+    ball = trimesh.creation.icosphere(2, 6)
+    shape, rough = (raster.one([(ball.vertices, ball.faces), (ball.vertices * 0.4 + (0, 0, 8), ball.faces)], [sculpted, False]) for sculpted in (False, True))
+    at = [(0, 0, 0, 0), (1, 14, 3, 2), (0, -9, 11.5, 2), (0, 20, -20, -3)]
+    paint = np.array([raster._paint_of(name) for name in ("part", "color-2fb463-0", "color-1b1c1f-0", "text")])
+    places = [(which, np.array(shift), n % 2 * 2) for n, (which, *shift) in enumerate(at)]
+    copies = raster.Repeated([shape, rough], places, paint)
+    apart = raster.Solid(
+        *raster._joined([(one.points + shift, one.corners) for which, shift, _ in places for one in [[shape, rough][which]]]), paint,
+        np.concatenate([[shape, rough][which].body + first for which, _, first in places]).astype(np.int32), np.concatenate([np.arange(len(shape.corners)) < which * len(ball.faces) for which, _, _ in places]),
+    )
+    used = {"from": [0.7, -0.75, 0.6], "window": [-30, -30, 30, 30], "cut": [], "placed": True}
+    one, other = (raster._frame(solid, None, None, 300, 200, raster.VIEW, None, raster._corners(used)) for solid in (copies, apart))
+    assert (one == other).all() and len(np.unique(one.reshape(-1, 4), axis=0)) > 20 and copies.many == [2 * len(ball.faces)] * 4
+
+
+def test_pieces_of_a_png_are_one():
+    rng = np.random.default_rng(5)
+    for size in (0, 1, raster.PIECE, raster.PIECE + 1, 3 * raster.PIECE - 7):
+        data = np.repeat(rng.integers(0, 9, size // 5 + 1, dtype=np.uint8), 5)[:size].tobytes()
+        pressed = raster._deflated(data, 9)
+        assert zlib.decompress(pressed) == data and len(pressed) < len(zlib.compress(data, 9)) * 1.01 + 10
 
 
 def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():

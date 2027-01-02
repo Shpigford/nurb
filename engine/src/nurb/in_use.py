@@ -11,6 +11,7 @@ is worked out here once and written into the GLB (`asset.extras.in_use`), for th
 project (view/model.js of the site) and the app."""
 
 import ast
+import copy
 import io
 import json
 import struct
@@ -99,23 +100,22 @@ def _pieces(mesh):
     return out
 
 
-def _is_place(name, points, own):
-    """(axis, sign) of the side a wall, a desk or a floor lies on, or None for anything else."""
+def _is_place(name, points, middle):
+    """(axis, sign) of the side of the thing round `middle` that a wall, a desk or a floor lies on, or None for anything else."""
     from .instructions import PLACES as named
 
     if not named.search((name or "").lower()):
         return None
-    low, high = points.min(0), points.max(0)
+    low, high = facing.ends_of(points)
     thin = int(np.argmin(high - low))
     if (high - low)[thin] > FLAT * np.sort(high - low)[1]:
         return False  # a post or a stud: it is where the thing goes, and no flat place
-    middle = (own.min(0) + own.max(0)) / 2
     return thin, 1 if ((low + high) / 2)[thin] > middle[thin] else -1
 
 
 def _patch(own, axis, sign):
     """A bit of wall behind the thing or of a desk under it: as big as the thing needs, flat, with round corners, and with one side."""
-    low, high = own.min(0), own.max(0)
+    low, high = facing.ends_of(own)
     a, b = [n for n in range(3) if n != axis]
     middle, half = (low + high) / 2, (high - low) / 2
     reach = np.array([half[a] * 1.3, half[b] * 1.3]) + 0.12 * max(half[a], half[b])
@@ -145,10 +145,10 @@ def _flat(points, eye):
 
 def _window(own, beside, eye):
     """(the corners of the picture across and up, the sides where something is cut off). The made thing is always whole."""
-    low, high = (lambda flat: (flat.min(0), flat.max(0)))(_flat(own, eye))
+    low, high = facing.ends_of(_flat(own, eye))
     if not len(beside):
         return [*low, *high], []
-    out_low, out_high = (lambda flat: (np.minimum(flat.min(0), low), np.maximum(flat.max(0), high)))(_flat(beside, eye))
+    out_low, out_high = (lambda ends: (np.minimum(ends[0], low), np.maximum(ends[1], high)))(facing.ends_of(_flat(beside, eye)))
     room, ends, cut = ROOM * max(high - low), [0.0] * 4, []
     for k in range(2):
         before, after = low[k] - out_low[k], out_high[k] - high[k]
@@ -194,9 +194,10 @@ def beside(part, whole=True, loaded=None):
     turned, own, _, _, solids, worn = _stood(loaded or _open(part["glb"]), said(part.get("source")), part.get("public", False))
     if own is None:
         return []
-    low, high, out = own.min((0, 1)), own.max((0, 1)), []
+    (low, high), out = facing.ends_of(own.reshape(-1, 3)), []
     for color, row, points, faces in [*((GRAY, *one) for one in solids), *worn]:
-        reach = np.maximum(points.max(0), high) - np.minimum(points.min(0), low)
+        ends = facing.ends_of(points)
+        reach = np.maximum(ends[1], high) - np.minimum(ends[0], low)
         if not whole or max(reach) <= (1 + ROOM) * max(high - low):
             mesh = trimesh.Trimesh(points @ turned, faces, process=False)
             if row.get("scan"):
@@ -211,10 +212,26 @@ def _open(glb):
     return trimesh.load(io.BytesIO(glb), file_type="glb", process=False)
 
 
+def placed(geom, transform):
+    """(points, faces) of a node where it stands."""
+    import trimesh
+
+    points, faces = np.asarray(geom.vertices), np.asarray(geom.faces)
+    if np.array_equal(transform, np.eye(4)):
+        return points, faces
+    return trimesh.transform_points(points, transform), faces[:, ::-1] if np.linalg.det(transform[:3, :3]) < 0 else faces
+
+
 def _triangles(loaded, node, paint=True):
-    """The mesh of a node where it stands. Without `paint` for whoever writes no file of it, because copying that takes longest."""
+    """The mesh of a node where it stands. Without `paint` for whoever writes no file of it: only its triangles and what is said of them,
+    because trimesh takes longest over the rest."""
+    import trimesh
+
     transform, name = loaded.graph[node]
-    return loaded.geometry[name].copy(include_visual=paint).apply_transform(transform)
+    mesh = loaded.geometry[name]
+    if paint:
+        return mesh.copy().apply_transform(transform)
+    return trimesh.Trimesh(*placed(mesh, transform), process=False, metadata=copy.deepcopy(mesh.metadata))
 
 
 def _stood(loaded, line, public):
@@ -227,15 +244,15 @@ def _stood(loaded, line, public):
         paint = loaded.graph[node][1].split("@")[0]
         screws += [turned @ row["way"] for row in mesh.metadata.get("placed") or () if row.get("kind") == "wall_screw"]
         if paint != "context":
-            (metal if paint.startswith("hardware-") else own).append(mesh.triangles @ turned.T)
+            (metal if paint.startswith("hardware-") else own).append(np.asarray(mesh.vertices)[np.asarray(mesh.faces)] @ turned.T)
         else:
             places += [(row, points @ turned.T, faces, mesh.metadata.get("look")) for row, points, faces in _pieces(mesh)]
     if not (own := own or metal):
         return turned, None, screws, None, solids, worn
     own = np.concatenate(own)
-    corners = own.reshape(-1, 3)
+    middle = facing.ends_of(own.reshape(-1, 3)).mean(0)
     for row, points, faces, look in places:
-        place = _is_place(row.get("name"), points, corners)
+        place = _is_place(row.get("name"), points, middle)
         if place:
             side = side or place
         elif place is None and not (public and row.get("scan")):

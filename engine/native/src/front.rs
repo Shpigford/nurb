@@ -1,80 +1,71 @@
 //! Which triangle is in front in each pixel.
 
-/// The corners of the triangles on the picture, in pixels, and how near each is to the eye.
-pub struct Triangles<'a, T> {
-    pub at: &'a [[f64; 2]],
-    pub near: &'a [f64],
-    pub faces: &'a [[T; 3]],
-    /// Which of them are drawn.
-    pub drawn: &'a [u8],
+use crate::hands;
+
+/// A triangle to draw: which of a part, and its number among all.
+#[derive(Clone, Copy)]
+pub struct Triangle {
+    pub part: u32,
+    pub triangle: u32,
+    pub number: i32,
 }
 
 /// Writes for each pixel how near the nearest triangle is (-inf where nothing is) and its number (-1). A pixel belongs to a
-/// triangle when its middle does, the edge included, and where two are equally near to the first of them.
+/// triangle when its middle does, the edge included, and where two are equally near to the first of them. `corners` tells
+/// where those of a triangle are, by its part and its place in there: across, down and how near to the eye.
 ///
 /// It goes band by band, because a tall triangle touches another part of the memory with each row, and a whole picture is
 /// far larger than what a processor has at hand. A band isn't.
-///
-/// Returns the number of a triangle whose corner does not exist, if there is one.
-pub fn fill<T: Copy + TryInto<usize>>(all: &Triangles<T>, w: usize, h: usize, near: &mut [f64], front: &mut [i32]) -> Result<(), usize> {
+pub fn fill(
+    all: impl Iterator<Item = Triangle>,
+    corners: impl Fn(u32, u32) -> [[f64; 3]; 3] + Sync,
+    w: usize,
+    h: usize,
+    near: &mut [f64],
+    front: &mut [i32],
+) {
     if w == 0 || h == 0 {
-        return Ok(());
+        return;
     }
     let tall = (BAND / w).clamp(8, 512);
     let bands = h.div_ceil(tall);
     // The triangles of each band, in their order, by counting.
     let mut start = vec![0u32; bands + 1];
     let mut of = Vec::new();
-    for (number, drawn) in all.drawn.iter().enumerate() {
-        if *drawn == 0 {
-            continue;
-        }
-        let (p, _) = all.corners(number).ok_or(number)?;
-        let Some((top, bottom)) = middles(p[0][1], p[1][1], p[2][1], h) else { continue };
-        if middles(p[0][0], p[1][0], p[2][0], w).is_some() {
-            let (first, last) = (top / tall, bottom / tall);
-            of.push((number as u32, first as u32, last as u32));
-            start[first + 1..=last + 1].iter_mut().for_each(|count| *count += 1);
+    for it in all {
+        let [a, b, c] = corners(it.part, it.triangle);
+        let Some((top, bottom)) = middles(a[1], b[1], c[1], h) else { continue };
+        if middles(a[0], b[0], c[0], w).is_some() {
+            let bands = (top / tall) as u32..(bottom / tall) as u32 + 1;
+            start[bands.start as usize + 1..=bands.end as usize].iter_mut().for_each(|count| *count += 1);
+            of.push((it, bands));
         }
     }
     for band in 0..bands {
         start[band + 1] += start[band];
     }
     let mut place = start.clone();
-    let mut sorted = vec![0u32; start[bands] as usize];
-    for (number, first, last) in of {
-        for band in first..=last {
+    let mut sorted = vec![Triangle { part: 0, triangle: 0, number: 0 }; start[bands] as usize];
+    for (it, bands) in of {
+        for band in bands {
             let to = &mut place[band as usize];
-            sorted[*to as usize] = number;
+            sorted[*to as usize] = it;
             *to += 1;
         }
     }
-    for (band, (near, front)) in near.chunks_mut(w * tall).zip(front.chunks_mut(w * tall)).enumerate() {
+    let work = near.chunks_mut(w * tall).zip(front.chunks_mut(w * tall)).enumerate();
+    hands::share(work, sorted.len() + w * h / 8, |(band, (near, front))| {
         near.fill(f64::NEG_INFINITY);
         front.fill(-1);
-        for number in &sorted[start[band] as usize..start[band + 1] as usize] {
-            let (p, z) = all.corners(*number as usize).ok_or(*number as usize)?;
-            one(p, z, *number as i32, w, h, band * tall, near, front);
+        for it in &sorted[start[band] as usize..start[band + 1] as usize] {
+            let p = corners(it.part, it.triangle);
+            one(p.map(|[x, y, _]| [x, y]), p.map(|[.., z]| z), it.number, w, h, band * tall, near, front);
         }
-    }
-    Ok(())
+    });
 }
 
 /// So many pixels are worked on at a time: with 12 bytes each they fit the nearer memory of any processor of today.
 const BAND: usize = 1 << 17;
-
-impl<T: Copy + TryInto<usize>> Triangles<'_, T> {
-    #[inline(always)]
-    fn corners(&self, number: usize) -> Option<([[f64; 2]; 3], [f64; 3])> {
-        let corners = self.faces.get(number)?;
-        let corner = |i: usize| -> Option<([f64; 2], f64)> {
-            let i: usize = corners[i].try_into().ok()?;
-            Some((*self.at.get(i)?, *self.near.get(i)?))
-        };
-        let (a, b, c) = (corner(0)?, corner(1)?, corner(2)?);
-        Some(([a.0, b.0, c.0], [a.1, b.1, c.1]))
-    }
-}
 
 /// The first and last pixel whose middle is between these, a hair of room included.
 #[inline(always)]
