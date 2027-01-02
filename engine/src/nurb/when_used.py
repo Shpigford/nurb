@@ -10,6 +10,7 @@ as it always was. Nothing in an installed package is changed, and whoever import
 import contextlib
 import importlib
 import importlib.machinery
+import importlib.util
 import sys
 import threading
 import types
@@ -81,7 +82,8 @@ class Later:
         return self._now()(*args, **kwargs)
 
     def __getattr__(self, name):
-        if name.startswith(("_later", "_nurb")):  # what nurb marks is its own, and it looks for that on every name of a design
+        # What nurb marks is its own, and it looks for that on every name of a design. And a type in a hint has none of the others.
+        if name.startswith(("_later", "_nurb", "__typing_", "__parameters__")):
             raise AttributeError(name)
         return getattr(self._now(), name)
 
@@ -142,7 +144,7 @@ def loading():
     """For the one place that loads build123d."""
     global _finder
     with _lock:
-        before, _finder = set(sys.modules), _Finder({one for one in (*PACKAGES, *FILES) if one not in sys.modules})
+        before, _finder = set(sys.modules), _Finder({one for one in (*PACKAGES, *FILES) if one not in sys.modules and importlib.util.find_spec(one.partition(".")[0])})
         sys.meta_path.insert(0, _finder)
         try:
             yield
