@@ -45,6 +45,7 @@ UNPLUGS = 60  # and after a servo was let go: the program would turn it, so the 
 HEARS = 12  # seconds: a program says something every ten
 STARTS = 25  # seconds until a board with new software shows its drive
 SENT = {}  # project id -> the state as it was last sent to the pages
+ABOUT = {}  # project id -> which of its boards that is about, as `wants` says its "key"
 
 NOT_BY_NURB = "The {} needs CircuitPython first, and nurb can't put that on it yet. Its maker's website says how."
 NO_BOARD = "Plug the {} into this computer with its USB cable."
@@ -111,25 +112,26 @@ def wants(conn, project, device=None):
     """What a project's design wants on a board: {"device", "name", "board", "rev", "ask", "hash", "blocked", "files", "code": the
     revision of each program by its id, the one it starts first, "called": how the design is said in a sentence, whole and short, "private": None or what they type: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, and for what drives "wired", its signals
     as the wires are, "hangs", which wire of a motor is where, and "first", what somebody saw on the stand: `first_moves.held`. None
-    for a design without a program. `device` picks one when there are several boards."""
+    for a design without a program. `device` picks one when there are several boards: what `here` takes, and "key" is what to ask with
+    for this very one again."""
     from . import circuit, consent, programs
 
     for told in circuit.of_project(conn, project):
         kinds = {one["called"]: one.get("runs") for one in told["devices"]}
         for program in told["programs"]:
-            if not kinds.get(program["device"]) or device not in (None, program["device"]):
+            if not kinds.get(program["device"]) or not here(told, program["device"], device):
                 continue
             name, signals = program["code"], program["signals"]
             rows = {row["name"]: row for row in db.programs_of(conn, project) if row["source"] is not None}
             code = {n: row["source"] for n, row in rows.items()}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "moves": program.get("moves", True), "called": wifi_words.called(told.get("part") or ""), "private": None, "code": {}}
+            out = {"device": program["device"], "key": f"{told.get('part') or ''}.{program['device']}", "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "moves": program.get("moves", True), "called": wifi_words.called(told.get("part") or ""), "private": None, "code": {}}
             if moving.drives(signals):
                 hangs = program.get("hangs", [])
                 out |= {"wired": signals, "hangs": hangs, "first": first_moves.held(project, program["device"], out["board"], signals, hangs)}
                 signals = out["signals"] = first_moves.turned(out["first"], signals)
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
-                _, record = _circuit(conn, project)
+                _, record = _circuit(conn, project, out["key"])
                 out["color"] = ((record or {}).get("devices", {}).get(out["device"], {}).get("face") or {}).get("color")
             if name not in code:
                 return {**out, "blocked": f"The program {name} isn't written yet."}
@@ -152,11 +154,12 @@ def wants(conn, project, device=None):
 
 def _wrong(told, program, code, board):
     """What keeps this code off the board, in a sentence, or None. The keyboard is a question for the person, and consent asks it.
+    A design from before that runs two boards still gets the code of its first one.
     A maker's page that says something else today is for who designs it: the wires on the desk are the same as yesterday."""
     from . import programs
 
     found = programs.check(program["code"], code, program["signals"], board, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"), program.get("motors", ()))
-    return next((f["plain"] for f in (*told["findings"], *found) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")), None)
+    return next((f["plain"] for f in (*told["findings"], *found) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source", "one_board_each")), None)
 
 
 def _asks_for(files, talks_to):
@@ -184,11 +187,25 @@ def circuit_lines(told):
     return circuit.brief(told)["joins"] if told else []
 
 
-def _circuit(conn, project):
-    """(what is told of a project's electronics, the record it was told from), or (None, None)."""
+def boards(conn, project):
+    """What `wants` takes for each board of a project that runs a program."""
+    from . import circuit
+
+    return [f"{told.get('part') or ''}.{program['device']}" for told in circuit.of_project(conn, project) for program in told["programs"]]
+
+
+def here(told, called, device):
+    """Whether `device` means this board of this design: its name there, or "design.name" where two designs call theirs the same. None is any."""
+    return device in (None, called, f"{told.get('part') or ''}.{called}")
+
+
+def _circuit(conn, project, device=None):
+    """(what is told of a project's electronics, the record it was told from), or (None, None). With `device`, as `here` takes it, of the design that has it."""
     from . import circuit
 
     for told in circuit.of_project(conn, project):
+        if device is not None and not any(here(told, one["called"], device) for one in told["devices"]):
+            continue
         part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
         return told, json.loads(db.latest_ok_run(conn, part["id"])["stats"])["_circuit"]
     return None, None
@@ -320,7 +337,7 @@ class Desk:
         self.stopped = None  # the number of the board whose program a test has stopped
         self.holds = None  # (project, servo, until when) while a board holds a servo where its arm goes on
         self.until = 0  # the line is kept until then, also when no page asks
-        self.felt = {}  # (project, wire) -> what a sensor read before
+        self.felt = {}  # ((project, which board), wire) -> what a sensor read before
         self.thread = None
         self.closing = threading.Event()
         self.news = news  # what the board did that is worth a word in the chat
@@ -346,8 +363,14 @@ class Desk:
             return None
         now = time.monotonic()
         with self.lock:
-            _, asked, since = self.wanted.get(project, (None, 0, now))
+            before, asked, since = self.wanted.get(project, (None, 0, now))
+            if before and before["key"] != program["key"]:  # somebody looks at another board of this project now
+                asked = 0
+                if not self.job:
+                    self.last.pop(project, None)
+                    self.tried.pop(project, None)
             self.wanted[project] = (program, now, since if now - asked < LEASE else now)
+        ABOUT[project] = program["key"]
         self._stay()
         return self._state(project)
 
@@ -431,6 +454,8 @@ class Desk:
                 return {"state": "testing", "says": f"nurb's test is on the {name}. It turns the wheels when somebody presses its button and the cable is out.", **out, **({"trouble": live["trouble"]} if "trouble" in (live := self._live(board)) else {})}
         if has[0] != rev:
             if _known().get(board.uid, {}).get("project") == project:
+                if other := self._other_design(board.uid, project, program, has[0]):
+                    return {"state": "other_design", "says": f"The code of their {other} is on this {name}. It is another design of this project with a board of its own.", "other": other, **out}
                 return {"state": "newer_here", "says": f"The code has changed since it went onto the {name}.", **out, **(live := self._live(board)), **self._way_back(board, project, program, has[0], live), "changes": self._changes(board, has[0], program)}
             return {"state": "other_project", "says": f"Another project's code is on the {name}.", **out}
         if not has[1]:
@@ -452,6 +477,11 @@ class Desk:
         if not live.pop("spoke", False):
             return {"state": "starting", "says": f"Your code is on the {name}. nurb hasn't heard from it yet.", **out, **live}
         return {"state": "running", "says": f"The {name} is running your code.", **out, **live}
+
+    def _other_design(self, uid, project, program, rev):
+        """What another design of this project is called whose code is on this board, or None."""
+        its = next((v for v in reversed(_known().get(uid, {}).get("versions", [])) if (v["project"], v["rev"]) == (project, rev)), {}).get("key") or program["key"]
+        return None if its == program["key"] else its.rpartition(".")[0].replace("_", " ") or None
 
     def _live(self, board):
         with self.lock:
@@ -537,21 +567,21 @@ class Desk:
         with self.lock:
             return [(round(now - at, 1), event) for at, event in self.heard.lines if now - at < minutes * 60]
 
-    def look(self, project):
+    def look(self, project, device=None):
         """What an agent sees of a project's board, or None for a design without a program. It waits for nurb's first look,
         and up to `HEARS` seconds for a program to say something."""
         looked = self.looks
-        state = self.state(project)
+        state = self.state(project, device)
         if state is None:
             return None
         end = time.monotonic() + 5
         while self.looks == looked and time.monotonic() < end:
             time.sleep(0.05)
         end = time.monotonic() + HEARS
-        while (state := self.state(project))["state"] == "starting" and time.monotonic() < end:
+        while (state := self.state(project, device))["state"] == "starting" and time.monotonic() < end:
             time.sleep(0.2)
         with self.read() as conn:
-            told, record = _circuit(conn, project)
+            told, record = _circuit(conn, project, device)
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
         out = {k: v for k, v in state.items() if k not in ("hash", "trouble", "story", "changes")}
         if trouble := state.get("trouble"):
@@ -966,7 +996,7 @@ class Desk:
         from . import weeks
 
         with self.read() as conn:
-            told, record = _circuit(conn, project)
+            told, record = _circuit(conn, project, program["key"])
             part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
             return weeks.looked(conn, part, record, program["device"], program["name"], program["signals"])
 
@@ -1007,7 +1037,7 @@ class Desk:
         if program is None:
             raise Trouble("no_program", "This design has no program for a board.")
         board = self._one(program["board"])
-        it = next((v for v in _known().get(board.uid, {}).get("versions", []) if (v["project"], v["device"], v["rev"]) == (project, program["device"], rev)), None)
+        it = next((v for v in _known().get(board.uid, {}).get("versions", []) if (v["project"], v["device"], v["rev"]) == (project, program["device"], rev) and v.get("key") in (None, program["key"])), None)
         if it is None:
             raise Trouble("no_version", "nurb doesn't know this version on this board. Bring the code back in History.")
         if not board_versions.fits(it, program):
@@ -1044,14 +1074,14 @@ class Desk:
             raise Trouble("no_version", "A program of that version isn't in the project any more. Nothing has changed.")
         sources = {one: db.restored_source(conn, rows[one], old) for one, old in olds.items()}
         code = {row["name"]: sources.get(one, row["source"]) for one, row in rows.items() if row["source"] is not None}
-        told, row = next((told, row) for told in circuit.of_project(conn, project) for row in told["programs"] if row["device"] == program["device"])
+        told, row = next((told, row) for told in circuit.of_project(conn, project) for row in told["programs"] if here(told, row["device"], program["key"]))
         if wrong := _wrong(told, row, code, program["board"]):
             raise Trouble("blocked", f"That version can't go on the board any more. {wrong}")
         changed = [one for one, source in sources.items() if source != rows[one]["source"]]
         with db.transaction(conn):
             for one in changed:
                 db.restore_program(conn, one, it["code"][one])
-            now = wants(conn, project, program["device"])
+            now = wants(conn, project, program["key"])
             if now["ask"] or now["blocked"]:
                 raise Trouble("ask" if now["ask"] else "blocked", now["blocked"] or "Nobody has said yes to that version yet, so nothing has changed. Restore it in History, and nurb shows it to you before it goes on the board.")
             if changed:
@@ -1292,7 +1322,7 @@ class Desk:
         """For the question before somebody else's code goes on a board: what it can do, and the code itself."""
         with self.read() as conn:
             program = wants(conn, project, device)
-            told, _ = _circuit(conn, project)
+            told, _ = _circuit(conn, project, device)
         if program is None or program["ask"] not in ("code", "keyboard"):
             return None
         from . import programs, sandbox
@@ -1305,9 +1335,9 @@ class Desk:
         from . import weeks, wiring_steps
 
         with self.read() as conn:
-            told, record = _circuit(conn, project)
+            told, record = _circuit(conn, project, device)
         record = record and weeks.with_dry(told, record)
-        device = device or next(iter(record["programs"]), None) if record else None
+        device = next((one for one in record["programs"] if here(told, one, device)), None) if record else None
         return (wiring_steps.of(record).map, device) if device else None
 
     # ---- for the app's own window, which `board_online` fills
@@ -1322,8 +1352,8 @@ class Desk:
     def drawn(self, project, device):
         """(what the design is called, a picture of its board or None)."""
         with self.read() as conn:
-            told, record = _circuit(conn, project)
-        its = (record or {}).get("devices", {}).get(device)
+            told, record = _circuit(conn, project, device)
+        its = next((it for one, it in (record or {}).get("devices", {}).items() if here(told, one, device)), None)
         return (told or {}).get("part") or "", wifi_words.pictured(its) if its else None
 
     def offers(self, project, device):
@@ -1426,13 +1456,13 @@ class Desk:
 
     # ---- testing one wire
 
-    def tests(self, project):
+    def tests(self, project, device=None):
         """{wire number: what nurb can test when it is in}, for the page and the agent."""
         with self.read() as conn:
-            _, record = _circuit(conn, project)
+            _, record = _circuit(conn, project, device)
         return board_bench.tests(record) if record else {}
 
-    def test(self, project, wire, by, step="first", moving=None, kind=None):
+    def test(self, project, wire, by, step="first", moving=None, kind=None, device=None):
         """Test what a wire makes possible, on the real board. Only its number is asked for: nurb writes the lines.
 
         For a sensor, `step` is "first", then "changed" when the person has dipped or covered it, and "moving" with the
@@ -1440,7 +1470,7 @@ class Desk:
         kind "turn" a servo turns to where its arm goes on, and is held there: only for a person. The program on the board stops, and starts again when nothing was tested for a
         while. Returns {"test", "says", "why", ...}: `why` is None when plain code has no answer, and then the agent gets the readings."""
         with self.read() as conn:
-            told, record = _circuit(conn, project)
+            told, record = _circuit(conn, project, device)
         it = (board_bench.turns if kind == "turn" else board_bench.tests)(record).get(wire) if record else None
         if it is None:
             raise Trouble("no_test", "nurb has no test for this wire by itself.")
@@ -1490,14 +1520,14 @@ class Desk:
             self.holds = project, it["servo"], time.monotonic() + board_bench.MOST_HOLD
             self.tell(project)
             return {"test": "turn", "wire": wire, "why": None, "says": "Did it turn?", "wires": it["wires"]}
-        came = {"test": it["test"], "wire": wire, **self._judge(project, wire, it, kind, said, step, moving)}
+        came = {"test": it["test"], "wire": wire, **self._judge((project, device), wire, it, kind, said, step, moving)}
         # Which wires to look at. After a motor's test only the person knows, so these are for a "no".
         came["wires"] = [came["loose"]] if came.get("loose") is not None else board_bench.suspects(record, wire, came["why"]) if came["why"] or it["test"] == "nudge" else []
         self.tried[project] = time.monotonic(), {"by": by, "at": round(time.time(), 1), **{k: came[k] for k in ("test", "wire", "why", "says", "wires")}}
         self.tell(project)
         return came
 
-    def _judge(self, project, wire, it, kind, said, step, moving):
+    def _judge(self, of, wire, it, kind, said, step, moving):
         if it["test"] == "nudge":
             return {"why": None, "says": "Did you hear it?"}
         if it["test"] == "pressed":
@@ -1510,7 +1540,7 @@ class Desk:
                 return {"why": "down", "says": f"It reads as pressed before you touch it. {'Two of its wires touch' if it.get('wired', True) else 'It doesn\'t sit right'}, or it needs another pair of its pins."}
             return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": f"I saw no press. {'One of its wires is loose' if it.get('wired', True) else 'It isn\'t pushed on all the way'}, or it needs another pin."}
         volts = board_bench.volts(said)
-        felt = self.felt.setdefault((project, wire), {"first": None, "moving": {}})
+        felt = self.felt.setdefault((of, wire), {"first": None, "moving": {}})
         out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}, "readings": volts[::5]} if volts else {}
         if step == "moving" and moving is not None and volts:
             felt["moving"][moving] = volts
@@ -1524,18 +1554,18 @@ class Desk:
         if not found and step == "changed" and felt["first"]:
             found = board_bench.changed(felt["first"], volts)
         if step == "first":
-            self.felt[project, wire] = {"first": volts if not found else None, "moving": {}}
+            self.felt[of, wire] = {"first": volts if not found else None, "moving": {}}
         return {**out, **(found or {"why": None, "says": f"I read {out['volts']['middle']:.1f} V."})}
 
-    def turn(self, project, servo):
+    def turn(self, project, servo, device=None):
         """Turn a servo to the angle its `arm` in the design says, and hold it there until `let_go`, or until the cable is out or
         nobody shows the project any more. A person pressed for it."""
         with self.read() as conn:
-            _, record = _circuit(conn, project)
+            _, record = _circuit(conn, project, device)
         wire = next((n for n, it in board_bench.turns(record).items() if it["servo"] == servo), None) if record else None
         if wire is None:
             raise Trouble("no_test", "nurb can't turn this servo by itself.")
-        return self.test(project, wire, "person", kind="turn")
+        return self.test(project, wire, "person", kind="turn", device=device)
 
     def let_go(self):
         """Stop holding a servo. The board's program waits a minute more, because it would turn the arm in somebody's hand."""

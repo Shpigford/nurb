@@ -57,6 +57,7 @@ CLUE = known("clue")
 
 ### The program on the board
 
+- **Boards that talk to each other:** topic `electronics-radio`. One design runs one board.
 - CircuitPython, with `save_code`. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. Its own button is `board.BUTTON_A`.
 - **For a sensor, screen or light, take CircuitPython's driver:** `read_guide(topic="electronics-drivers/bme280")`, by its chip. nurb puts it on. Draw with `displayio`, `vectorio` and `terminalio`.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Names in lowercase.

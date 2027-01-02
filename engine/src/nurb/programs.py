@@ -24,6 +24,7 @@ USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
 # What a program needs a network for, and the names a password goes by. "key", "token" and "ssid" alone are ordinary words.
+NEARBY = "nearby"  # nurb's ready piece for boards that talk to each other over Bluetooth
 NETWORK = {"wifi", "socketpool", "adafruit_requests", "adafruit_minimqtt", "adafruit_esp32spi", "adafruit_connection_manager", "network", "espnow"}
 SECRET = re.compile(r"passw(or)?d|passphrase|(?<![a-z])(psk|pwd)(?![a-z])|secret|(api|aio)_?key|(auth|access)_?token", re.I)
 NO_WIFI = "nurb can't do Wi-Fi yet, so a program can't have a password or use a network"
@@ -437,6 +438,11 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "not_on_board", f"{one}.py imports a driver that needs {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         # A driver can type or go online for the program, so it counts as if the program did.
         brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
+        if "_bleio" in brings & absent:
+            say("fail", "no_radio", f"{one}.py uses Bluetooth, and the CircuitPython of a {called(board)} can't. Take a board that can: read_guide(topic=\"electronics-radio\").")
+            brings.discard("_bleio")
+        if moves and any(isinstance(n, ast.Attribute) and n.attr in ("heard", "others") and getattr(n.value, "id", None) == NEARBY for n in ast.walk(tree)):
+            say("fail", "motor_listens", f"{one}.py listens to other boards, and this design has something that moves or gets hot. Anybody close by can send such words, so they may not decide about that. It can only say something: {NEARBY}.say(...).")
         for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code) - set(drivers) - board_drivers.uses(drivers)) if not piece else ():
             say("fail", "not_on_board", f"{one}.py imports {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         if brings & USB:

@@ -21,6 +21,7 @@ it("has one thing to do for every state of the board", () => {
   expect(offers({ state: "two_boards" })).toEqual(["Two boards are plugged in.", "wait"])
   expect(offers({ state: "other_board" })).toEqual(["This isn’t the CLUE.", "wait"])
   expect(offers({ state: "locked" })).toEqual(["The CLUE has locked its drive.", "wait"])
+  expect(offers({ state: "other_design", other: "seed box" })).toEqual(["This CLUE has the code of your seed box.", "Put this code on it instead"])
   expect(offers({ state: "old_python" })).toEqual(["The CLUE needs an update first.", "Update, then put it on"])
   expect(offers({ state: "ready" })).toEqual(["The CLUE is here.", "Put it on the board"])
   expect(offers({ state: "ready", theirs: true })).toEqual(["There’s other code on this board.", "Save it, then put mine on"])

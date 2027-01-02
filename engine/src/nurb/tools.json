@@ -2208,6 +2208,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
@@ -2235,6 +2239,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     },
     "wire": {
      "type": "integer",
@@ -2288,6 +2296,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
