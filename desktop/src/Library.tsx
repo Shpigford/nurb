@@ -8,7 +8,7 @@ import WindowControls, { TrafficLights } from "./WindowControls";
 import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Ticked } from "./StarterLinkDialog";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -141,6 +141,12 @@ type Props = {
   onPrinters: () => void;
 };
 
+/** What it holds stays as it was last drawn while nobody can see it. The library is there behind every open part, and drew all its
+ * cards again with each step of an agent and each click on a tab. */
+const Still = memo(function Still({ children }: { while: boolean; children: () => ReactNode }) {
+  return children();
+}, (_, now) => now.while);
+
 export default function Library({
   hidden,
   tickedRef,
@@ -194,6 +200,10 @@ export default function Library({
       // Locked storage only means the column opens again next launch.
     }
   };
+  // What changed while another screen was in front is not news here, so it doesn't move.
+  const wasHidden = useRef(hidden);
+  const arriving = wasHidden.current && !hidden;
+  useEffect(() => { wasHidden.current = hidden; }, [hidden]);
   // Enter and Escape both take the input away, and its blur would ask a second time.
   const settled = useRef(false);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -326,7 +336,6 @@ export default function Library({
   };
 
   const [renamingPart, setRenamingPart] = useState<string | null>(null);
-  const [scrolled, setScrolled] = useState(false);
   const endPartRename = (part: LibraryPart, name: string | null) => {
     setRenamingPart(null);
     if (!name) return;
@@ -736,16 +745,15 @@ export default function Library({
             </div>
             {/* The last row stops on the gutter, level with the sidebar's foot. */}
             <div
-              onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+              // On the element itself: as state it drew the whole library again in the first frame of each scroll.
+              onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollTop > 0)}
               // Scrolled, the cards fade out under the count instead of being cut on a line.
-              className={clsx(
-                "@container min-h-0 flex-1 overflow-y-auto pt-1 pr-4 pb-4",
-                scrolled && "[mask-image:linear-gradient(to_bottom,transparent,black_20px)]",
-              )}
+              className="@container min-h-0 flex-1 overflow-y-auto pt-1 pr-4 pb-4 data-scrolled:[mask-image:linear-gradient(to_bottom,transparent,black_20px)]"
             >
               {shown.length === 0 ? (
                 <NothingMatches query={query} onAsk={ask} />
               ) : (
+                <Still while={hidden}>{() => (
                 <div className="grid grid-cols-2 gap-4 @min-[640px]:grid-cols-3 @min-[1000px]:grid-cols-4">
                   {/* A deleted card leaves a hole its neighbours close, so the grid
                       is the same grid before and after rather than a new one. */}
@@ -758,7 +766,7 @@ export default function Library({
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
+                        transition={{ duration: reduced || arriving ? 0 : duration.settle, ease: OUT }}
                       >
                         {item.kind === "project" ? (
                           <ProjectCard
@@ -798,6 +806,7 @@ export default function Library({
                     ))}
                   </AnimatePresence>
                 </div>
+                )}</Still>
               )}
             </div>
           </>
