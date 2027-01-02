@@ -2049,7 +2049,7 @@ export default function PartView({
     />
   ) : null
   const strip = (stripShown || sizesOnly) && project ? (
-    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
+    <ProjectStrip key={project.id} project={project.name} system={!!project.system} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
   const publishable: PublishDesign | null = publish && part && build?.glb_url && !viewing && !isFitTest(part.name)
@@ -2119,7 +2119,7 @@ export default function PartView({
                     onClick={() => showFolderView({ kind: "overview" })}
                     className="chrome -mx-1 flex max-w-[220px] items-center gap-1.5 rounded-[2px] px-1 text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent max-sm:max-w-[22vw]"
                   >
-                    <Icon name="folder" />
+                    <Icon name={project.system ? "system" : "folder"} />
                     <span className="truncate">{project.name}</span>
                   </button>
                 }

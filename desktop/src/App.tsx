@@ -1360,6 +1360,7 @@ function App() {
     return {
       key: tab.projectId,
       folder: Boolean(folder?.folder),
+      system: Boolean(folder?.system),
       label:
         // The same name the header has always shown, so a tab reads as the part.
         folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (tab.projectId === systemStart ? "New system" : libraryKnown ? "New part" : "Loading…"),
