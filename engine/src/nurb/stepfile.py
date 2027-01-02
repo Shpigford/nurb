@@ -257,46 +257,37 @@ def import_step(file_name, body=None, placed=True):
 
 
 def write(shape, target):
-    """build123d's `export_step`, without the kernel's two repairs where they have nothing to repair. They change nothing
-    then, but to find that out one of them compares every hole of a face with every other one: 34 s for 1,600 hexagons."""
+    """build123d's `export_step`, without the kernel's search for holes that touch where none do. It compares every hole of
+    a face with every other one: 34 s for 1,600 hexagons."""
     from build123d import export_step
+    from nanocct.ShapeProcess import ShapeProcess
     from nanocct.STEPCAFControl import STEPCAFControl_Writer
     from nanocct.XSControl import XSControl_WorkSession
 
+    # What the kernel does by itself. Never without DirectFaces: it turns some cones round, and else they are missing in the file.
+    repairs = {ShapeProcess.Operation.DirectFaces, ShapeProcess.Operation.SplitCommonVertex}
+    if shape.wrapped and not _outlines_touch(shape.wrapped):
+        repairs.remove(ShapeProcess.Operation.SplitCommonVertex)
     # The kernel keeps what one writer is told for all that come after it, also the one that `export_step` makes.
-    STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(_repairs(shape))
+    STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(repairs)
     export_step(shape, target)
 
 
-def _repairs(shape):
-    """What STEP can't say about this shape as it is: a surface that is mirrored in itself, or a corner that two outlines
-    of one face share, like two holes that touch. Valid solids have both."""
-    from build123d.topology import downcast
-    from nanocct.BRep import BRep_Tool
-    from nanocct.Geom import Geom_ElementarySurface, Geom_RectangularTrimmedSurface
-    from nanocct.ShapeProcess import ShapeProcess
-    from nanocct.TopAbs import TopAbs_ShapeEnum as kinds
-
-    repairs = set()
-    for face in _in(shape.wrapped, kinds.TopAbs_FACE) if shape.wrapped else ():
-        surface = BRep_Tool.Surface_s(downcast(face))
-        while isinstance(surface, Geom_RectangularTrimmedSurface):
-            surface = surface.BasisSurface()
-        if isinstance(surface, Geom_ElementarySurface) and not surface.Position().Direct():
-            repairs.add(ShapeProcess.Operation.DirectFaces)
-        wires = _in(face, kinds.TopAbs_WIRE)
-        if len(wires) > 1 and sum(len(_in(wire, kinds.TopAbs_VERTEX)) for wire in wires) > len(_in(face, kinds.TopAbs_VERTEX)):
-            repairs.add(ShapeProcess.Operation.SplitCommonVertex)
-    return repairs
-
-
-def _in(shape, kind):
-    """Each of these in a shape once."""
+def _outlines_touch(shape):
+    """Whether two outlines of one face share a corner. A solid may have that and a STEP file may not, so the corner is doubled there."""
     from nanocct.NCollection import NCollection_IndexedMap
+    from nanocct.TopAbs import TopAbs_ShapeEnum as kinds
     from nanocct.TopExp import TopExp
     from nanocct.TopoDS import TopoDS_Shape
     from nanocct.TopTools import TopTools_ShapeMapHasher
 
-    found = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
-    TopExp.MapShapes_s(shape, kind, found)
-    return found
+    def within(whole, kind):
+        found = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
+        TopExp.MapShapes_s(whole, kind, found)
+        return found
+
+    for face in within(shape, kinds.TopAbs_FACE):
+        outlines = within(face, kinds.TopAbs_WIRE)
+        if len(outlines) > 1 and sum(len(within(one, kinds.TopAbs_VERTEX)) for one in outlines) > len(within(face, kinds.TopAbs_VERTEX)):
+            return True
+    return False
