@@ -596,10 +596,11 @@ class _Facets:
         self.off = off  # how far the triangles of each B-rep face lie off it, 0 where it is flat
         self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
+        self.body = None  # and what it can be asked about other shapes near it: see `gaps.Body`
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
 
     def __getstate__(self):
-        return {**vars(self), "manifold": None}  # made again when it is asked for
+        return {**vars(self), "manifold": None, "body": None}  # made again when they are asked for
 
 
 # Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed

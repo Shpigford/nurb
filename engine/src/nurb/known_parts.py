@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face
+from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -1199,9 +1199,15 @@ def by_hand_note(found):
 
 
 def true_shape(kind, screen=()):
+    if screen or not isinstance(kind, Component):
+        return _true_shape(kind, screen)
+    return recall.once(("true shape", kind.name, json.dumps(kind.record, sort_keys=True)), lambda: _true_shape(kind, screen))
+
+
+def _true_shape(kind, screen):
     from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
 
-    from .color import add_color
+    from .color import add_color, put_together
 
     recipe = kind.record.get("face") if isinstance(kind, Component) else None
     if screen and (not recipe or board_paint.lit(recipe) is None):
@@ -1222,13 +1228,12 @@ def true_shape(kind, screen=()):
         solid = extrude(make_face(Polyline(*line, close=True)), thick)
     else:
         solid = extrude(RectangleRounded(w, h, min(max(recipe.get("corner", 0.5), 0.1), min(w, h) / 2 - 0.1)), thick)
-    for piece in recipe["pieces"]:
-        if piece["piece"] == "hole":
-            for x, y in piece["at"]:
-                solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
+    gone = [at(x, y) * Cylinder(piece["across"] / 2, 3 * thick) for piece in recipe["pieces"] if piece["piece"] == "hole" for x, y in piece["at"]]
     if recipe.get("name") in NOT_THERE:
         (x, y), (across, down), low = NOT_THERE[recipe["name"]]
-        solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
+        gone.append(at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick))
+    if gone:
+        solid -= gone
     # The port of a Pico is on the side with its chips, and that is below while its pins look up.
     below = part_face.from_below(kind.record, face)
     away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and below]
@@ -1242,7 +1247,6 @@ def true_shape(kind, screen=()):
         else:
             body = middle * Box(x1 - x0, y1 - y0, high)
             color = {"screen": "#0b0d10", "pins": "#15181c", "usb": "#c2c8cf", "plug": "#f1efe8", "terminal": part_face.TERMINALS.get(it.get("color", "green"))}.get(it["piece"]) or part_face.BODIES[it.get("color", "black")]
-        solid += body
         stands.append((color, body))
     # What the solder needs on the side without the names: its points stand 2 mm out there, so nothing else may.
     holes = any(pin.get("end") == "hole" for pin in kind.record["pins"].values())
@@ -1250,13 +1254,8 @@ def true_shape(kind, screen=()):
         if holes and it["piece"] == "pins" and not it.get("header"):
             (x0, y0), (x1, y1) = it["from"], it["to"]
             points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
-            solid += points
             stands.append(("#c6ced8", points))
         elif it["piece"] == "usb" and below:
             port = at(w / 2, 2.8 - 1.3, -1.35) * Box(8, 5.6, 2.7)
-            solid += port
             stands.append(("#c2c8cf", port))
-    solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
-    for color, body in stands:
-        solid = add_color(solid, color, body)
-    return board_paint.put(solid, recipe, away, board_paint.on_screen(screen))
+    return board_paint.put(put_together(solid, part_face.BOARDS[recipe["color"]][0], stands), recipe, away, board_paint.on_screen(screen))
