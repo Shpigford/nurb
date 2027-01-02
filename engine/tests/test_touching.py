@@ -224,3 +224,17 @@ def test_the_pieces_of_an_assembly_count_together(tmp_path):
     heavy = next(one for one, case in zip(ran, cases) if case["print"])
     assert heavy["goals"][0]["number"] == pytest.approx(solid * G * 40 / 110, rel=0.01)
     assert shape.pieces == [0, 1]
+
+
+@pytest.mark.parametrize("back_height", [70.0, 90.0, 115.0])
+def test_the_finger_is_on_the_screen_however_short_the_back_is(back_height):
+    stand = builder.build(starters.path("phone_stand"), {"back_height": back_height})[0]
+    _, shape, _, _ = played(stand, jobs.touch(in_the_stand(stand, seat=30.0), grams=170))
+    assert shape.into == pytest.approx(INTO, abs=1e-3)
+
+
+@pytest.mark.parametrize("turned", [1, -1])
+def test_a_screen_that_stands_straight_is_away_from_what_holds_it(turned):
+    holder = block(80, 80, 5) + Pos(turned * 6, 0, 45) * Box(4, 80, 90) + Pos(turned * -6, 0, 10) * Box(4, 80, 20)
+    _, shape, _, _ = played(holder, jobs.touch(Pos(0, 0, 80) * Box(8, 70, 150), grams=170))
+    assert shape.into == pytest.approx((turned, 0, 0), abs=1e-3)

@@ -11,7 +11,7 @@ import itertools
 
 import numpy as np
 
-VERSION = 1
+VERSION = 2
 G = 9.80665
 
 # N, each the mean of 13 people and of the whole force: a tap, and the hardest of a finger sliding four ways (0.79 to 1.18).
@@ -183,8 +183,9 @@ def screen(plan, shape):
     normal = normal / np.linalg.norm(normal)
     deep = points @ normal
     places, ways = shape.touches
-    # What holds it from behind pushes it toward whoever looks at it.
-    if len(places) and (ways @ normal).sum() < 0:
+    # A screen that leans looks up. One that stands straight has behind it what holds it highest, and before it a lip at the most.
+    behind, before = (max(places[ways @ normal * side > 0.5][:, 2], default=-np.inf) for side in (1, -1))
+    if normal[2] < -0.02 or abs(normal[2]) <= 0.02 and before > behind:
         normal, deep = -normal, -deep
     up = np.array((0, 0, 1.0)) - normal[2] * normal
     up = up / np.linalg.norm(up) if np.linalg.norm(up) > 0.2 else np.array((0, 1.0, 0)) - normal[1] * normal
