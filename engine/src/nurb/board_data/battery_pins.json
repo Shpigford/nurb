@@ -1,0 +1,218 @@
+{
+ "adafruit_feather_rp2040": {
+  "BAT": {
+   "charges": 220,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 5.1 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-Feather-RP2040-PCB",
+     "read in Adafruit Feather RP2040.sch, rev B and Original, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "adafruit_feather_esp32s3_4mbflash_2mbpsram": {
+  "BAT": {
+   "charges": 220,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 5.1 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB",
+     "read in Adafruit ESP32-S3 8MB No PSRAM.sch, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "adafruit_feather_esp32s3_nopsram": {
+  "BAT": {
+   "charges": 220,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 5.1 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB",
+     "read in Adafruit ESP32-S3 8MB No PSRAM.sch, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "adafruit_feather_esp32_v2": {
+  "BAT": {
+   "charges": 220,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 5.1 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-ESP32-Feather-V2-PCB",
+     "read in Adafruit ESP32 Feather V2.sch, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "feather_nrf52840_express": {
+  "BAT": {
+   "charges": 240,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 4.7 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB",
+     "read in Adafruit nRF52840 Bluefruit Feather Express Rev D.sch and Rev E.sch, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "feather_m4_express": {
+  "BAT": {
+   "charges": 110,
+   "low": 3.4,
+   "high": 4.5,
+   "end": "ph2",
+   "plug": "Adafruit",
+   "sources": [
+    [
+     "Its charger, an MCP73831, hangs on this pin, and a resistor of 10 kilohms sets its current: 1000 V divided by that",
+     "https://github.com/adafruit/Adafruit-Feather-M4-Express-PCB",
+     "read in Adafruit Feather M4 Express.sch, January 2, 2027"
+    ],
+    [
+     "Its plug fits Adafruit's own batteries the right way round",
+     "https://learn.adafruit.com/adafruit-feather-rp2040-pico?view=all",
+     "The JST connector polarity is matched to Adafruit LiPoly batteries"
+    ],
+    [
+     "Each of these chips may give a tenth more, so nurb counts with that",
+     "https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP73831-Family-Data-Sheet-DS20001984H.pdf",
+     "read for 2 and 10 kilohms, January 2, 2027"
+    ]
+   ]
+  }
+ },
+ "adafruit_itsybitsy_rp2040": {
+  "BAT": {
+   "charges": null,
+   "low": 3.5,
+   "high": 6.0,
+   "end": "hole",
+   "sources": [
+    [
+     "A diode, D1, stands between this pin and all that USB feeds, and lets current only out of the battery",
+     "https://github.com/adafruit/Adafruit-ItsyBitsy-RP2040-PCB",
+     "read in Adafruit ItsyBitsy RP2040.sch, January 2, 2027"
+    ],
+    [
+     "From how many volts to how many",
+     "https://learn.adafruit.com/adafruit-itsybitsy-nrf52840-express/pinouts",
+     "the voltage can only be from 3.5V to 6VDC"
+    ]
+   ]
+  }
+ },
+ "itsybitsy_m4_express": {
+  "BAT": {
+   "charges": null,
+   "low": 3.5,
+   "high": 6.0,
+   "end": "hole",
+   "sources": [
+    [
+     "A diode, D1, stands between this pin and all that USB feeds, and lets current only out of the battery",
+     "https://github.com/adafruit/Adafruit-ItsyBitsy-M4-Express-PCB",
+     "read in Adafruit ItsyBitsy M4.sch, January 2, 2027"
+    ],
+    [
+     "From how many volts to how many",
+     "https://learn.adafruit.com/adafruit-itsybitsy-nrf52840-express/pinouts",
+     "the voltage can only be from 3.5V to 6VDC"
+    ]
+   ]
+  }
+ },
+ "itsybitsy_nrf52840_express": {
+  "BAT": {
+   "charges": null,
+   "low": 3.5,
+   "high": 6.0,
+   "end": "hole",
+   "sources": [
+    [
+     "A diode, D3, stands between this pin and all that USB feeds, and lets current only out of the battery",
+     "https://github.com/adafruit/Adafruit-ItsyBitsy-nRF52840-Express-PCB",
+     "read in Adafruit ItsyBitsy nRF52840 Express.sch, January 2, 2027"
+    ],
+    [
+     "From how many volts to how many",
+     "https://learn.adafruit.com/adafruit-itsybitsy-nrf52840-express/pinouts",
+     "the voltage can only be from 3.5V to 6VDC"
+    ]
+   ]
+  }
+ }
+}

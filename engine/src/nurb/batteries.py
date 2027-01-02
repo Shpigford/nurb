@@ -10,6 +10,7 @@ import re
 
 import numpy as np
 
+from . import battery_kinds
 from .canvas import Canvas, box
 
 CABLE = re.compile(r"\busb\b.*\bcable\b|\b(data|charging) cable\b", re.I)
@@ -31,10 +32,10 @@ TAKES = {"clue_nrf52840_express": "BAT", "cytron_motion_2350_pro": "VIN"}
 
 def charged(w):
     """[(the battery's pin, the board's pin)] where plugging in USB may push current into batteries that nobody may charge."""
-    packs = [d for d, kind in w.devices.items() if "runs" not in kind and ("cells" in kind or CELLS.search(kind["name"]) and not re.search(r"power bank|charger|clock", kind["name"], re.I))]
+    packs = [d for d, kind in w.devices.items() if "runs" not in kind and ("cells" in kind or "battery" in kind or CELLS.search(kind["name"]) and not re.search(r"power bank|charger|clock", kind["name"], re.I))]
     return [
         (x, y) for d in packs for x in w.of_device(d, "supply") for y in w.on(x, "supply", "need", "io")
-        if y[0] != d and (board := w.devices[y[0]].get("runs")) and TAKES.get(board) != y[1]
+        if y[0] != d and (board := w.devices[y[0]].get("runs")) and TAKES.get(board) != y[1] and not battery_kinds.takes(w, d, y)
     ]
 
 

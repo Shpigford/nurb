@@ -348,3 +348,22 @@ def test_a_wall_on_the_other_side_of_the_board_is_said():
         hold_board(Pos(0, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
     with pytest.raises(ValueError, match="Check at"):
         hold_board(Pos(300, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
+
+
+def test_a_battery_with_a_plug_in_its_name_is_held_like_any_other(monkeypatch):
+    """Plugs and cables are left alone by their names, and a loose battery once went with them."""
+    from nurb import battery_kinds
+
+    monkeypatch.setattr(battery_kinds, "OPEN", True)
+    space = {}
+    exec("""from nurb import *
+from nurb.electronics import *
+
+CELL = component("Lithium battery with a plug", pins={"red": supply(4.2, gives=500), "black": ground()}, sources=[("test", "test")], battery={"kind": "lithium", "charge": 500, "protected": True})
+
+@assembly
+def thing():
+    return device(CELL, Pos(0, 0, 2.5) * Box(29, 36, 5), called="cell"), Pos(0, 0, 3) * Box(40, 50, 10) - Pos(0, 0, 8) * Box(29.6, 36.6, 16)
+""", space)
+    [loose] = held.look(space["thing"]())
+    assert loose["open"] == ["up"]

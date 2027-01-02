@@ -13,14 +13,14 @@ import json
 import math
 import re
 
-from . import batteries, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import batteries, battery_kinds, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
 DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "bridge", "pad", "select")
 OHMS = ("pulls_up", "pulls_down")
-VOLTS, CURRENT = ("volts", "low", "high", "reads"), ("gives", "takes", "peak", "limit")  # in V and in mA
+VOLTS, CURRENT = ("volts", "low", "high", "reads", "empty"), ("gives", "takes", "peak", "limit", "charges")  # in V and in mA
 # How a pin is held. These take a single wire, and every other word is the kind of a plug, like "usb-c", which only fits its own kind.
 # A "block" is several sockets in one housing, so it never goes onto pins that aren't neighbors.
 LOOSE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")
@@ -99,7 +99,7 @@ def clean(record):
         need(isinstance(it, dict) and it.get("does") in DOES)
         out = {"does": it["does"]}
         out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
-        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "no", "pulls_to", "other") if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "no", "pulls_to", "other", "plug") if k in it})
         out.update({k: number(it[k], 1e7) for k in OHMS if k in it})
         if "end" in it:
             need(isinstance(it["end"], str) and END.fullmatch(it["end"]))
@@ -161,6 +161,7 @@ def clean(record):
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"cells": [text(it["cells"][0], 60), int(number(it["cells"][1], 16)), text(it["cells"][2])]} if isinstance(it.get("cells"), (list, tuple)) and len(it["cells"]) == 3 else {}),
+            **({"battery": battery_kinds.clean(it["battery"])} if "battery" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
             **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
@@ -191,6 +192,7 @@ def clean(record):
             **({"cable": it["cable"]} if it.get("cable") else {}),  # what is bought to join them, with a plug at both ends
         })
     need(all(join.get("cable", next(iter(devices), None)) in devices for join in joins))
+    joins.sort(key=lambda join: battery_kinds.plugs_in(devices, join))  # wherever the design has it: nothing else is joined while a battery is in
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
     most = record.get("most", {})
@@ -836,6 +838,7 @@ def _powered(w, say):
     """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
     for cell, pin in batteries.charged(w):
         say(FAIL, "battery_charged", f"{w.pin(cell)[:1].upper()}{w.pin(cell)[1:]} goes to {w.pin(pin)}. With the USB cable in, that can charge the batteries, and ordinary ones may never be charged: they can leak, burst or burn. {'Solder a diode between the two, its stripe toward VSYS. It lets no current back into the batteries.' if pin[1] == 'VSYS' else 'Feed this board from a USB charger or a power bank, or take one that nurb knows batteries for, a Pico or a CLUE.'}", cell, pin)
+    battery_kinds.check(w, say)
     lost = set()
 
     def source(x):
@@ -914,6 +917,7 @@ def _current(w, say):
         busy.add(net)
         run = rush = wheels = head = 0
         comes = min((pins[s]["volts"] for s in net if pins[s]["does"] == "supply"), default=0)
+        least = min((pins[s].get("empty", pins[s]["volts"]) for s in net if pins[s]["does"] == "supply"), default=0)
         behind = {}
         for x in net:
             if pins[x]["does"] != "need":
@@ -933,7 +937,7 @@ def _current(w, say):
                 say(FAIL if "watts" in pins[y] else WARN, "too_hot", f"{w.pin(y)} turns {heat:.1f} W into heat for what is wired to it, and {f'its maker allows {most:g} W' if 'watts' in pins[y] else 'a small one gets too hot above half a watt'}. Feed those things from a lower voltage, or take a converter.", y)
             # A regulator passes the current on. A converter passes the power on, and nothing else can make more volts.
             passes = pins[y].get("converter") or pins[y]["volts"] > comes
-            scale = pins[y]["volts"] / (comes * EFFICIENT) if passes and comes else 1
+            scale = pins[y]["volts"] / (least * EFFICIENT) if passes and least else 1  # a battery gives the most current when it is nearly empty
             run, rush, wheels, head = (had + more * scale for had, more in zip((run, rush, wheels, head), (a, *b)))
         busy.discard(net)
         known[net] = run, rush, wheels, head
