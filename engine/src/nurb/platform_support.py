@@ -195,11 +195,7 @@ def import_build123d():
     truncated one AssertionError, and then no text draws at all. So on Windows a font that will not register is
     skipped, as build123d already skips one that will not open.
     """
-    from . import when_used
-
-    with when_used.loading():
-        import build123d
-        import trimesh  # noqa: F401  -- it takes from the same packages
+    import build123d
     from build123d.text import FontManager
 
     register = FontManager.register_font
