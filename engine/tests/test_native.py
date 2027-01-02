@@ -299,9 +299,14 @@ def test_a_move_of_something_that_is_no_move_is_refused():
     solid, here = _native.Solid(*CUBE), np.eye(4)[None, :3]
     go = lambda stands=(solid,), at=here - [[0, 0, 0, 20.0], [0, 0, 0, 0], [0, 0, 0, 0]], moves=((1.0, 0, 0, 50), (0, 1.0, 0, 50)), whole=False: np.frombuffer(solid.slides(list(stands), at, np.array(moves, float), whole)).tolist()  # noqa: E731
     assert go() == [pytest.approx(11), 50] and go(whole=True) == [0, 50] and go(stands=()) == [50, 50] and go(at=here) == [0, 0] and go(moves=np.zeros((0, 4))) == []
+    # From several places, each has its own moves. What was in the way a moment ago, maybe of other solids, never answers for somebody else.
+    apart = here - [[0, 0, 0, 20.0], [0, 0, 0, 0], [0, 0, 0, 0]]
+    for whole in (True, False, True):
+        assert go(at=np.concatenate([apart, here + [[0, 0, 0, 20.0], [0, 0, 0, 0], [0, 0, 0, 0]]]), moves=((1, 0, 0, 50), (-1, 0, 0, 50)), whole=whole) == [0 if whole else pytest.approx(11), pytest.approx(11) if not whole else 0]
+        assert go(at=np.concatenate([apart, apart]), moves=((1, 0, 0, 5), (-1, 0, 0, 50)), whole=whole) == [5, 50]
     assert np.frombuffer(solid.gaps([solid], here + [[0, 0, 0, 12.0], [0, 0, 0, 0], [0, 0, 0, 0]], 5.0)).tolist() == [3.0]
     assert solid.pushed(solid, (4.5, 4.5, 4.5), np.array([[1, 0, 0, 0, 1, 0, 0, 0, 1, 8.5, 0.0, 0.0]]), 8)[0][3][0] == pytest.approx(9, abs=0.1)
-    for wrong in (dict(at=np.eye(4)[None]), dict(at=np.repeat(here, 2, axis=0)), dict(moves=((1, 0, 0),)), dict(moves=((np.nan, 0, 0, 5),)), dict(stands=(None,))):
+    for wrong in (dict(at=np.eye(4)[None]), dict(at=np.repeat(here, 3, axis=0)), dict(at=here[:0]), dict(moves=((1, 0, 0),)), dict(moves=((np.nan, 0, 0, 5),)), dict(stands=(None,))):
         with pytest.raises((ValueError, TypeError)):
             go(**wrong)
     for wrong in (lambda: _native.Solid.shrunk(*CUBE, -1.0), lambda: _native.Solid.shrunk(*CUBE, np.nan), lambda: _native.Solid.shrunk(CUBE[0][:3], CUBE[1], 0.1), lambda: solid.pushed(solid, (0.0, 0.0, 0.0), np.zeros((1, 11)), 8), lambda: solid.gaps([solid], here * np.nan, 1.0)):
@@ -421,3 +426,29 @@ def test_the_turns_at_which_two_could_meet_are_those_of_every_pair():
             _native.turns(wrong, some(3), 0.0, 90.0)
     with pytest.raises(ValueError):
         _native.turns(some(3), some(3), float("nan"), 90.0)
+
+
+def test_a_surface_that_does_not_close_is_no_solid():
+    points, faces = CUBE
+    assert np.frombuffer(_native.Solid.closed(points, faces).depths(np.array([[4.5, 4.5, 4.5]])))[0] == pytest.approx(4.5)
+    flat = np.array([[0, 0, 1], [2, 2, 2]], np.uint32)
+    assert _native.Solid.closed(points, np.vstack([faces, flat])) is not None  # what has no area closes nothing and opens nothing
+    for open_ in (faces[1:], faces[:0], flat, np.vstack([faces, faces[:1]]), np.vstack([faces[:, ::-1][:1], faces[1:]])):
+        assert _native.Solid.closed(points, open_) is None
+    with pytest.raises((ValueError, IndexError)):
+        _native.Solid.closed(points[:3], faces)
+
+
+def test_solids_put_together_answer_as_each_of_them_does():
+    import manifold3d
+
+    from nurb import shadows
+
+    random = np.random.default_rng(2)
+    some = [shadows.native(manifold3d.Manifold.sphere(random.uniform(1, 3), 24).translate(tuple(random.uniform(-12, 12, 3)))) for _ in range(9)]
+    points = random.uniform(-14, 14, (3000, 3))
+    for many in (0, 1, 2, 9):
+        whole = np.frombuffer(_native.Solid.joined(some[:many]).depths(points))
+        each = np.array([np.frombuffer(one.depths(points)) for one in some[:many]]).reshape(many, len(points))
+        outside = (each < 0).all(axis=0)
+        assert whole[outside] == pytest.approx(each[:, outside].max(axis=0) if many else whole[outside]) and ((whole > 0) == ~outside).all()

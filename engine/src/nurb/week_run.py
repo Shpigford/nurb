@@ -48,6 +48,9 @@ WARMS = (1.3, 4.125)  # the days on which somebody leaves the door of the freeze
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
 
 
+CALCULATES = "calculates while a motor runs, and nurb can't say how long that takes on the board"
+
+
 def _fine():
     """A clock of the seconds that this thread computed, and never of those it waited. Windows counts Python's own in steps of
     16 ms, two of which are over THINKS already, so there it is the thread's processor cycles, by how many go into a second."""
@@ -308,7 +311,7 @@ class World:
             motor["runs"].append((motor["since"], self.t - motor["since"]))
             thought, did = self.thought() - motor["used"][0], self.ops - motor["used"][1]
             if thought > THINKS[0] + did * THINKS[1] and not self.hung:
-                self.invalid = self.invalid or "calculates while a motor runs, and nurb can't say how long that takes on the board"
+                self.invalid = self.invalid or CALCULATES
             if len(motor["runs"]) > MOST_RUNS:
                 self.invalid = self.invalid or "switches a motor more often than nurb can follow"
 

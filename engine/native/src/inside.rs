@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
-use crate::order::Quick;
 use crate::hands;
+use crate::order::Quick;
 use crate::solid::{Solid, V, add, by, cross, dot, long, sub};
 
 const SPOTS: usize = 500; // places on the surface where a ball is looked for

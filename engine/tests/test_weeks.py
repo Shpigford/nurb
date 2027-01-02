@@ -115,6 +115,40 @@ def test_what_it_cant_pretend_is_never_a_pass(source, why):
     assert said["ended"] == "cant" and why in said["why"]
 
 
+@pytest.mark.parametrize("always", [False, True])
+def test_a_computer_that_stands_still_for_a_moment_says_nothing_about_the_program(tmp_path, monkeypatch, always):
+    """The moment counts as the program's own work, and was told as a program that calculates while the pump runs."""
+    for name in ("week_run.py", "sandbox.py"):
+        (tmp_path / name).write_bytes(weeks.RUNNER.with_name(name).read_bytes())
+    times = tmp_path / "times"
+    source = (tmp_path / "week_run.py").read_text(encoding="utf-8")
+    pause = f"""
+plain = _fine
+times = pathlib.Path({str(times)!r})
+
+
+def _fine():
+    before, clock, asked = len(times.read_bytes()) if times.exists() else 0, plain(), [0]
+    times.write_bytes(b"." * (before + 1))
+
+    def now():
+        asked[0] += 1
+        return clock() + (0.05 if asked[0] > 1 and ({always} or not before) else 0)
+
+    return now
+
+
+"""
+    at = source.index('if __name__ == "__main__":')
+    (tmp_path / "week_run.py").write_text(source[:at].rstrip() + "\n" + pause + source[at:], encoding="utf-8")
+    monkeypatch.setattr(weeks, "RUNNER", tmp_path / "week_run.py")
+    said = ran("time.sleep(5)\npump.value = True\ntime.sleep(1)\npump.value = False\ntime.sleep(700000)")
+    if always:
+        assert said["ended"] == "cant" and "calculates while a motor runs" in said["why"] and len(times.read_bytes()) == 1 + weeks.AGAIN
+    else:
+        assert said["ended"] == "over" and pump(said)["times"] == 1 and len(times.read_bytes()) == 2
+
+
 SEESAW = """
 import busio
 bus = busio.I2C(board.GP5, board.GP4)

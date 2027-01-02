@@ -108,7 +108,19 @@ impl Solid {
         let triangles: Vec<[V; 3]> = order.iter().map(|n| corners[*n as usize]).collect();
         let slabs = slabs(&nodes, &triangles);
         let hollow = order.iter().map(|n| hollow[*n as usize]).collect();
-        (Solid { triangles, hollow, nodes, slabs, parts: parts.iter().map(|n| points[*n]).collect(), cells: OnceLock::new(), lately: [const { AtomicU64::new(u64::MAX) }; 64] }, order, parts)
+        (
+            Solid {
+                triangles,
+                hollow,
+                nodes,
+                slabs,
+                parts: parts.iter().map(|n| points[*n]).collect(),
+                cells: OnceLock::new(),
+                lately: [const { AtomicU64::new(u64::MAX) }; 64],
+            },
+            order,
+            parts,
+        )
     }
 
     /// The same triangles with their corners a little way off, by what `made` says of them: its tree is as good for those, and only its boxes are measured anew.
@@ -127,7 +139,15 @@ impl Solid {
             (nodes[n].low, nodes[n].high) = (low, high);
         }
         let slabs = slabs(&nodes, &triangles);
-        Solid { triangles, nodes, hollow: self.hollow.clone(), slabs, parts: parts.iter().map(|n| points[*n]).collect(), cells: OnceLock::new(), lately: [const { AtomicU64::new(u64::MAX) }; 64] }
+        Solid {
+            triangles,
+            nodes,
+            hollow: self.hollow.clone(),
+            slabs,
+            parts: parts.iter().map(|n| points[*n]).collect(),
+            cells: OnceLock::new(),
+            lately: [const { AtomicU64::new(u64::MAX) }; 64],
+        }
     }
 
     /// All of these as one. Where two of them lie on each other both surfaces stay. Their trees stay as they are, under a few new boxes.
@@ -153,7 +173,9 @@ impl Solid {
         match some {
             [] => {}
             [one] => {
-                self.nodes.extend(one.nodes.iter().map(|node| Node { right: node.right + if node.many > 0 { triangles } else { nodes }, ..*node }));
+                self.nodes.extend(
+                    one.nodes.iter().map(|node| Node { right: node.right + if node.many > 0 { triangles } else { nodes }, ..*node }),
+                );
                 self.triangles.extend_from_slice(&one.triangles);
                 self.hollow.extend_from_slice(&one.hollow);
                 self.slabs.extend_from_slice(&one.slabs);
@@ -302,7 +324,8 @@ impl Solid {
 pub fn closes(faces: &[[u32; 3]]) -> bool {
     let side = |a: u32, b: u32| u64::from(a) << 32 | u64::from(b);
     let real = faces.iter().filter(|f| f[0] != f[1] && f[1] != f[2] && f[2] != f[0]);
-    let (mut one, mut other): (Vec<u64>, Vec<u64>) = real.flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).map(|(a, b)| (side(a, b), side(b, a))).unzip();
+    let (mut one, mut other): (Vec<u64>, Vec<u64>) =
+        real.flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).map(|(a, b)| (side(a, b), side(b, a))).unzip();
     one.sort_unstable();
     other.sort_unstable();
     !one.is_empty() && one == other

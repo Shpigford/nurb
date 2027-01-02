@@ -221,7 +221,8 @@ impl Span {
         let mut best = (f64::NEG_INFINITY, 0);
         for ring in rings {
             for r in [ring.r, -ring.r] {
-                match field.held(add(c, by(to, r)), gives - ring.ball, &[u, v, by(beside, r * angle), by(to, r * angle * angle / 2.0)], 0.0) {
+                match field.held(add(c, by(to, r)), gives - ring.ball, &[u, v, by(beside, r * angle), by(to, r * angle * angle / 2.0)], 0.0)
+                {
                     Held::Yes => return Cut::Yes,
                     Held::Maybe(much, side) => {
                         if much > best.0 {
@@ -240,7 +241,13 @@ impl Span {
             k => {
                 let mut size = size;
                 size[k] /= 2.0;
-                Cut::Two([-size[k], size[k]].map(|off| Span { c: add(c, way(if k == 0 { [off, 0.0] } else { [0.0, off] })), size, a, b, level }))
+                Cut::Two([-size[k], size[k]].map(|off| Span {
+                    c: add(c, way(if k == 0 { [off, 0.0] } else { [0.0, off] })),
+                    size,
+                    a,
+                    b,
+                    level,
+                }))
             }
         }
     }
@@ -419,7 +426,8 @@ pub fn locked(piece: &Solid, stands: &Solid, halls: &Mutex<Vec<Hall>>, gives: f6
     }
     let (low, high) = stands.ends();
     let whole = (0..3).map(|k| high[k] - low[k]).fold(0.0, f64::max) * 0.525;
-    let mut ask = Ask { field: Field::new(stands, (whole / 100.0).min(c.r / 2.0).max(whole / 1000.0)), spare: Vec::new(), gives, looked: 0 };
+    let mut ask =
+        Ask { field: Field::new(stands, (whole / 100.0).min(c.r / 2.0).max(whole / 1000.0)), spare: Vec::new(), gives, looked: 0 };
     if found.iter().any(|ball| matches!(ask.field.held(ball.at, gives - ball.r, &[[0.0; 3]], 0.0), Held::Yes)) {
         return (0, 0); // it's drawn into something, and that says nothing about a way
     }

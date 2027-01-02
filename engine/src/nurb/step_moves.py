@@ -73,7 +73,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
     "objects", "way", "about", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
     turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}. Where nurb has no way in for them its parts have the kind "there" and appear in
-    their places, and `still` says why: "blocked" when there is no way, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
+    their places, and `still` says why: "blocked" when nurb found no way, which is no proof that there is none and is never told as one, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
     "soft" for wires and tubes, "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
     nurb looks for one. A step in which nothing is put anywhere has only {"still": "nothing"}. Groups go one after the other, and
     only screws of one group go in side by side.
@@ -757,7 +757,7 @@ def _axes(piece, holds):
 
 
 def _stuck(room):
-    """Why there is no way. Only of two things that the design draws beside each other can nurb say that one can't get in."""
+    """Why nurb found no way. Only of two things that the design draws beside each other can nurb say that one can't get in."""
     return "drawn" if room.bites(2 * way_in.SLIDES) else "blocked"
 
 
