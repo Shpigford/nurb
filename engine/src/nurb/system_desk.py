@@ -360,7 +360,7 @@ def ready(conn, project_id, part_id):
             held[part_id] = had
     finally:
         mine.release()
-    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing], "nc": _nc(had.sources)}
+    return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing], "nc": _nc(had.sources), "tools": had.tools}
 
 
 def _nc(sources):

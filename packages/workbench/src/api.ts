@@ -486,6 +486,8 @@ export interface Project {
   stands_on?: string
   /** This project is one. */
   system?: SystemOf
+  /** The designs that go on one page of nurb.app together when they don't fit one another. Only when there are several, and a piece of an assembly is none. */
+  designs?: string[]
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */

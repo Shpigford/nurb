@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import cnc, cutter, db, laser, machines, owned, packing, pages, plain, private_line, project_files, published, published_plan, share, systems
+from . import cnc, cutter, db, laser, machines, owned, packing, pages, plain, private_line, project_files, published, published_plan, published_system, share, systems
 
 TIMEOUT = 20
 NAME = r"[a-z][a-z0-9-]{2,19}"
@@ -310,6 +310,10 @@ def questions(library):
         if type(version) is not int:
             raise private_line.No(GONE, "gone")
         said, listed = _project(host, id, version)
+        if (listed.get("system") or {}).get("whole") == published_system.SET:  # its own file has none of its designs
+            from . import system_open
+
+            return system_open.take(library, about | {"how": system_open.ALL}, coming)
         try:
             # The meshes of a large design lie beside it.
             files, wanted = {}, [one for one in listed["files"] if one["kind"] in ("design", "mesh")]

@@ -237,6 +237,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
       // On somebody else's system there is nothing to say before one of their own parts is there.
       button: (design) => (design.theirs && here !== design.projectId && !known(design)?.going && systemStanding(known(design)) === "none" ? null : (
         <SystemButton
+          one={design.many ? "design" : "part"}
           publication={signedIn ? shown : known(design)}
           title={design.title}
           here={here === design.projectId}

@@ -2,11 +2,11 @@ import clsx from "clsx"
 import type { CSSProperties, ReactNode } from "react"
 import { Icon, Lockup, useIsDark } from "@nurb/ui"
 import { neededSaid } from "./needs"
-import type { SystemDraft, SystemPart, SystemWords } from "./systemPublishing"
+import { listed, many, type SystemDraft, type SystemPart, type SystemWords } from "./systemPublishing"
 
 /** A system's page on nurb.app, as others would see it: the site's own order and sizes (its src/pages/system.ts). A picture of the page, so
  *  nothing on it can be pressed. */
-export default function PublishedSystem({ wide, words, draft, parts, by, face, picture, thumb, sizes }: {
+export default function PublishedSystem({ wide, words, draft, parts, by, face, picture, thumb, sizes, tools = [], photos = [] }: {
   wide: boolean
   words: SystemWords
   draft: SystemDraft
@@ -18,10 +18,16 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
   thumb: (id: string) => string | null
   /** The names of the sizes somebody can choose from there. */
   sizes: (id: string) => string[]
+  /** What all of them take. */
+  tools?: string[]
+  photos?: string[]
 }) {
   const dark = useIsDark()
   const title = words.title?.trim() || "Its name"
   const idea = draft.invented
+  // A project with many designs: no base, no test print, and its first six in place of one picture.
+  const set = draft.whole === "set"
+  const needs = set ? listed(tools.map((tool) => `a ${tool.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())}`)) : ""
   const shot = (id: string, className: string) => {
     const at = thumb(id)
     return at ? <img src={at} alt="" draggable={false} loading="lazy" className={className} /> : null
@@ -48,28 +54,28 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
             {by && face ? face : <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>}
             {idea ? (
               <span className="min-w-0 wrap-anywhere"><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <span className="text-ink underline underline-offset-4">{idea.label}</span></> : null}<br />{by ?? "Your name"} started this page.</span>
-            ) : <>A system by <span className="font-semibold text-ink">{by ?? "Your name"}</span></>}
+            ) : set ? <span>{many(parts.length, "design")} by <span className="font-semibold text-ink">{by ?? "Your name"}</span></span> : <>A system by <span className="font-semibold text-ink">{by ?? "Your name"}</span></>}
           </p>
-          <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>
+          {set ? (wide ? null : <div className="my-4 grid aspect-[3/2] grid-cols-3 grid-rows-2">{parts.slice(0, 6).map((part) => <span key={part.id} className="grid place-items-center">{shot(part.id, "max-h-[76px] max-w-[76%]")}</span>)}</div>) : <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>}
           {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
           <div className="mt-6 grid grid-cols-2 gap-2.5">
-            <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">Download all</span>
-            <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
+            <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">{!set ? "Download all" : parts.length === 1 ? "Download" : `Download all ${parts.length}`}</span>
+            <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">{set && parts.length !== 1 ? "Open all in nurb" : "Open in nurb"}</span>
           </div>
           <dl className="mt-6 text-[15px] leading-[22px]">
-            {[{ name: "Needs", say: draft.buy ? `A 3D printer and ${draft.buy}` : "Only a printer. Nothing to buy" }, ...draft.facts].map((fact) => (
+            {[...(set ? (needs ? [{ name: "Needs", say: needs[0].toUpperCase() + needs.slice(1) }] : []) : [{ name: "Needs", say: draft.buy ? `A 3D printer and ${draft.buy}` : "Only a printer. Nothing to buy" }]), ...draft.facts].map((fact) => (
               <div key={fact.name} className="flex gap-6 border-t border-stage-line py-2.5"><dt className="w-16 shrink-0 text-muted">{fact.name}</dt><dd className="font-medium text-pretty text-ink">{fact.say}</dd></div>
             ))}
           </dl>
           {words.license ? <p className="mt-5 text-[14px] leading-5 text-on-stage-muted">{idea?.license ? `${idea.license.replace(/\.$/, "")}. The files here have a license of their own: ` : ""}{words.license === "CC-BY-4.0" ? "You can use it, change it and sell what you make." : "You can use it and change it, but not sell it."} Name {by ?? "the designer"} when you do.</p> : null}
         </div>
-        <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-11 pt-4" : "px-5 pt-7")}>
-          <h2 className="pb-3 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">Start here</h2>
+        <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", set ? (wide ? "px-11" : "px-5") : wide ? "px-11 pt-4" : "px-5 pt-7")}>
+          {set ? null : <h2 className="pb-3 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">Start here</h2>}
           <ul>
             {draft.buy ? row("buy", null, draft.buy, "You buy this one.") : null}
             {[...draft.first].sort((a, b) => Number(b.test) - Number(a.test)).map((one) => row(one.id, one.id, one.said.name, one.said.say))}
           </ul>
-          {parts.length ? <h2 className="pt-9 pb-4 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">{by && !idea ? `${by.split(" ")[0]}’s first set` : "The first set"}</h2> : null}
+          {parts.length ? <h2 className="pt-9 pb-4 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">{set ? many(parts.length, "design") : by && !idea ? `${by.split(" ")[0]}’s first set` : "The first set"}</h2> : null}
           <ul className={clsx("grid gap-x-5 gap-y-7", wide ? "grid-cols-3" : "grid-cols-2")}>
             {parts.map((part) => (
               <li key={part.id}>
@@ -80,6 +86,12 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
               </li>
             ))}
           </ul>
+          {set && photos.length ? (
+            <>
+              <h2 className="pt-9 pb-4 font-display text-[28px] leading-9 font-bold tracking-[-0.025em] text-ink">{photos.length === 1 ? "A photo" : "Photos"} by {by?.split(" ")[0] ?? "you"}</h2>
+              <ul className="flex flex-col gap-4">{photos.map((photo) => <li key={photo}><img src={photo} alt="" draggable={false} className="w-full rounded-[6px]" /></li>)}</ul>
+            </>
+          ) : null}
           <div className="h-10" />
         </div>
       </div>

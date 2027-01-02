@@ -25,7 +25,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   useEffect(() => {
     if (!opening) return setFar("");
     const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
-    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now?.of ? ` ${now.parts} of ${now.of} parts` : now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
+    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now?.of ? ` ${now.parts} of ${now.of}` : now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
     return () => clearInterval(timer);
   }, [opening, project.id]);
   const load = useCallback(() => {
@@ -42,7 +42,9 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
     work.catch((e) => setError(whyNot(e))).finally(() => setAsking(false));
   };
 
-  const system = Boolean(seen?.system);
+  // Many designs that don't fit one another open as one project too, and nobody else adds to them.
+  const many = seen?.system?.whole === "set";
+  const system = Boolean(seen?.system) && !many;
   const idea = seen?.system?.invented;
   // nurb puts one system on another, and no third on top. A fit of the one below has its name in front.
   const holdsMore = system && !Object.keys(seen!.system!.fits).some((fit) => fit.includes("."));
@@ -51,9 +53,9 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
     setOpening(how);
     setError("");
     try {
-      const made = await takeOther(seen.id, seen.version, system ? how : undefined);
+      const made = await takeOther(seen.id, seen.version, system || many ? how : undefined);
       const go = async () => {
-        await onTaken(made.project_id, system ? null : made.part, how === "make" ? project.wish ?? HOLDER : how === "base" ? "" : undefined);
+        await onTaken(made.project_id, system || many ? null : made.part, how === "make" ? project.wish ?? HOLDER : how === "base" ? "" : undefined);
         onBack();
       };
       if (made.left?.length) setLeft({ names: made.left, go: () => void go() });
@@ -88,7 +90,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             {by.name && by.name === me ? <MyFace name={by.shown} className="size-7 rounded-[4px] bg-raised" /> : <Face name={by.shown} face={by.picture} of={project.id} className="size-7 rounded-[4px] bg-raised" />}
             <span className="min-w-0 wrap-anywhere">
-              {idea ? <><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <button type="button" title={idea.link} className={`${link} text-left text-[15px]! leading-[22px]! text-ink!`} onClick={() => void openUrl(idea.link!).catch(() => {})}>{idea.label}</button></> : null}<br />Page started by{" "}</> : <>Designed by{" "}</>}
+              {idea ? <><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <button type="button" title={idea.link} className={`${link} text-left text-[15px]! leading-[22px]! text-ink!`} onClick={() => void openUrl(idea.link!).catch(() => {})}>{idea.label}</button></> : null}<br />Page started by{" "}</> : many && seen?.parts?.length ? <>{designs(seen.parts.length)} by{" "}</> : <>Designed by{" "}</>}
               {seen?.page ? (
                 <button type="button" title="Opens their page in your browser" className={`${link} text-left text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
@@ -109,12 +111,12 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           ) : (
             left ? (
               <div role="status" className="flex shrink-0 flex-col gap-3">
-                <p className="text-[14px] leading-5 text-pretty text-ink">{left.names.length > 3 ? `${left.names.length} parts` : left.names.join(", ")} couldn’t be opened. Everything else is in your library.</p>
+                <p className="text-[14px] leading-5 text-pretty text-ink">{left.names.length > 3 ? `${left.names.length} ${many ? "designs" : "parts"}` : left.names.join(", ")} couldn’t be opened. Everything else is in your library.</p>
                 <Button variant="accent" size="lg" className="h-[52px]! w-full" onClick={left.go}>Go to it</Button>
               </div>
             ) : (
               <div className="flex shrink-0 flex-col gap-2">
-                <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : "Open"}</Button>
+                <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : many && seen?.parts?.length !== 1 ? "Open all in nurb" : "Open"}</Button>
                 {system ? <Button size="lg" className="h-[52px]! w-full" disabled={opening !== null} onClick={() => void open("make")}>{opening === "make" ? "One moment…" : "Make a part for it"}</Button> : null}
                 {holdsMore ? <button type="button" disabled={opening !== null} className={`${link} self-center text-[14px]! leading-5! text-ink!`} onClick={() => void open("base")}>{opening === "base" ? "One moment…" : "Start your own system on it"}</button> : null}
               </div>
@@ -129,6 +131,8 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
     </section>
   );
 }
+
+const designs = (n: number) => `${n} ${n === 1 ? "design" : "designs"}`;
 
 // The tools a list can name, as a plan would.
 const KINDS: Record<string, string> = { Saw: "saw", Drill: "drill", "3D printer": "printer", "Laser cutter": "laser", "CNC router": "cnc", "Cutting machine": "cutter" };
@@ -153,7 +157,7 @@ function Takes({ seen }: { seen: OtherDetails }) {
     // Its first section starts level with the name beside it.
     <div className="*:first:pt-0">
       {seen.parts?.length ? (
-        <Section title={`${seen.parts.length} ${seen.parts.length === 1 ? "part" : "parts"}`}>
+        <Section title={seen.system?.whole === "set" ? designs(seen.parts.length) : `${seen.parts.length} ${seen.parts.length === 1 ? "part" : "parts"}`}>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5 pt-1">
             {seen.parts.map((part) => (
               <li key={part.id}>

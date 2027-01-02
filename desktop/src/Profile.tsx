@@ -263,7 +263,7 @@ function Filled({ name, page, seen, made, parts, onOpen, older, onOlder }: { nam
           title={one.title ?? (part ? spokenName(part) : "Your project")}
           picture={one.picture ? otherPicture(one.project.id, one.picture) : local ? `${local}${dark ? "&theme=dark" : ""}` : null}
           photo={one.photo}
-          lines={[lineOf(one)]}
+          lines={[one.designs ? `${one.designs} ${one.designs === 1 ? "design" : "designs"}` : "", lineOf(one)].filter(Boolean)}
           hint={part ? undefined : "Isn’t on this computer. Opens its page in the browser"}
           onOpen={() => (part ? onOpen(part) : visit(one.project.address))}
         />

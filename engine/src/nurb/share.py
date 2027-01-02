@@ -428,6 +428,8 @@ def host():
 def land(conn, shared, origin=None, origins=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
     `db.add_origin`), and `origins` the same for parts of it that are from somewhere else, by their names. Returns (project id, part name)."""
+    if isinstance(shared, dict) and shared.get("format") == MANY:
+        raise ShareError("this project has many designs, and this link opens only one. Open it in the nurb app, under Find.")
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
