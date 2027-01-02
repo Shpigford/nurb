@@ -723,7 +723,7 @@ mod _native {
     type Case = (Vec<([f32; 3], [f32; 4], [f32; 3], f32)>, [f32; 3], [f32; 2], f32, f32, f32, f32);
     /// The step and the time in seconds, rounds of the solver, pictures a second, the place where a hand takes things, and which
     /// piece a hand turns, how far and how long.
-    type Rules = (f32, f32, usize, f32, Option<usize>, Option<(usize, f32, f32)>);
+    type Rules = (f32, f32, usize, f32, Option<usize>, Option<(usize, f32, f32, Option<f32>)>);
     /// Of each thing: where it is, how it ended, its speed, what it touches, when, and for each place how near, how far off and when.
     type Ended = ([f32; 3], u8, f32, u64, f32, Vec<(f32, f32, f32)>);
     type Ran<'py> = (Vec<Ended>, f32, Vec<f32>, bool, Bound<'py, PyByteArray>);
@@ -826,7 +826,12 @@ mod _native {
             }
             let there = taken_from.is_none_or(|place| place < places.len());
             if !there
-                || driven.is_some_and(|(which, angle, takes)| which >= self.0.pieces.len() || !finite(&[angle, takes]) || takes <= 0.0)
+                || driven.is_some_and(|(which, angle, takes, strong)| {
+                    which >= self.0.pieces.len()
+                        || !finite(&[angle, takes, strong.unwrap_or(1.0)])
+                        || takes <= 0.0
+                        || strong.is_some_and(|strong| strong <= 0.0)
+                })
             {
                 return Err(PyIndexError::new_err("there is no such place or piece"));
             }

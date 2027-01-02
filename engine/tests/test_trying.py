@@ -316,3 +316,25 @@ def test_what_only_compares_shows_the_first_design_and_the_chosen_one_before_and
     assert done(conn, part)["now"] == "chosen"
     # The pretend worker knows only what it is asked, and the design's own sizes aren't named.
     assert seen(conn, part) == {"chosen": 20.0, "first": 20.0} and kind.asked[-1][1]["high"] == 20.0
+
+
+def test_the_first_handful_is_there_while_nurb_still_looks_for_better_sizes(kind, design, monkeypatch):
+    kind.right = lambda sizes: sizes["high"] > 55
+    go, before = threading.Event(), engine_run._on_worker
+
+    def slow(request, timeout):
+        if request.get("few"):
+            go.wait(10)
+        return before(request, timeout)
+
+    monkeypatch.setattr(engine_run, "_on_worker", slow)
+    conn, part = design(20)
+    trying.looked(conn, part, search=True)
+    end = time.monotonic() + 10
+    while not trying.watched(conn, part) and time.monotonic() < end:
+        time.sleep(0.01)
+    told = trying.brief(trying.looked(conn, part))
+    assert told["state"] == "running" and told["this design"][0]["worked"] == 0 and [one["which"] for one in trying.watched(conn, part)] == ["worked"]
+    go.set()
+    trying.wait(part["id"])
+    assert "better" in trying.looked(conn, part)
