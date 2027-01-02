@@ -17,6 +17,21 @@ class CompanionModelTest {
     }
 
     private fun pending(state: String = "waiting") = PendingMessage("1".repeat(32), "2".repeat(32), "Make this hook wider", "claude", false, "3".repeat(32), state = state)
+    @Test fun aCardShowsWhatTheComputerSaysAndAnOlderOneSaysNothing() {
+        fun row(id: String, more: String = "") = """{"id":"$id","name":"$id","slug":"$id","project":{"id":"a","name":"Wall","folder":true},"state":"built","verdict":"pass"$more}"""
+        val said = JSONObject("""{"parts":[${row("holder", ""","assembly":"scene","needs":"Needs 2 pins"""")},${row("lid", ""","assembly":"box"""")},${row("scene")}],
+            "projects":[{"id":"a","main":["scene"],"system":{"members":["holder"],"picture":"w","picture_dark":"d"}},{"id":"b","main":["x"],"system":null}]}""")
+        val faces = Face.library(said)
+        assertEquals(Face(listOf("scene"), listOf("holder"), "w", "d"), faces["a"])
+        assertEquals(Face(listOf("x")), faces["b"])
+        val parts = Part.library(said)
+        // A holder that a scene only shows is a part of its system by itself.
+        assertEquals(setOf("holder", "scene"), parts.filter { faces.lists(it) }.map { it.id }.toSet())
+        assertEquals("Needs 2 pins", parts.first { it.id == "holder" }.needs)
+        said.remove("projects")
+        assertEquals(listOf("scene"), parts.filter { Face.library(said).lists(it) }.map { it.id })
+    }
+
     @Test fun interruptedSendKeepsItsIdAcrossRestart() {
         val first = Outbox().apply { messages.add(pending()) }
         val restored = Outbox(JSONObject(first.saved().toString()))
@@ -132,20 +147,5 @@ class CompanionModelTest {
         assertFalse(prints.mixed || prints.unprinted)
         assertEquals(listOf("Hardware"), prints.needs.map { it.first })
         assertTrue(read("", "print_file").needs.isEmpty())
-    }
-
-    @Test fun aCardShowsWhatTheComputerSaysAndAnOlderOneSaysNothing() {
-        fun row(id: String, more: String = "") = """{"id":"$id","name":"$id","slug":"$id","project":{"id":"a","name":"Wall","folder":true},"state":"built","verdict":"pass"$more}"""
-        val said = JSONObject("""{"parts":[${row("holder", ""","assembly":"scene","needs":"Needs 2 pins"""")},${row("lid", ""","assembly":"box"""")},${row("scene")}],
-            "projects":[{"id":"a","main":["scene"],"system":{"members":["holder"],"picture":"w","picture_dark":"d"}},{"id":"b","main":["x"],"system":null}]}""")
-        val faces = Face.library(said)
-        assertEquals(Face(listOf("scene"), listOf("holder"), "w", "d"), faces["a"])
-        assertEquals(Face(listOf("x")), faces["b"])
-        val parts = Part.library(said)
-        // A holder that a scene only shows is a part of its system by itself.
-        assertEquals(setOf("holder", "scene"), parts.filter { faces.lists(it) }.map { it.id }.toSet())
-        assertEquals("Needs 2 pins", parts.first { it.id == "holder" }.needs)
-        said.remove("projects")
-        assertEquals(listOf("scene"), parts.filter { Face.library(said).lists(it) }.map { it.id })
     }
 }

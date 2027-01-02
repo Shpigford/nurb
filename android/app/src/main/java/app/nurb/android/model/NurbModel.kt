@@ -375,8 +375,9 @@ class NurbModel(private val context: Context) {
             if (!demo && current == generation) {
                 if (failure == null) {
                     val old = selectedPart
-                    runCatching { parts = Part.library(result); faces = Face.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
+                    runCatching { parts = Part.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
                     openTapped()
+                    faces = Face.library(result)
                     io.execute { store.write("library", result) }
                     if (selectedPartId != null && parts.none { it.id == selectedPartId }) selectedPartId = null
                     if (selectedPartId == null && chat != null) selectedPartId = parts.firstOrNull { it.projectId == chat && it.assembly == null }?.id
