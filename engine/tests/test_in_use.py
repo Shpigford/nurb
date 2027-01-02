@@ -76,12 +76,12 @@ def test_a_tool_is_whole_and_only_a_pole_is_cut_off(conn):
     x0, y0, x1, y1 = in_use.told(in_use.scene(run["glb"], source))["window"]
     drill, its = built(conn, wide=250)
     told = in_use.told(in_use.scene(drill["glb"], its))
-    assert not told["cut"] and np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(drill["glb"], its)))))[:, 3:-3, 3].max(axis=0).min() > 200, "nobody knows half a drill"
+    assert not told["cut"] and np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(drill["glb"], its)))).convert("RGBA"))[:, 3:-3, 3].max(axis=0).min() > 200, "nobody knows half a drill"
     huge, its = built(conn, wide=3000)
     told = in_use.told(in_use.scene(huge["glb"], its))
     a0, b0, a1, b1 = told["window"]
     assert {0, 2} <= set(told["cut"]) and a1 - a0 < 6 * (x1 - x0), "a long thing is cut off on both sides"
-    picture = np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(huge["glb"], its)))))
+    picture = np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(huge["glb"], its)))).convert("RGBA"))
     assert picture[:, 0, 3].max() < 60 and picture[:, -1, 3].max() < 60, "and fades out there"
 
 
@@ -160,8 +160,8 @@ def test_a_holder_is_seen_from_the_front(conn):
     glb = conn.execute("SELECT glb FROM build_runs WHERE id = ?", (run,)).fetchone()["glb"]
     shown = in_use.scene(glb, source.format(""))
     assert in_use.told(shown)["from"] == [-0.7, -0.75, 0.6] and [m.bounds.tolist() for m in meshes(shown).values()] == [m.bounds.tolist() for m in meshes(glb).values()]
-    picture = np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))
-    assert not np.array_equal(picture, np.asarray(Image.open(io.BytesIO(raster.render(glb, 320, 240, "iso")))))
+    picture = np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))).convert("RGBA"))
+    assert not np.array_equal(picture, np.asarray(Image.open(io.BytesIO(raster.render(glb, 320, 240, "iso"))).convert("RGBA")))
     # On a wall its bit of wall is behind it, and the design can say another side.
     wall = lambda line: meshes(in_use.scene(glb, source.format(line)))["context@@999"].bounds[:, 0]  # noqa: E731
     assert wall('IN_USE = {"on": "wall"}\n') == pytest.approx([0.02, 0.02], abs=0.01) and wall('IN_USE = {"on": "wall", "back": "-X"}\n') == pytest.approx([-35.02, -35.02], abs=0.01)
@@ -241,4 +241,4 @@ def test_a_scan_that_hides_the_thing_is_drawn_see_through():
     shown = in_use.scene(glb, "")
     look = next(mesh for mesh in meshes(shown).values() if mesh.metadata.get("sculpted"))
     assert look.metadata["look"]["clear"]
-    assert np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))[..., 3].any()
+    assert np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))).convert("RGBA"))[..., 3].any()

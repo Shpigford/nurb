@@ -116,6 +116,27 @@ def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_sha
     assert not three.edges(np.array([1, 0, 0], np.uint8), 0.9)[0]
 
 
+@pytest.mark.parametrize("channels", [3, 4])
+def test_a_palette_gives_every_pixel_back(channels):
+    rng = np.random.default_rng(channels)
+    for h, w, many in ((1, 1, 1), (1, 900, 256), (70, 1, 3), (64, 90, 256), (0, 5, 1)):
+        colors = np.unique(rng.integers(0, 256, (many, channels), dtype=np.uint8), axis=0)
+        image = np.ascontiguousarray(colors[rng.integers(0, len(colors), (h, w))])
+        found, numbers = (np.frombuffer(part, np.uint8) for part in _native.palette(image))
+        found = found.reshape(-1, 4)
+        assert len(found) <= len(colors) and (channels == 4 or (found[:, 3] == 255).all())
+        assert (found[numbers.reshape(h, w)][..., :channels] == image).all()
+
+
+def test_more_colors_than_a_byte_counts_have_no_palette():
+    image = np.zeros((1, 257, 4), np.uint8)
+    image[0, :, 0], image[0, 256, 1] = np.arange(257) % 256, 1
+    assert _native.palette(image) is None and _native.palette(image[:, :256].copy())
+    for bad in (image[..., :2].copy(), image[0], image.astype(float), image[:, ::2]):
+        with pytest.raises((ValueError, BufferError)):
+            _native.palette(bad)
+
+
 def test_depths_stay_in_their_own_picture():
     x, y, z = np.array([[0.0, 99, 0]]), np.array([[0.0, 0, 99]]), np.array([[1.0, 1, 1]])
     call = lambda picture, size=40, x=x, high=None: _native.depths(x, y, z, np.array([picture]), low := np.empty(size), np.empty(size) if high is None else high) or low  # noqa: E731

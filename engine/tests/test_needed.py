@@ -108,7 +108,7 @@ def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
         width, height = needed.size(row)
         assert width <= needed.WIDEST + 4 and height <= needed.TALLEST + 4
         for dark in (False, True):
-            image = Image.open(io.BytesIO(needed.picture(row, dark)))
+            image = Image.open(io.BytesIO(needed.picture(row, dark))).convert("RGBA")
             assert image.size == (2 * width, 2 * height)
             left, top, right, bottom = image.getchannel("A").getbbox()
             assert left > 0 and top > 0 and right < image.width and bottom < image.height, row["name"]

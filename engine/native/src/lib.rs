@@ -69,6 +69,21 @@ mod _native {
         py.detach(|| front::fill(&all, w, h, depth, first)).map_err(no_corner)
     }
 
+    /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture
+    /// is (h, w, 3) or (h, w, 4) bytes.
+    #[pyfunction]
+    #[allow(clippy::type_complexity)]
+    fn palette<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Option<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)>> {
+        let [_, _, channels] = border::shape(&image, "image", [None; 3])?;
+        let pixels = border::pixels(&image, "image")?;
+        let found = match channels {
+            3 => py.detach(|| picture::palette::<3>(pixels)),
+            4 => py.detach(|| picture::palette::<4>(pixels)),
+            _ => return Err(PyValueError::new_err(format!("image has {channels} channels and has to have 3 or 4"))),
+        };
+        Ok(found.map(|(colors, numbers)| (border::give(py, colors.as_flattened()), border::give(py, &numbers))))
+    }
+
     /// How deep triangles are in each pixel: writes the lowest and the highest into `low` and `high`, inf and -inf where
     /// nothing is. `x`, `y` and `z` are their corners, (n, 3), and `pictures` has for each the rows and columns of the picture it
     /// is drawn into and where in `low` and `high` that begins, (n, 3).

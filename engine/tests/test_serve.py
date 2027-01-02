@@ -2713,8 +2713,8 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
     client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/thumbnail")]))
     response = client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}")
     assert response.status_code == 200
-    image = Image.open(io.BytesIO(response.content))
-    assert image.mode == "RGBA" and image.size == (640, 480)
+    image = Image.open(io.BytesIO(response.content)).convert("RGBA")
+    assert image.size == (640, 480)
     assert image.getpixel((0, 0))[3] == 0
     assert run_id in serve.THUMBNAILS
     dark = client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}&theme=dark")

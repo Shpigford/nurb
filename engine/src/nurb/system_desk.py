@@ -321,7 +321,7 @@ def _little(glb):
     """A small picture of one thing, clear where nothing is drawn."""
     from PIL import Image
 
-    shot = Image.open(io.BytesIO(share.cutout(glb)))
+    shot = Image.open(io.BytesIO(share.cutout(glb))).convert("RGBA")
     shot.thumbnail(SMALL)
     out = io.BytesIO()
     shot.save(out, "PNG", optimize=True)

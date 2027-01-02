@@ -221,26 +221,49 @@ fn round(points: &[[f64; 3]], faces: &[[u32; 3]], normals: &[[f64; 3]], tones: &
             surface[a.max(b) as usize] = a.min(b);
         }
     }
-    let mut corners = Vec::with_capacity(curved.len() * 3);
-    for (row, number) in curved.iter().enumerate() {
-        let its = first(&mut surface, row as u32);
-        for (i, corner) in faces[*number].iter().enumerate() {
-            corners.push(((*corner as u64) << 32 | its as u64, row * 3 + i));
+    // The corners in question, those at each point together, by counting.
+    let at_border = |row: usize| faces[curved[row]].iter().enumerate().filter(|(_, corner)| near[**corner as usize]);
+    let mut start = vec![0u32; points.len() + 1];
+    for row in 0..curved.len() {
+        at_border(row).for_each(|(_, corner)| start[*corner as usize + 1] += 1);
+    }
+    for at in 0..points.len() {
+        start[at + 1] += start[at];
+    }
+    let mut place = start.clone();
+    let mut corners = vec![0u32; start[points.len()] as usize];
+    for row in 0..curved.len() {
+        for (i, corner) in at_border(row) {
+            let to = &mut place[*corner as usize];
+            corners[*to as usize] = (row * 3 + i) as u32;
+            *to += 1;
         }
     }
-    corners.sort_unstable();
+    let of: Vec<u32> = (0..curved.len() as u32).map(|row| first(&mut surface, row)).collect();
     let mut ways = vec![[0.0; 3]; curved.len() * 3];
-    for same in corners.chunk_by(|a, b| a.0 == b.0) {
-        let mut sum = [0.0; 3];
-        for (_, at) in same {
-            // Each triangle counts by its angle there, or a flat wall in two would pull twice as hard as one in one.
-            let number = curved[at / 3];
-            let corner = faces[number].map(|corner| points[corner as usize]);
-            let angle = angle(corner, at % 3);
-            (0..3).for_each(|i| sum[i] += normals[number][i] * angle);
+    let mut angles: Vec<(u32, u32, f64)> = Vec::new();
+    for point in start.windows(2) {
+        let here = &corners[point[0] as usize..point[1] as usize];
+        angles.clear();
+        // Each triangle counts by its angle there, or a flat wall in two would pull twice as hard as one in one.
+        angles.extend(here.iter().map(|at| {
+            let row = (*at / 3) as usize;
+            (*at, of[row], angle(faces[curved[row]].map(|corner| points[corner as usize]), (*at % 3) as usize))
+        }));
+        for (n, (_, its, _)) in angles.iter().enumerate() {
+            // Few surfaces meet at a point, and each is done with its first triangle.
+            if angles[..n].iter().any(|before| before.1 == *its) {
+                continue;
+            }
+            let same = || angles[n..].iter().filter(|one| one.1 == *its);
+            let mut sum = [0.0; 3];
+            for (at, _, angle) in same() {
+                let normal = normals[curved[(*at / 3) as usize]];
+                (0..3).for_each(|i| sum[i] += normal[i] * angle);
+            }
+            let long = dot(sum, sum).sqrt().max(1e-12);
+            same().for_each(|(at, ..)| ways[*at as usize] = sum.map(|part| part / long));
         }
-        let long = dot(sum, sum).sqrt().max(1e-12);
-        same.iter().for_each(|(_, at)| ways[*at] = sum.map(|part| part / long));
     }
     let mut out = tone::Round { row: vec![-1; faces.len()], ..Default::default() };
     for (number, ways) in curved.iter().zip(ways.as_chunks::<3>().0) {

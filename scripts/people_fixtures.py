@@ -365,7 +365,7 @@ def tiles():
     files, pictures = [], []
     for name, row, glb in (("fit-test", test, tested["glb"]), ("tile", tile, run["glb"])):
         files.append(({"path": f"files/{name}.3mf", "kind": "3mf"}, engine_run.export_geometry(engine_run.part_identity(conn, row["id"]), "3mf")[0]))
-        shot = Image.open(io.BytesIO(share.cutout(glb)))
+        shot = Image.open(io.BytesIO(share.cutout(glb))).convert("RGBA")
         shot.thumbnail((480, 360))
         out = io.BytesIO()
         shot.save(out, "PNG", optimize=True)
