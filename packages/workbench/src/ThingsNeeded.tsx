@@ -28,7 +28,7 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
               {group.things.map((thing) => (
                 <li key={thing.url} className="flex max-w-60 min-w-24 flex-col items-center text-center">
                   <img
-                    src={absolute(dark ? `${thing.url}?theme=dark` : thing.url)}
+                    src={absolute(dark ? `${thing.url}${thing.url.includes("?") ? "&" : "?"}theme=dark` : thing.url)}
                     alt=""
                     draggable={false}
                     style={{ width: roomFor(thing.width, titles, lines), aspectRatio: `${thing.width} / ${thing.height}` }}

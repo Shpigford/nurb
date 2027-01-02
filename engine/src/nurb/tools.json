@@ -498,7 +498,7 @@
          "jar",
          "tape"
         ],
-        "description": "The picture for a thing that is no board. A cable with a plug at one end and single sockets at the other is plug_to_sockets, and wires is bare wire."
+        "description": "Only when one of these is that very thing, and never the nearest one. nurb draws most things by their name, and then the name decides."
        },
        "known": {
         "type": "string",

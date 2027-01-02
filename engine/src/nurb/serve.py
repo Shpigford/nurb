@@ -6192,7 +6192,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             things = json.loads(row["payload"] or "{}").get("things") if row else None
             if not things or request.path_params["n"] >= len(things):
                 raise _Refused(404, "that list is gone")
-            return things[request.path_params["n"]]
+            return needed.read(things)[request.path_params["n"]]
 
         thing, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})

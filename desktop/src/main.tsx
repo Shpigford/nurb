@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { readSoundPrefs, startTheme } from "@nurb/ui";
+import { onSelection, readSoundPrefs, startSelecting, startTheme } from "@nurb/ui";
 import App from "./App";
 import PrivateScrim from "./PrivateScrim";
 import { startCrashReports } from "./crashReports";
@@ -14,6 +14,7 @@ import "./tailwind.css";
 void startCrashReports();
 readSoundPrefs();
 startTheme();
+startSelecting();
 syncWindowTheme();
 startTextSize();
 startSpaceMouse();
@@ -22,18 +23,12 @@ startSpaceMouse();
 console.log("%cnurb — parts that fit.", "color:#ff5230;font-weight:700");
 console.log("Don't print this in PLA if it's going in a car.");
 
-// Native Select All starts on the body, even with selection disabled in CSS.
-// Leave selections that start inside a field or message alone.
-document.addEventListener("selectstart", (e) => {
-  if (e.target === document.body || e.target === document.documentElement) e.preventDefault();
-});
-
 // The webview's own menu offers only Reload, which throws away the session. Keep
 // it where it does something: text you can edit, and text you have selected.
 document.addEventListener("contextmenu", (e) => {
   const target = e.target as HTMLElement;
   if (target.closest("input, textarea, [contenteditable='true']")) return;
-  if (window.getSelection()?.toString()) return;
+  if (onSelection(target)) return;
   e.preventDefault();
 });
 

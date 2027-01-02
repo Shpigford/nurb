@@ -132,12 +132,12 @@ export default function LiveActivity({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] leading-5 font-medium text-ink">{shown.title}</span>
             {/* Running work names its subject in a word; a failure says what went wrong in a
-                sentence, so it wraps in full and can be selected to copy. */}
+                sentence, so it wraps in full. */}
             {shown.detail ? (
               <span
                 className={clsx(
                   "block",
-                  tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "text-caption truncate text-muted"
+                  tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft" : "text-caption truncate text-muted"
                 )}
               >
                 {shown.detail}

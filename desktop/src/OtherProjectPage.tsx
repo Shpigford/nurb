@@ -104,7 +104,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             {picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
           </div>
-          {seen?.about ? <p className="mb-[18px] max-h-[40%] shrink-0 overflow-y-auto text-[15px] leading-[22px] text-pretty wrap-anywhere whitespace-pre-wrap text-ink-soft select-text">{seen.about}</p> : null}
+          {seen?.about ? <p className="mb-[18px] max-h-[40%] shrink-0 overflow-y-auto text-[15px] leading-[22px] text-pretty wrap-anywhere whitespace-pre-wrap text-ink-soft">{seen.about}</p> : null}
           {error ? <p role="alert" className="mb-3 shrink-0 text-[14px] leading-5 font-medium text-pretty text-fail">{error}</p> : null}
           {error && !seen ? (
             <Button size="lg" className="h-[52px]! w-full shrink-0" onClick={load}>Try again</Button>

@@ -16,7 +16,7 @@ export default function SavedSizeCard({ partId, name, values, size }: { partId: 
   // Changed since, it has another size than it had then.
   const measured = saved && size && sameValues(saved.values, values) ? size : null
   return (
-    <div className="chrome flex items-center gap-3 rounded-content border border-line p-2">
+    <div className="flex items-center gap-3 rounded-content border border-line p-2">
       <span className="flex size-12 shrink-0 items-center justify-center rounded-control bg-raised">
         {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" draggable={false} className="size-full object-contain p-1" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "")} /> : null}
       </span>

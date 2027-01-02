@@ -36,14 +36,14 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
     <li key={key} className={clsx("flex gap-4 border-t border-line py-3.5", id && sizes(id).length ? "items-start" : "items-center")}>
       <span className="grid h-[72px] w-[92px] shrink-0 place-items-center rounded-[8px] bg-raised">{id ? shot(id, "max-h-14 max-w-[72px]") : draft.buy_picture ? <img src={draft.buy_picture} alt="" draggable={false} className="max-h-14 max-w-[72px]" /> : <Icon name="tag" className="text-muted" />}</span>
       <span className="min-w-0 flex-1"><span className="block text-[17px] leading-6 font-semibold text-ink">{name}</span>{say ? <span className="block text-[15px] leading-[22px] text-pretty text-ink-soft">{id && sizes(id).length ? "Pick the size you need." : say}</span> : null}
-        {id && sizes(id).length ? <span className="mt-3 flex flex-wrap gap-2">{sizes(id).map((size) => <span key={size} className="flex min-h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />{size}</span>)}</span> : null}
+        {id && sizes(id).length ? <span inert className="mt-3 flex flex-wrap gap-2">{sizes(id).map((size) => <span key={size} className="flex min-h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />{size}</span>)}</span> : null}
       </span>
-      {id && wide && !sizes(id).length ? <span className="flex h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />Download</span> : null}
+      {id && wide && !sizes(id).length ? <span inert className="flex h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />Download</span> : null}
     </li>
   )
   return (
-    <div inert className="@container flex min-h-full flex-col bg-ground select-none" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties}>
-      <div className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-10" : "h-16 px-5")}>
+    <div className="@container flex min-h-full flex-col bg-ground" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties}>
+      <div inert className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-10" : "h-16 px-5")}>
         <Lockup />
         <span className="grid h-10 place-items-center rounded-[4px] bg-ink px-3.5 text-[14px] font-semibold text-ground">Get nurb</span>
       </div>
@@ -58,7 +58,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
           </p>
           {set ? (wide ? null : <div className="my-4 grid aspect-[3/2] grid-cols-3 grid-rows-2">{parts.slice(0, 6).map((part) => <span key={part.id} className="grid place-items-center">{shot(part.id, "max-h-[76px] max-w-[76%]")}</span>)}</div>) : <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>}
           {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
-          <div className="mt-6 grid grid-cols-2 gap-2.5">
+          <div inert className="mt-6 grid grid-cols-2 gap-2.5">
             <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">{!set ? "Download all" : parts.length === 1 ? "Download" : `Download all ${parts.length}`}</span>
             <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">{set && parts.length !== 1 ? "Open all in nurb" : "Open in nurb"}</span>
           </div>
