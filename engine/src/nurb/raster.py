@@ -22,6 +22,7 @@ a thumbnail should not pay.
 import concurrent.futures
 import functools
 import io
+import math
 import os
 import struct
 import zlib
@@ -121,10 +122,11 @@ def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SH
     return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow, scene=cut is None))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None, sharp=1):
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None, sharp=1, drawn_only=False):
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
     outlines that are seen there: see `_seen_on`. `sharp` is how many times more pixels it has than its lines are meant for:
-    a picture shown at the same size with twice the pixels has lines of twice as many."""
+    a picture shown at the same size with twice the pixels has lines of twice as many. With `drawn_only` it ends where what is
+    drawn ends, and nothing beyond that is worked out."""
     used = in_use.told(glb_bytes) if cut is None and (isinstance(glb_bytes, Shot) or scene and view == "iso") else None
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
@@ -133,8 +135,34 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
         direction = np.array(used["from"], dtype=float)
     elif (around := mesh.around) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
         direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, bounds=used and _corners(used), ghost_edge=ghost_edge, page=page, sharp=sharp)
-    return _cut_off(out, used) if used and used["cut"] else out
+    mesh, cap = _sliced(mesh, cut, direction)
+    scenery, bounds = scenery if ghost else None, used and _corners(used)
+    window = _window(mesh, scenery, direction, width, height, bounds, used, sharp) if drawn_only else None
+    out = _frame(mesh, cap, scenery, width, height, direction, shadow, bounds=bounds, ghost_edge=ghost_edge, page=page, sharp=sharp, window=window)
+    out = _cut_off(out, used, width, height, window) if used and used["cut"] else out
+    if not drawn_only:
+        return out
+    if used:  # it ends where `in_use` says, also where something is cut off and fades
+        (x0, y0, x1, y1), (wide, tall) = window, framed_in(used, width, height)
+        left, top = max(0, int(width / 2 - wide)) - x0, max(0, int(height / 2 - tall)) - y0
+        return out[top : min(math.ceil(height / 2 + tall) + 1, height) - y0, left : min(math.ceil(width / 2 + wide) + 1, width) - x0]
+    rows, columns = (np.flatnonzero(out[..., 3].any(axis=axis)) for axis in (1, 0))
+    return out[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+
+def _window(mesh, ghost, view, width, height, bounds, used, sharp):
+    """(left, top, right, bottom) of the part of the picture that holds all that is drawn, with its lines. It begins on a cell
+    that `_draw_lines` counts in, so these pixels are those of the whole picture."""
+    if used:
+        wide, tall = framed_in(used, width, height)
+        ends = np.array([(width / 2 - wide, height / 2 - tall), (width / 2 + wide, height / 2 + tall)])
+    else:
+        points = _all_points(mesh, ghost)
+        at = _camera(points, view, width, height)[0](points)[0]
+        ends = np.array([at.min(axis=0), at.max(axis=0)])
+    step, line = round(CROWD_CELL * sharp), 2 * sharp + 1
+    (x0, y0), (x1, y1) = np.floor((ends[0] - line) / step).astype(int) * step, np.ceil((ends[1] + line) / step).astype(int) * step
+    return max(int(x0), 0), max(int(y0), 0), min(int(x1), width), min(int(y1), height)
 
 
 def _corners(used):
@@ -156,12 +184,12 @@ def framed_in(used, width, height):
     return (x1 - x0) * scale / 2, (y1 - y0) * scale / 2
 
 
-def _cut_off(image, used):
+def _cut_off(image, used, width, height, window=None):
     """What reaches past the picture fades out before its edge, on the sides where something does."""
-    height, width = image.shape[:2]
+    x0, y0, x1, y1 = window or (0, 0, width, height)
     wide, tall = framed_in(used, width, height)
-    x, y = np.arange(width) + 0.5 - width / 2, height / 2 - np.arange(height) - 0.5
-    keep = np.ones((height, width))
+    x, y = np.arange(x0, x1) + 0.5 - width / 2, height / 2 - np.arange(y0, y1) - 0.5
+    keep = np.ones((y1 - y0, x1 - x0))
     for side in used["cut"]:
         inside = (x + wide, y + tall, wide - x, tall - y)[side]
         share = np.clip(inside / (CUT_FADE * 2 * (wide, tall)[side % 2]), 0, 1)
@@ -481,14 +509,21 @@ def _all_points(mesh, ghost):
     return np.vstack([one.points for one in (mesh, ghost, *(clear for clear, _ in mesh.glass)) if one is not None])
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None, sharp=1):
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None, sharp=1, window=None):
+    """`window` is the part of the picture that is worked out, and all of it without one."""
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
     view = view / np.linalg.norm(view)
     framed = _all_points(mesh, ghost) if bounds is None else bounds  # a frame of a sequence, framed the same as the rest of it
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
     pool = None if shadow is None else _pool(mesh.points, center, view)
-    project, scale = _camera(framed, view, w, h, pool if bounds is None else None)
+    whole, scale = _camera(framed, view, w, h, pool if bounds is None else None)
+    x0, y0, x1, y1 = np.array(window or (0, 0, width, height)) * ss
+    w, h = int(x1 - x0), int(y1 - y0)
+
+    def project(points):
+        at, near = whole(points)
+        return at - (x0, y0), near
 
     pts, depth = project(mesh.vertices)
     visible = (mesh.face_normals @ view) > 1e-6
