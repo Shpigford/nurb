@@ -7,6 +7,7 @@ import zlib
 import numpy as np
 import pytest
 import trimesh
+from PIL import Image
 
 from nurb import raster, zbuffer
 
@@ -371,6 +372,18 @@ def test_a_shape_at_many_places_is_drawn_as_if_each_was_one_of_its_own():
     used = {"from": [0.7, -0.75, 0.6], "window": [-30, -30, 30, 30], "cut": [], "placed": True}
     one, other = (raster._frame(solid, None, None, 300, 200, raster.VIEW, None, raster._corners(used)) for solid in (copies, apart))
     assert (one == other).all() and len(np.unique(one.reshape(-1, 4), axis=0)) > 20 and copies.many == [2 * len(ball.faces)] * 4
+
+
+@pytest.mark.parametrize("many", [1, 2, 16, 17, 256, 257])
+def test_a_png_gives_back_what_went_in_with_few_colors_and_with_many(many):
+    colors = np.random.default_rng(many).permutation(256)[np.arange(many) % 256]
+    for h, w in ((3, 7), (40, 64), (33, 31)):
+        image = np.zeros((h, w, 4), dtype=np.uint8)
+        at = np.arange(h * w).reshape(h, w) % many
+        image[..., 0], image[..., 1], image[..., 3] = colors[at], at // 256, 255 - at % 3
+        for picture in (image, image[..., :3]):
+            kind = "RGBA" if picture.shape[2] == 4 else "RGB"
+            assert (np.asarray(Image.open(io.BytesIO(raster.encode_png(picture))).convert(kind)) == picture).all()
 
 
 def test_pieces_of_a_png_are_one():

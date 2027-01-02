@@ -692,6 +692,8 @@ def quiet(source):
         else:
             out = out[:first].rstrip(" \t") + out[last:]
     out = out.lstrip("\n")
+    if out == source:
+        return out
     try:
         same = _does(ast.parse(out)) == _does(ast.parse(source))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
