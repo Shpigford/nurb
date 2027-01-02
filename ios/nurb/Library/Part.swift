@@ -157,6 +157,19 @@ struct Library: Codable, Equatable, Sendable {
         /// The parts on its card, one to four, the main thing first.
         let main: [String]
         let system: System?
+        /// Whether a part can be started in it from here. Nil from a computer that can't do that yet.
+        var new: New?
+
+        enum New: String, Codable, Sendable {
+            case yes
+            /// Somebody else's code, and nobody said yes to it on the computer.
+            case trust
+
+            /// A word this app doesn't know is no yes.
+            init(from decoder: Decoder) throws {
+                self = .init(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .trust
+            }
+        }
 
         struct System: Codable, Equatable, Sendable {
             /// The parts that count, without the test print.
@@ -238,6 +251,16 @@ struct Library: Codable, Equatable, Sendable {
 
     func pieces(of part: Part) -> [Part] {
         sorted(parts.filter { $0.project.id == part.project.id && $0.assembly == part.slug })
+    }
+
+    /// The part whose conversation this one is in: its assembly's for a piece.
+    func talker(of part: Part) -> String { whole(of: part)?.id ?? part.id }
+
+    /// The conversation about a part, or about one that was only just asked for. With an older computer all
+    /// parts of a project share one.
+    func talk(in project: String, about part: String?, begun: Bool) -> Talk {
+        guard let part, face(of: project)?.new != nil else { return Talk(chat: project) }
+        return Talk(chat: project, part: self.part(part).map(talker) ?? (begun ? part : nil))
     }
 
     /// What a piece belongs to.

@@ -8,6 +8,8 @@ struct PartScreen: View {
     /// The part that was opened. Nil for one that was only just asked for, which is found
     /// by its project once the computer has it.
     var id: String?
+    /// Asked for in a project a moment ago, so the computer may not have it yet.
+    private let begun: Bool
     let pair: () -> Void
     /// The part this screen began with, as the computer last had it.
     @State private var first: Part?
@@ -69,8 +71,8 @@ struct PartScreen: View {
         }
     }
 
-    init(chat: String, id: String? = nil, pair: @escaping () -> Void) {
-        (project, self.id, self.pair) = (chat, id, pair)
+    init(chat: String, id: String? = nil, begun: Bool = false, pair: @escaping () -> Void) {
+        (project, self.id, self.begun, self.pair) = (chat, id, begun, pair)
     }
 
     /// The project whose conversation this is. A part on its own has one to itself.
@@ -85,15 +87,20 @@ struct PartScreen: View {
         guard let first, first.state == .draft, let library = state.library, library.part(first.id) == nil else { return false }
         return !(conversation?.whole == true && conversation?.rows.isEmpty == true)
     }
-    private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
-    private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
+    private var talk: Talk { coming ? Talk(chat: chat, part: id) : state.talk(in: chat, about: id) }
+    /// Not in the library yet, and never was.
+    private var coming: Bool { begun && first == nil }
+    private var conversation: Conversation? { state.conversation.flatMap { $0.talk == talk ? $0 : nil } }
+    private var busy: Bool { conversation?.busy ?? (part.map(state.works) ?? (!coming && state.working[chat] != nil)) }
     private var agent: Agent? { state.agent == nil ? nil : conversation?.agent ?? state.agent }
-    private var unsent: [Outgoing] { state.outbox.messages.filter { $0.chat == chat } }
+    private var unsent: [Outgoing] { state.outbox.messages.filter(talk.has) }
+    /// It waits while another part of the project is being made.
+    private var waits: Bool { conversation?.now?.elsewhere == true && conversation?.now?.queue.isEmpty == false }
     private var beside: Bool { width == .regular || height == .compact }
 
     var body: some View {
         Group {
-            if id != nil, part == nil, !named, state.library != nil {
+            if id != nil, part == nil, !named, !coming, state.library != nil {
                 ContentUnavailableView(
                     "This part is gone", systemImage: "cube", description: Text("It is no longer in the library on your computer."))
             } else {
@@ -107,7 +114,12 @@ struct PartScreen: View {
         .onChange(of: part, initial: true) {
             if let part, first == nil || first?.id == part.id { first = part }
         }
-        .onAppear { state.show(chat, part: id) }
+        .onAppear { state.show(talk, part: id) }
+        .onChange(of: talk) { was, now in
+            // Which one it is can turn out while it is open: the computer was updated, or the part went into an assembly.
+            state.hide(was)
+            state.show(now, part: id)
+        }
         .onChange(of: state.asks?.text, initial: true) {
             // From a step somebody has a question about.
             guard let asks = state.asks, asks.part == id else { return }
@@ -115,7 +127,7 @@ struct PartScreen: View {
             text = text.isEmpty ? asks.text : text + "\n" + asks.text
             writing = true
         }
-        .onDisappear { state.hide(chat) }
+        .onDisappear { state.hide(talk) }
         .asks($asking) { agent in
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
             (resending, sized) = (nil, nil)
@@ -368,6 +380,7 @@ struct PartScreen: View {
     private var headline: String {
         if needed > 0 { return needed == 1 ? "\(Agent.speaker) needs a size" : "\(Agent.speaker) needs \(needed) sizes" }
         if busy { return part?.glb == nil ? "\(Agent.speaker) is designing this" : "\(Agent.speaker) is working on this" }
+        if waits, part?.glb == nil { return state.ahead(of: talk.part, in: chat).map { "Starts after \($0)" } ?? "Waits for its turn" }
         if let part { return mixed && part.state == .built && part.verdict != .fail ? "Ready to make" : part.headline }
         return unsent.isEmpty ? "Not made yet" : "Not sent yet"
     }
@@ -510,9 +523,12 @@ struct PartScreen: View {
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
         let taken = files.take()
-        state.send(
-            Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, files: taken, scan: scan, to: agent,
-            chat: chat, part: named ? nil : part)
+        let words = Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if coming, let id {
+            state.begin(id, in: chat, words, photos: photos, files: taken, scan: scan, to: agent)
+        } else {
+            state.send(words, photos: photos, files: taken, scan: scan, to: agent, chat: chat, part: named ? nil : part)
+        }
         (text, photos, spots, scan, checking, writing) = ("", [], [], nil, false, false)
     }
 

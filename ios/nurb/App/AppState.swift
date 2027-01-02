@@ -32,13 +32,18 @@ final class AppState {
     }
     private(set) var reach: Reach {
         didSet {
-            if reach != .connected { clearPrinters() }
+            if reach != .connected {
+                fresh = false
+                clearPrinters()
+            }
         }
     }
     private(set) var printers: [Printers.Printer] = []
     private var printerRead: Task<Void, Never>?
     private var printersChanged = false
     private(set) var library: Library?
+    /// The library was read since the computer came in reach, so what it leaves out is not there.
+    private(set) var fresh = false
     private(set) var lastConnected: Date?
     /// A link that opened the app while a computer is already connected.
     var asking: PairingCode?
@@ -56,8 +61,8 @@ final class AppState {
     private(set) var alertable = false
     /// The computer knows where to send alerts for this phone.
     private(set) var alerting = false
-    /// Projects an agent is at work in, with its name.
-    private(set) var working: [String: String] = [:]
+    /// Projects an agent is at work in, and in which of their parts.
+    private(set) var working: [String: Working] = [:]
     /// The conversation on the screen.
     private(set) var conversation: Conversation?
     let outbox: Outbox
@@ -417,6 +422,7 @@ final class AppState {
                     // Removed a moment ago, and what was saved is already gone.
                     guard connection === self.connection else { break }
                     if library != self.library { self.library = library }
+                    fresh = true
                     meetBench()
                     await saved.keep(library)
                     await savePictures(library)
@@ -550,14 +556,18 @@ final class AppState {
 
     /// What an alert could call the conversation on the screen.
     private var refs: Set<String> {
-        guard let chat = conversation?.chat else { return [] }
-        return Set([chat] + (library?.parts.filter { $0.project.id == chat }.map(\.id) ?? [])).reduce(into: []) { $0.insert(Alerts.ref($1)) }
+        guard let talk = conversation?.talk else { return [] }
+        var ids = [talk.part ?? talk.chat]
+        // Of a project's parts only the one whose conversation this is, with its pieces.
+        ids += library?.parts.filter { $0.project.id == talk.chat && (talk.part == nil || library?.talker(of: $0) == talk.part) }.map(\.id) ?? []
+        return Set(ids.map(Alerts.ref))
     }
 
     private func chat(at place: Place?) -> String? {
         switch place {
         case .part(let id): library?.part(id)?.project.id
         case .new(let chat): chat
+        case .begun(let chat, _): chat
         default: nil
         }
     }
@@ -569,6 +579,7 @@ final class AppState {
         if let part = library?.parts.first(where: { Alerts.ref($0.id) == ref }) {
             // A part asked for here is the only one in its conversation.
             if case .new? = here, shown == part.project.id { return here }
+            if case .begun(_, part.id)? = here { return here }
             return .part(part.id)
         }
         if let part = library?.parts.first(where: { Alerts.ref($0.project.id) == ref }) {
@@ -576,6 +587,7 @@ final class AppState {
             // Every part of a project shows its conversation, and the project's page does not.
             return .part((library?.parts(in: part.project.id).first ?? part).id)
         }
+        if let begun = outbox.messages.first(where: { $0.begins && Alerts.ref($0.part ?? "") == ref }) { return .begun(begun.chat, begun.part ?? "") }
         return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
     }
 
@@ -641,15 +653,38 @@ final class AppState {
     // MARK: Conversations
 
     private struct ChatArgs: Encodable { let chat: String }
-    private struct OpenArgs: Encodable { let chat: String; let part: String? }
+    private struct OpenArgs: Encodable {
+        let chat: String
+        let part: String?
+        /// Left out for all of the project, so an older computer reads it as it always did.
+        let own: Bool?
+    }
     private struct HistoryArgs: Encodable {
         let chat: String
         let after: Int
         var sent: [String] = []
+        var part: String?
+    }
+
+    /// The conversation of a part, or of one that was only just asked for. With an older computer all
+    /// parts of a project share one.
+    func talk(in project: String, about part: String?) -> Talk {
+        library?.talk(in: project, about: part, begun: outbox.messages.contains { $0.begins && $0.part == part }) ?? Talk(chat: project)
+    }
+
+    /// Whether the agent is at work on this part, or on what it is a piece of.
+    func works(on part: Part) -> Bool {
+        working[part.project.id].map { !part.project.folder || ($0.part != nil && $0.part == library?.talker(of: part)) } ?? false
+    }
+
+    /// The part that is being worked on in a project while another one waits for its turn there.
+    func ahead(of part: String?, in project: String) -> String? {
+        guard let now = working[project], let ahead = now.part, ahead != part else { return nil }
+        return library?.part(ahead)?.name ?? outbox.messages.first { $0.begins && $0.part == ahead }?.title
     }
 
     private func heard(_ now: [Working]) {
-        let next = Dictionary(now.map { ($0.chat, $0.agent) }, uniquingKeysWith: { $1 })
+        let next = Dictionary(now.map { ($0.chat, $0) }, uniquingKeysWith: { $1 })
         if next != working { working = next }
     }
 
@@ -657,9 +692,9 @@ final class AppState {
     /// an assembly share one, and a screen goes away after the next one came.
     /// `part` is the part on that screen: in a project each part has its own agent on the
     /// computer, so another part's screen opens the conversation again.
-    func show(_ chat: String, part: String?) {
-        guard !chat.isEmpty else { return }
-        if conversation?.chat != chat { conversation = Conversation(chat: chat) }
+    func show(_ talk: Talk, part: String?) {
+        guard !talk.chat.isEmpty else { return }
+        if conversation?.talk != talk { conversation = Conversation(talk) }
         guard let conversation else { return }
         conversation.screens += 1
         Alerts.shared.clear(refs)
@@ -670,7 +705,7 @@ final class AppState {
             return
         }
         Task {
-            if let kept = await saved.blob("chat.\(chat)"), conversation.rows.isEmpty,
+            if let kept = await saved.blob(talk.kept), conversation.rows.isEmpty,
                 let history = try? JSONDecoder().decode(ChatHistory.self, from: kept)
             {
                 conversation.read(history, all: true)
@@ -680,8 +715,8 @@ final class AppState {
         }
     }
 
-    func hide(_ chat: String) {
-        guard let conversation, conversation.chat == chat else { return }
+    func hide(_ talk: Talk) {
+        guard let conversation, conversation.talk == talk else { return }
         conversation.screens -= 1
         guard conversation.screens <= 0 else { return }
         self.conversation = nil
@@ -690,7 +725,7 @@ final class AppState {
 
     /// What is going on first, because the transcript can wait behind a build.
     private func open(_ conversation: Conversation) async {
-        guard let connection, let now: ChatNow = try? await connection.ask("chat.open", OpenArgs(chat: conversation.chat, part: conversation.part)),
+        guard let connection, let now: ChatNow = try? await connection.ask("chat.open", OpenArgs(chat: conversation.chat, part: conversation.part ?? conversation.talk.part, own: conversation.talk.part == nil ? nil : true)),
             conversation === self.conversation
         else { return }
         conversation.heard(now, first: true)
@@ -699,7 +734,8 @@ final class AppState {
     }
 
     private func heard(_ now: ChatNow) {
-        guard let conversation, conversation.chat == now.chat else { return }
+        // One that was replaced can still say something, and it says whose it is.
+        guard let conversation, conversation.chat == now.chat, (now.elsewhere != nil) == (conversation.talk.part != nil) else { return }
         conversation.heard(now)
         takeBack(now)
     }
@@ -715,21 +751,21 @@ final class AppState {
             while unread, let connection, let conversation {
                 unread = false
                 let all = !conversation.whole
-                guard let more = try? await history(of: conversation.chat, after: all ? 0 : conversation.last, connection) else { break }
+                guard let more = try? await history(of: conversation.talk, after: all ? 0 : conversation.last, connection) else { break }
                 guard conversation === self.conversation else {
                     unread = true
                     continue
                 }
                 conversation.read(more, all: all)
-                if let data = try? JSONEncoder().encode(conversation.kept) { await saved.put(data, as: "chat.\(conversation.chat)") }
+                if let data = try? JSONEncoder().encode(conversation.kept) { await saved.put(data, as: conversation.talk.kept) }
             }
         }
     }
 
     /// Reads a transcript, and with it what became of the messages sent there.
-    private func history(of chat: String, after: Int, _ connection: Connection) async throws -> ChatHistory {
-        let sent = outbox.messages.filter { $0.chat == chat && $0.state == .sent }.map(\.id)
-        let history: ChatHistory = try await connection.ask("chat.history", HistoryArgs(chat: chat, after: after, sent: sent))
+    private func history(of talk: Talk, after: Int, _ connection: Connection) async throws -> ChatHistory {
+        let sent = outbox.messages.filter { $0.state == .sent && talk.has($0) }.map(\.id)
+        let history: ChatHistory = try await connection.ask("chat.history", HistoryArgs(chat: talk.chat, after: after, sent: sent, part: talk.part))
         outbox.landed(Set(history.rows.map(\.id)), lost: history.lost ?? [])
         return history
     }
@@ -745,7 +781,32 @@ final class AppState {
     /// Takes a message. It goes out now, or when the computer is in reach.
     func send(_ text: String, photos: [Photo], files: [Attachment] = [], scan: Scan? = nil, to agent: Agent, chat: String, part: Part?) {
         let new = library?.parts.contains { $0.project.id == chat } != true
-        let part = part.flatMap { $0.project.folder ? $0.slug : nil }
+        add(text, photos: photos, files: files, scan: scan, to: agent, chat: chat, new: new, part: part.flatMap(named), talk: self.talk(in: chat, about: part?.id).part)
+    }
+
+    /// Starts a part in a project that is there, or says more about one that is on its way. The id is the
+    /// part's from here on.
+    func begin(_ part: String, in project: String, _ text: String, photos: [Photo], files: [Attachment] = [], scan: Scan? = nil, to agent: Agent) {
+        add(text, photos: photos, files: files, scan: scan, to: agent, chat: project, new: begins(part, besides: nil), part: part, talk: part)
+    }
+
+    /// Whether a message still has to start this part: the computer has none, and no other message is on its way to.
+    private func begins(_ part: String, besides id: String?) -> Bool {
+        // Its first words in the transcript say that it is there, and the library can be a moment behind.
+        let said = conversation?.talk.part == part && conversation?.rows.isEmpty == false
+        return !said && library?.part(part) == nil && !outbox.messages.contains {
+            if case .held = $0.state { return false }
+            return $0.begins && $0.part == part && $0.id != id
+        }
+    }
+
+    /// What the computer calls it. A new part changes its name with its first version and never its id, which
+    /// an older computer doesn't take.
+    private func named(_ part: Part) -> String? {
+        !part.project.folder ? nil : library?.face(of: part.project.id)?.new == nil ? part.slug : part.id
+    }
+
+    private func add(_ text: String, photos: [Photo], files: [Attachment], scan: Scan?, to agent: Agent, chat: String, new: Bool, part: String?, talk: String?) {
         let scans = scan.map { [$0] } ?? []
         let files = files + (scan?.attachments ?? [])
         let refs = files.isEmpty ? nil : files.map {
@@ -755,7 +816,7 @@ final class AppState {
         outbox.add(
             Outgoing(
                 chat: chat, text: text, scanCheck: scan?.check, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), files: refs,
-                agent: agent.id, new: new, part: part),
+                agent: agent.id, new: new, part: part, talk: talk),
             photos: photos, scans: scans, files: files)
         deliver()
     }
@@ -830,9 +891,9 @@ final class AppState {
     /// shows. A transcript can wait behind a build, so what is still to go does not.
     private func reconcile() async {
         deliver()
-        for chat in Set(outbox.messages.filter { $0.state == .sent }.map(\.chat)) where chat != conversation?.chat {
+        for chat in Set(outbox.messages.filter { $0.state == .sent }.map(\.chat)) where chat != conversation?.chat || conversation?.talk.part != nil {
             guard let connection else { return }
-            _ = try? await history(of: chat, after: 0, connection)
+            _ = try? await history(of: Talk(chat: chat), after: 0, connection)
         }
     }
 
@@ -869,11 +930,13 @@ final class AppState {
         }
         let files = copied.map { $0.0 }
         let refs = files.isEmpty ? nil : copied.map { Outgoing.FileRef(id: $0.0.id, name: $0.0.name, role: $0.1) }
+        // What it was to start can be there by now.
+        let new = message.begins ? begins(message.part ?? "", besides: message.id) : message.new
         outbox.remove(message.id)
         outbox.add(
             Outgoing(
                 chat: message.chat, text: message.text, scanCheck: message.scanCheck, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id),
-                files: refs, agent: agent.id, new: message.new, part: message.part),
+                files: refs, agent: agent.id, new: new, part: message.part, talk: message.talk),
             photos: photos, scans: scans, files: files)
         deliver()
     }
@@ -910,7 +973,8 @@ final class AppState {
     /// at once. `id` names the answer, so sending it again after a lost reply is safe.
     func answer(_ ask: ChatAsk, size: String?, unit: String, how: String?, skip: Bool, id: String, to agent: Agent, chat: String, part: Part?) async throws {
         guard let connection else { throw Connection.Closed() }
-        let part = part.flatMap { $0.project.folder ? $0.slug : nil }
+        let talk = self.talk(in: chat, about: part?.id).part
+        let part = part.flatMap(named)
         let args = SizeArgs(chat: chat, ask: ask.id, msg: id, agent: agent.id, size: size, unit: size == nil ? nil : unit, how: size == nil ? nil : how, part: part, skip: skip)
         let answer: SizeAnswer
         do {
@@ -923,7 +987,7 @@ final class AppState {
         }
         // The last one sends them all, as words of this phone's like any other.
         if let say = answer.say, !outbox.messages.contains(where: { $0.id == id }), conversation?.rows.contains(where: { $0.id == id }) != true {
-            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, state: .sent), photos: [])
+            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, talk: talk, state: .sent), photos: [])
         }
         readConversation()
     }

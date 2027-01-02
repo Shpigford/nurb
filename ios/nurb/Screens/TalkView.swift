@@ -29,7 +29,7 @@ struct TalkView: View {
     /// Written here and shown nowhere else yet.
     private var unsent: [Outgoing] {
         let shown = rowIDs.union(now.map { [$0.current?.id].compactMap { $0 } + $0.queue.map(\.id) } ?? [])
-        return state.outbox.messages.filter { $0.chat == conversation.chat && !shown.contains($0.id) }
+        return state.outbox.messages.filter { conversation.talk.has($0) && !shown.contains($0.id) }
     }
 
     /// Offered under the last answer, and only while nothing else is waiting for the person.
@@ -167,12 +167,18 @@ struct TalkView: View {
                 text: message.text, photos: mine?.photos ?? [], more: mine == nil ? message.photos : 0,
                 names: mine?.files?.map(\.displayName) ?? message.files ?? [], dashed: true)
             if let mine {
-                caption("Goes next, when this is done.")
+                caption(turn)
                 actions(mine)
             } else {
-                caption(message.mine ? "Goes next, when this is done." : "Waiting on \(state.computer?.name ?? "your computer")")
+                caption(message.mine ? turn : "Waiting on \(state.computer?.name ?? "your computer")")
             }
         }
+    }
+
+    /// When one that waits gets its turn. In a project that can be after another part.
+    private var turn: String {
+        guard now?.elsewhere == true else { return "Goes next, when this is done." }
+        return state.ahead(of: conversation.talk.part, in: conversation.chat).map { "Starts after \($0)." } ?? "Starts when \(Agent.speaker) is done with another part."
     }
 
     private func pending(_ message: Outgoing) -> some View {
