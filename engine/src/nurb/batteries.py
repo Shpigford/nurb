@@ -17,8 +17,17 @@ CABLE = re.compile(r"\busb\b.*\bcable\b|\b(data|charging) cable\b", re.I)
 WIRE = 0.75  # half a wire, in mm
 # What gives power out of cells, by its name, where its record doesn't say so. A power bank has a charger and a plug of its own.
 CELLS = re.compile(r"\b(batter(y|ies)|coin cells?|button cells?|AAA?|[CL]I?R ?\d{4}|li-?(ion|po(ly)?)|18650)\b", re.I)
-# The one pin of a board on which nurb has read up what its USB plug does to batteries. Elsewhere a charger may hang on it, or the plug's 5 V.
-TAKES = {"clue_nrf52840_express": "BAT", "cytron_motion_2350_pro": "VIN", "arduino_uno": "VIN", "arduino_nano": "VIN", **dict.fromkeys(("raspberry_pi_pico", "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w"), "VSYS")}
+# The one pin of a board where its USB plug can push nothing into batteries, by its maker's papers as read on January 2, 2027. Anywhere
+# else a charger may hang on it, or the plug's 5 V:
+# - CLUE, BAT: USB and the battery each have a diode of their own, D1 and D5, before the regulator. Its drawing: https://github.com/adafruit/Adafruit-CLUE-PCB
+# - Cytron Motion 2350 Pro, VIN: by its maker's word and NOT proven by a drawing, because none was found. Of USB and VIN at the same time its
+#   data sheet says "not recommended" and "perfectly safe to do so": https://www.farnell.com/datasheets/4726021.pdf
+# Not on this list, because USB does get there:
+# - Pico, VSYS: over the diode from VBUS. Its data sheet asks for a second one there: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf
+# - Uno and Nano, VIN: the regulator has a diode from its output back to its input, so USB feeds empty batteries there.
+#   https://content.arduino.cc/assets/UNO-TH_Rev3e_sch.pdf, https://content.arduino.cc/assets/NanoV3.3_sch.pdf, and "Protection Diodes" in
+#   https://www.onsemi.com/pdf/datasheet/ncp1117-d.pdf and https://www.ti.com/lit/ds/symlink/lm1117.pdf
+TAKES = {"clue_nrf52840_express": "BAT", "cytron_motion_2350_pro": "VIN"}
 
 
 def charged(w):
