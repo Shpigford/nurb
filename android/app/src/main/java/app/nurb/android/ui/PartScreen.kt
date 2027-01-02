@@ -83,26 +83,37 @@ fun PartScreen(ui: Ui) {
     var dragging by remember { mutableStateOf(false) }
     val shown by animateFloatAsState(share, label = "sheet")
     fun leave() {
-        if (model.draft.isNotBlank() || model.photos.isNotEmpty() || model.waitingPhotos > 0 || model.files.isNotEmpty() || model.waitingFiles > 0) leaving = true
+        if (model.gone) model.showLibrary()
+        else if (model.draft.isNotBlank() || model.photos.isNotEmpty() || model.waitingPhotos > 0 || model.files.isNotEmpty() || model.waitingFiles > 0) leaving = true
         else model.showLibrary()
     }
     BackHandler { leave() }
     // Here and not in the message box, which moves when the phone is turned while somebody picks.
     val context = LocalContext.current
-    val chat = model.chat
+    val opening = model.opening
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) jpegFrom(context, uri).whenComplete { bytes, failure -> android.os.Handler(context.mainLooper).post {
-            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachPhoto(bytes)
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.opening == opening) model.attachPhoto(bytes)
         } }
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) fileFrom(context, uri).whenComplete { picked, failure -> android.os.Handler(context.mainLooper).post {
-            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachFile(picked.first, picked.second)
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.opening == opening) model.attachFile(picked.first, picked.second)
         } }
     }
     val addPhoto = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val addFile = { pickFile.launch(arrayOf("*/*")) }
 
+    if (model.gone) {
+        Column(Modifier.fillMaxSize().background(palette.stage)) {
+            TopBar(ui, null, null, onBack = ::leave)
+            Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("This part is gone", style = MaterialTheme.typography.titleLarge)
+                Text("It is no longer in the library on your computer.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted, textAlign = TextAlign.Center))
+            }
+        }
+        return
+    }
     // The whole screen shrinks above the keyboard, so the composer and the newest message stay in view while typing.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Decided without the keyboard, which would turn an upright tablet into a wide one while somebody types.
@@ -181,12 +192,17 @@ private fun Stage(model: NurbModel, part: Part?, under: Dp, onViewer: (PartViewe
     // Asked again when the computer connects, for a part opened before that.
     LaunchedEffect(viewer, blob, attempt, model.ready, part?.state) {
         val target = viewer ?: return@LaunchedEffect
-        if (blob == null) { note = part.waiting; return@LaunchedEffect }
+        if (blob == null) { note = if (model.whole) null else part.waiting; return@LaunchedEffect }
         if (shown == blob) return@LaunchedEffect
         note = "Opening the part…"
         note = try { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; shown = blob; null }
             catch (stopped: CancellationException) { throw stopped }
             catch (failure: Throwable) { NurbModel.errorText(failure) + if (model.ready) " Tap to try again." else "" }
+    }
+    val project = model.chat
+    if (model.whole && project != null) {
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = under + 8.dp)) { if (maxHeight >= 80.dp) ProjectPictures(model, project, Modifier.fillMaxSize()) }
+        return
     }
     val rough = sketch
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = under + 8.dp)) {
@@ -222,8 +238,8 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
     val slicer = if (printed) model.detail?.stringOrNull("slicer") else null
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
-        Text((if (model.named) part?.projectName ?: "New system" else part?.name) ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box {
+        Text(if (model.gone) "" else (if (model.whole || model.named) model.projectName(model.chat.orEmpty()) ?: "New system" else part?.name) ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (model.whole || model.gone) Spacer(Modifier.size(48.dp)) else Box {
             // A large part's 3MF can take half a minute to arrive, so the menu button shows the wait until the share sheet opens.
             if (saving) Surface(Modifier.size(48.dp).semantics { contentDescription = "Getting the 3MF from ${model.client.computerName()}" }, shape = CircleShape, color = palette.sheet.copy(alpha = .88f)) {
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent) }
@@ -270,24 +286,37 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     val mixed = model.detail?.mixed == true
     val more = findings.isNotEmpty() || needs.isNotEmpty()
     var open by rememberSaveable { mutableStateOf(false) }
-    if (part == null) return
+    val missing = if (model.busy) 0 else model.missingSizes
+    val waits = model.waits
+    // Before the conversation is here, the library says who is at work.
+    val busy = model.chatNow?.let { model.busy && it.optString("phase") != "restoring" } ?: if (model.whole) model.working[model.chat]?.let { it.part == null } == true else part?.let(model::works) == true
+    val headline = when {
+        missing > 0 -> if (missing == 1) "$SPEAKER needs a size" else "$SPEAKER needs $missing sizes"
+        model.whole && !waits -> if (busy) "$SPEAKER is working on ${model.projectName(model.chat.orEmpty()) ?: "this project"}" else "Project chat"
+        busy -> if (part?.glb == null) "$SPEAKER is designing this" else "$SPEAKER is working on this"
+        waits && part?.glb == null -> model.talk?.let(model::turn) ?: "Waits for its turn"
+        part != null -> if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline
+        else -> if (model.talk?.let { model.outbox.of(it).isNotEmpty() } == true) "Not sent yet" else "Not made yet"
+    }
     val color = when {
+        busy || missing > 0 || part?.state == "building" -> palette.accent
+        part == null || part.state in setOf("draft", "unbuilt") -> palette.muted
         part.state == "failed" || part.verdict == "fail" -> palette.fail
-        part.state == "building" -> palette.accent
-        part.state in setOf("draft", "unbuilt") -> palette.muted
         else -> palette.pass
     }
     Column(drag.fillMaxWidth().clickable(enabled = more) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dot(color)
+            val mark = !model.whole || busy || missing > 0
+            if (mark) Dot(color)
             // With large text both don't fit on one line, and the size goes under the words instead of cutting them short.
-            FlowRow(Modifier.padding(start = 10.dp).weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
-                if (part.size.isNotEmpty()) Text(part.size, Modifier.align(Alignment.CenterVertically), style = numbers())
+            FlowRow(Modifier.padding(start = if (mark) 10.dp else 0.dp).weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(headline, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
+                if (part != null && part.size.isNotEmpty()) Text(part.size, Modifier.align(Alignment.CenterVertically), style = numbers())
             }
             if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
-        part.needs?.takeIf { !model.busy }?.let { Text(it, Modifier.padding(start = 18.dp), style = MaterialTheme.typography.bodySmall.copy(color = palette.inkSoft)) }
+        if (model.whole && !busy && missing == 0) Text("About all parts of this project", style = MaterialTheme.typography.bodySmall.copy(color = palette.inkSoft))
+        part?.needs?.takeIf { !model.busy }?.let { Text(it, Modifier.padding(start = 18.dp), style = MaterialTheme.typography.bodySmall.copy(color = palette.inkSoft)) }
         if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             findings.forEach {
                 Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = palette.fail))
@@ -307,12 +336,12 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
             }
         }
     }
-    model.assembling(part, busy = model.unsettled)?.let { way -> AssembleButton(way, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) { model.bench.open(way.whole) } }
+    if (part != null) model.assembling(part, busy = model.unsettled)?.let { way -> AssembleButton(way, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) { model.bench.open(way.whole) } }
     HorizontalDivider(color = palette.line)
 }
 
 /** Who speaks in a conversation, whichever model runs, as on the computer. The model's own name is for agreeing to send to it, and its sign-in, limits and errors. */
-private const val SPEAKER = "nurb"
+const val SPEAKER = "nurb"
 
 /** Everything the computer said and everything waiting on this phone, newest at the bottom. */
 @Composable
@@ -323,7 +352,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     val id = model.chat ?: return
     val now = model.chatNow
     val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
-    val pending = model.outbox.forChat(id)
+    val pending = model.talk?.let(model.outbox::of).orEmpty()
     val reports = reportsTaken()
     var reporting by rememberSaveable { mutableStateOf<String?>(null) }
     reporting?.let { ReportReply(ui, it) { reporting = null } }
@@ -360,7 +389,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         val steps = model.offeredSteps()
         if (steps.isNotEmpty()) add("next" to { NextSteps(model, steps) })
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
-            if (model.selectedPart != null && !model.demo) Text("Nothing has been said about this part yet. Ask for a change below.", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            if (model.whole) Text("Nothing has been said about all of this project yet. Ask for a change to all parts below.", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            else if (model.selectedPart != null && !model.demo) Text("Nothing has been said about this part yet. Ask for a change below.", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
             else Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
                 if (!model.demo) Text("Describe the part, what it should fit, and any sizes you know. You can add a photo or file too.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
@@ -462,6 +492,7 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
         val state = when {
             model.isSending(item) -> "Sending…"
             item.state == "handing" && !model.ready -> "The connection went while this was sending. It finishes when ${model.client.computerName()} is in reach."
+            item.state == "accepted" && model.waits -> (model.talk?.let(model::turn) ?: "Waits for its turn") + "."
             item.state == "accepted" -> "Received by your computer"
             item.state == "returned" -> item.why ?: "Not sent, because the turn before it did not finish."
             model.ready -> "Goes next"
@@ -549,7 +580,7 @@ private fun Composer(ui: Ui, pick: () -> Unit, pickFile: () -> Unit) {
     var consent by remember { mutableStateOf<JSONObject?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(model.draft) { if (model.draft != text) text = model.draft }
-    LaunchedEffect(Unit) { if (model.selectedPart == null && (model.history.optJSONArray("rows")?.length() ?: 0) == 0) runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (model.selectedPart == null && !model.whole && model.talk?.let(model.outbox::of).isNullOrEmpty() && (model.history.optJSONArray("rows")?.length() ?: 0) == 0) runCatching { focus.requestFocus() } }
     val chat = model.chat
     val agent = model.agent
     val hasContent = text.isNotBlank() || model.photos.isNotEmpty() || model.files.isNotEmpty() || model.waitingPhotos > 0 || model.waitingFiles > 0
@@ -601,7 +632,13 @@ private fun Composer(ui: Ui, pick: () -> Unit, pickFile: () -> Unit) {
             BasicTextField(text, { if (text.isEmpty() && it.isNotEmpty()) model.dropSteps(); text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.ink), cursorBrush = SolidColor(palette.accent), maxLines = 5,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null && !model.named) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
+                decorationBox = { field -> Box { if (text.isEmpty()) Text(when {
+                    model.busy -> "Add something for $SPEAKER"
+                    model.whole -> "Ask for a change to all parts"
+                    model.named || model.selectedPart?.state?.equals("draft") == false -> "Ask for a change"
+                    model.talk?.let(model.outbox::of).isNullOrEmpty() && (model.history.optJSONArray("rows")?.length() ?: 0) == 0 -> "What do you want to make?"
+                    else -> "Say more about it"
+                }, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
             if (model.busy && model.supports("chat.stop") && !hasContent) RoundIcon(Glyph.stop, "Stop", fill = palette.ink, tint = palette.sheet, size = 44.dp) { model.command("chat.stop", json("chat" to (chat ?: return@RoundIcon))) }
             else RoundIcon(Glyph.send, "Send", fill = if (canSend) palette.accent else palette.raised, tint = if (canSend) palette.onAccent else palette.muted, size = 44.dp, enabled = canSend) { send() }
         }

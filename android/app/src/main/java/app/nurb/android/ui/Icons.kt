@@ -29,6 +29,7 @@ object Glyph {
     val stop = solid("stop", "M7 7h10v10H7Z")
     val close = line("close", "M6 6l12 12", "M18 6 6 18", width = 2.2f)
     val chevron = line("chevron", "M6 9l6 6 6-6")
+    val cube = line("cube", "M12 3l8 4.500v9L12 21l-8-4.500v-9Z", "M4 7.500l8 4.500 8-4.500", "M12 12v9", width = 1.5f)
     val bell = line("bell", "M6 10a6 6 0 0 1 12 0c0 5 2 6.500 2 6.500H4S6 15 6 10Z", "M10 20a2.200 2.200 0 0 0 4 0")
     val scan = line("scan", "M4 8V5a1 1 0 0 1 1-1h3", "M16 4h3a1 1 0 0 1 1 1v3", "M20 16v3a1 1 0 0 1-1 1h-3", "M8 20H5a1 1 0 0 1-1-1v-3", "M4 12h16")
 }

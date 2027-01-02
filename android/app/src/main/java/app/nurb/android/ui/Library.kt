@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -25,9 +26,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.nurb.android.model.Face
 import app.nurb.android.model.NurbModel
 import app.nurb.android.model.Part
+import app.nurb.android.model.PendingMessage
 import app.nurb.android.model.Printer
+import app.nurb.android.model.Talk
 import app.nurb.android.model.lists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
@@ -48,24 +52,17 @@ fun LibraryScreen(ui: Ui) {
     val visible = model.parts.filter { model.faces.lists(it) }
     val project = ui.project?.let { id -> visible.filter { it.projectId == id } }?.takeIf { it.isNotEmpty() }
     if (ui.project != null && project == null) ui.project = null
-    // The computer renders each part twice, once on a dark floor; the light one glares on a dark tile.
-    fun picture(light: String?, dark: String?) = listOfNotNull(if (palette == Dark) dark else null, light)
-    fun picture(part: Part) = picture(part.picture, part.pictureDark)
-    /** A system in place, or else what the project makes. Things of which none is the main one share the card. */
-    fun pictures(parts: List<Part>): List<List<String>> {
-        val face = model.faces[parts.first().projectId]
-        if (face?.picture != null) return listOf(picture(face.picture, face.pictureDark))
-        val main = face?.main?.mapNotNull { id -> model.parts.find { it.id == id } }?.map(::picture).orEmpty()
-        return main.ifEmpty { listOf(parts.map(::picture).firstOrNull { it.isNotEmpty() } ?: emptyList()) }
-    }
     val tiles = if (project != null) project.map<Part, Tile> { Tile.One(it) } else buildList<Tile> {
         val seen = mutableSetOf<String>()
         visible.forEach { part ->
             if (!part.folder) add(Tile.One(part))
-            else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1 && model.faces[part.projectId]?.members == null) Tile.One(it.first()) else Tile.Many(it)) }
+            else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1 && model.faces[part.projectId]?.let { face -> face.members ?: face.new } == null) Tile.One(it.first()) else Tile.Many(it)) }
         }
     }
-    val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.filter { it.state != "accepted" }.groupBy { it.chat }.values.map { it.first() }
+    val asked = if (model.demo) emptyList() else model.outbox.asked(ui.project, model.parts)
+    // A new part has a card of its own, here or in its project.
+    val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.filter { it.state != "accepted" && !it.begins && asked.none { card -> card.chat == it.chat } }.groupBy { it.chat to it.talk }.values.map { it.first() }
+    val new = project?.let { model.faces[ui.project]?.new }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -93,20 +90,21 @@ fun LibraryScreen(ui: Ui) {
                 }
             } }
             if (project == null && !model.demo) items(model.bench.jobs.filter { it.place?.begun == true }, key = { "build:" + it.part }, span = { GridItemSpan(maxLineSpan) }) { job ->
-                model.parts.find { it.id == job.part }?.let { GoOnCard(model, it, job, picture(it)) }
+                model.parts.find { it.id == job.part }?.let { GoOnCard(model, it, job, pictures(it)) }
             }
+            // An older computer mixes it into the conversation of every part.
+            if (new != null) item(key = "talk", span = { GridItemSpan(maxLineSpan) }) { ProjectTalkRow(model, ui.project.orEmpty()) }
             if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(vertical = 6.dp)) {
                     Text("Waiting to send", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
                     waiting.forEach { message ->
                         Surface({ model.resumeMessage(message) }, color = palette.tile) {
-                            val title = message.text.ifBlank { message.fileNames.firstOrNull() ?: "Attachment" }
-                            Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Text(message.title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
-            if (tiles.isEmpty() && !model.refused) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (tiles.isEmpty() && asked.isEmpty() && !model.refused) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 48.dp, start = 4.dp, end = 4.dp)) {
                     Text(if (model.libraryRead) "What would you like to make?" else "Getting your parts…", style = MaterialTheme.typography.titleLarge)
                     if (model.libraryRead) Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
@@ -114,12 +112,14 @@ fun LibraryScreen(ui: Ui) {
             }
             // What somebody is in the middle of has its card on top, with the way back.
             val going = if (project == null) model.bench.jobs.filter { it.place?.begun == true }.map { it.part } else emptyList()
+            items(asked, key = { "asked:" + (it.part ?: it.chat) }) { AskedTile(model, it) { model.resumeMessage(it) } }
             items(tiles, key = { it.key }) { tile ->
                 Column {
                     when (tile) {
-                        is Tile.One -> PartTile(model, listOf(picture(tile.part)), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
-                        is Tile.Many -> PartTile(model, pictures(tile.parts), tile.parts.first().projectName,
-                            (model.faces[tile.parts.first().projectId]?.members?.size ?: tile.parts.size).let { "$it ${if (it == 1) "part" else "parts"}" }, mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
+                        is Tile.One -> PartTile(tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), working = model.works(tile.part), stacked = false,
+                            pictures = { Pictures(model, listOf(pictures(tile.part)), it) }) { model.openPart(tile.part) }
+                        is Tile.Many -> PartTile(tile.parts.first().projectName, (model.faces[tile.parts.first().projectId]?.members?.size ?: tile.parts.size).let { "$it ${if (it == 1) "part" else "parts"}" }, mono = false,
+                            working = tile.parts.first().projectId in model.working, stacked = true, pictures = { ProjectPictures(model, tile.parts.first().projectId, it) }) { ui.project = tile.parts.first().projectId }
                     }
                     // On a project it's clear which one is meant only when one has steps.
                     val whole = when (tile) { is Tile.One -> tile.part; is Tile.Many -> tile.parts.filter { it.assembles }.singleOrNull() }
@@ -127,7 +127,17 @@ fun LibraryScreen(ui: Ui) {
                 }
             }
         }
-        if (!model.demo && !model.refused) NewPartBar(enabled = model.writes) { model.newConversation() }
+        if (!model.demo && !model.refused) {
+            val name = project?.first()?.projectName
+            val computer = model.client.computerName()
+            when {
+                name == null -> NewPartBar(if (model.writes) "What do you want to make?" else "Connect your computer to make a part", model.writes) { model.newConversation() }
+                // A longer name would take a second line.
+                new == Face.New.YES -> NewPartBar(if (name.length > 16) "Make a part for this project" else "Make a part for $name", model.writes) { model.newConversation(ui.project) }
+                new == Face.New.TRUST -> BarNote("Somebody else made $name. Open it in nurb on $computer and press Trust and build. Then you can make parts for it here.")
+                model.fresh -> BarNote("To make a part for $name from here, update nurb on $computer.")
+            }
+        }
     }
     // Tiles scroll under the clock; a strip of the page color keeps the status bar readable.
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(palette.stage))
@@ -161,7 +171,7 @@ private fun DemoNote(connect: () -> Unit) {
 }
 
 @Composable
-private fun PartTile(model: NurbModel, pictures: List<List<String>>, name: String, detail: String, mono: Boolean, stacked: Boolean, onClick: () -> Unit) {
+private fun PartTile(name: String, detail: String, mono: Boolean, working: Boolean, stacked: Boolean, pictures: @Composable (Modifier) -> Unit, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.padding(top = if (stacked) 6.dp else 0.dp)) {
@@ -169,18 +179,76 @@ private fun PartTile(model: NurbModel, pictures: List<List<String>>, name: Strin
         if (stacked) Box(Modifier.matchParentSize().padding(horizontal = 10.dp).offset(y = (-6).dp).clip(shape).background(palette.tile.copy(alpha = .6f)).border(BorderStroke(1.dp, palette.line), shape))
         Surface(onClick, Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = shape, color = palette.tile, border = if (palette == Dark) BorderStroke(1.dp, palette.line) else null) {
             Column {
-                Column(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    pictures.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { TilePicture(model, it, Modifier.weight(1f).fillMaxHeight()) }
-                            // The third keeps its size.
-                            if (row.size == 1 && pictures.size == 3) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
+                pictures(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(12.dp))
                 Text(name, Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(detail, Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), style = if (mono) numbers() else MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val below = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
+                if (working) AtWork(below) else Text(detail, below, style = if (mono) numbers() else MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Says who is at work, in place of what the card says otherwise. */
+@Composable
+private fun AtWork(modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Dot(LocalPalette.current.accent, 7.dp)
+    Text("$SPEAKER is working", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** A part that is only words so far. */
+@Composable
+private fun AskedTile(model: NurbModel, message: PendingMessage, onClick: () -> Unit) {
+    observe()
+    val muted = LocalPalette.current.muted
+    val state = when (message.state) {
+        "returned" -> "Not sent"
+        "accepted" -> model.turn(Talk(message.chat, message.part)) ?: "Starting"
+        else -> if (model.ready) "Sending" else "Waiting to send"
+    }
+    PartTile(message.title, state, mono = false, working = model.working[message.chat]?.let { if (message.begins) it.part == message.part else true } == true, stacked = false,
+        pictures = { Box(it, contentAlignment = Alignment.Center) { Icon(Glyph.cube, null, Modifier.size(32.dp), tint = muted) } }, onClick = onClick)
+}
+
+/** The way to the conversation about all of a project. */
+@Composable
+private fun ProjectTalkRow(model: NurbModel, project: String) {
+    observe()
+    val palette = LocalPalette.current
+    Surface({ model.openWhole(project) }, Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = RoundedCornerShape(16.dp), color = palette.tile) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Project chat", style = MaterialTheme.typography.titleMedium)
+                if (model.working[project]?.let { it.part == null } == true) AtWork(Modifier.padding(top = 2.dp))
+                else Text("Ask for a change to all parts", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+            }
+            Icon(Glyph.chevron, null, Modifier.padding(start = 12.dp).size(20.dp).rotate(-90f), tint = palette.muted)
+        }
+    }
+}
+
+/** The computer renders each part twice, once on a dark floor; the light one glares on a dark tile. The first that can be read is shown. */
+@Composable @ReadOnlyComposable
+private fun pictures(light: String?, dark: String?) = listOfNotNull(if (LocalPalette.current == Dark) dark else null, light)
+@Composable @ReadOnlyComposable
+private fun pictures(part: Part) = pictures(part.picture, part.pictureDark)
+
+/** A system in place, or else what the project makes. Things of which none is the main one share the room. */
+@Composable
+fun ProjectPictures(model: NurbModel, project: String, modifier: Modifier) {
+    observe()
+    val face = model.faces[project]
+    val main = face?.main?.mapNotNull { id -> model.parts.find { it.id == id } }.orEmpty().map { pictures(it) }
+    val any = model.parts.filter { it.projectId == project && model.faces.lists(it) }.map { pictures(it) }.firstOrNull { it.isNotEmpty() }
+    Pictures(model, if (face?.picture != null) listOf(pictures(face.picture, face.pictureDark)) else main.ifEmpty { listOf(any.orEmpty()) }, modifier)
+}
+
+@Composable
+private fun Pictures(model: NurbModel, pictures: List<List<String>>, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    pictures.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            row.forEach { TilePicture(model, it, Modifier.weight(1f).fillMaxHeight()) }
+            // The third keeps its size.
+            if (row.size == 1 && pictures.size == 3) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -202,14 +270,24 @@ private fun TilePicture(model: NurbModel, pictures: List<String>, modifier: Modi
     Box(modifier, contentAlignment = Alignment.Center) { image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
 }
 
-/** Starting a part is one tap from the library, in the same place the composer sits inside a part. */
+/** What has to happen on the computer first, in the place of the bar. */
 @Composable
-private fun NewPartBar(enabled: Boolean, onClick: () -> Unit) {
+private fun BarNote(words: String) {
+    val palette = LocalPalette.current
+    Box(Modifier.fillMaxWidth().background(palette.stage).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(words, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(16.dp)).padding(16.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+    }
+}
+
+/** Starting a part is one tap from the library or its project, in the same place the composer sits inside a part. */
+@Composable
+private fun NewPartBar(words: String, enabled: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
     Box(Modifier.fillMaxWidth().background(palette.stage).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Surface(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = RoundedCornerShape(28.dp), color = palette.tile, border = BorderStroke(1.dp, palette.edge)) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (enabled) "What do you want to make?" else "Connect your computer to make a part", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+                Text(words, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(if (enabled) palette.accent else palette.raised), contentAlignment = Alignment.Center) {
                     Icon(Glyph.send, null, Modifier.size(20.dp), tint = if (enabled) palette.onAccent else palette.muted)
                 }

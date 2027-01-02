@@ -81,17 +81,42 @@ class NurbModel(private val context: Context) {
     private var uploadingFile = false
     val waitingFiles get() = fileJobs.size
     private var newChat = false
+    /** Asked for in a project a moment ago, by the id this phone gave the part. Null once the computer has it. */
+    var begun: String? = null
+        private set
+    /** The conversation is about all of a project and no one part. */
+    var whole = false
+        private set
+    /** The part that was open is no longer in the library. */
+    var gone = false
+        private set
+    /** Counts what was opened, so the screen knows that this is another one. */
+    var opening = 0
+        private set
+    /** The library was read since the computer came in reach, so what it leaves out is not there. */
+    var fresh = false
+        private set
+    /** Projects an agent is at work in. */
+    var working = emptyMap<String, Working>()
+        private set
     /** The empty part that the first message started went away when its system got a name, and this conversation is the whole system's now. */
     var named = false
         private set
-    /** The part that what is written here is about. None when it is about a whole system. */
-    private val about get() = if (named) null else selectedPartId
+    /** The conversation on the screen. */
+    val talk: Talk? get() = chat?.let { id -> when {
+        whole -> Talk(id, id)
+        named -> parts.talk(faces, id, id, begun = false)
+        else -> parts.talk(faces, id, selectedPartId ?: begun, begun = begun != null)
+    } }
+    /** What is written here is about this part, or about all of the project by the project's own id. Null for all of a system with an older computer. */
+    private val about get() = if (whole || named) talk?.part else selectedPartId ?: begun
     private var readingLibrary = false
     private var libraryAgain = false
     private var readingHistory = false
     private var historyAgain = false
     private var needsWholeHistory = true
-    private var historyChat: String? = null
+    /** The conversation that [history] and [chatNow] are of. */
+    private var shown: Talk? = null
     private var detailRequest: String? = null
     private val streamBlocks = linkedMapOf<String, JSONObject>()
     private val busyMessages = mutableSetOf<String>()
@@ -114,7 +139,7 @@ class NurbModel(private val context: Context) {
                 CompanionClient.State.CONNECTING -> {}
                 else -> { away = null; outdated = false }
             }
-            if (!ready) { bench.lost(); clearPrinters(); needsWholeHistory = true; chatNow = null }
+            if (!ready) { bench.lost(); clearPrinters(); needsWholeHistory = true; chatNow = null; fresh = false; working = emptyMap() }
             when (state) {
                 CompanionClient.State.REFUSED -> refused = paired
                 CompanionClient.State.READY, CompanionClient.State.UNPAIRED -> refused = false
@@ -142,7 +167,7 @@ class NurbModel(private val context: Context) {
             ops = hello.optJSONArray("ops")?.strings()?.toSet() ?: emptySet()
             status = "Connected to ${hello.optString("name", "your computer")}"
             if (builds) bench.met(parts, fresh = true)
-            refreshPrinters(); refreshLibrary(); refreshThings(); chat?.let(::openRemoteChat); tryUploadPhoto(); tryUploadFile(); sendWaiting(); settleSent(); tellAlerts(); openTapped(); emit()
+            refreshPrinters(); refreshLibrary(); refreshThings(); heard(hello.optJSONArray("working")); openRemoteChat(); tryUploadPhoto(); tryUploadFile(); sendWaiting(); settleSent(); tellAlerts(); openTapped(); emit()
         }
         override fun onEvent(event: JSONObject) {
             if (demo || !alive) return
@@ -151,17 +176,18 @@ class NurbModel(private val context: Context) {
                     defaultAgent = it.optJSONObject("agent")
                     reached = it.optJSONArray("alerts")?.strings() ?: emptyList(); tellAlerts()
                     ops = it.optJSONArray("ops")?.strings()?.toSet() ?: ops
-                    refreshPrinters()
+                    refreshPrinters(); heard(it.optJSONArray("working"))
                     if (it.optBoolean("reset")) { refreshLibrary(); requestHistory(full = true) }
                     emit()
                 }
-                "library" -> { refreshPrinters(); refreshLibrary(); refreshThings(); requestHistory() }
+                "library" -> { heard(event.optJSONArray("working")); refreshPrinters(); refreshLibrary(); refreshThings(); requestHistory() }
                 "place" -> StepPlace.read(event.optJSONObject("place"))?.let {
                     bench.heard(event.optString("part"), it)
                     if (builds) bench.met(parts)
                 }
                 "chat" -> event.optJSONObject("data")?.let {
-                    if (it.optString("chat") == chat) {
+                    // The one on the screen before can still say something. Its last word comes before the answer to opening this one.
+                    if (it.optString("chat") == chat && chatNow != null) {
                         rememberNow(it)
                         val returned = it.optJSONArray("returned")?.strings() ?: emptyList()
                         outbox.messages.filter { item -> item.id in returned }.forEach { item -> item.state = "returned" }
@@ -215,9 +241,14 @@ class NurbModel(private val context: Context) {
         val opened = alertOpened ?: return
         if (about.startsWith(Alerts.THING)) { tapped = null; opened(about.removePrefix(Alerts.THING)); return }
         if (about == Alerts.LIBRARY) { tapped = null; opened(null); showLibrary(); return }
-        val part = parts.find { Alerts.ref(it.id) == about } ?: parts.find { Alerts.ref(it.projectId) == about && it.assembly == null } ?: parts.find { Alerts.ref(it.projectId) == about }
-        // One this phone has not heard of yet comes with the library.
-        if (part != null) { tapped = null; bench.close(); opened(null); if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
+        fun lead(there: Boolean, open: () -> Unit) { tapped = null; bench.close(); opened(null); if (!there) open() }
+        parts.find { Alerts.ref(it.id) == about }?.let { part -> return lead(selectedPartId == part.id && !named) { openPart(part) } }
+        val of = parts.find { Alerts.ref(it.projectId) == about && it.assembly == null } ?: parts.find { Alerts.ref(it.projectId) == about }
+        // A project has a conversation of its own, or with an older computer each of its parts shows it.
+        if (of != null) return if (faces[of.projectId]?.new != null) lead(talk?.whole == true && chat == of.projectId) { openWhole(of.projectId) } else lead(selectedPartId == of.id) { openPart(of) }
+        // One this phone has not heard of yet comes with the library, unless it was asked for here.
+        val asked = outbox.messages.find { it.begins && Alerts.ref(it.part.orEmpty()) == about } ?: outbox.messages.find { Alerts.ref(it.chat) == about } ?: return
+        lead(chat == asked.chat && begun == asked.part) { resumeMessage(asked) }
     }
     /** The things the computer has now. */
     var offered = emptyList<Thing>()
@@ -269,7 +300,9 @@ class NurbModel(private val context: Context) {
     /** What is on the screen while the app is in front, so its alerts neither come nor stay. */
     private var front = false
     private fun markShown() {
-        Alerts.showing = if (front && !demo) listOfNotNull(selectedPartId, chat).map(Alerts::ref).toSet() else emptySet()
+        // Of a project's parts only the one whose conversation this is, with its pieces.
+        val now = talk?.takeIf { front && !demo }
+        Alerts.showing = if (now == null) emptySet() else (parts.filter { it.projectId == now.chat && (now.part == null || parts.talker(it) == now.part) }.map { it.id } + (now.part ?: now.chat)).map(Alerts::ref).toSet()
         Alerts.clear(context, Alerts.showing)
     }
     val selectedPart get() = parts.find { it.id == selectedPartId }
@@ -282,7 +315,7 @@ class NurbModel(private val context: Context) {
     fun offeredSteps(): List<JSONObject> {
         val last = lastSaid() ?: return emptyList()
         val open = history.optJSONArray("asks")?.objects()?.any { it.optBoolean("open") } == true
-        val waiting = draft.isNotEmpty() || photos.isNotEmpty() || files.isNotEmpty() || chat?.let { outbox.forChat(it).isNotEmpty() } == true
+        val waiting = draft.isNotEmpty() || photos.isNotEmpty() || files.isNotEmpty() || talk?.let { outbox.of(it).isNotEmpty() } == true
         if (demo || !ready || agent == null || busy || open || waiting || chatNow?.stringOrNull("trouble") != null || (chatNow?.optJSONArray("notes")?.length() ?: 0) > 0) return emptyList()
         return if (last.optBoolean("mine") || last.optString("id") in stepsGone) emptyList() else nextSteps
     }
@@ -295,12 +328,29 @@ class NurbModel(private val context: Context) {
         emit()
     }
     val busy get() = chatNow?.optString("phase") in setOf("starting", "working", "stopping", "restoring")
+    /** The agent is at work on this part, or on what it is a piece of. */
+    fun works(part: Part) = working[part.projectId]?.let { !part.folder || (it.part != null && it.part == parts.talker(part)) } == true
+    /** When something that waits in a project gets its turn: after the part that is being made, or what is said about the whole project. Null when nothing is before it. */
+    fun turn(talk: Talk) = working[talk.chat]?.before(talk, parts, outbox)
+    fun projectName(id: String) = parts.find { it.projectId == id }?.projectName
+    private fun heard(now: JSONArray?) {
+        val next = now?.objects()?.associate { it.optString("chat") to Working(it.stringOrNull("part")) } ?: return
+        val quiet = working.keys - next.keys
+        working = next
+        // A part that waited in line there is not about to start any more, and only the transcript says so.
+        quiet.filter { id -> outbox.messages.any { it.begins && it.chat == id && it.state == "accepted" } }.forEach(::settle)
+        emit()
+    }
     /** The computer has the steps of its parts for this phone. */
     val builds get() = supports("steps.get")
     /** This phone's nurb is too old for the one on the computer. */
     private var outdated = false
     /** nurb works on the part that is open, or waits for a size it needs. */
-    val unsettled get() = busy || history.optJSONArray("asks")?.objects()?.any { it.optBoolean("open") } == true
+    val unsettled get() = busy || missingSizes > 0
+    /** Sizes that nurb asked for here and only the person can get. */
+    val missingSizes get() = history.optJSONArray("asks")?.objects()?.count { it.optBoolean("open") } ?: 0
+    /** What was written here waits while another part of the project is being made. */
+    val waits get() = chatNow?.optBoolean("elsewhere") == true && (chatNow?.optJSONArray("queue")?.length() ?: 0) > 0
     /** The way to a part's steps. A piece without steps of its own leads to those of what it belongs to. */
     fun assembling(part: Part, busy: Boolean = false): Assembling? {
         if (demo) return null
@@ -380,16 +430,15 @@ class NurbModel(private val context: Context) {
             if (!demo && current == generation) {
                 if (failure == null) {
                     val old = selectedPart
+                    val before = talk
                     val drafts = parts.filter { it.state == "draft" }.map { it.id }.toSet()
-                    runCatching { parts = Part.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
+                    runCatching { val read = Part.library(result); faces = Face.library(result); parts = read; libraryRead = true; fresh = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
                     val left = drafts - parts.map { it.id }.toSet()
-                    if (selectedPartId in left) named = true
-                    if (left.isNotEmpty() && outbox.leave(left)) persistOutbox()
-                    openTapped()
-                    faces = Face.library(result)
+                    if (left.isNotEmpty() && outbox.leave(left, faces.filterValues { it.new != null }.keys)) persistOutbox()
                     io.execute { store.write("library", result) }
-                    if (selectedPartId != null && parts.none { it.id == selectedPartId }) selectedPartId = null
-                    if (selectedPartId == null && chat != null) selectedPartId = parts.firstOrNull { it.projectId == chat && it.assembly == null }?.id
+                    settleOpen(left)
+                    if (talk != before) turnTo()
+                    openTapped()
                     if (old?.revision != selectedPart?.revision || old?.glb != selectedPart?.glb) {
                         detail = null
                         if (old?.glb != null && selectedPart?.glb == null) surfaceRevision++
@@ -401,12 +450,28 @@ class NurbModel(private val context: Context) {
             if (libraryAgain) { libraryAgain = false; refreshLibrary() }
         } }
     }
+    /** Finds the part that is open in a library that was just read. [left] are empty parts that are gone. */
+    private fun settleOpen(left: Set<String>) {
+        if (chat == null || whole) return
+        val missing = selectedPartId?.takeIf { id -> parts.none { it.id == id } }
+        if (missing != null) {
+            // Without a word in the conversation it wasn't a name that took the part away.
+            val silent = !needsWholeHistory && (history.optJSONArray("rows")?.length() ?: 0) == 0
+            if (missing in left && !silent) named = true else if (!named) gone = true
+            selectedPartId = null
+        }
+        if (selectedPartId != null || gone) return
+        selectedPartId = if (begun != null) parts.find { it.id == begun }?.id else parts.firstOrNull { it.projectId == chat && it.assembly == null }?.id
+        if (selectedPartId != null) begun = null
+    }
     fun showLibrary() {
         if (!demo && ready && chat != null) client.request("chat.close", JSONObject())
-        selectedPartId = null; chat = null; chatNow = null; detail = null; history = JSONObject(); historyChat = null
-        newChat = false; draft = ""; photos.clear(); photoJobs.clear(); clearFiles(); streamBlocks.clear(); markShown(); emit()
+        selectedPartId = null; chat = null; chatNow = null; detail = null; history = JSONObject(); shown = null
+        newChat = false; begun = null; whole = false; gone = false; named = false; draft = ""; photos.clear(); photoJobs.clear(); clearFiles(); streamBlocks.clear(); markShown(); emit()
     }
-    fun openPart(part: Part) { selectedPartId = part.id; openConversation(part.projectId); refreshDetail() }
+    fun openPart(part: Part) { open(part.projectId, part.id); refreshDetail() }
+    /** The conversation about all of a project. */
+    fun openWhole(project: String) = open(project, whole = true)
     private fun refreshDetail() {
         val part = selectedPart ?: return
         if (demo || !supports("part.get")) return
@@ -425,51 +490,65 @@ class NurbModel(private val context: Context) {
             }
         } }
     }
-    fun newConversation() {
-        if (writes) { selectedPartId = null; openConversation(PendingMessage.id(), true) }
+    /** A part that somebody is about to ask for, in a [project] or as one of its own. */
+    fun newConversation(project: String? = null) {
+        if (writes) { if (project != null) open(project, begun = PendingMessage.id(), isNew = true) else open(PendingMessage.id(), isNew = true) }
     }
     fun resumeMessage(message: PendingMessage) {
-        selectedPartId = message.part ?: parts.firstOrNull { it.projectId == message.chat }?.id
-        openConversation(message.chat, message.newPart && message.state != "accepted")
+        val part = message.part
+        val here = parts.any { it.id == part }
+        when {
+            part == message.chat -> openWhole(message.chat)
+            part != null && !here && outbox.messages.any { it.begins && it.part == part } -> open(message.chat, begun = part, isNew = outbox.messages.none { it.part == part && it.state == "accepted" })
+            else -> { open(message.chat, part ?: parts.firstOrNull { it.projectId == message.chat }?.id, isNew = message.newPart && !here && message.state != "accepted"); refreshDetail() }
+        }
     }
-    private fun openConversation(id: String, isNew: Boolean = false) {
-        if (chat != id) { draft = ""; photos.clear(); photoJobs.clear(); clearFiles() }
-        chat = id; newChat = isNew; named = false; historyChat = id; chatNow = null; detail = null; streamBlocks.clear(); needsWholeHistory = true
-        history = if (demo) runCatching { JSONObject(context.assets.open("demo/blobs/chat.$id").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
-            else store.read("chat:$id") ?: JSONObject()
-        if (!demo && !isNew && ready) openRemoteChat(id)
-        markShown()
-        emit()
+    private fun open(id: String, part: String? = null, begun: String? = null, whole: Boolean = false, isNew: Boolean = false) {
+        if (chat != id || selectedPartId != part || this.begun != begun || this.whole != whole) { draft = ""; photos.clear(); photoJobs.clear(); clearFiles() }
+        opening++; chat = id; selectedPartId = part; this.begun = begun; this.whole = whole; newChat = isNew; named = false; gone = false; detail = null
+        turnTo(); emit()
     }
-    private fun openRemoteChat(id: String) {
-        if (newChat || !supports("chat.open")) return
-        client.request("chat.open", json("chat" to id, "part" to selectedPartId)).whenComplete { value, failure -> main.post {
-            if (!alive || chat != id || demo) return@post
-            if (failure == null) { streamBlocks.clear(); rememberNow(value); requestHistory(true) } else fail(failure)
+    /** Shows the conversation that is open now. Which one that is can turn out while it is open: a system got its name, the part went into an assembly, or the computer was updated. */
+    private fun turnTo() {
+        val now = talk ?: return
+        shown = now; chatNow = null; streamBlocks.clear(); needsWholeHistory = true
+        history = if (demo) runCatching { JSONObject(context.assets.open("demo/blobs/chat.${now.chat}").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
+            else store.read(now.kept) ?: JSONObject()
+        openRemoteChat(); markShown()
+    }
+    private fun openRemoteChat() {
+        val asked = talk ?: return
+        if (demo || newChat || gone || !supports("chat.open")) return
+        // `own` only where a part has a conversation of its own, so an older computer reads this as it always did.
+        val args = json("chat" to asked.chat, "part" to if (asked.whole) asked.part else selectedPartId ?: asked.part).apply { if (asked.part != null) put("own", true) }
+        client.request("chat.open", args).whenComplete { value, failure -> main.post {
+            if (!alive || talk != asked || demo) return@post
+            // Opened again before the answer, which comes with the newer one.
+            if (failure == null) { streamBlocks.clear(); rememberNow(value); requestHistory(true) } else if (CompanionClient.refusal(failure) != "closed") fail(failure)
             emit()
         } }
     }
     fun requestHistory(full: Boolean = false) {
         if (full) needsWholeHistory = true
-        val id = chat ?: return
+        val asked = shown ?: return
         if (demo || !supports("chat.history") || newChat) return
         if (readingHistory) { historyAgain = true; return }
         readingHistory = true
-        val after = if (historyChat == id && !needsWholeHistory) history.optInt("last") else 0
-        client.request("chat.history", json("chat" to id, "after" to after, "sent" to outbox.acknowledged(id))).whenComplete { value, failure -> main.post {
+        val after = if (!needsWholeHistory) history.optInt("last") else 0
+        client.request("chat.history", json("chat" to asked.chat, "after" to after, "sent" to outbox.acknowledged(asked)).apply { asked.part?.let { put("part", it) } }).whenComplete { value, failure -> main.post {
             if (!alive) return@post
             readingHistory = false
-            if (chat == id && !demo) {
+            if (shown == asked && !demo) {
                 if (failure == null) {
                     val old = if (after == 0) emptyList() else history.optJSONArray("rows")?.objects() ?: emptyList()
                     val rows = (old + (value.optJSONArray("rows")?.objects() ?: emptyList())).distinctBy { it.optString("id") }
                     val who = agent
                     history = JSONObject(value.toString()).put("rows", JSONArray(rows)); who?.let { history.put("agent", it) }
-                    historyChat = id; needsWholeHistory = false
+                    needsWholeHistory = false
                     streamBlocks.keys.removeAll(rows.map { it.optString("id") }.toSet())
                     chatNow?.put("said", JSONArray(streamBlocks.values.toList()))
-                    outbox.reconcile(id, history); persistOutbox(); pruneOutboxFiles()
-                    val snapshot = JSONObject(history.toString()); io.execute { store.write("chat:$id", snapshot) }
+                    outbox.reconcile(asked.chat, history); persistOutbox(); pruneOutboxFiles()
+                    val snapshot = JSONObject(history.toString()); io.execute { store.write(asked.kept, snapshot) }
                 } else fail(failure)
                 emit()
             }
@@ -477,15 +556,14 @@ class NurbModel(private val context: Context) {
         } }
     }
     /** What became of messages in conversations that aren't open. The open one reads its own transcript. */
-    private fun settleSent() {
-        if (demo || !supports("chat.history")) return
-        outbox.messages.filter { it.state == "accepted" && it.chat != chat }.map { it.chat }.distinct().filter(settling::add).forEach { id ->
-            client.request("chat.history", json("chat" to id, "after" to 0, "sent" to outbox.acknowledged(id))).whenComplete { value, failure -> main.post {
-                settling.remove(id)
-                if (!alive || demo || failure != null) return@post
-                outbox.reconcile(id, value); persistOutbox(); pruneOutboxFiles(); emit()
-            } }
-        }
+    private fun settleSent() = outbox.messages.filter { it.state == "accepted" && shown?.has(it) != true }.map { it.chat }.distinct().forEach(::settle)
+    private fun settle(id: String) {
+        if (demo || !supports("chat.history") || !settling.add(id)) return
+        client.request("chat.history", json("chat" to id, "after" to 0, "sent" to outbox.acknowledged(Talk(id)))).whenComplete { value, failure -> main.post {
+            settling.remove(id)
+            if (!alive || demo || failure != null) return@post
+            outbox.reconcile(id, value); persistOutbox(); pruneOutboxFiles(); emit()
+        } }
     }
     private val settling = mutableSetOf<String>()
     private fun rememberNow(next: JSONObject) {
@@ -506,12 +584,15 @@ class NurbModel(private val context: Context) {
         // Connected, what is still uploading finishes first. Out of reach, it goes along with the message later.
         val uploading = photoJobs.isNotEmpty() || fileJobs.isNotEmpty()
         if ((words.isEmpty() && photos.isEmpty() && files.isEmpty() && !uploading) || !writes || !hasConsent(who) || (ready && uploading)) return
-        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, about, photos + photoJobs.map { it.id },
-            files.map { it.id } + fileJobs.map { it.id }, files.map { it.name } + fileJobs.map { it.name })
+        val new = begun?.let { starts(it) } ?: (newChat && selectedPart == null)
+        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), new, about, photos + photoJobs.map { it.id },
+            files.map { it.id } + fileJobs.map { it.id }, files.map { it.name } + fileJobs.map { it.name }, talk = talk?.part)
         val first = ready && outbox.next() == null
         outbox.messages.add(message); draft = ""; photos.clear(); files.clear(); photoJobs.clear(); fileJobs.clear()
         if (first) saveThenDeliver(message) else { persistOutbox(); sendWaiting(); emit() }
     }
+    /** Whether a message still has to start this part in its project. Its first words in the transcript say that it is there, and the library can be a moment behind. */
+    private fun starts(part: String, besides: String? = null) = parts.none { it.id == part } && outbox.starts(part, besides) && !(shown?.part == part && (history.optJSONArray("rows")?.length() ?: 0) > 0)
     /** Sends what waited for the computer, one after another. The same id again is the same message, so an interrupted one is safe to repeat. */
     private fun sendWaiting() {
         val message = outbox.next() ?: return
@@ -568,24 +649,26 @@ class NurbModel(private val context: Context) {
         if (!hasConsent(who)) { edit(message); return }
         take(message) {
             outbox.messages.remove(message)
-            outbox.messages.add(message.copy(id = PendingMessage.id(), state = "waiting", why = null, agent = who.getString("id")))
+            // What it was to start can be there by now.
+            val new = message.part?.takeIf { message.begins }?.let { starts(it, besides = message.id) } ?: message.newPart
+            outbox.messages.add(message.copy(id = PendingMessage.id(), state = "waiting", why = null, agent = who.getString("id"), newPart = new))
             persistOutbox(); sendWaiting()
         }
     }
     /** Puts a message that did not go out back into the message box, with its photos and files. */
     fun edit(message: PendingMessage) = take(message) {
-        val target = message.chat; val current = generation
+        val target = message.chat; val current = generation; val screen = opening
         // Busy while its files are read, so it doesn't leave in the meantime.
         busyMessages.add(message.id)
         CompletableFuture.supplyAsync({ (message.photos + message.files).map { id -> File(outboxFilesDir, id).takeIf { it.exists() }?.readBytes() } }, io).whenComplete { bytes, _ -> main.post {
             busyMessages.remove(message.id)
             if (!alive) return@post
-            if (chat == target && current == generation) {
+            if (chat == target && screen == opening && current == generation) {
                 outbox.messages.remove(message)
                 draft = listOf(message.text, draft).filter { it.isNotBlank() }.joinToString("\n")
                 message.photos.forEachIndexed { i, id -> bytes?.get(i)?.let { photoJobs.add(PhotoJob(id, target, it, generation)) } }
                 message.files.forEachIndexed { i, id -> bytes?.get(message.photos.size + i)?.let { fileJobs.add(FileJob(id, target, message.fileNames.getOrElse(i) { "file" }, it, generation)) } }
-                if (message.newPart) newChat = true
+                if (message.part?.takeIf { message.begins }?.let { starts(it) } ?: message.newPart) newChat = true
                 persistOutbox(); tryUploadPhoto(); tryUploadFile()
             }
             sendWaiting(); emit()
@@ -628,7 +711,7 @@ class NurbModel(private val context: Context) {
             if (message !in outbox.messages) { sendWaiting(); return@post }
             if (failure == null) {
                 message.state = "accepted"
-                if (chat == message.chat) { newChat = false; openRemoteChat(message.chat) }
+                if (talk?.has(message) == true) { newChat = false; openRemoteChat() }
                 refreshLibrary()
                 persistOutbox(); sendWaiting()
             } else cameBack(message, failure)

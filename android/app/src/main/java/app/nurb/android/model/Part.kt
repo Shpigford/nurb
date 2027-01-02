@@ -79,12 +79,18 @@ data class Face(
     /** The parts of a system that count, without its test print. Null for a project that is no system. */
     val members: List<String>? = null,
     /** All of a system in place, null while nothing in it is built. */
-    val picture: String? = null, val pictureDark: String? = null) {
+    val picture: String? = null, val pictureDark: String? = null,
+    /** Whether a part can be started in it from here. Null from a computer that can't do that yet. */
+    val new: New? = null) {
+    /** With TRUST it is somebody else's code, and nobody said yes to it on the computer. */
+    enum class New { YES, TRUST }
     companion object {
         fun library(value: JSONObject): Map<String, Face> = (value.optJSONArray("projects") ?: JSONArray()).objects().associate { said ->
             val system = said.optJSONObject("system")
             said.optString("id") to Face(said.optJSONArray("main")?.strings() ?: emptyList(), system?.let { it.optJSONArray("members")?.strings() ?: emptyList() },
-                system?.stringOrNull("picture"), system?.stringOrNull("picture_dark"))
+                system?.stringOrNull("picture"), system?.stringOrNull("picture_dark"),
+                // A word this app doesn't know is no yes.
+                said.stringOrNull("new")?.let { if (it == "yes") New.YES else New.TRUST })
         }
     }
 }
