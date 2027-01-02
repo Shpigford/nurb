@@ -33,3 +33,35 @@ pub fn bytes<'py>(py: Python<'py>, size: usize, fill: impl FnOnce(&mut [u8]) + S
         Ok(())
     })
 }
+
+/// An array of numbers from Python as a copy, in rows of `N`. For what an index or the end of a loop is read from: nothing
+/// outside can change it afterwards.
+pub fn rows<T: Element + Copy + Default, const N: usize>(py: Python<'_>, array: &PyBuffer<T>, name: &str) -> PyResult<Vec<[T; N]>> {
+    let [count, _] = shape(array, name, [None, Some(N)])?;
+    let mut out = vec![[T::default(); N]; count];
+    array.copy_to_slice(py, out.as_flattened_mut())?;
+    Ok(out)
+}
+
+/// The same for a plain list of numbers, which has to have as many as `count` says.
+pub fn list<T: Element + Copy>(py: Python<'_>, array: &PyBuffer<T>, name: &str, count: usize) -> PyResult<Vec<T>> {
+    shape(array, name, [Some(count)])?;
+    array.to_vec(py)
+}
+
+/// The values of an array that Python made for the answer, to write there. It has to lie in one piece.
+pub fn room<'a, T: Element>(array: &'a mut PyBuffer<T>, name: &str) -> PyResult<&'a mut [T]> {
+    let writable = if array.readonly() { None } else { array.as_slice_ptr() };
+    let mut all = writable.ok_or_else(|| PyValueError::new_err(format!("{name} can't be written, or has gaps")))?;
+    // SAFETY: as in `pixels`, and it is writable. The caller makes it for this one call (see `apart`), so nobody else has it.
+    Ok(unsafe { all.as_mut() })
+}
+
+/// Says no when two arrays to write share memory.
+pub fn apart<A: Element, B: Element>(a: &PyBuffer<A>, b: &PyBuffer<B>) -> PyResult<()> {
+    let (x, y) = (a.buf_ptr() as usize, b.buf_ptr() as usize);
+    if x < y.saturating_add(b.len_bytes()) && y < x.saturating_add(a.len_bytes()) {
+        return Err(PyValueError::new_err("two arrays for the answer lie over each other"));
+    }
+    Ok(())
+}

@@ -29,7 +29,6 @@ import zlib
 import numpy as np
 
 from . import _native, facing, in_use, tints
-from .zbuffer import _rasterize
 
 VIEW = np.array([0.7, -0.75, 0.6])
 VIEWS = {
@@ -76,11 +75,8 @@ EDGE = (0xA3, 0x24, 0x09)
 EDGE_SHADE = 0.5
 EDGE_LIFT = 0.27
 TEXT_EDGE = (0x8B, 0x95, 0xA6)
-# Where lines crowd they fade towards the face under them, so a grille reads as a grille: from this share of a spot being
-# lines to that one, down to CROWDED_LEAST of the line.
-CROWDED = (0.30, 0.62)
-CROWDED_LEAST = 0.3
-CROWD_CELL, CROWD_REACH = 4, 3  # the spot: cells of so many supersampled pixels, and how many of them to each side
+# How crowded with lines a spot is gets counted in cells of so many supersampled pixels, and how far from the page a faded one has to be.
+CROWD_CELL, CROWD_BORDER = 4, 3
 # Text in its own color, the second filament: the same five tones, light, so letters
 # read against the part the way white on orange prints.
 TEXT_TONES = ((0xE4, 0xE6, 0xEA), (0xC9, 0xCC, 0xD3), (0xFA, 0xFA, 0xFB), (0xEE, 0xEF, 0xF2), (0xA9, 0xAE, 0xB8))
@@ -105,10 +101,6 @@ LABEL = (0x4B, 0x55, 0x66)
 PAPER = (0xFF, 0xFF, 0xFF)
 
 MAX_FACES = 400_000
-# Tile sizes, in supersampled pixels, that triangles are drawn in batches of rather than
-# one per pass of a Python loop. A big part is mostly triangles a few pixels across,
-# and the loop's own overhead was most of the time its picture took.
-# What a bigger triangle is cut into.
 
 
 class Unrenderable(ValueError):
@@ -431,6 +423,18 @@ def _camera(verts, view, width, height, pool=None):
     return project, scale
 
 
+def _rasterize(pts, depth, faces, visible, w, h):
+    """Per pixel: how near to the eye (-inf where nothing paints) and the face index (-1). A pixel belongs to the nearest face
+    over its middle, and to the first of them where two are equally near.
+
+    Sorting whole triangles back to front instead paints a far wall's long sliver over a near top face whenever their
+    centroids disagree with their pixels, and a pocket floor is exactly that."""
+    near, first = np.empty((h, w)), np.empty((h, w), dtype=np.int32)
+    drawn = np.ascontiguousarray(visible, dtype=bool).view(np.uint8)
+    _native.fill(np.asarray(pts, dtype=np.float64), np.asarray(depth, dtype=np.float64), np.asarray(faces, dtype=np.int64), drawn, near, first)
+    return near, first
+
+
 def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None, sharp=1):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
@@ -461,11 +465,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     strokes = _strokes(mesh, visible, paint if paint is not None and len(paint) == len(faces) else None, page)
 
     depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
-    # The z-buffer's -1 selects the transparent last entry.
-    palette = np.zeros((len(colors) + 1, 4), dtype=np.uint8)
-    palette[:-1, :3] = colors
-    palette[:-1, 3] = 255
-    color = np.take(palette, face_px, axis=0)
+    color = np.empty((h, w, 4), dtype=np.uint8)
+    _native.flat(face_px, colors, color)
     _round_tones(color, mesh, normals, shown if paint is not None and len(paint) == len(faces) else None, pts, face_px)
     if cap_normal is not None:
         painted = face_px >= 0
@@ -651,50 +652,8 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, st
 
 
 def _draw_lines(color, lines, tones, depth_px, sharp=1):
-    """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is.
-
-    How crowded a spot is gets counted in cells and not in pixels: this is drawn for every build, and a fade needs no more."""
-    h, w = lines.shape
-    at = np.flatnonzero(lines >= 0)
-    if not len(at):
-        return
-    y, x = np.divmod(at, w)
-    cell = round(CROWD_CELL * sharp)
-    down, across = -(-h // cell), -(-w // cell)
-    spot = (y // cell) * across + x // cell
-    solid = depth_px > -np.inf
-    lined = _around(np.bincount(spot, minlength=down * across).reshape(down, across) / cell**2)
-    filled = _around(solid[cell // 2 :: cell, cell // 2 :: cell], (down, across))
-    calm, busy = CROWDED
-    much = (1 - (1 - CROWDED_LEAST) * np.clip((lined / np.maximum(filled, 0.15) - calm) / (busy - calm), 0, 1)).reshape(-1)[spot]
-    stroke = np.array(tones, dtype=np.uint8)[lines.reshape(-1)[at]]
-    flat = color.reshape(-1, 4)
-    faint = np.flatnonzero(much < 1)
-    # Beside the page, and not beside a small hole that the page shows through.
-    faint = faint[(filled.reshape(-1)[spot[faint]] > 0.75) | _inside(solid, y[faint], x[faint], round(3 * sharp))]
-    pixel, share = at[faint], much[faint][:, None]
-    stroke[faint] = np.rint(flat[pixel, :3] * (1 - share) + stroke[faint] * share)
-    flat[at, :3] = stroke
-    flat[at, 3] = 255
-
-
-def _inside(solid, y, x, reach=3):
-    """Which of these pixels have the part all round them."""
-    h, w = solid.shape
-    out = solid[y, x]
-    for dy in (-reach, 0, reach):
-        for dx in (-reach, 0, reach):
-            out = out & solid[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)]
-    return out
-
-
-def _around(cells, shape=None):
-    """The mean of each cell's surroundings, CROWD_REACH to each side. Outside the picture is nothing."""
-    size, n = shape or cells.shape, 2 * CROWD_REACH + 1
-    total = np.zeros((size[0] + n, size[1] + n))
-    total[CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[0], CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[1]] = cells
-    total = total.cumsum(axis=0).cumsum(axis=1)
-    return (total[n:, n:] - total[:-n, n:] - total[n:, :-n] + total[:-n, :-n]) / n**2
+    """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is."""
+    _native.draw_lines(lines, depth_px, np.array(tones, dtype=np.uint8).reshape(-1, 3), round(CROWD_CELL * sharp), round(CROWD_BORDER * sharp), color)
 
 
 def _stroke_mask(pts, depth, edges, zbuf, width, scale):
@@ -705,36 +664,9 @@ def _stroke_mask(pts, depth, edges, zbuf, width, scale):
 def _stroke_lines(pts, depth, edges, kind, zbuf, width, scale):
     """(h, w) of the `kind` each stroked pixel has, the highest where some meet, and -1 beside the strokes. All kinds at once,
     because a picture of many things has dozens."""
-    h, w = zbuf.shape
-    lines = np.full((h, w), -1, dtype=np.int16)
-    if not len(edges):
-        return lines
-    slack = 3.0 / scale
-    a, b = edges[:, 0], edges[:, 1]
-    pa, pb = pts[a], pts[b]
-    # Every edge sampled about once a pixel along its length, all edges in one array.
-    n = np.maximum(2, np.ceil(np.hypot(*(pb - pa).T)).astype(np.int64) + 1)
-    edge = np.repeat(np.arange(len(edges)), n)
-    i = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
-    # np.linspace's own arithmetic, so a sample lands on the same pixel the per-edge version put it on.
-    t = i * (1.0 / (n[edge] - 1))
-    t[i == n[edge] - 1] = 1.0
-    ix = np.clip((pa[edge, 0] + (pb[edge, 0] - pa[edge, 0]) * t).astype(np.int64), 0, w - 1)
-    iy = np.clip((pa[edge, 1] + (pb[edge, 1] - pa[edge, 1]) * t).astype(np.int64), 0, h - 1)
-    z = depth[a][edge] + (depth[b][edge] - depth[a][edge]) * t
-    keep = z >= zbuf[iy, ix] - slack
-    pixel, on = iy[keep] * w + ix[keep], kind[edge[keep]]
-    flat = lines.reshape(-1)
-    for one in np.unique(on):  # upwards, so the highest stays
-        flat[pixel[on == one]] = one
-    thin = lines.copy()
-    r = int(np.ceil(width / 2))
-    for dx in range(-r, r + 1):
-        for dy in range(-r, r + 1):
-            if dx * dx + dy * dy > (width / 2) ** 2 + 0.25 or not (dx or dy):
-                continue
-            to = lines[max(dy, 0) : h + min(dy, 0), max(dx, 0) : w + min(dx, 0)]
-            np.maximum(to, thin[max(-dy, 0) : h + min(-dy, 0), max(-dx, 0) : w + min(-dx, 0)], out=to)
+    lines = np.empty(zbuf.shape, dtype=np.int16)
+    ends = np.column_stack([pts, depth])[edges].reshape(-1, 6)
+    _native.stroke(ends, kind, zbuf, 3.0 / scale, width, lines)
     return lines
 
 
@@ -948,22 +880,12 @@ def _round_tones(color, mesh, normals, paint, pts, face_px):
     bent = np.stack([np.bincount(corner, weights[:, i]) for i in range(3)], axis=1)
     bent = (bent / np.maximum(np.linalg.norm(bent, axis=1), 1e-12)[:, None])[corner].reshape(-1, 3, 3)
     crossed = touching[curved] & (_tones(bent.reshape(-1, 3)).reshape(-1, 3) != tones[curved, None]).any(axis=1)
-    row = np.full(len(faces) + 1, -1)
-    row[curved[crossed]] = np.flatnonzero(crossed)
-    at = np.flatnonzero(row[face_px.reshape(-1)] >= 0)
-    if not len(at):
-        return
-    face = face_px.reshape(-1)[at]
-    y, x = np.divmod(at, face_px.shape[1])
-    a, b, c = (pts[faces[face, i]] for i in range(3))
-    ab, ac, ap = b - a, c - a, np.stack([x + 0.5, y + 0.5], axis=1) - a
-    area = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
-    area = np.where(np.abs(area) < 1e-9, 1e-9, area)
-    v = (ap[:, 0] * ac[:, 1] - ap[:, 1] * ac[:, 0]) / area
-    w = (ab[:, 0] * ap[:, 1] - ab[:, 1] * ap[:, 0]) / area
-    way = np.einsum("ij,ijk->ik", np.stack([1 - v - w, v, w], axis=1), bent[row[face]])
-    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-12)[:, None]
-    color.reshape(-1, 4)[at, :3] = _colors(way, None if paint is None else paint[face])
+    row, crossed = np.full(len(faces), -1, dtype=np.int32), np.flatnonzero(crossed)
+    its = curved[crossed]
+    row[its] = np.arange(len(its))
+    each = np.array([(0, -1, 0), (1, 0, 0), (0, 0, 1), (0, 0, 0.5), (0, 0, -1)])  # one way to face for each of the five tones
+    five = _colors(np.tile(each, (len(its), 1)), None if paint is None else paint[its].repeat(5, axis=0))
+    _native.round(face_px, row, pts[faces[its]].reshape(-1, 6), bent[crossed].reshape(-1, 9), five.reshape(-1, 15), color)
 
 
 def _tones(normals):
