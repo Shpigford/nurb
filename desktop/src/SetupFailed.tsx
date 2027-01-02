@@ -45,7 +45,7 @@ export default function SetupFailed({
       {details ? (
         <>
           <TaskSteps className="mt-5" label="Setup progress" steps={steps} current={current} failed />
-          <div className="mt-5 flex flex-col gap-1.5 rounded-content bg-fail-wash p-3 text-[13px] leading-5 text-ink-soft select-text [overflow-wrap:anywhere]">
+          <div className="mt-5 flex flex-col gap-1.5 rounded-content bg-fail-wash p-3 text-[13px] leading-5 text-ink-soft [overflow-wrap:anywhere]">
             <div className="btn-label text-fail">Setup did not finish</div>
             <p>{plain}</p>
             {plain === message ? null : <p>{message}</p>}

@@ -20,7 +20,7 @@ export default function SizesCard({ partId }: { partId: string }) {
   const shared = numbersOf(part.shared ?? [])
   if (!rows.length && !shared.length) return null
   return (
-    <ul aria-label={`Sizes of ${spokenName(part)}`} className="chrome rounded-content border border-line py-[5px]">
+    <ul aria-label={`Sizes of ${spokenName(part)}`} className="rounded-content border border-line py-[5px]">
       {part.id !== changes.open ? <li className="px-3 py-1 text-[12.5px] leading-[18px] font-semibold text-ink">{spokenName(part)}</li> : null}
       {rows.map((row) => <Row key={row.name} row={row} part={part} changes={changes} />)}
       {shared.length ? (

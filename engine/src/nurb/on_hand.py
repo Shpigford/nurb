@@ -559,8 +559,7 @@ def known_as(name):
     """nurb's own name for a part of theirs, by the number of a shop, a board's name or its kind."""
     from . import known_parts
 
-    number = shop_number(name)
-    if number and (found := known_parts.by_number().get(re.sub(r"\D", "", number))):
+    if found := known_parts.numbered(name):
         return found
     return next((known for known, says in KNOWN if says.search(name)), None)
 

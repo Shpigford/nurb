@@ -11,7 +11,7 @@ export interface ValueChange {
 /** `plain` is for what is no trouble: it has no red dot. */
 export function StageNotice({ children, plain }: { children: ReactNode; plain?: boolean }) {
   return (
-    <div className="panel chrome flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-[8px] px-3 py-1">
+    <div className="panel flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-[8px] px-3 py-1">
       {plain ? null : <span className="size-1.5 shrink-0 rounded-full bg-fail" />}
       <span className="text-label text-ink">{children}</span>
     </div>

@@ -16,10 +16,12 @@ mod hands;
 mod inside;
 mod lines;
 mod locked;
+mod meet;
 mod moves;
 mod near;
 mod order;
 mod picture;
+mod play;
 mod push;
 mod scene;
 mod shadows;
@@ -41,7 +43,7 @@ mod _native {
     use pyo3::types::PyByteArray;
 
     use crate::{
-        apart, blend, border, depth, front, lines, locked, moves, near, picture, push, scene, shadows, shared, skin, solid, words,
+        apart, blend, border, depth, front, lines, locked, moves, near, picture, play, push, scene, shadows, shared, skin, solid, words,
     };
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
@@ -703,6 +705,144 @@ mod _native {
         }
         places(points.as_flattened(), "points")?;
         Ok((points, faces))
+    }
+
+    /// A design to let things roll and fall in. `points` are in mm. `table` is what it stands on, if anything, and `low` and
+    /// `high` are its corners.
+    /// Each piece that turns comes with its triangles, how heavy it is in grams, a point of its axis, its direction, and how far it
+    /// turns from where it was built, in radians.
+    #[pyclass(frozen)]
+    struct Stage(play::Stage);
+
+    type Piece = (PyBuffer<f64>, PyBuffer<u32>, f32, [f32; 3], [f32; 3], [f32; 2]);
+    /// What a solid of a thing is, its sizes, the corners of its hull, where it sits and how it is turned.
+    type Part = (String, Vec<f32>, Vec<[f32; 3]>, [f32; 3], [f32; 4]);
+    /// Where each thing starts, how it is turned, how fast it goes and when it is let go. Then which way is down, the friction on the
+    /// design and between things, the bounce, what rolling costs, what holds a hinge back, and how
+    /// heavy the pieces are as part of solid ones.
+    type Case = (Vec<([f32; 3], [f32; 4], [f32; 3], f32)>, [f32; 3], [f32; 2], f32, f32, f32, f32);
+    /// The step and the time in seconds, rounds of the solver, pictures a second, the place where a hand takes things, and which
+    /// piece a hand turns, how far and how long.
+    type Rules = (f32, f32, usize, f32, Option<usize>, Option<(usize, f32, f32)>);
+    /// Of each thing: where it is, how it ended, its speed, what it touches, when, and for each place how near, how far off and when.
+    type Ended = ([f32; 3], u8, f32, u64, f32, Vec<(f32, f32, f32)>);
+    type Ran<'py> = (Vec<Ended>, f32, Vec<f32>, bool, Bound<'py, PyByteArray>);
+
+    #[pymethods]
+    impl Stage {
+        #[new]
+        fn new(
+            py: Python<'_>,
+            points: PyBuffer<f64>,
+            faces: PyBuffer<u32>,
+            pieces: Vec<Piece>,
+            table: Option<f32>,
+            low: [f32; 3],
+            high: [f32; 3],
+        ) -> PyResult<Self> {
+            let (points, faces) = corners(py, &points, &faces)?;
+            let wrong = || PyValueError::new_err("these triangles make no surface");
+            let still = if faces.is_empty() { None } else { Some(py.detach(|| play::skin(&points, &faces)).ok_or_else(wrong)?) };
+            let mut turning = Vec::new();
+            for (points, faces, grams, origin, axis, turns) in pieces {
+                let (points, faces) = corners(py, &points, &faces)?;
+                if !finite(&[grams, axis[0], axis[1], axis[2], origin[0], origin[1], origin[2], turns[0], turns[1]])
+                    || grams <= 0.0
+                    || turns[0] > turns[1]
+                {
+                    return Err(PyValueError::new_err("a piece that turns has no weight, no axis or no way to go"));
+                }
+                if axis.iter().map(|x| x * x).sum::<f32>() < 1e-9 {
+                    return Err(PyValueError::new_err("an axis points nowhere"));
+                }
+                turning.push(py.detach(|| play::piece(&points, &faces, grams, origin, axis, turns)).ok_or_else(wrong)?);
+            }
+            if !finite(&low) || !finite(&high) || !finite(&[table.unwrap_or(0.0)]) {
+                return Err(PyValueError::new_err("the table is nowhere"));
+            }
+            Ok(Stage(play::Stage { still, pieces: turning, table, low, high }))
+        }
+
+        /// Lets `things` go once. `places` are the planes around each: a normal and how far out it lies. Cases run side by side in
+        /// threads of Python, one core for each.
+        fn run<'py>(
+            &self,
+            py: Python<'py>,
+            things: Vec<(Vec<Part>, f32)>,
+            places: Vec<Vec<[f32; 4]>>,
+            case: Case,
+            rules: Rules,
+        ) -> PyResult<Ran<'py>> {
+            let bad = |what: &str| PyValueError::new_err(format!("{what} is not a number that can be"));
+            if things.is_empty() || things.len() > 60 {
+                return Err(PyValueError::new_err("between one and sixty things can be let go"));
+            }
+            let things = things.into_iter().map(|(parts, grams)| {
+                let parts = parts.into_iter().map(|(kind, sizes, hull, at, turned)| {
+                    if !finite(&sizes)
+                        || !finite(&at)
+                        || !finite(&turned)
+                        || !finite(hull.as_flattened())
+                        || sizes.iter().any(|size| *size <= 0.0)
+                    {
+                        return Err(bad("a size of a thing"));
+                    }
+                    let kind = match (kind.as_str(), sizes.as_slice()) {
+                        ("ball", [r]) => play::Kind::Ball(*r),
+                        ("cylinder", [r, half]) => play::Kind::Cylinder(*r, *half),
+                        ("box", [x, y, z]) => play::Kind::Box([*x, *y, *z]),
+                        ("hull", []) => play::Kind::Hull(hull),
+                        _ => return Err(PyValueError::new_err(format!("a thing can't be a {kind} with {} sizes", sizes.len()))),
+                    };
+                    Ok(play::Solid { kind, at, turned })
+                });
+                let parts = parts.collect::<PyResult<Vec<_>>>()?;
+                play::Thing::new(&parts, grams).ok_or_else(|| PyValueError::new_err("a thing has no body or no weight"))
+            });
+            let things = things.collect::<PyResult<Vec<_>>>()?;
+            if places.iter().any(|place| place.is_empty() || !finite(place.as_flattened())) {
+                return Err(bad("a place"));
+            }
+            let (starts, down, grip, bounce, rolling, stiff, solid) = case;
+            let starts: Vec<_> = starts.into_iter().map(|(at, turned, speed, when)| play::Start { at, turned, speed, when }).collect();
+            let well = starts.iter().all(|one| finite(&one.at) && finite(&one.turned) && finite(&one.speed) && one.when.is_finite());
+            if starts.len() != things.len()
+                || !well
+                || !finite(&down)
+                || !finite(&grip)
+                || !finite(&[bounce, rolling, stiff])
+                || solid <= 0.0
+            {
+                return Err(bad("a case"));
+            }
+            let case = play::Case { starts, down, grip, bounce, rolling, stiff, solid };
+            let (step, seconds, rounds, film, taken_from, driven) = rules;
+            if !(1e-5..=0.01).contains(&step)
+                || !(0.0..=120.0).contains(&seconds)
+                || !(1..=64).contains(&rounds)
+                || !(0.0..=1000.0).contains(&film)
+            {
+                return Err(bad("a step or a time"));
+            }
+            let there = taken_from.is_none_or(|place| place < places.len());
+            if !there
+                || driven.is_some_and(|(which, angle, takes)| which >= self.0.pieces.len() || !finite(&[angle, takes]) || takes <= 0.0)
+            {
+                return Err(PyIndexError::new_err("there is no such place or piece"));
+            }
+            let places: Vec<_> = places.into_iter().map(play::Place).collect();
+            let rules = play::Rules { step, seconds, rounds, film, taken_from, driven };
+            let ran = py.detach(|| play::run(&self.0, &things, &places, &case, &rules));
+            let ends = ran.ends.into_iter().map(|end| {
+                let visits = end.visits.iter().map(|visit| (visit.nearest, visit.last, visit.first)).collect();
+                (end.at, end.how, end.speed, end.touches, end.when, visits)
+            });
+            Ok((ends.collect(), ran.seconds, ran.turned, ran.broken, border::give(py, &ran.film)))
+        }
+    }
+
+    fn finite(numbers: &[f32]) -> bool {
+        numbers.iter().all(|one| one.is_finite() && one.abs() < 1e7)
     }
 
     /// Three rows of a turn, each with how far it is moved after it.
