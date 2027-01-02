@@ -279,11 +279,11 @@ _looks = None  # {root: its _Look}, inside `looking_once`
 def looking_once():
     """For work on many parts of a project that nobody writes meanwhile: its files are read once, and not for each part."""
     global _looks
-    _looks = {}
+    before, _looks = _looks, {} if _looks is None else _looks
     try:
         yield
     finally:
-        _looks = None
+        _looks = before
 
 
 def _look(root):

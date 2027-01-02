@@ -670,6 +670,18 @@ def _part_key(root, path, overrides):
     return path.stem, _stamp(root, path), tuple((k, type(v).__name__, v) for k, v in sorted((overrides or {}).items())), False, None
 
 
+def _looking_once(work):
+    """For work on many parts of the folder: see `assembly.looking_once`."""
+
+    @functools.wraps(work)
+    def run(*args, **kwargs):
+        with importlib.import_module("nurb.assembly").looking_once():
+            return work(*args, **kwargs)
+
+    return run
+
+
+@_looking_once
 def _keep(root, path, overrides, built, read=None):
     """`read` is for a build that others start from, and not for a size that is only tried."""
     _whole.clear()  # shapes are large, and the page shows one part at a time
@@ -1013,17 +1025,6 @@ def _plates(pieces, bed, split, kit, used, together=False):
         for plate in laid:
             plate.crowded = len(set().union(*(keys[key] for key, _ in plate))) > 1
     return laid
-
-
-def _looking_once(work):
-    """For work on many parts of the folder: see `assembly.looking_once`."""
-
-    @functools.wraps(work)
-    def run(*args, **kwargs):
-        with importlib.import_module("nurb.assembly").looking_once():
-            return work(*args, **kwargs)
-
-    return run
 
 
 def _tower_said(plate):
