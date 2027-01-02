@@ -3859,6 +3859,8 @@ def read_findings(conn, args, base_url, waited=False):
             reach.wait(row["id"])
             trying.wait(row["id"])
         return read_findings(conn, args, base_url, waited=True)  # the design can be another one by now
+    if payload["job"]:
+        payload = {"status": payload.pop("status", None), "job": payload.pop("job"), **payload}  # what it waited for comes first
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},
         "middle of stored build error omitted to fit the result limit",
