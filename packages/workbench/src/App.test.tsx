@@ -134,6 +134,21 @@ describe("workbench", () => {
     await waitFor(() => expect(screen.queryByRole("option", { name: "First" })).toBeNull())
   })
 
+  it("opens a project picked under Switch to on its Overview, and an address without a part on the whole thing", async () => {
+    const lamp = project("p1", "First", [part("shade", "/shade.glb"), { ...part("lamp", "/lamp.glb"), uses: ["shade"] }])
+    const answer = globalThis.fetch
+    vi.stubGlobal("fetch", async (url: string) => (url === "/api/projects/p1" ? Response.json(lamp) : answer(url)))
+    const { unmount } = render(<App />)
+    await screen.findByTestId("stage")
+    fireEvent.change(await screen.findByLabelText("Project"), { target: { value: "p1" } })
+    expect(await screen.findByRole("heading", { name: "Make this project" })).toBeVisible()
+    expect(location.search).toBe("?project=p1")
+    unmount()
+
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId("stage")).toHaveAttribute("data-glb-url", "/lamp.glb"))
+  })
+
   it("keeps the selection in the url", async () => {
     render(<App />)
     await screen.findByTestId("stage")
