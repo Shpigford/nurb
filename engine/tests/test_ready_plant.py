@@ -34,7 +34,7 @@ def built(tmp_path_factory):
     (folder / "parts" / "basil_waterer.py").write_text(code("electronics-plant"))
     (folder / "parts" / "box.py").write_text(BOX.format(name="box", high=44, color="#f2b632", less=" - Pos(0, 0, 2.4) * extrude(RectangleRounded(width - 4.8, depth - 4.8, 11.6), 44) - Pos(-14, 33, 8) * Box(15, 12, 12) - Pos(18, 33, 34) * Box(16, 12, 24)"))
     (folder / "parts" / "lid.py").write_text(BOX.format(name="lid", high=2.4, color="#f7efe0", less=""))
-    found = engine_run._build_in_process(folder, "basil_waterer", {}, defer_render=True)
+    found = engine_run._build_in_process(folder, "basil_waterer", {})
     assert found["error"] is None, found["error"]
     return found, circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 

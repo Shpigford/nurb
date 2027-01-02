@@ -142,7 +142,6 @@ def _build_in_process(
     tolerance=0.1,
     database_path=None,
     project_id=None,
-    defer_render=False,
     measure=False,
     comparison=False,
     check_mates=False,
@@ -578,29 +577,18 @@ def _build_in_process(
                 pass  # Nothing measured means nothing can be called unchanged, so the search stops there.
         return result
 
-    # Keep rendering in the killable worker. The same deadline now bounds geometry,
-    # checks and the picture instead of letting rasterization run after the timer.
-    try:
-        from . import meshpart, scan
+    # The picture for an agent is drawn from the stored model when one asks (`mcp_server._render_of`). Only here is the mesh
+    # of a part of that kind, and a downloaded one has far more triangles than a solid: drawn whole, its picture is most of a build.
+    from . import meshpart, scan
 
-        glb = result["glb_bytes"]
-        if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
-            # The rasterizer is linear in triangles, and a downloaded mesh has far more
-            # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
+    if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
+        try:
             preview = scan._thinned(shape.trimesh, scan.PICTURED)
             if shape.sculpted:
                 preview.metadata["sculpted"] = True
-            glb = preview.export(file_type="glb")
-        elif defer_render:
-            # Slider runs display the GLB. The first look or render request makes
-            # and stores the composite. Keep the thinned mesh path above eager.
-            return result
-        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
-    except Exception as exc:
-        result["stats"] = {
-            **result["stats"],
-            "render_error": f"{type(exc).__name__}: {exc}",
-        }
+            result["render"] = raster.composite(preview.export(file_type="glb"), views=raster.views_of(result["stats"]))
+        except Exception as exc:
+            result["stats"] = {**result["stats"], "render_error": f"{type(exc).__name__}: {exc}"}
     return result
 
 
@@ -2857,7 +2845,7 @@ def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates
                 attempt=None, on_shape=None):
     """A pre-approved scratch copy. Time in the build queue counts against the trial. With `project_id` the page
     of that part hears how it goes. `attempt` and `on_shape` are as for a build."""
-    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
+    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure,
                    check_mates=check_mates, comparison=comparison, project_id=project_id, attempt=attempt,
                    early=on_shape is not None, on_shape=on_shape)
     tell = _telling(request)
@@ -3065,7 +3053,7 @@ def _build_as_now(conn, row, run, overrides, key, quiet=False):
     plan = requirements.snapshot(conn, row, overrides)
     result = _on_worker(dict(op="build", scratch_root=None, database_path=conn.execute("PRAGMA database_list").fetchone()["file"],
                              project_id=row["project_id"], part_name=row["name"], revision_id=row["current_revision_id"], overrides=overrides,
-                             defer_render=True, measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+                             measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
     if result.get("unwanted") or result["glb_bytes"] is None:
         return result, None
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
@@ -3401,7 +3389,6 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         # The store lock is let go while this waits for the worker, and an edit in
         # that window must not become the source this run is filed under.
         "revision_id": revision_id,
-        "defer_render": bool(overrides),
         "measure": measure,
         "part_name": part_name,
         "overrides": overrides,

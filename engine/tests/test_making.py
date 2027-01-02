@@ -112,7 +112,7 @@ def forget():
 
 
 def build(root, name="stool", **values):
-    found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+    found = engine_run._build_in_process(root, name, overrides=values or None)
     assert found["error"] is None, found["traceback"]
     return found
 
@@ -564,7 +564,7 @@ def test_wood_and_screws_without_made_are_named_and_prints_hear_nothing(tmp_path
     source, named = UNSAID[what]
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "thing.py").write_text("from nurb import *\n\n" + source)
-    found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing", defer_render=True)["findings"] if f["rule"] == "how_made"]
+    found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing")["findings"] if f["rule"] == "how_made"]
     assert found == ([f"nurb doesn't know how these are made yet: {named}"] if named else [])
 
 
@@ -573,7 +573,7 @@ def test_a_loose_screw_is_one_thing_to_do_for_an_agent_and_still_told_above_the_
     (tmp_path / "parts" / "base.py").write_text("from nurb import *\n\n@part\ndef base():\n    return Box(40, 40, 10) - Cylinder(2.2, 20)\n")
     (tmp_path / "parts" / "rig.py").write_text(
         'from nurb import *\n\n@assembly\ndef rig():\n    bolt = Cylinder(2, 20)\n    bolt.label = "M4 x 20 bolt"\n    phone = Pos(60, 0, 0) * Box(30, 30, 8)\n    phone.label = "Phone"\n    return [use("base"), bolt, phone]\n')
-    found = engine_run._build_in_process(tmp_path, "rig", defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "rig")
     said = [(f["message"].split(".")[0], f.get("for_person", False)) for f in found["findings"] if f["rule"] == "not_printed"]
     assert said == [("Only shown, not printed: M4 x 20 bolt", True), ("Only shown, not printed: Phone", False)]
     told = "\n".join(found["inspect"])

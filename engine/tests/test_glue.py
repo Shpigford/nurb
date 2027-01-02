@@ -25,7 +25,7 @@ def build(tmp_path, extra=ALL, glue=None, source=BOX, **values):
     parts = tmp_path / "parts"
     parts.mkdir(exist_ok=True)
     (parts / "box.py").write_text(source.replace("GLUE", repr(glue)).replace("EXTRA", extra))
-    return engine_run._build_in_process(tmp_path, "box", values, defer_render=True)
+    return engine_run._build_in_process(tmp_path, "box", values)
 
 
 def steps(found):

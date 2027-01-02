@@ -515,8 +515,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
             payload["save_view_note"] = _view_note(conn, part_row["id"], result)
             payload["show_note"] = SHOW_NOTE if (result["stats"] or {}).get("_motion") else None
         links.append(_render_link(project_id, part_row["name"]))
-        if result.get("render") is not None:
-            image = _image(result["render"])
+        with contextlib.suppress(Exception):  # a build stands without its picture
+            image = _image(_render_of(conn, conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()))
     return (
         run_id,
         {k: v for k, v in payload.items() if v is not None},
@@ -3846,7 +3846,8 @@ def read_findings(conn, args, base_url, waited=False):
 
 
 def _render_of(conn, run):
-    """The run's composite, rendered and stored on demand for slider and older runs."""
+    """The run's composite, drawn from its own model when somebody asks for the first time, and stored with it. So no build
+    waits for a picture that mostly nobody looks at, and none ever shows another shape."""
     if run["render"] is not None:
         return run["render"]
     with engine_run.store_released():

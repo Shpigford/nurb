@@ -83,7 +83,7 @@ def rack(tmp_path):
 
 def outcome(root, overrides=None):
     """Everything a build and a print of the rack hand over."""
-    made = engine_run._build_in_process(root, "rack", overrides=overrides, defer_render=True)
+    made = engine_run._build_in_process(root, "rack", overrides=overrides)
     assert made["error"] is None
     bed = engine_run._print_in_process(root, "rack", overrides=overrides)
     stats = {k: v for k, v in made["stats"].items() if k != "ms"}
@@ -487,7 +487,7 @@ def test_a_shape_a_design_draws_anew_is_meshed_once(tmp_path, monkeypatch):
         "    path = Spline((0, 0, 20), (20, 10, 30), (40, 0, 20))\n"
         "    cable = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(2), path=path)\n"
         "    return [Box(wide, 40, 4), Pos(0, 0, 10) * cable]\n")
-    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide}, defer_render=True)  # noqa: E731
+    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide})  # noqa: E731
     meshed, mesh = [], builder._facet
     monkeypatch.setattr(builder, "_facet", lambda *a: meshed.append(1) or mesh(*a))
     forget()

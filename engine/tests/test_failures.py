@@ -29,7 +29,7 @@ def lid(width=40.0, wall=3.0):
 def built(tmp_path, body):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "a.py").write_text(f"from nurb import *\n\n\n@part\ndef a(size=10.0):\n    {body}\n")
-    result = engine_run._build_in_process(tmp_path, "a", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "a")
     return failures.said(result.get("traceback") or result["error"])
 
 

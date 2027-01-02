@@ -67,7 +67,7 @@ def test_refused_without_rating_or_print_failure(tmp_path, old, new, reason):
     (tmp_path / "parts").mkdir()
     (tmp_path / "printer.toml").write_text('material="pla"')
     (tmp_path / "parts/strip.py").write_text(STRIP.replace(old, new))
-    result = engine_run._build_in_process(tmp_path, "strip", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "strip")
     assert result["error"] is None
     report = result["stats"]["bending"]
     assert set(report) == {"message"} and reason in report["message"]
