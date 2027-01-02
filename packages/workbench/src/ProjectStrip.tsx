@@ -39,8 +39,9 @@ type More = { left: boolean; right: boolean }
  * parts beside it. Each step of the path is a click back up. What can be done to the
  * open part is on its own tile, away from the places to go.
  */
-function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, added, actions }: {
+function ProjectStrip({ project, system, parts, view, size = null, lit, lone, plate, added, actions }: {
   project: string
+  system?: boolean
   /** Every part in the project, the archived ones included. */
   parts: Part[]
   view: FolderView
@@ -150,7 +151,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
 
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : "text-muted"}>{plate.text}</span> : undefined
   const places: MenuItem[] = [
-    { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => go({ kind: "overview" }) },
+    { label: "Overview", icon: system ? "system" : "folder", checked: view.kind === "overview", onSelect: () => go({ kind: "overview" }) },
     ...(prints ? [{ label: "Print plate", icon: "box" as const, checked: view.kind === "plate", trailing: plateNote, onSelect: () => go({ kind: "plate" }) }] : []),
     ...tree.flatMap(({ part, depth }, i) => [
       {
