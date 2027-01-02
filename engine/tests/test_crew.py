@@ -30,7 +30,7 @@ def forget(project):
 
 def result(conn, part):
     run = db.latest_run(conn, part)
-    return run["glb"], run["findings"], run["inspect_report"], {k: v for k, v in json.loads(run["stats"]).items() if k not in ("ms", "_build_key", "_shape")}
+    return run["glb"], run["findings"], run["inspect_report"], {k: v for k, v in json.loads(run["stats"]).items() if k not in ("ms", "_build_key", "_shape", "_card")}
 
 
 @pytest.fixture
