@@ -3,13 +3,13 @@ covers: things with a board, a motor, a sensor or lights in them: what to buy, h
 
 ## Electronics in a design
 
-The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`.
+The wires are part of the assembly's source. nurb checks them in every build, in `circuit`.
 
-A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
+A new wish starts with `read_guide(topic="electronics-start")`.
 
 **Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
-**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
+**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on.
 
 ```python
 # only for a part nurb doesn't know, in parts_used.py, a shared file
@@ -27,7 +27,7 @@ BOARD = component("Some board (1234)", pins={
 # in the assembly's own file, with the same import
 CLUE = known("clue")
     clue = device(CLUE, at * true_shape(CLUE), called="clue", front="-Y")      # which way its printed side looks
-    charger = device(CHARGER, called="charger")      # not drawn, still bought
+    charger = device(CHARGER, called="charger")      # not drawn
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
@@ -36,8 +36,8 @@ CLUE = known("clue")
 
 ### What a thing is
 
-- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find goes into `unsure`. Of two, write the worse.
-- **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What is printed on it has no link: `("5 V, 2.5 A", "printed on the charger")`.
+- **Look up every number and link where you read it,** never from memory. What you can't find goes into `unsure`. Of two, write the worse.
+- **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. Words in a drawing: their page comes fourth, topic `electronics-new`. What is printed on it has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
 - **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and I2C boards pull up to what feeds them. Write what comes out at that voltage, say where its pull-ups go, `pulls_up=10000, pulls_to="VIN"`, and feed it from 3.3 V when it can live on that.
@@ -53,10 +53,11 @@ CLUE = known("clue")
 - A thing inside a smaller assembly is named through it: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they are `leg_1_knee` to `leg_4_knee`.
 - A pump: refuse a design where more water can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
 
-**The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
+**The case around it:** `read_guide(topic="electronics-case")`.
 
 ### The program on the board
 
+- **Boards that talk to each other:** topic `electronics-radio`. One design runs one board.
 - CircuitPython, with `save_code`. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. Its own button is `board.BUTTON_A`.
 - **For a sensor, screen or light, take CircuitPython's driver:** `read_guide(topic="electronics-drivers/bme280")`, by its chip. nurb puts it on. Draw with `displayio`, `vectorio` and `terminalio`.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Names in lowercase.

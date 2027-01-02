@@ -128,13 +128,17 @@ def kept(key, dark):
         return _file(key, dark).read_bytes()
 
 
-def keep(key, dark, png):
+def keep(key, dark, png, instead=None):
+    """Keep it. `instead` is how the names begin of those it takes the place of."""
     file = _file(key, dark)
     with contextlib.suppress(OSError):  # a full disk costs the next visit its head start and nothing else
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         part = file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
         part.write_bytes(png)
         part.replace(file)
+        for old in file.parent.glob(f"{instead}-*") if instead else ():
+            if old != file and old.stem.endswith("-dark-8") == dark and old.suffix == ".png":
+                old.unlink(missing_ok=True)
         if next(_written) % 256 == 0:
             for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime)[PICTURES:]:
                 old.unlink()

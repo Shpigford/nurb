@@ -83,6 +83,12 @@ def _literal(node):
     return _number(node)
 
 
+def numbers(source):
+    """{name: value} of the sizes and counts a part's file has as plain numbers."""
+    found = {name: _literal(node) for name, node in _defaults(_part_function(ast.parse(source), "the part")).items()}
+    return {name: value for name, value in found.items() if type(value) in (int, float)}
+
+
 def _format(old, new, written=""):
     """Written the way it was written: an int stays an int, a float stays a float, and
     text keeps the quotes it was written with."""

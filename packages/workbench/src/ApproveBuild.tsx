@@ -56,7 +56,7 @@ export default function ApproveBuild({
     )
   if (inCard)
     return (
-      <section aria-label="Made by someone else" className="chrome flex flex-col items-start gap-2 border-b border-line px-3.5 py-3 text-[13px] leading-[18px]">
+      <section aria-label="Made by someone else" className="flex flex-col items-start gap-2 border-b border-line px-3.5 py-3 text-[13px] leading-[18px]">
         <p className="font-semibold text-ink">Made by someone else</p>
         <p className="text-ink-soft">Building it again runs their code on your computer. {reach(walled)} Build it only if you trust where it came from.</p>
         {button}

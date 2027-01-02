@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, costs, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, trying, turntable, typed, units, variants, wholes, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -512,7 +512,7 @@ def _build_event(conn, run, project_id, part_name, summary):
     """One build as the transcript draws it, from the stored row."""
     from . import requirements
 
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, conn.execute("SELECT part_id FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()["part_id"], json.loads(run["findings"]))
     stats = json.loads(run["stats"])
     # Transcript cards describe this historical run, never the current target.
     findings.extend(requirements.notices(stats.get("_request", {}).get("results", [])))
@@ -1125,8 +1125,12 @@ def _page_stats(conn, part, stats):
         stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
     rows = [*stats["making"]["rows"], *tools] if stats.get("making") else []
     first = rows and needed.last_shown(conn, part["project_id"])
+    if first:
+        rows = needed.theirs(first, rows)
+    if wired:
+        rows, looking = costs.of_rows(rows, first, lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
-            **({"making": {**stats["making"], "rows": needed.theirs(first, rows) if first else rows, **({"check": check} if check else {})}} if check or tools or first else {}),
+            **({"making": {**stats["making"], "rows": rows, **({"check": check} if check else {}), **({"looking": True} if wired and looking else {})}} if rows and (wired or first) else {}),
             # Sewn or folded by hand: it has steps and no film (`instructions.assembly_plan`, `whole`).
             **({"no_film": True} if making.by_hand(stats) else {}),
             # Whether there is something to see in its case.
@@ -1144,7 +1148,7 @@ def _part_build(conn, project_id, part, run):
 
     if run is None:
         return None
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
     ok = run["status"] == "ok"
     shown = _shown(conn, part, run)
     stats = json.loads(run["stats"])
@@ -1177,6 +1181,7 @@ def _part_build(conn, project_id, part, run):
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], _drawn(shown)) if shown else None,
         **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
+        **({"played": played} if ok and not json.loads(run["overrides"] or "{}") and (played := trying.watched(conn, part)) else {}),
         "label_features": ok and bool(stats.get("_features")),
         "render_url": _render_url(project_id, part["name"], _drawn(shown)) if shown else None,
         "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
@@ -1223,7 +1228,7 @@ def _revision_view(conn, project_id, part, revision):
     build, params = None, []
     if run is not None:
         overrides = json.loads(run["overrides"])
-        findings = json.loads(run["findings"])
+        findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
         build = {
             "id": run["id"],
             "status": "ok",
@@ -1313,6 +1318,8 @@ def _for_phones(conn, entries):
             held.setdefault(entry["project_id"], []).append(entry)
     for project_id, parts in held.items():
         said = {"id": project_id, "main": [part["id"] for part in main_things.of(parts, parts[0]["project_name"])]}
+        if engine_run.needs_approval(conn, project_id):  # so a phone says to trust it first, and not that a part can be made there
+            said["needs_approval"] = True
         if systems.OPEN and wholes.of(conn, project_id) is not None:
             told = wholes.told(conn, project_id)
             said["system"] = {"members": list(told["parts"]), "picture": told["picture"]}
@@ -1656,7 +1663,7 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
-        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {}), **({"designs": many} if row["folder"] and (many := system_desk.many(conn, project_id)) else {})} if systems.OPEN else {}),
         **({"stands_on": below["title"]} if systems.OPEN and (below := system_on.below(conn, project_id)) else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
@@ -2201,6 +2208,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("sketch", part_id, row["project_id"])
             # What the agent was pointing at goes too: at once when it broke off, or once it has been read.
             db.changed("show_over" if completed else "show_stopped", turn, request.path_params["project_id"])
+            costs.turn_over(request.path_params["project_id"])
             return {"ok": True}
 
         return await acted(work)
@@ -2398,7 +2406,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         try:
             data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
             async with rendering:
-                return JSONResponse(await anyio.to_thread.run_sync(attached_pdf.read, data))
+                said = await anyio.to_thread.run_sync(attached_pdf.read, data)
+            # Under this link the agent looks at its other pages, and closer.
+            return JSONResponse({**said, "link": await anyio.to_thread.run_sync(pages.attach, data)})
         except ValueError:
             raise _Refused(400, "this PDF can't be opened") from None
 
@@ -4012,7 +4022,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
                     for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
                 ],
-                **({"things": [{"url": f"{url}/{n}/{k}.png", "count": count, "name": name} for k, (_, count, name) in enumerate(step["things"], len(step["pictures"]) + len(step["hardware"]))]} if step.get("things") else {}),
+                **({"things": [{**({"url": f"{url}/{n}/{k}.png"} if getattr(shot, "what", True) else {}), "count": count, "name": name} for k, (shot, count, name) in enumerate(step["things"], len(step["pictures"]) + len(step["hardware"]))]} if step.get("things") else {}),
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
@@ -4032,6 +4042,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one
                 return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
+
+    async def part_played(request):
+        """One recorded run of the job a design has to do: see `trying.film`."""
+        asked = request.path_params
+        said = await query(lambda conn: trying.film(conn, _part_row(conn, asked["part_id"]), asked["key"], asked["job"], asked["which"]))
+        return JSONResponse(said or {"error": "there is no such run of this design"}, status_code=200 if said else 404)
 
     async def part_step_shapes(request):
         """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
@@ -4335,9 +4351,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     number = board_orders.state(conn, request.path_params["part_id"], record)["number"] if "own_board" in record else 1
                 except own_board.Refused as no:
                     raise _Refused(409, no.people) from None
-                return project_files.sheets_of(run, units.of_part(conn, request.path_params["part_id"])), number, units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])
+                part = _part_row(conn, request.path_params["part_id"])
+                making = _page_stats(conn, part, json.loads(run["stats"] or "{}")).get("making") or {}
+                return project_files.sheets_of(run, units.of_part(conn, part["id"])), number, units.project(conn, part["project_id"]), costs.on_paper(making.get("rows", ())) if record else None
 
-            cut, number, unit = await query(read)
+            cut, number, unit, cost = await query(read)
+            if cost and steps:  # only on the steps somebody prints at home: those of a published project are made by project_files alone
+                steps = [{**steps[0], "groups": [*(steps[0].get("groups") or ()), cost]}, *steps[1:]]
             body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(inches.told(steps, unit, titles=True), title, cut, number))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
@@ -6192,10 +6212,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
             things = json.loads(row["payload"] or "{}").get("things") if row else None
             if not things or request.path_params["n"] >= len(things):
                 raise _Refused(404, "that list is gone")
-            return things[request.path_params["n"]]
+            return needed.read(things)[request.path_params["n"]]
 
         thing, dark = await query(read), request.query_params.get("theme") == "dark"
-        return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+        if (png := await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark))) is None:
+            raise _Refused(404, "there is no picture of it")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def product_photo(request):
+        """The photo of a product on the list, for the page on this computer's screen and for nothing else."""
+        key = request.path_params["key"]
+        jpeg = re.fullmatch(r"[0-9a-f]{32}", key) and await anyio.to_thread.run_sync(products.photo_named, key)
+        if not jpeg:
+            raise _Refused(404, "there is no photo of it")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
     async def looked_up_picture(request):
         """A thing nurb had never heard of, drawn for the stage."""
@@ -6268,8 +6298,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return found if isinstance(found, Response) else JSONResponse(found)
         return route
 
+    def density_of(request):
+        """How many pixels to a point the screen has that asks for a picture."""
+        said = request.query_params.get("density", "1")
+        if said not in ("1", "2", "3", "4"):
+            raise _Refused(400, "density must be 1, 2, 3 or 4")
+        return int(said)
+
     def whole_picture(conn, project_id, request):
-        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark")
+        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark", density_of(request))
         # The address has what the picture goes by, so one that is there never changes.
         return png and Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
@@ -6372,7 +6409,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if kind == "progress":
             event["progress"] = engine_run.PROGRESS.get((project_id, row_id))
         if kind == "board":
-            event["board"] = board_link.SENT.get(row_id)
+            event["board"], event["about"] = board_link.SENT.get(row_id), board_link.ABOUT.get(row_id)
         if kind == "place":
             event["place"] = places.SENT.get(row_id)
         if kind == "show":
@@ -6433,21 +6470,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except board_finding.Trouble as wrong:
             return JSONResponse({"error": wrong.plain, "why": wrong.why}, status_code=409)
 
+    def which_board(request, sent=None):
+        """Which board of the project somebody means, as `board_link.here` takes it, or None for the only one."""
+        return request.query_params.get("board") or request.query_params.get("device") or word(sent or {}, "device", "device is a word") or None
+
     async def project_board_messages(request):
         """What a design's thing can say on a phone, for the app to ask the phone about: things.rs, `Offer`. Null for one that says nothing there."""
-        return await on_desk(lambda: {"offer": desk.offers(request.path_params["project_id"], request.query_params.get("device") or None)})
+        return await on_desk(lambda: {"offer": desk.offers(request.path_params["project_id"], which_board(request))})
 
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
-        project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), **pictured(project_id, device)})
+        project_id, device = request.path_params["project_id"], which_board(request)
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id, device), "asks": desk.asks(project_id, device), **pictured(project_id, device)})
 
     def pictured(project_id, device):
         from . import wiring_desk, wiring_words
 
         found = desk.picture(project_id, device)
         return {
-            "picture": {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None,
+            "picture": {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png{f'?board={urllib.parse.quote(device)}' if device else ''}"} if found else None,
             # What starts a pump again that stopped at an empty glass, as this very program did it in its pretend week.
             "again": wiring_words.again(found[0]) or None if found else None,
         }
@@ -6457,7 +6498,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import raster, wiring_desk
 
         def draw():
-            found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
+            found = desk.picture(request.path_params["project_id"], which_board(request))
             return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
 
         body = await anyio.to_thread.run_sync(draw)
@@ -6467,34 +6508,34 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def project_board_yes(request):
         sent = await body_of(request)
-        return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), word(sent, "device", "device is a word") or None)
+        return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), which_board(request, sent))
 
     async def project_board_which(request):
         """The person answers whether what they just plugged in is the board."""
         sent, project_id = await body_of(request), request.path_params["project_id"]
         if type(sent.get("which")) is not int or type(sent.get("yes")) is not bool:
             raise _Refused(400, "which is the number of the question, and yes is true or false")
-        return await on_desk(desk.connect, project_id, sent["which"], word(sent, "device", "device is a word") or None) if sent["yes"] else await on_desk(desk.not_that, project_id)
+        return await on_desk(desk.connect, project_id, sent["which"], which_board(request, sent)) if sent["yes"] else await on_desk(desk.not_that, project_id)
 
     async def project_board_load(request):
         sent = await body_of(request)
-        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", which_board(request, sent))
 
     async def project_board_try(request):
         """nurb's own test for the wheels onto the board."""
         sent = await body_of(request)
-        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None, test=True)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", which_board(request, sent), test=True)
 
     async def project_board_saw(request):
         """What the person saw as that test turned one motor."""
         sent = await body_of(request)
         if not isinstance(sent.get("forward"), bool):
             raise _Refused(400, "forward is true or false")
-        return await on_desk(desk.saw, request.path_params["project_id"], word(sent, "turn", "Say which turn it was."), word(sent, "wheel", "Say which wheel turned."), sent["forward"], word(sent, "device", "device is a word") or None)
+        return await on_desk(desk.saw, request.path_params["project_id"], word(sent, "turn", "Say which turn it was."), word(sent, "wheel", "Say which wheel turned."), sent["forward"], which_board(request, sent))
 
     async def project_board_back(request):
         sent = await body_of(request)
-        return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), word(sent, "device", "device is a word") or None)
+        return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), which_board(request, sent))
 
     async def project_board_leave(request):
         """The person went back from the step where they press the buttons on the board."""
@@ -6502,7 +6543,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def project_board_update(request):
         sent = await body_of(request)
-        return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
+        return await on_desk(desk.update, request.path_params["project_id"], which_board(request, sent))
 
     async def project_code_undo(request):
         """Bring back a program as it was before one change, when nothing has changed it since."""
@@ -6565,13 +6606,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
         if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
-        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
+        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind, device=request.query_params.get("board") or None)
 
     async def project_board_turn(request):
         servo = (await body_of(request)).get("device")
         if not isinstance(servo, str):
             raise _Refused(400, "device is the servo's name in the design")
-        return await on_desk(desk.turn, request.path_params["project_id"], servo)
+        return await on_desk(desk.turn, request.path_params["project_id"], servo, request.query_params.get("board") or None)
 
     async def project_board_let_go(request):
         return await on_desk(desk.let_go)
@@ -6648,6 +6689,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
         Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
+        Route("/api/products/{key}.jpg", endpoint=answering(product_photo)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
         Route("/api/projects/{project_id}", endpoint=project),
@@ -6681,7 +6723,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/whole.png", endpoint=answering(shown_whole(whole_picture))),
-        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, _: wholes.where(conn, id)))),
+        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, request: wholes.where(conn, id, density_of(request))))),
         Route("/api/projects/{project_id}/whole/rest", endpoint=answering(shown_whole(lambda conn, id, _: {"parts": wholes.rest(conn, id)} if wholes.of(conn, id) else None))),
         Route("/api/projects/{project_id}/whole/plate", endpoint=answering(whole_on_plate), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
@@ -6779,6 +6821,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
         Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
+        Route("/api/parts/{part_id}/played/{key}/{job}/{which}", endpoint=answering(part_played)),
         Route("/api/parts/{part_id}/steps/{run_id}/moves", endpoint=answering(part_step_moves)),
         Route("/api/parts/{part_id}/steps/{run_id}/shapes", endpoint=answering(part_step_shapes)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),

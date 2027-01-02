@@ -10,7 +10,7 @@ import time
 
 import mcp_types as types
 
-from . import arrange, consent, db, engine_run, family, from_parts, in_use, materialize, publish_desk, requirements, system_desk, trials
+from . import arrange, consent, db, engine_run, family, from_parts, in_use, many_designs, materialize, publish_desk, requirements, system_desk, trials
 
 KEPT = "empty.json"  # in the system's folder: the parts that are meant to be shown empty
 
@@ -123,7 +123,7 @@ def draw_in_use(conn, args, base_url, deadline=None):
     from . import mcp_server
 
     project = mcp_server._project(conn, args["project_id"])
-    if system_desk._of(conn, project["id"]) is None:
+    if (system := system_desk._of(conn, project["id"])) is None or many_designs.is_many(system):
         raise mcp_server.Refused("This project is no system. Give a single part what it is shown with by edit_part_source.")
     sent, bare = {one["name"]: one for one in args.get("parts") or ()}, args.get("stays_empty") or []
     ids = {row["name"]: row["id"] for row in db.parts_of(conn, project["id"]) if row["kind"] == "part"}

@@ -217,3 +217,26 @@ async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
     assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null, "follows": ["theo"], "one_press": null, "who": who_is("maya@example.com") }))));
     assert_ne!(who_is("maya@example.com"), who_is("theo@example.com"));
 }
+
+#[tokio::test]
+async fn closing_the_modal_ends_its_own_files_and_not_those_after_the_yes() {
+    for (far, goes_on) in [(json!({ "modal": false }), true), (json!({ "round": "a", "before": 0, "all": 3 }), false), (Value::Null, false)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dir = std::env::temp_dir().join(format!("nurb-people-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let people = Arc::new(People::new(format!("http://{}", listener.local_addr().unwrap()), Vault::File(dir.join("key.json")), dir.join("signed-in"), "1.62.0").unwrap());
+        signed_in(&people, Some("maya"));
+        std::fs::write(dir.join("body"), "abc").unwrap();
+        let closes = people.clone();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            closes.closed.notify_waiters(); // the file is on its way now
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = write!(stream, "HTTP/1.1 200 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}");
+        });
+        let said = people.relay(&json!({ "method": "PUT", "path": "/projects/abcdefghij/files/b", "file": dir.join("body"), "far": far })).await;
+        assert_eq!(said.is_some(), goes_on, "{far}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

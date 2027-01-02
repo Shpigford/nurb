@@ -48,6 +48,23 @@ struct LibraryTests {
         #expect(try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(system)) == system)
     }
 
+    @Test func aPartHasItsOwnConversationOnlyWithAComputerThatCanGiveIt() throws {
+        let face = { (new: String) in try JSONDecoder.nurb.decode(Library.Face.self, from: Data(#"{"id":"a","main":[],"system":null\#(new)}"#.utf8)) }
+        let parts = [part("box", project: "a"), part("lid", project: "a", assembly: "box"), part("cup", project: "a"), part("hook")]
+        let new = Library(parts: parts, projects: [try face(#","new":"yes""#)])
+        #expect(new.talk(in: "a", about: "cup", begun: false) == Talk(chat: "a", part: "cup"))
+        #expect(new.talk(in: "a", about: "lid", begun: false) == Talk(chat: "a", part: "box"))
+        // One that is on its way, and one that is gone.
+        #expect(new.talk(in: "a", about: "tray", begun: true).part == "tray" && new.talk(in: "a", about: "tray", begun: false).part == "a")
+        // The project's own, which an older computer mixes into all of them.
+        #expect(new.talk(in: "a", about: "a", begun: false) == Talk(chat: "a", part: "a"))
+        #expect(new.talk(in: "hook", about: "hook", begun: false) == Talk(chat: "hook"))
+        let old = Library(parts: parts, projects: [try face("")])
+        #expect(old.talk(in: "a", about: "cup", begun: false) == Talk(chat: "a") && old.face(of: "a")?.new == nil)
+        #expect(try face(#","new":"trust""#).new == .trust && face(#","new":"later""#).new == .trust)
+        #expect(try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(new)) == new, "so it is known offline")
+    }
+
     @Test func aPartThatIsNotAllPrintedIsReadyToMake() throws {
         func read(_ verdict: String, _ more: String) throws -> Part {
             let sent = #"{"id":"p","name":"Box","slug":"box","project":{"id":"p","name":"Box","folder":false},"state":"built","verdict":"\#(verdict)","checks":0\#(more)}"#

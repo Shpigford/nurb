@@ -18,7 +18,7 @@ export default function CodeChange({ message }: { message: Message }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 border-y border-line py-2 text-[13px] leading-[18px] text-muted">
-      <span className="min-w-0 flex-1 break-words select-text">{change.was}</span>
+      <span className="min-w-0 flex-1 break-words">{change.was}</span>
       {change.undo ? (
         <button type="button" disabled={state === "busy"} onClick={() => void undo()} aria-label={`Undo: ${change.was}`} className="shrink-0 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">Undo</button>
       ) : null}

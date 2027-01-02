@@ -12,6 +12,7 @@ import { MadeSections } from "./Making"
 import { Named } from "./MakeParts"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
 import { progressLine, progressWords, type Progress } from "./progress"
+import { CountAndCost, hasCosts, onceEach, Sum } from "./costs"
 import type { ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 
@@ -436,8 +437,9 @@ export default function PrintView({
   // What they said they have already, by the names the design has for it.
   const connected = isConnected(useContext(OnHandContext)?.list)
   // The bed names what is bought, so before it is there half of the list would be asked about.
-  const all: ToBuy[] = !beforePlates && !bed ? [] : [...beside.map((thing) => ({ name: thing.name, count: thing.count * count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count * count, have: false, note: item.note, item }))]
-  const theirs = new Set(making?.rows.filter((row) => row.have).map((row) => row.name.toLowerCase()))
+  const priceOf = (name: string) => making?.rows.find((row) => row.name.toLowerCase() === name.toLowerCase())?.price
+  const toBuy = onceEach(beside.map((thing): ToBuy => ({ name: thing.name, count: thing.count * count, have: !!making?.rows.find((row) => row.have && row.name.toLowerCase() === thing.name.toLowerCase()), price: priceOf(thing.name) })))
+  const all: ToBuy[] = !beforePlates && !bed ? [] : [...beside.map((thing) => ({ name: thing.name, count: thing.count * count, have: false, price: priceOf(thing.name) })), ...hardware.map((item) => ({ name: item.name, count: item.count * count, have: false, note: item.note, item }))]
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
   const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
   const showBefore = (i: number) => (beforePlates && i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - (beforePlates?.sheets.length ?? 0)))
@@ -631,21 +633,22 @@ export default function PrintView({
           </div>
           <div className="border-b border-line-soft last:border-b-0">{slice}</div>
 
-          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} /> : null}
+          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} looking={making?.looking} /> : null}
           {(hardware.length || beside.length) && !connected ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>
               {making?.check ? <p className="px-4 pb-2 text-[13px] leading-[18px] text-ink">{making.check}</p> : null}
               {beside.length ? (
                 <ul className="flex flex-col">
-                  {beside.map((thing) => (
+                  {toBuy.map((thing) => (
                     <li key={thing.name} className="flex items-start gap-2 px-4 py-[3px]">
                       <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">{thing.name}</span>
-                      {theirs.has(thing.name.toLowerCase()) ? <span className="text-label shrink-0 font-normal text-muted">You have this</span> : thing.count ? <span className="text-label shrink-0 text-ink">×{thing.count * count}</span> : null}
+                      <span className="text-label shrink-0 font-normal text-muted">{thing.have ? "You have this" : <CountAndCost row={thing} costs={hasCosts(toBuy, making?.looking)} />}</span>
                     </li>
                   ))}
                 </ul>
               ) : null}
+              <div className="px-4"><Sum rows={toBuy} looking={making?.looking} /></div>
               {hardware.length ? <HardwareList plain items={count > 1 ? hardware.map((item) => ({ ...item, count: item.count * count })) : hardware} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}

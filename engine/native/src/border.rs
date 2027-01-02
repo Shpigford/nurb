@@ -1,9 +1,11 @@
 //! Where arrays come in from Python and go back. Everything that is `unsafe` in this crate is in this file.
 
 use pyo3::buffer::{Element, PyBuffer};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PySystemError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyByteArray;
+
+use crate::dense;
 
 /// The shape of an array, when it has as many sides as `wanted` and those with a number are that long.
 pub fn shape<T: Element, const N: usize>(array: &PyBuffer<T>, name: &str, wanted: [Option<usize>; N]) -> PyResult<[usize; N]> {
@@ -26,11 +28,19 @@ pub fn pixels<'a, T: Element>(array: &'a PyBuffer<T>, name: &str) -> PyResult<&'
     Ok(unsafe { all.as_ref() })
 }
 
+/// Does the work of a call without the GIL. What goes wrong in it is an ordinary error in Python: PyO3 would make one of it that
+/// `except Exception` lets through, and then a check that fails took the whole build along.
+pub fn free<T: Send>(py: Python<'_>, work: impl FnOnce() -> T + Send) -> PyResult<T> {
+    py.detach(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))).map_err(|why| {
+        let why = why.downcast_ref::<&str>().map(|why| why.to_string()).or_else(|| why.downcast_ref::<String>().cloned());
+        PySystemError::new_err(format!("nurb's compiled part went wrong: {}", why.unwrap_or_default()))
+    })
+}
+
 /// A new bytearray of this size that `fill` writes, without the GIL.
 pub fn bytes<'py>(py: Python<'py>, size: usize, fill: impl FnOnce(&mut [u8]) + Send) -> PyResult<Bound<'py, PyByteArray>> {
     PyByteArray::new_with(py, size, |out| {
-        py.detach(|| fill(out));
-        Ok(())
+        free(py, || fill(out))
     })
 }
 
@@ -78,4 +88,14 @@ pub fn two<A: Element, B: Element>(a: &PyBuffer<A>, b: &PyBuffer<B>) -> PyResult
     shape(b, "the second picture", [Some(h), Some(w)])?;
     apart(a, b)?;
     Ok((w, h))
+}
+
+/// `dense::take_out`, as wide as this processor can.
+pub fn take_out(a: &mut [f64], n: usize, square: &mut [f64], least: f64, room: &mut dense::Room) -> Result<(), usize> {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        // SAFETY: this processor has both.
+        return unsafe { dense::take_out_wide(a, n, square, least, room) };
+    }
+    dense::take_out(a, n, square, least, room)
 }

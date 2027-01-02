@@ -1070,6 +1070,8 @@ def board_modules(w):
         "collections": module("collections", namedtuple=collections.namedtuple, OrderedDict=collections.OrderedDict, deque=collections.deque),
         "math": math, "struct": struct, "json": module("json", loads=json.loads, dumps=json.dumps), "array": module("array", array=array.array),
         "binascii": module("binascii", hexlify=binascii.hexlify, unhexlify=binascii.unhexlify, crc32=binascii.crc32),
+        # Nobody else is near: what comes through the air may not decide about a motor, so this has to be enough.
+        "_bleio": module("_bleio", adapter=types.SimpleNamespace(enabled=False, start_scan=lambda *_, **__: (), stop_scan=lambda: None, start_advertising=lambda *_, **__: None, stop_advertising=lambda: None)),
         "errno": errno, "re": module("re", compile=re.compile, match=re.match, search=re.search, sub=re.sub),
         "traceback": module("traceback", print_exception=lambda *_, **__: None),
         **{name: Silent(name) for name in ("displayio", "vectorio", "fourwire", "busdisplay", "i2cdisplaybus", "bitmaptools", "fontio", "neopixel_write", "paralleldisplaybus")},

@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, SegmentedControl } from "@nurb/ui"
 import { ApiError, type Invented } from "./api"
@@ -8,7 +8,7 @@ import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
 import PartTexts, { type Writer } from "./PartTexts"
 import { useTexts } from "./useTexts"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, listed, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, textsSeen, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, listed, makeReady, many, type One, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, textsSeen, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
@@ -59,7 +59,8 @@ function Idea({ idea, onAgent }: { idea: Invented | null; onAgent?: (text: strin
 /** A tick, also one that is half set. */
 function Tick({ on, half = false, disabled, label, onChange }: { on: boolean; half?: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
   const box = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
+  // Before the box is drawn: a moment later it would be seen empty first.
+  useLayoutEffect(() => { if (box.current) box.current.indeterminate = half }, [half])
   return <input ref={box} type="checkbox" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="size-[18px] shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
 }
 
@@ -91,7 +92,8 @@ function Exposed({ found, title, onAgent, onLeaveIn }: { found: ReadyPart["expos
 }
 
 /** The parts with a tick each, and one for all of them. The list scrolls by itself, so what stands under it stays in sight. */
-function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, onAgent }: {
+function PartList({ one = "part", parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, onAgent }: {
+  one?: One
   parts: SystemPart[]
   words: SystemWords
   ready: Record<string, ReadyPart>
@@ -109,10 +111,10 @@ function PartList({ parts, words, ready, thumb, note, fixed, onTick, onLeaveIn, 
   return (
     <div className="flex min-h-[150px] flex-1 flex-col">
       <label className="flex shrink-0 items-center gap-2.5 border-b border-line pb-2">
-        <Tick label="All parts" on={on.length > 0 && on.length === can.length} half={on.length > 0 && on.length < can.length} disabled={!can.some((part) => !fixed(part))} onChange={(all) => onTick(can.filter((part) => !fixed(part)), all)} />
-        <span className="text-[13px] leading-[19px] font-semibold text-ink tabular-nums">{on.length} of {parts.length} {parts.length === 1 ? "part" : "parts"}</span>
+        <Tick label={`All ${one}s`} on={on.length > 0 && on.length === can.length} half={on.length > 0 && on.length < can.length} disabled={!can.some((part) => !fixed(part))} onChange={(all) => onTick(can.filter((part) => !fixed(part)), all)} />
+        <span className="text-[13px] leading-[19px] font-semibold text-ink tabular-nums">{on.length} of {many(parts.length, one)}</span>
       </label>
-      <ul tabIndex={0} aria-label="Parts" className="-mr-4 min-h-0 flex-1 overflow-y-auto pt-1.5 pr-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+      <ul tabIndex={0} aria-label={one === "part" ? "Parts" : "Designs"} className="-mr-4 min-h-0 flex-1 overflow-y-auto pt-1.5 pr-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
         {parts.map((part) => {
           const picture = thumb(part.id)
           const found = goes(part, words) ? ready[part.id]?.exposed.find((one) => !words.left?.includes(one.text)) : undefined
@@ -157,7 +159,7 @@ function useMakeReady(project: string, round: string, part: string | undefined, 
  * Publishing a system, or what is new in it: one screen for all of it. Each part is made ready here, two at a time, and nothing leaves
  * the computer. "Publish…" opens the one question in nurb's own modal, about exactly these parts.
  */
-export default function PublishSystem({ projectId, state, by, face, publication, thumb, writer, onVideos, onAsk, onAgent, onLeave }: {
+export default function PublishSystem({ projectId, state, by, face, publication, thumb: small, writer, onVideos, onAsk, onAgent, onLeave }: {
   projectId: string
   /** Changes with every build in the project: then what changed is made ready anew. */
   state: string
@@ -188,6 +190,9 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const [again, setAgain] = useState(0)
   const project = publication?.project ?? null
   const theirs = publication?.theirs ?? null
+  const one: One = draft?.whole === "set" ? "design" : "part"
+  // Designs that don't fit one another stand on their page cut out and without a shadow.
+  const thumb = (id: string) => (one === "design" && small(id) ? `${systemPicture(projectId, [id])}&v=${encodeURIComponent(state)}` : small(id))
   const before = project?.latest ? project.list ?? null : null
   const update = !!before
   const start = useRef(before)
@@ -271,7 +276,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const open = [
     !theirs && !words.title?.trim() ? { id: "title", said: "it needs a name" } : null,
     warned.length ? { id: warned[0].where, said: `there’s ${exposedSaid(warned[0].what)} in the text` } : null,
-    needs.some((id) => ready[id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: "one part has something in it that you may not want to show" } : null,
+    needs.some((id) => ready[id]?.exposed.some((one) => !words.left?.includes(one.text))) ? { id: "part", said: `one ${one} has something in it that you may not want to show` } : null,
     marked ? { id: "text", said: "one text has something in it that you may not want to show" } : null,
     !update && !theirs && words.built === undefined ? { id: "built", said: "say whether you’ve built it" } : null,
     !words.license ? { id: "license", said: "say what others may do with it" } : null,
@@ -327,7 +332,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   const key = shown.join()
   // The old picture stays until the new one is drawn.
   useEffect(() => {
-    if (!draft || theirs) return
+    if (!draft || theirs || draft.whole === "set") return  // each design has its own
     const url = `${systemPicture(projectId, shown)}&v=${encodeURIComponent(state)}`
     const image = new Image()
     image.onload = () => setPicture(url)
@@ -336,13 +341,14 @@ export default function PublishSystem({ projectId, state, by, face, publication,
   }, [key, state, draft === null])
 
   const heading = theirs ? `Add to ${title}` : update ? `Update ${possessive(title)} page` : `Publish ${title}`
+  const kept = one === "design" ? along.filter((part) => ready[part.id]?.nc) : []
   const news = along.filter((part) => !publication?.parts[part.id]).length
-  const summary = theirs || update ? updateSaid(news, along.length - news, whole) : withParts(title, along.length)
-  const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false) || "new parts"}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`
+  const summary = theirs || update ? updateSaid(news, along.length - news, whole, one) : withParts(title, along.length, one)
+  const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false, one) || `new ${one}s`}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`
   const since = project && publicSince(project)
   const note = (part: SystemPart) => (together && publication?.changed.includes(part.id) ? "Made for the new fit" : publication?.apart.includes(part.id) ? "Public already. Its address stays." : publication?.parts[part.id] ? (update || theirs ? "Changed since you published" : "Public already. Its address stays.") : part.say)
   const fixed = (part: SystemPart) => together && !part.why && !!publication?.changed.includes(part.id)
-  const list = draft && offered.length ? <PartList parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
+  const list = draft && offered.length ? <PartList one={one} parts={offered} words={together ? { ...words, out: words.out?.filter((id) => !publication?.changed.includes(id)) } : words} ready={ready} thumb={thumb} note={note} fixed={fixed} onTick={(parts, on) => setAndKeep(parts, on)} onLeaveIn={(text) => change({ left: [...(words.left ?? []), text] })} onAgent={onAgent} /> : null
   function setAndKeep(parts: SystemPart[], on: boolean) {
     change(ticked(words, parts, on))
   }
@@ -373,24 +379,26 @@ export default function PublishSystem({ projectId, state, by, face, publication,
                   </div>
                 ) : null}
               </div>
-              {draft ? <Idea idea={draft.invented ?? null} onAgent={onAgent} /> : null}
+              {draft && one === "part" ? <Idea idea={draft.invented ?? null} onAgent={onAgent} /> : null}
               {update ? <div data-open="news"><label className="flex flex-col gap-1.5"><Label>What’s new?</Label><textarea value={words.news ?? ""} maxLength={200} rows={2} placeholder="One sentence for people who have it already. You can leave it out." onChange={(e) => change({ news: e.target.value.replace(/\n/g, " ") })} className={clsx(input, "resize-none py-2")} /></label>{warning("news")}</div> : null}
               <Photos add={(photo) => addSystemPhoto(projectId, photo)} shown={(name) => systemPhoto(projectId, name)} names={words.photos ?? []} onChange={(photos) => change({ photos })} onTrouble={setTrouble} />
             </>
           )}
-          {theirs ? null : <div data-open="wishes"><Wishes wishes={words.wishes ?? []} onChange={(wishes) => change({ wishes })} />{warning("wishes")}</div>}
+          {theirs || one === "design" ? null : <div data-open="wishes"><Wishes wishes={words.wishes ?? []} onChange={(wishes) => change({ wishes })} />{warning("wishes")}</div>}
           {update || theirs ? null : <Built built={words.built} onChange={change} />}
-          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New parts come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={draft?.nc === true} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
+          {update ? <p className="text-[13px] leading-[19px] text-pretty text-muted">New {one}s come under the same terms as {title}: {words.license === "CC-BY-NC-4.0" ? "anything but selling it" : "anything, also selling it"}.</p> : <License words={words} nc={draft?.nc === true} asks={theirs ? "What may others do with your parts?" : "What may others do with all of it?"} onChange={change} />}
+          {words.license === "CC-BY-4.0" && kept.length ? <p className="text-[13px] leading-[19px] text-pretty text-ink">{listed(kept.map((part) => `“${part.title}”`))} {kept.length === 1 ? "stays" : "stay"} “Anything but selling it”, because {kept.length === 1 ? "it’s" : "they’re"} made from a design with those terms.</p> : null}
         </div>
       </section>
 
       <section aria-label="Preview" className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3">
-          <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{view === "texts" ? "What people read about each part" : theirs ? `These go on the page of ${title}` : update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
+          <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{view === "texts" ? `What people read about each ${one}` : theirs ? `These go on the page of ${title}` : update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
           <SegmentedControl fit label="Show" value={view} onValueChange={(value) => setView(value as typeof view)} options={[{ value: "texts", label: "Texts" }, ...(theirs ? [{ value: "phone", label: "Parts" }] : [{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }])]} />
         </div>
         {view === "texts" ? (
           <PartTexts
+            one={one}
             parts={there}
             text={texts.text}
             found={(part) => texts.found(part).filter((one) => !words.left?.includes(one.text))}
@@ -414,7 +422,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
             {along.map((part) => <li key={part.id}><span className="panel grid h-[158px] place-items-center">{thumb(part.id) ? <img src={thumb(part.id)!} alt="" className="max-h-[122px] max-w-[80%]" /> : null}</span><span className="mt-2.5 block text-[16px] leading-[22px] font-semibold text-ink">{part.title}</span><span className="block text-[14px] leading-5 text-on-stage-muted">{part.say}</span></li>)}
           </ul>
         ) : (
-          <Preview wide={wide}>{draft ? <PublishedSystem wide={wide} words={words} draft={draft} parts={update ? there : along} by={by} face={face} picture={picture} thumb={thumb} sizes={(id) => ready[id]?.sizes ?? []} /> : null}</Preview>
+          <Preview wide={wide}>{draft ? <PublishedSystem wide={wide} words={words} draft={draft} parts={update ? there : along} by={by} face={face} picture={picture} thumb={thumb} sizes={(id) => ready[id]?.sizes ?? []} tools={[...new Set([...(update ? before?.tools ?? [] : []), ...along.flatMap((part) => ready[part.id]?.tools ?? [])])]} photos={(words.photos ?? []).map((name) => systemPhoto(projectId, name))} /> : null}</Preview>
         )}
       </section>
 
@@ -443,7 +451,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
           ) : (
             <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length || offline ? "text-ink" : "text-muted")}>
               {trouble ?? (asking ? "Nothing is public yet. nurb asks once more."
-                : nothing ? (offered.length ? "Tick at least one part." : "Nothing is different from the page yet.")
+                : nothing ? (offered.length ? `Tick at least one ${one}.` : "Nothing is different from the page yet.")
                 : open.length ? `${making ? "Meanwhile" : "Still open"}: ${open[0].said}.`
                 : offline ? "You’re offline. You can publish it once you’re back."
                 : `${summary}. nurb asks once more.${update && since ? ` Until then, everybody keeps seeing the one from ${since}.` : ""}`)}

@@ -3,7 +3,7 @@
 import pathlib
 
 import pytest
-from build123d import Align, Box, Pos
+from build123d import Align, Box, Plane, Pos, section
 
 from nurb import builder, checks, compartment_bins, compartments, starters
 from nurb.compartments import parse_layout
@@ -83,6 +83,21 @@ def test_bins_are_their_cells_less_the_clearance_and_print_apart():
     assert sizes == [(39.5, 29.5, 25), (39.5, 29.5, 25), (39.5, 59.5, 25), (79.5, 29.5, 25)]
     assert size(bins) == (119.5, 59.5, 25)
     assert not [f for f in checks.run(bins) if f.severity == checks.FAIL]
+
+
+def test_radius_0_gives_square_corners_and_an_impossible_one_is_refused():
+    for shape in (compartments("A", 40, 30, 20, radius=0), compartment_bins("A", cell_x=40.5, cell_y=30.5, height=20, radius=0)):
+        assert size(shape) == (40, 30, 20)
+        assert (shape & Pos(19.9, 14.9, 10) * Box(0.2, 0.2, 1)).volume == pytest.approx(0.04)
+    for make, radius in ((compartments, -1), (compartments, 40), (compartments, 30), (compartment_bins, -1)):
+        with pytest.raises(Rejected, match="0, for square corners") as e:
+            make(radius=radius)
+        assert e.value.param == "radius"
+    # What the refusal names works: four closed pockets, and a wall all round them.
+    with pytest.raises(Rejected, match="under 20.5mm"):
+        compartments(radius=30)
+    [rim] = section(compartments(radius=20.4), section_by=Plane.XY.offset(15)).faces()
+    assert len(rim.inner_wires()) == 4
 
 
 def test_a_bad_layout_is_a_refusal_naming_the_parameter():

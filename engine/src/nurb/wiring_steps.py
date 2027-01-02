@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import batteries, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
+from . import batteries, battery_kinds, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -245,12 +245,13 @@ class Table:
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
         out, pushed, power, last = [*self._board(), *self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
-        every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
+        late = [n for n, join in enumerate(self.record["joins"], 1) if battery_kinds.plugs_in(self.record["devices"], join)]
+        every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords and n not in late), default=0)
         batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
         onto = self._onto_board()
         for n, join in enumerate(self.record["joins"], 1):
             batch = batch_of.get(n)
-            if n in self.map.cords or batch and n != batch[0][0][0]:
+            if n in self.map.cords or n in late or batch and n != batch[0][0][0]:
                 continue  # the wires of a batch come with its first
             if n in onto and n != max(onto[n][0]):
                 continue  # these go in with the last of them
@@ -284,7 +285,7 @@ class Table:
         if power:
             out.append(self._unplug(last, None))
         # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
-        return self._leds(out + batteries.fill(self.record, self._said_of))
+        return self._leds(out + [self._join(n) for n in late] + batteries.fill(self.record, self._said_of))
 
     def _said_of(self, called):
         return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"

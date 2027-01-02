@@ -442,6 +442,18 @@ document.addEventListener("keydown", (event) => {
   const last = event.shiftKey ? 0 : stops.length - 1;
   if (stops.length && (at < 0 || at === last)) (event.preventDefault(), stops[event.shiftKey ? stops.length - 1 : 0].focus());
 });
-document.addEventListener("contextmenu", (event) => event.preventDefault());
+// As in the app (selecting.ts in @nurb/ui, which this page doesn't load): a selection begins only on words or in a field, and the web view's own menu is there only where it has Copy.
+const words = (on: Node) => on.nodeType === Node.TEXT_NODE || (on as Element).matches("input, textarea") || [...on.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+document.addEventListener("selectstart", (event) => {
+  if (words(event.target as Node)) return;
+  event.preventDefault();
+  if (event.target !== document.body) getSelection()?.removeAllRanges();
+});
+document.addEventListener("contextmenu", (event) => {
+  const selection = getSelection();
+  const on = event.target as HTMLElement;
+  if (on.matches("input, textarea") || (selection?.toString() && words(on) && selection.getRangeAt(0).intersectsNode(on))) return;
+  event.preventDefault();
+});
 
 invoke<Shows>("private_shows").then(show, over);

@@ -680,7 +680,8 @@ def printable(name, instead):
     plain = unicodedata.normalize("NFC", name)
     if any(ch.isalpha() and (not letterhead.has(ch) or unicodedata.bidirectional(ch) in ("R", "AL")) for ch in plain):
         return instead
-    return re.sub(r"(\s*[×x]\s*\d+)+$", "", plain).strip() or instead
+    # The x of "Box 2" belongs to its word.
+    return re.sub(r"(\s*(?:×|(?<![^\W_])x)\s*\d+)+$", "", plain).strip() or instead
 
 
 def _panel_page(ink, plan, p, title, page, of):

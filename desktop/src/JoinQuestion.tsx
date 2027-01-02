@@ -16,7 +16,7 @@ export default function JoinQuestion({ question, onYes, onNo, busy, error }: Ans
   if (question.kind === "made") {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-chat text-ink-soft select-text">{madeWords(question)}</p>
+        <p className="text-chat text-ink-soft">{madeWords(question)}</p>
         {error ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{error}</p> : null}
       </div>
     );
@@ -25,7 +25,7 @@ export default function JoinQuestion({ question, onYes, onNo, busy, error }: Ans
   const words = gridWords(question);
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-chat text-ink-soft select-text">{words.asks}</p>
+      <p className="text-chat text-ink-soft">{words.asks}</p>
       <section aria-label={system.title} className="flex flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
         {system.picture ? <span className="grid h-[158px] place-items-center bg-stage"><Drawing of={system.id} name={system.picture} className="max-h-[130px] max-w-[82%] object-contain" /></span> : null}
         <div className="flex flex-col gap-0.5 px-3.5 py-3">

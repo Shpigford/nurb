@@ -81,3 +81,37 @@ it("opens a project from the Library on its Overview, whatever its tab was on", 
   await openCard()
   expect([...staged].filter(Boolean)).toEqual(["/crank.glb"])
 })
+
+it("walks the systems with the arrows, and takes an old error away when the next try works", async () => {
+  const shelf = (id: string, system: boolean) => ({ ...summary, id, name: id, parts: 2, last_built: null, system: system ? { parts: 2 } : undefined })
+  let refuses = true
+  const answer = fetch
+  vi.stubGlobal("fetch", async (asked: string | Request, init?: RequestInit) => {
+    const path = new URL(asked instanceof Request ? asked.url : asked, "http://engine").pathname
+    if (init?.method === "PATCH") return refuses ? Response.json({ error: "That name is taken." }, { status: 409 }) : Response.json({})
+    if (path === "/api/projects") return Response.json({ projects: [shelf("Bins", true), shelf("Rails", true), shelf("Winder", false)] })
+    return answer(asked, init)
+  })
+  const { default: App } = await load()
+  render(<App />)
+  const systems = within(await screen.findByRole("tree", { name: "Systems" }))
+  const row = (name: string) => systems.getByText(name).closest<HTMLElement>("[data-row]")!
+  row("Bins").focus()
+  fireEvent.keyDown(row("Bins"), { key: "ArrowDown" })
+  expect(row("Rails")).toHaveFocus()
+  fireEvent.keyDown(row("Rails"), { key: "ArrowUp" })
+  expect(row("Bins")).toHaveFocus()
+
+  const rename = async (to: string) => {
+    fireEvent.contextMenu(row("Bins"))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    const field = systems.getByRole("textbox", { name: "Rename Bins" })
+    fireEvent.change(field, { target: { value: to } })
+    fireEvent.keyDown(field, { key: "Enter" })
+  }
+  await rename("Rails")
+  expect(await screen.findByText("That name is taken.")).toBeVisible()
+  refuses = false
+  await rename("Boxes")
+  await waitFor(() => expect(screen.queryByText("That name is taken.")).toBeNull())
+})

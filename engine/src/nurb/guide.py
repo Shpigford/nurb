@@ -101,7 +101,7 @@ CounterBoreHole, SlotCenterToCenter, RegularPolygon, Text.
 
 
 def condensed_doctrine():
-    text = DOCTRINE.read_text(encoding="utf-8").strip()
+    text = _now(DOCTRINE.read_text(encoding="utf-8")).strip()
     sections = []
     for section in _split_sections(text):
         if any(section.startswith(f"## {title}\n") for title in DROPPED):
@@ -125,20 +125,26 @@ def _split_sections(text):
 
 def _now(text):
     """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then.
-    [systems] and [no systems] are the same for `systems.OPEN`."""
-    from . import going_online, systems
+    [systems] and [no systems] are the same for `systems.OPEN`, and [play] is there only while nurb plays out jobs."""
+    from . import going_online, systems, trying
 
     mine, other = zip(("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]"), ("[systems]", "[no systems]") if systems.OPEN else ("[no systems]", "[systems]"))
+    if trying.OPEN:
+        text = text.replace("\n[play]", "\n")
+    else:
+        other = *other, "[play]"
     return "".join(line.removeprefix(mine[0]).removeprefix(mine[1]) for line in text.splitlines(keepends=True) if not line.startswith(other))
 
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import board_arduino, going_online, own_board, systems
+    from . import board_arduino, going_online, own_board, systems, trying
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
         if path.stem in ("systems", "own-system", "ways-to-hold", "from-parts") and not systems.OPEN:
+            continue
+        if path.stem == "playing-it-out" and not trying.OPEN:
             continue
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught

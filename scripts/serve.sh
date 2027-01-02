@@ -3,9 +3,12 @@
 set -eu
 cd "$(dirname "$0")/../engine"
 own=
-if [ "${1:-}" = "--own-settings" ]; then
-  own=1
-fi
+for option in "$@"; do
+  case "$option" in
+    --own-settings) own=1 ;;
+    *) echo "npm run dev: unknown option $option. It takes --own-settings, and NURB_PORT sets the port." >&2; exit 2 ;;
+  esac
+done
 root="$(cd .. && pwd)"
 scratch="$root/.nurb-dev"
 if [ -n "${CONDUCTOR_PORT:-}" ]; then

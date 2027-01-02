@@ -4,6 +4,7 @@ import contextlib
 import functools
 import json
 import pathlib
+import time
 
 import people_site
 import pytest
@@ -197,7 +198,8 @@ def test_what_the_site_refuses_is_named_and_the_rest_goes(desk):
     assert [(row["state"], row["why"]) for row in done["rows"]] == [("public", None), ("failed", "This is too big."), ("public", None)]
 
 
-def test_the_rest_can_be_stopped(desk):
+def test_the_rest_can_be_stopped(desk, monkeypatch):
+    monkeypatch.setattr(system_sending, "AT_ONCE", 1)
     desk.press(desk.ask_for("pen_cup", "tray"))
     desk.go()
     told = desk.now("system-stop", project=desk.project)["said"]
@@ -395,7 +397,8 @@ def test_nobodys_own_fit_goes_along(desk, monkeypatch):
     assert shown["_rooms"]["foot"] == 0.4321 and [one["fit"] for one in shown["fits"]] == ["foot"]
 
 
-def test_what_somebody_said_yes_to_never_goes_up_under_another_account(desk):
+def test_what_somebody_said_yes_to_never_goes_up_under_another_account(desk, monkeypatch):
+    monkeypatch.setattr(system_sending, "AT_ONCE", 1)
     desk.press(desk.ask_for("pen_cup", "tray"))
     desk.go()
     ann, desk.site.sessions = dict(desk.site.sessions), {}
@@ -418,7 +421,15 @@ def test_the_library_is_free_while_files_go_up(desk, monkeypatch):
 
     monkeypatch.setattr(engine_run, "store_released", released)
     send, seen = packing.send, []
-    monkeypatch.setattr(packing, "send", lambda *args: (seen.append(bool(held)), send(*args)))
+
+    def sends(*args):  # beside the loop that starts them, which has the library for a moment more
+        until = time.monotonic() + 5
+        while not held and time.monotonic() < until:
+            time.sleep(0.01)
+        seen.append(bool(held))
+        return send(*args)
+
+    monkeypatch.setattr(packing, "send", sends)
     desk.press(desk.ask_for("pen_cup"))
     desk.through()
     assert seen == [True, True]

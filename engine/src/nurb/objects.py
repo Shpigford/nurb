@@ -152,16 +152,17 @@ GENERIC = {"scan", "object", "model", "mesh", "untitled", "export", "object_3d_s
 
 def called(name):
     """What to call a scan to its owner: the word they gave it, or None when nobody did, like "scan_2"."""
-    plain = re.sub(r"_\d+$", "", name)
+    plain = re.sub(r"(_\d+)+$", "", name)
     return None if plain in GENERIC else name.replace("_", " ")
 
 
 def free_name(conn, project_id, name, mesh=None):
     """`name`, or for a generic one already taken, the next `name_2`, `name_3`. The same
-    scan sent again (a turn retried) keeps the name it already has, not a second copy."""
+    scan sent again (a turn retried) keeps the name it already has, not a second copy.
+    "Крышка 2.stl" and "Дно 2.stl" are both `object_2`, with nothing left of what they say, so that counts as generic too."""
     from . import db
 
-    if name not in GENERIC:
+    if name not in GENERIC and not re.fullmatch(r"object(_\d+)+", name):
         return name
     taken = {row["path"]: bytes(row["content"]) for row in db.project_files_of(conn, project_id)}
     same = mesh.export(file_type="stl") if mesh is not None else None
@@ -1072,35 +1073,6 @@ BLOCKS = 0.5
 SAMPLES = 2000
 
 
-def _winding(points, mesh, chunk=200):
-    """The generalised winding number of a closed mesh around each point: 1 inside, 0 out."""
-    triangles = np.asarray(mesh.triangles)
-    out = np.empty(len(points))
-    for start in range(0, len(points), chunk):
-        rel = triangles[None, :, :, :] - points[start : start + chunk, None, None, :]
-        a, b, c = rel[:, :, 0], rel[:, :, 1], rel[:, :, 2]
-        la, lb, lc = (np.linalg.norm(v, axis=2) for v in (a, b, c))
-        num = np.einsum("pti,pti->pt", a, np.cross(b, c))
-        den = la * lb * lc + (a * b).sum(2) * lc + (b * c).sum(2) * la + (c * a).sum(2) * lb
-        out[start : start + chunk] = np.arctan2(num, den).sum(axis=1) / (2 * np.pi)
-    return out
-
-
-def _solid(mesh):
-    """The mesh as a manifold, or None for one that does not close, like most scans."""
-    import manifold3d
-    import trimesh
-
-    welded = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=True)
-    welded.merge_vertices()
-    if not welded.is_watertight or welded.volume <= 0:
-        return None
-    solid = manifold3d.Manifold(manifold3d.Mesh(
-        vert_properties=np.asarray(welded.vertices, np.float32), tri_verts=np.asarray(welded.faces, np.uint32)
-    ))
-    return solid if solid.status() == manifold3d.Error.NoError else None
-
-
 def interference(shape, shown):
     """Where the part cuts into what `show_with` put beside it, as findings.
 
@@ -1109,7 +1081,7 @@ def interference(shape, shown):
     """
     import trimesh
 
-    from . import builder, checks, compare, object_fit
+    from . import _native, builder, checks, object_fit
 
     part = builder.to_mesh(shape, 0.2)
     insert, access, _ = getattr(shape, "_nurb_fit", (None, None, {}))
@@ -1119,7 +1091,7 @@ def interference(shape, shown):
         return []
     low, high = part.bounds
     found = object_fit.access_findings(shape, access or {})
-    solid = _solid(part)
+    solid = _native.Solid(np.ascontiguousarray(part.vertices, dtype=np.float64), np.ascontiguousarray(part.faces, dtype=np.uint32))
     for item in shown:
         name = getattr(item, "name", None) if isinstance(item, Scan) else None
         mesh = item.mesh if isinstance(item, Scan) else builder.to_mesh(item, 0.2)
@@ -1130,33 +1102,13 @@ def interference(shape, shown):
         if insert:
             label = f"the {name.replace('_', ' ')}" if name else "the object"
             found.extend(object_fit.travel(part, mesh, insert, label))
-        # Measuring how deep points sit takes seconds an object, and most objects only
-        # touch the part. The two solids say where they overlap in milliseconds, so only
-        # points there are measured. A scan that does not close has no such answer.
-        other = _solid(mesh) if solid is not None else None
-        overlaps = None if other is None else [piece.bounding_box() for piece in (solid ^ other).decompose()]
-        if overlaps == []:
-            continue
         points, _ = trimesh.sample.sample_surface(mesh, SAMPLES, seed=0)
         points = np.vstack([points, mesh.vertices[:: max(1, len(mesh.vertices) // SAMPLES)]])
         near = np.all((points > low - 1e-6) & (points < high + 1e-6), axis=1)
-        if overlaps:
-            # The solids are single precision, so a box a hair small must not drop a point.
-            boxes = np.asarray(overlaps)
-            near &= np.logical_or.reduce(
-                [np.all((points > box[:3] - 0.01) & (points < box[3:] + 0.01), axis=1) for box in boxes]
-            )
         points = points[near]
         if not len(points):
             continue
-        depth = compare.depths(points, part)
-        # Inside or out by winding number, never by the nearest face's normal: at an
-        # edge sharper than square, like the lip of a slot that holds the object, the
-        # nearest face is as often the wrong one and space reads as material.
-        deep = depth > CUTS_INTO
-        within = np.zeros(len(points), dtype=bool)
-        within[deep] = _winding(points[deep], part) > 0.5
-        depth = np.where(within, depth, 0.0)
+        depth = np.frombuffer(solid.depths(np.ascontiguousarray(points, dtype=np.float64)))
         worst = int(depth.argmax())
         deep = float(depth[worst])
         if deep <= CUTS_INTO:

@@ -477,28 +477,84 @@
        "drawing": {
         "type": "string",
         "enum": [
-         "tube",
-         "screws",
+         "resistor",
+         "electrolytic_capacitor",
+         "ceramic_capacitor",
+         "diode",
+         "transistor",
+         "power_transistor",
+         "led",
+         "rgb_led",
+         "photoresistor",
+         "potentiometer",
+         "button",
+         "panel_button",
+         "slide_switch",
+         "toggle_switch",
+         "rocker_switch",
+         "buzzer",
+         "speaker",
+         "coin_cell",
+         "coin_holder",
+         "battery",
+         "battery_box",
+         "nine_volt",
+         "nine_volt_clip",
+         "power_bank",
          "usb_cable",
+         "charger",
+         "barrel_jack",
+         "screw_terminal",
+         "jst",
+         "pin_header",
+         "sockets",
+         "jumper_wires",
+         "plug_to_plug",
+         "plug_to_sockets",
+         "plug_to_sockets_4",
+         "plug_to_pins",
+         "servo_cable",
+         "own_board",
+         "perfboard",
+         "hookup_wire",
+         "solder",
+         "solder_wick",
+         "flux_pen",
+         "heat_shrink",
+         "tape",
+         "electrical_tape",
+         "zip_ties",
+         "screws",
+         "inserts",
+         "nuts",
+         "standoffs",
+         "magnets",
+         "dc_motor",
+         "gear_motor",
+         "stepper",
+         "servo",
+         "servo_arms",
+         "pump",
+         "wheel",
+         "load_cell",
+         "light_strip",
+         "relay",
+         "fan",
+         "door_switch",
+         "soldering_iron",
+         "screwdriver",
+         "multimeter",
+         "wire_stripper",
+         "wire_cutter",
+         "hex_key",
+         "drill_bit",
+         "wrench",
+         "tube",
          "glass",
          "saucer",
-         "charger",
-         "battery_box",
-         "power_bank",
-         "wires",
-         "plug_to_sockets",
-         "plug_to_plug",
-         "jumper_wires",
-         "light_strip",
-         "resistor",
-         "led",
-         "button",
-         "speaker",
-         "magnets",
-         "jar",
-         "tape"
-        ],
-        "description": "The picture for a thing that is no board. A cable with a plug at one end and single sockets at the other is plug_to_sockets, and wires is bare wire."
+         "jar"
+       ],
+        "description": "Only when one of these is that very thing, and never the nearest one. nurb draws most things by their name, and then the name decides."
        },
        "known": {
         "type": "string",
@@ -520,6 +576,66 @@
   "annotations": {
    "readOnlyHint": false,
    "destructiveHint": false
+  }
+ },
+ {
+  "name": "look_up_prices",
+  "title": "Look up what it costs",
+  "description": "Name the shops' pages for what is on the list of show_things_needed. nurb opens them side by side, reads the prices itself, and puts them on the person's screen with the sum. Call it once, with everything in look_up, after one round of web searches side by side. Never for a thing that isn't on that list, and never with a price of your own.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "things"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Only when the list is about one part of a project with others."
+    },
+    "things": {
+     "type": "array",
+     "maxItems": 16,
+     "description": "Empty when you can't search the web: then the list stops waiting for prices.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "pages"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "Its name on the list, letter by letter."
+       },
+       "pages": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "items": {
+         "type": "string",
+         "maxLength": 800
+        },
+        "description": "The https pages of this very product, the best first, each in another shop that delivers to them."
+       }
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "openWorldHint": true
   }
  },
  {
@@ -639,6 +755,11 @@
         "type": "string",
         "maxLength": 400,
         "description": "The words with the number, letter by letter as they stand there. A number without one counts as not known."
+       },
+       "page": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
        },
        "about": {
         "type": "array",
@@ -812,6 +933,56 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 120000
+  }
+ },
+ {
+  "name": "read_page",
+  "title": "Read a datasheet or a page",
+  "description": "Open a datasheet or a maker's page and see its drawings: pinouts, sizes, circuits. With only a link: what is on which page. find: the pages with these words. page: that page as a picture, with its words. area: a part of it, larger. Your own web tool gives you words alone, so before you say that you can't read something, look at it here.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "link"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "Leave it out where there is no project, like in the library chat."
+    },
+    "link": {
+     "type": "string",
+     "maxLength": 800,
+     "description": "An https link to a PDF, a page or a picture, or the attached:... of a PDF from the chat."
+    },
+    "find": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Like \"pin definition\" or \"dimensions\"."
+    },
+    "page": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "area": {
+     "type": "array",
+     "minItems": 4,
+     "maxItems": 4,
+     "items": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "description": "[left, top, right, bottom] as parts of the page, from its left top corner."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  },
+  "_meta": {
+   "anthropic/maxResultSizeChars": 149000
   }
  },
  {
@@ -2152,6 +2323,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
@@ -2179,6 +2354,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     },
     "wire": {
      "type": "integer",
@@ -2232,6 +2411,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
@@ -2673,6 +2856,11 @@
             "minLength": 1,
             "maxLength": 400,
             "description": "The words with the number, letter by letter as they stand on that page. nurb opens it and looks. The summary of a search is not the page."
+           },
+           "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
            }
             }
            }

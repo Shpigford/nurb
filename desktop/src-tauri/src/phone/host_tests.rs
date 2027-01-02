@@ -685,6 +685,176 @@ async fn phone_part_names_and_ids_route_to_the_same_assembly_chat() {
     }
 }
 
+/// A project of two parts, and one that somebody else made.
+fn with_projects(computer: &Computer) {
+    let parts = json!([
+        { "id": PART, "project_id": CHAT, "name": "tray", "folder": true },
+        { "id": PHOTO_ID, "project_id": CHAT, "name": "cup", "folder": true },
+        { "id": "theirs", "project_id": THEIRS, "name": "tile", "folder": true },
+        { "id": "alone", "project_id": ALONE, "name": "hook", "folder": false },
+    ]);
+    let all = json!({ "parts": parts, "projects": [{ "id": CHAT, "main": [PART] }, { "id": THEIRS, "main": ["theirs"], "needs_approval": true }] });
+    let mut reads = computer.desk.reads.lock().unwrap();
+    reads.insert("/api/parts".into(), all.to_string().into_bytes());
+    reads.insert("/api/parts?view=cards".into(), json!({ "parts": parts }).to_string().into_bytes());
+}
+
+const THEIRS: &str = "77777777777777777777777777777777";
+const ALONE: &str = "88888888888888888888888888888888";
+const STARTED: &str = "99999999999999999999999999999999";
+
+fn stored(computer: &Computer) -> Vec<Value> {
+    computer.desk.posts.lock().unwrap().iter().filter(|(path, _)| path.ends_with("/messages")).map(|(_, body)| body.clone()).collect()
+}
+
+#[tokio::test]
+async fn a_phone_starts_a_part_in_a_project_that_is_there() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    let mut message = sent("a stand for my glasses");
+    message["part"] = json!(STARTED);
+    for _ in 0..2 {
+        assert_eq!(phone.get(&mut computer, "chat.send", message.clone()).await["ok"], json!({}));
+    }
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    // Another one waits behind it, and so does what is said about that one meanwhile.
+    let (second, third) = ("33333333333333333333333333333333", "44444444444444444444444444444444");
+    let other = "12121212121212121212121212121212";
+    (message["part"], message["msg"], message["text"]) = (json!(other), json!(second), json!("a dish"));
+    assert_eq!(phone.get(&mut computer, "chat.send", message.clone()).await["ok"], json!({}));
+    (message["new"], message["msg"], message["text"]) = (json!(false), json!(third), json!("a round one"));
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+
+    // Each conversation knows only its own, and that the turn is in another one.
+    let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": other, "own": true })).await["ok"].clone();
+    assert_eq!((&open["phase"], &open["elsewhere"], &open["current"]), (&json!("idle"), &json!(true), &Value::Null));
+    assert_eq!(open["queue"].as_array().unwrap().iter().map(|one| &one["id"]).collect::<Vec<_>>(), [second, third]);
+    let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": STARTED, "own": true })).await["ok"].clone();
+    assert_eq!((&open["phase"], &open["elsewhere"], &open["current"]["id"], &open["queue"]), (&json!("working"), &json!(false), &json!(MSG), &json!([])));
+    phone.get(&mut computer, "chat.close", json!({})).await;
+    phone.send(&mut computer, "hello", json!({ "proto": 1 }), 0);
+    assert_eq!(phone.hear(&computer.finish().await[0])["ok"]["working"], json!([{ "chat": CHAT, "agent": "ChatGPT", "part": STARTED }]));
+
+    for at in 1..=3 {
+        until("the next one", || agent.asked.lock().unwrap().len() == at && !agent.waiting.lock().unwrap().is_empty()).await;
+        agent.waiting.lock().unwrap().remove(0).send(()).unwrap();
+    }
+    let rows = stored(&computer);
+    let about: Vec<_> = rows.iter().map(|row| (&row["chat_id"], &row["new_part"])).collect();
+    assert_eq!(about, [(&json!(STARTED), &json!(true)), (&json!(other), &json!(true)), (&json!(other), &Value::Null)]);
+    assert!(computer.desk.posts.lock().unwrap().iter().all(|(path, _)| path != "/api/projects"), "no project of its own");
+}
+
+#[tokio::test]
+async fn a_part_starts_only_where_it_can_be_made() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let mut phone = paired(&mut computer, 1);
+    for (chat, part, code) in [(THEIRS, STARTED, "trust"), (ALONE, STARTED, "gone"), (PHOTO_ID, STARTED, "gone"), (CHAT, "../api", "bad_request")] {
+        let mut message = sent("a stand");
+        (message["chat"], message["part"]) = (json!(chat), json!(part));
+        assert_eq!(phone.get(&mut computer, "chat.send", message).await["err"]["code"], code);
+    }
+    assert!(computer.desk.posts.lock().unwrap().is_empty() && computer.desk.agent.asked.lock().unwrap().is_empty());
+    let library = phone.get(&mut computer, "library.list", json!({})).await["ok"]["projects"].clone();
+    assert_eq!((&library[0]["new"], &library[1]["new"]), (&json!("yes"), &json!("trust")));
+}
+
+#[tokio::test]
+async fn a_question_in_a_project_names_the_part_it_is_about() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let mut phone = paired(&mut computer, 1);
+    phone.get(&mut computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
+    let mut message = sent("a stand");
+    message["part"] = json!(STARTED);
+    phone.get(&mut computer, "chat.send", message).await;
+    until("the turn", || !computer.desk.agent.waiting.lock().unwrap().is_empty()).await;
+    // Somebody who reads about another part sees nothing of it, so they are told.
+    phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": PART, "own": true })).await;
+    computer.phones.news(CHAT, News::Asked).await;
+    let out = computer.line.alerts(0);
+    let [Put::Push(push)] = out.as_slice() else { panic!("{out:?}") };
+    let push: Value = serde_json::from_str(push).unwrap();
+    assert_eq!((&push["kind"], &push["ref"]), (&json!("question"), &json!(ops::alert_ref(STARTED))));
+    for open in [json!({ "chat": CHAT, "part": STARTED, "own": true }), json!({ "chat": CHAT, "part": PART })] {
+        phone.get(&mut computer, "chat.open", open).await;
+        computer.phones.news(CHAT, News::Asked).await;
+        assert!(computer.line.alerts(0).is_empty(), "it is on the screen");
+        computer.phones.inner().alerts.clear();
+    }
+}
+
+#[tokio::test]
+async fn a_phone_talks_about_the_whole_project_in_its_own_conversation() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    phone.get(&mut computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
+    let mut message = sent("all of them 2 mm thicker");
+    (message["new"], message["part"]) = (json!(false), json!(CHAT));
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    // The same as from the computer's own window.
+    assert!(agent.asked.lock().unwrap()[0].0.contains("(On screen: the whole project, no one part.)"));
+    let row = &stored(&computer)[0];
+    assert!(row.as_object().unwrap().contains_key("chat_id") && row["chat_id"].is_null() && row["new_part"].is_null());
+    assert_eq!(computer.desk.project(CHAT).now().0.chat_id.as_deref(), Some(CHAT));
+
+    for (part, phase, elsewhere) in [(CHAT, "working", false), (PART, "idle", true)] {
+        let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": part, "own": true })).await["ok"].clone();
+        assert_eq!((&open["phase"], &open["elsewhere"]), (&json!(phase), &json!(elsewhere)));
+    }
+    // A question there is on no part's screen, so somebody who reads about a part is told.
+    computer.phones.news(CHAT, News::Asked).await;
+    let out = computer.line.alerts(0);
+    let [Put::Push(push)] = out.as_slice() else { panic!("{out:?}") };
+    assert_eq!(serde_json::from_str::<Value>(push).unwrap()["ref"], json!(ops::alert_ref(CHAT)));
+    phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": CHAT, "own": true })).await;
+    computer.phones.news(CHAT, News::Asked).await;
+    assert!(computer.line.alerts(0).is_empty(), "it is on the screen");
+}
+
+/// What the released iPhone apps 1.10 and 1.11 and Android 1.0 send, to the letter, and what they have always got.
+#[tokio::test]
+async fn phones_from_before_parts_in_projects_get_what_they_always_got() {
+    let mut computer = Computer::new();
+    with_projects(&computer);
+    let project = json!({ "folder": true, "parts": [{ "id": PART, "name": "tray" }, { "id": PHOTO_ID, "name": "cup" }], "messages": [
+        { "id": "a", "sequence_number": 1, "role": "user", "content": "a tray", "part": "tray" },
+        { "id": "b", "sequence_number": 2, "role": "user", "content": "a cup", "part": "cup" }] });
+    computer.desk.reads.lock().unwrap().insert(format!("/api/projects/{CHAT}"), project.to_string().into_bytes());
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+
+    // A message on a part's screen goes to that part's own conversation.
+    let about = json!({ "chat": CHAT, "msg": MSG, "text": "deeper", "agent": "codex", "photos": [], "new": false, "part": "tray" });
+    assert_eq!(phone.get(&mut computer, "chat.send", about).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    assert!(agent.asked.lock().unwrap()[0].0.contains("(On screen: the \"tray\" part.)"));
+    assert_eq!((&stored(&computer)[0]["chat_id"], &stored(&computer)[0]["new_part"]), (&json!(PART), &Value::Null));
+
+    // Every part's screen shows the turn that runs in the project and all that was said there.
+    let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": PHOTO_ID })).await["ok"].clone();
+    assert_eq!((&open["phase"], &open["current"]["id"]), (&json!("working"), &json!(MSG)));
+    let fields: Vec<_> = open.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(fields, ["chat", "agent", "phase", "doing", "quiet_s", "current", "queue", "returned", "questions", "trouble", "retry", "said", "text", "notes"]);
+    phone.get(&mut computer, "chat.close", json!({})).await;
+    let rows = phone.get(&mut computer, "chat.history", json!({ "chat": CHAT, "after": 0, "sent": [] })).await["ok"]["rows"].clone();
+    assert_eq!(rows.as_array().unwrap().iter().map(|row| &row["id"]).collect::<Vec<_>>(), ["a", "b"]);
+
+    // A new part from the library is still a project of its own.
+    let fresh = "34343434343434343434343434343434";
+    let new = json!({ "chat": fresh, "msg": "56565656565656565656565656565656", "text": "a clip", "agent": "codex", "photos": [], "new": true, "part": null });
+    assert_eq!(phone.get(&mut computer, "chat.send", new).await["ok"], json!({}));
+    assert!(computer.desk.posts.lock().unwrap().contains(&("/api/projects".into(), json!({ "id": fresh, "folder": false }))));
+    until("both were asked", || agent.waiting.lock().unwrap().len() == 2).await;
+    assert_eq!(stored(&computer)[1]["chat_id"], Value::Null);
+}
+
 #[tokio::test]
 async fn nothing_goes_to_an_agent_the_person_did_not_agree_to() {
     let mut computer = Computer::new();

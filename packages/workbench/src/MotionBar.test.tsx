@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it } from "vitest"
 import type { MotionTrack } from "@nurb/ui"
-import { MotionControls, usePlayback } from "./MotionBar"
+import { MotionControls, RunGoal, usePlayback } from "./MotionBar"
 
 const flap: MotionTrack = {
   name: "flap", pieces: [0], at: 0, origin: [1, 2, 3], axis: [1, 0, 0],
@@ -59,4 +59,31 @@ it("counts a slide in millimeters, and says how the clear ones were checked", as
   await user.type(screen.getByRole("textbox", { name: /millimeters/ }), "1{Enter}")
   expect(screen.getByRole("slider", { name: "Drawer preview" })).toHaveAttribute("aria-valuetext", "1 mm")
   expect(screen.getByRole("status").title).toBe("")
+})
+
+it("says how many runs worked and failed, and only names them where a design is just better than another", async () => {
+  const user = userEvent.setup()
+  const run = (which: string, count?: number): MotionTrack => ({
+    name: "lands", at: 0, pieces: [], matrices: [], positions: [0, 1], states: ["clear", "clear"],
+    run: { job: "lands", goal: "The marble has to land in the cup.", which, count, things: [], rows: new Float32Array() },
+  })
+  function Runs({ tracks }: { tracks: MotionTrack[] }) {
+    const playback = usePlayback("a", tracks)
+    return <><RunGoal playback={playback} />{playback ? <MotionControls playback={playback} /> : null}</>
+  }
+  const names = () => screen.getAllByRole("radio").map((one) => one.textContent || one.getAttribute("aria-label"))
+  const view = render(<Runs tracks={[run("worked", 197), run("failed", 3)]} />)
+  expect(names()).toEqual(["197 worked", "3 failed"])
+  await user.click(screen.getByRole("radio", { name: "3 failed" }))
+  expect(screen.getByRole("radio", { name: "3 failed" })).toBeChecked()
+  view.unmount()
+  const handful = run("failed", 12)
+  handful.run!.average = "5.8 of 10 screws"
+  const all = render(<Runs tracks={[handful]} />)
+  expect(screen.getByText("All 12 failed")).toBeVisible()
+  expect(screen.getByText("5.8 of 10 screws get there on average")).toBeVisible()
+  all.unmount()
+  render(<Runs tracks={[run("chosen"), run("first")]} />)
+  expect(names()).toEqual(["First", "Chosen"])
+  expect(screen.getByRole("radio", { name: "Chosen" })).toBeChecked()
 })
