@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -113,6 +114,24 @@ while True:
 def test_what_it_cant_pretend_is_never_a_pass(source, why):
     said = ran(source)
     assert said["ended"] == "cant" and why in said["why"]
+
+
+def test_what_nurb_holds_never_counts_as_the_program_s(monkeypatch):
+    """Right after its start Linux can still show a program as a copy of nurb, and a robot's was told to take too much memory that way."""
+    looks, real = [], weeks.footprint
+    monkeypatch.setattr(weeks, "begun", lambda pid: len(looks.append(pid) or looks) > 1)
+    monkeypatch.setattr(weeks, "footprint", lambda pid: real(pid) if len(looks) > 1 else 2 * weeks.MOST_MEMORY)
+    assert ran("time.sleep(3)\nn = 0\nfor i in range(3000000): n += i\ntime.sleep(700000)")["ended"] == "over" and len(looks) == 2
+
+
+def test_a_program_that_runs_is_not_taken_for_nurb():
+    with subprocess.Popen([sys.executable, "-S", "-E", "-c", "input()"], stdin=subprocess.PIPE, env={}) as one:
+        ends = time.monotonic() + 20
+        while not weeks.begun(one.pid) and time.monotonic() < ends:
+            time.sleep(0.01)
+        assert weeks.begun(one.pid) and weeks.begun(os.getpid()) == (sys.platform != "linux")
+        one.communicate(b"\n")
+    assert weeks.begun(one.pid)
 
 
 SEESAW = """
