@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from . import recall
+from . import recall, turning
 from .assembly import _MESH_EPS, _MESH_TOLERANCE, Interrupted, _matrix, _Meshes
 from .inplace import MOVING
 
@@ -22,6 +22,11 @@ KISS = 0.02  # mm of overlap that is two faces touching, and the mesh's own erro
 def _corners(mesh):
     """The points that decide how much room a mesh takes, however it is turned."""
     return np.asarray(mesh.hull().to_mesh().vert_properties, dtype=float)[:, :3]
+
+
+def _triangles(mesh):
+    held = mesh.to_mesh()
+    return np.asarray(held.vert_properties, dtype=float)[:, :3][np.asarray(held.tri_verts)]
 
 
 def _turned(points, origin, axis, degrees):
@@ -192,8 +197,17 @@ def swing(shape, stop=None, to_mesh=None):
             points = _turned(np.vstack([np.zeros(3), np.eye(3)]), origin, axis, t)
             return mesh.transform(np.column_stack([(points[1:] - points[0]).T, points[0]]))
 
+        frame = Plane(origin=tuple(origin), z_dir=tuple(axis))
+        seen = np.array([tuple(frame.x_dir), tuple(frame.y_dir), tuple(frame.z_dir)]).T
+        clear = turning.Clear(turning.meetings(*((_triangles(m) - origin) @ seen for m in (one, other)), lo, hi))
+
         def meet(t):
-            return overlap(turned(one, t), other, (origin, axis))
+            if clear(t):
+                return None
+            found = overlap(turned(one, t), other, (origin, axis))
+            if not found:
+                clear.looked(t)
+            return found
 
         points = _corners(one)
         off = points - origin
@@ -207,7 +221,6 @@ def swing(shape, stop=None, to_mesh=None):
         # The knuckles sit a gap apart all the way round, so they are left out of the question
         # of whether anything else comes close, which only the ends of the travel are asked.
         center = manifold3d.Manifold.cylinder(4 * radius, joint["reach"] + MOVING, center=True)
-        frame = Plane(origin=tuple(origin), z_dir=tuple(axis))
         turn = np.column_stack([tuple(frame.x_dir), tuple(frame.y_dir), tuple(frame.z_dir), tuple(frame.origin)])
         rest = one - center.transform(turn)
         for t in {min(states), max(states)} - {0.0}:
