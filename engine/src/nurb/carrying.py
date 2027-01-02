@@ -14,6 +14,7 @@ import math
 import numpy as np
 
 VERSION = 1  # of what is worked out: another one works everything out again
+COMPARES = True  # a size on the safe side can still take more plastic than the first design
 QUICK, FINE = 130, 800  # cells. Few rank designs as well as many do, and the last word has the finer ones
 GAIN = 0.85  # what bends more than this share of the first design is no better that anybody would notice
 WORSE = 1.05  # as much more pull or plastic may come from where the cells lie
@@ -198,7 +199,8 @@ def worth(plan, shape):
         if row["sag"] > TOO_FAR * max(row["arm"], 20):
             return {"state": "cant", "why": f"{load['what']} bends this so far that nurb can't work it out honestly. Make it much thicker where it is held first"}
     if all(row["sag"] < LITTLE["sag"] and row["sag"] < LITTLE["share"] * max(row["arm"], 20) and row["pull"] < LITTLE["pull"] and row["bows"] > 2 * SURE for row in rows):
-        return {"state": "safe", "why": "it hardly bends under this"}
+        # Never "safe": an agent would hear that it holds, and nobody knows that.
+        return {"state": "enough", "why": "it hardly bends under this, so other sizes are no use to anybody"}
     return {"state": "run"}
 
 

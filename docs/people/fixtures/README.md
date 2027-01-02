@@ -17,6 +17,7 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `sheath` | sewn from leather, so its design has format 5. The pattern on Letter and A4, a DXF for each piece, a laser file and the steps |
 | `cup` | a part of a system, which says where it goes on, so its design has format 6 |
 | `tiles` | a system: its base and its test print, with a picture of each and no plan, and something to buy |
+| `yard` | a project with many designs that don't fit one another: its words and its picture. None of its designs is in it, so its design has format 7 |
 | `gadget` | a wired one with its programs, and the files of a circuit board, which is another design's |
 | `large` | the hook with its meshes beside the design, one of them under two names |
 

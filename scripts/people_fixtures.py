@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup tiles gadget large]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath cup tiles gadget large yard]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -435,7 +435,30 @@ def large():
         out.write_bytes(data)
 
 
-PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "tiles": tiles, "gadget": gadget}
+def yard():
+    """A project with many designs that don't fit one another: its words and its picture, and no design in its own file."""
+    from nurb import many_designs, og, published, share
+
+    its = [OUT / name for name in ("hook", "cup")]
+    drawn = many_designs.picture([share.cutout((one / "view.glb").read_bytes()) for one in its])
+    said = {
+        "title": "Things for a shed", "about": "What I printed for the shed so far.", "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": True, "tools": ["3D printer"], "pieces": [], "buy": [],
+        "system": {"whole": "set", "first": [], "facts": [], "fits": {}}, "app": "1.62.0",
+    }
+    files = [
+        ({"path": "design.json", "kind": "design"}, json.dumps(many_designs.design(said["title"]), ensure_ascii=False).encode()),
+        ({"path": "view.glb", "kind": "view"}, many_designs.view([(one / "view.glb").read_bytes() for one in its])),
+        ({"path": "picture.png", "kind": "picture"}, drawn),
+        ({"path": "social.png", "kind": "social"}, og.card(None, said["title"], drawn=drawn)),
+    ]
+    raw = published.write(said, files)
+    for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
+        out = OUT / "yard" / path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+
+
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "cup": cup, "tiles": tiles, "gadget": gadget, "yard": yard}
 
 
 if __name__ == "__main__":

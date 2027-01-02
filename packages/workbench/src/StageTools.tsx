@@ -95,6 +95,8 @@ interface StageToolsProps {
   boards: MenuItem[]
   /** The motion's own controls, between its name and Done. */
   motion: ReactNode
+  /** A line over those, as wide as they are. */
+  caption?: ReactNode
   /** An agent is showing something, which takes the bar until it is done or stopped: who has the view, what the build found there, and the way out. */
   shown?: { title: string; found?: string; action: string; hint: string; onAction: () => void } | null
 }
@@ -104,7 +106,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, shown,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, caption, shown,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -134,6 +136,7 @@ export default function StageTools({
   }
 
   const on = TOOLS.find((t) => t.tool === tool)
+  const said = tool === "move" && !shown && !!caption
   const say = (text: string) => <span role="status" className="text-label min-w-0 font-normal wrap-anywhere text-ink-soft">{text}</span>
   const controls = {
     measure: () => !measured.text ? say("Click a hole, an edge or a face") : (
@@ -175,8 +178,9 @@ export default function StageTools({
         role="group"
         aria-label={shown ? shown.title : on ? on.label : "Part tools"}
         onKeyDown={onKeyDown}
-        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" && !shown ? "@max-[940px]:gap-2" : ""}`}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? `gap-3.5 pr-[11px] pl-4 ${said ? "@max-[700px]:gap-2" : ""}` : "p-1"} ${tool === "section" && !shown ? "@max-[940px]:gap-2" : ""} ${said ? "relative mt-9" : ""}`}
       >
+        {said ? <div className="panel absolute inset-x-0 bottom-full mb-1.5 py-2 pr-[11px] pl-4">{caption}</div> : null}
         {shown ? (
           <>
             <Icon name="pointer" className="size-4! shrink-0 text-ink" />
@@ -188,10 +192,10 @@ export default function StageTools({
           </>
         ) : on ? (
           <>
-            <Icon name={on.icon} className={`size-4! text-ink ${on.tool === "section" ? "@max-[800px]:hidden" : ""}`} />
+            <Icon name={on.icon} className={`size-4! text-ink ${on.tool === "section" ? "@max-[800px]:hidden" : said ? "@max-[700px]:hidden" : ""}`} />
             {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "@max-[940px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
             {controls[on.tool]()}
-            {onMeasuring && (on.tool === "section" || on.tool === "apart" || on.tool === "move") ? (
+            {onMeasuring && !said && (on.tool === "section" || on.tool === "apart" || on.tool === "move") ? (
               <button
                 type="button"
                 aria-pressed={!!measuring}

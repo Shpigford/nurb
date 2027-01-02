@@ -56,7 +56,8 @@ import { fitGaps } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { approvalCaption } from "./ApproveBuild"
 import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
-import { MotionControls, usePlayback, useSweep } from "./MotionBar"
+import { MotionControls, RunGoal, usePlayback, useSweep } from "./MotionBar"
+import { usePlayedRuns } from "./usePlayedRuns"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
@@ -111,6 +112,7 @@ import {
   type SystemOf,
   sayFinished,
 } from "./api"
+import { systemPicture } from "./systemPublishing"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
 import { RevisionCompare } from "./RevisionCompare"
@@ -266,6 +268,8 @@ export interface SystemDesign {
   state: string
   /** The picture of all of it. */
   whole: string | null
+  /** Its designs don't fit one another: it is no system, and its page shows each of them. */
+  many: boolean
   thumb: (part: string) => string | null
   onAgent?: (text: string) => void
 }
@@ -706,7 +710,7 @@ export default function PartView({
   // Again once there is somebody to tell: the site can answer after the design is open.
   useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
   const dark = useIsDark()
-  const systemHere = project?.system && !libraryOpen ? project.id : null
+  const systemHere = (project?.system || project?.designs) && !libraryOpen ? project.id : null
   useEffect(() => publishSystem?.onProject(systemHere), [systemHere, !publishSystem])
   // Another part, or a new shape of one.
   useEffect(() => { if (systemHere) publishSystem?.look() }, [buildKey])
@@ -1461,10 +1465,12 @@ export default function PartView({
   }, [note])
   const ready = currentBuild && !picking && !apart
   const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
+  const runs = usePlayedRuns(currentBuild && !part?.archived ? build?.played : undefined)
+  const tracks = useMemo(() => (runs.length || motion ? [...runs, ...(motion ?? [])] : undefined), [runs, motion])
   // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
   // In a section cut it only moves: the cut stays open and stays the tool.
   const swings = tool === "move" || tool === "section"
-  const played = usePlayback(runId, tool === null || swings ? motion : undefined, swings)
+  const played = usePlayback(runId, tool === null || swings ? tracks : undefined, swings)
   const playback = played && { ...played, seek: (...at: Parameters<typeof played.seek>) => {
     if (at[2] && tool !== "section") setTool("move")
     played.seek(...at)
@@ -1499,7 +1505,7 @@ export default function PartView({
       }
     : undefined
   const position = playback && playback.track.positions[playback.frame] !== playback.track.at
-    ? `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
+    ? playback.track.run ? undefined : `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
   if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
@@ -1509,7 +1515,7 @@ export default function PartView({
     "measure",
     "section",
     ...(pieces.length >= 2 ? ["apart" as const] : []),
-    ...(motion ? ["move" as const] : []),
+    ...(tracks ? ["move" as const] : []),
     ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
     "label",
   ]
@@ -2065,14 +2071,15 @@ export default function PartView({
       }
     : null
   const question = (after: "steps" | "print" | "saved") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
-  const systemDesign: SystemDesign | null = publishSystem && project?.system && !libraryOpen
+  const systemDesign: SystemDesign | null = publishSystem && project && (project.system || project.designs) && !libraryOpen
     ? {
         projectId: project.id,
         title: project.name,
-        theirs: project.system.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
+        theirs: project.system?.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
         state: buildKey,
-        whole: project.system.picture ? wholePicture(project.id, project.system.picture, dark) : null,
-        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? absolute(url) : null },
+        whole: project.system?.picture ? wholePicture(project.id, project.system.picture, dark) : project.designs ? systemPicture(project.id, project.designs) : null,
+        many: !project.system,
+        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? `${absolute(url)}${dark ? "&theme=dark" : ""}` : null },
         onAgent: ask ? (text) => { publishSystem.leave(); ask(text) } : undefined,
       }
     : null
@@ -2744,7 +2751,8 @@ export default function PartView({
                 pickTool("hang")
               },
             }))}
-            motion={playback ? <MotionControls playback={playback} /> : null}
+            motion={playback ? <MotionControls playback={playback} onPlay={sweep} /> : null}
+            caption={playback?.track.run ? <RunGoal playback={playback} /> : null}
             shown={show ? {
               title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
               found: foundThere(show, motion, unit),

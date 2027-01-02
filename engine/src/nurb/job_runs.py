@@ -8,7 +8,8 @@ when it would answer differently, and seven functions:
 
     plain(said)                        the plan as numbers and text, which JSON can hold, or ValueError in one sentence
     shape(build, plan, fine)           what it needs of the design. `build` is a `Build`, and `fine` asks for a closer look at the same
-    worth(plan, shape)                 a cheap sum first: {"state": "run"}, or "safe" or "cant" with "why"
+    worth(plan, shape)                 a cheap sum first: {"state": "run"}, or with "why" "safe" (a limit that holds by far), "enough" (a wish
+                                       that a run could hardly grant any better, like something that bends by nothing) or "cant"
     known(shape, plan)                 its cases with an obvious answer: None, or what went wrong in a sentence
     cases(plan, when)                  a list for "first", "search" and "last". Always the same one, because it is asked for again
     run(shape, plan, cases, fine, stop, hands, show)
@@ -20,7 +21,17 @@ when it would answer differently, and seven functions:
 `judge` and `cases` run in the serve too, so a kind loads the CAD kernel only inside the others. An outcome is {"goals": [...]}, and "out" with
 a reason when nothing else counts. A goal is {"name", "kind", "ok", "off"} and where it has them "number", "unit", "why" and "at". `kind` is
 "must", "least", "most" or "no_more" (not worse than in the first design), `ok` is None for can't tell, and `off` is how far from yes. With
-`show` an outcome also has "show": {"ways": ...}, {"corners": ...} or {"level": ...}.
+`show` an outcome also has "show", one of these, all numbers little endian in base64:
+
+    {"ways": {"a_second", "count", "things": [{"called", "parts"}], "pieces": [the number of each piece that moves], "rows": float32, 7 for each
+        thing and then each piece in each picture: where its middle is and how it is turned, NaN while it isn't there}}, and where they say
+        something "trail": False for no line along the way and "marks": [[x, y, z]] for where it jams at the end
+    {"corners": {"points": float32, 3 each, "faces": uint32, 3 each, "loads": [{"shift": float32, 3 for each point in mm, "pull": float32, one each}]}}
+        is the design itself as it bends. The page draws the first and the chosen one with one scale, and says how much too large
+    {"level": {"corner": [x, y], "side", "tall", "wide", "rows": float32, the height of the water in each cell and then its depth, NaN where none is}}
+
+"runs" of a kind that says yes or no are called "worked" and "failed", and the page says how many there were of each, by "worked" and "of".
+Where a kind only compares ("may_say": "compare") they are called "first" and "chosen".
 """
 
 import importlib
@@ -29,7 +40,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-KINDS = ("playing", "touching", "carrying")
+KINDS = ("playing", "touching", "watering", "carrying")
 
 
 @dataclass
@@ -105,14 +116,15 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             with builder.recording(path):
                 plan = job.plan(SimpleNamespace(**sizes))
             if not hasattr(plan, "kind"):
-                raise ValueError(f"{job.name}() has to return play(...) or hang(...)")
+                raise ValueError(f"{job.name}() has to return play(...) or another word for a job")
             kind = kind_of(plan.kind)
             said |= {"kind": plan.kind, "version": kind.VERSION}
             plan = said["plan"] = kind.plain(plan.said)
             stage = kind.shape(build, plan, fine)
             worth = kind.worth(plan, stage)
-            # Another size that is on the safe side still has to be held against the first design, which wasn't.
-            if worth["state"] == "cant" or (worth["state"] == "safe" and not overrides):
+            # What is only better or worse than the first design has to run to say so, also where it is on the safe side by itself.
+            settled = worth["state"] != "run"
+            if settled and not (worth["state"] != "cant" and getattr(kind, "COMPARES", False) and (overrides or show)):
                 said |= worth
                 continue
             if check and (wrong := kind.known(stage, plan)):
@@ -127,5 +139,5 @@ def run_in_process(scratch_root, part_name, overrides=None, when="first", fine=F
             continue
         if outcomes is None:
             return {"unwanted": True}
-        said |= {"state": "ran", "outcomes": outcomes}
+        said |= {"state": "ran", "outcomes": outcomes, **({"settled": True, "why": worth.get("why", "")} if settled else {})}
     return {"jobs": answers, "sizes": {k: v for k, v in sizes.items() if type(v) in (int, float)}, "built": built, "took": time.perf_counter() - began}

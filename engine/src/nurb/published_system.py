@@ -6,6 +6,7 @@ import re
 from . import published
 from .systems import INVENTED, LINK, WHOLES
 
+SET = "set"  # a project with many designs that don't fit one another: see `many_designs`
 FIT = re.compile(r"[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?")  # "cobble.foot" is one of the system that this one stands on
 FITS, FIRST, FACTS, WISHES, SIZES = 40, 20, 8, 3, 20
 
@@ -51,7 +52,7 @@ def _needed(take, value, where):
 def system(take, value, sent):
     """`system`, or None for a kind of whole that came later, in a list from the site: then it is a project like any other."""
     one = take.object(value, "system", ("whole", "first", "facts", "invented", "wishes", "fits"))
-    if one.get("whole") not in WHOLES:
+    if one.get("whole") not in (*WHOLES, SET):
         if sent or not isinstance(one.get("whole"), str):
             raise published.Refused("field", "system.whole")
         take.ignored.append("/system/whole")
@@ -63,6 +64,8 @@ def system(take, value, sent):
     if "wishes" in one:
         one["wishes"] = [_wish(take, row, f"system.wishes[{n}]") for n, row in enumerate(take.list(one["wishes"], "system.wishes", WISHES))]
     one["fits"] = _fits(one.get("fits"), "system.fits")
+    if sent and one["whole"] == SET and (odd := next((key for key in ("first", "invented", "wishes", "fits") if one.get(key)), None)):
+        raise published.Refused("field", f"system.{odd}")  # only a system has those
     return one
 
 

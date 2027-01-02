@@ -321,7 +321,8 @@ def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None)
     if said.get("license") == published.LICENSES[0] and any(one.get("license") == published.LICENSES[1] for one in owed):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
+    own = any(entry["kind"] == "social" for entry, _ in entries)  # a project with many designs brings one that shows them
+    entries[3:3] = [*(() if own else [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None))]), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
     raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, **(also or {}), **({"needs": gathered.needs} if gathered.needs else {}), "app": app}, entries)
@@ -682,18 +683,41 @@ def fingerprint(part_id):
 
 def project_of(conn, ask, host, part_id, old_link=None):
     """The project this design is on that host, as the site tells it now. A new one when there is none, or it was taken down."""
-    known = db.publication_of(conn, part_id, host)
-    if known and not old_link:
-        try:
-            told = _asked(ask, "GET", f"/projects/{known}")
-            if told["state"] not in ("down", "removed"):
-                return told
-        except No as why:
-            if why.status not in (404, 410):
-                raise
+    told = None if old_link else _there(conn, ask, host, part_id)
+    return told or _asked(ask, "GET", f"/projects/{_made(conn, ask, host, part_id, old_link)}")
+
+
+def project_id_of(conn, ask, host, part_id):
+    """Only its id."""
+    told = _there(conn, ask, host, part_id)
+    return told["id"] if told else _made(conn, ask, host, part_id)
+
+
+def make_places(conn, ask, host, part_ids):
+    """A project for each of these that has none yet, in this order, with one request."""
+    new = [id for id in part_ids if not db.publication_of(conn, id, host)][:100]
+    if len(new) > 1:
+        for id, project in zip(new, _asked(ask, "POST", "/projects", {"designs": [fingerprint(id) for id in new]})["ids"], strict=True):
+            db.set_publication(conn, id, host, project)
+            yield id, project
+
+
+def _there(conn, ask, host, part_id):
+    if not (known := db.publication_of(conn, part_id, host)):
+        return None
+    try:
+        told = _asked(ask, "GET", f"/projects/{known}")
+    except No as why:
+        if why.status not in (404, 410):
+            raise
+        return None
+    return told if told["state"] not in ("down", "removed") else None
+
+
+def _made(conn, ask, host, part_id, old_link=None):
     made = _asked(ask, "POST", "/projects", {"design": fingerprint(part_id), **({"old_link": old_link} if old_link else {})})
     db.set_publication(conn, part_id, host, made["id"])
-    return _asked(ask, "GET", f"/projects/{made['id']}")
+    return made["id"]
 
 
 def offer(conn, ask, host, part_id, packed, project, after):
@@ -711,12 +735,14 @@ def offer(conn, ask, host, part_id, packed, project, after):
 TRIES, PAUSE = 20, 3  # for a file whose connection broke, and seconds between them: a laptop was closed, or the train went through a tunnel
 
 
-def send(ask, packed, project, version, stop):
-    """The files the site doesn't have yet for this version. Once `stop` is set, no other one begins. One that broke off is
-    sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes."""
-    waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
-    if waits.get("version") != version or waits["state"] != "draft":
-        return
+def send(ask, packed, project, version, stop, missing=None, far=None):
+    """The files the site doesn't have yet for this version: `missing`, when it has just said so. Once `stop` is set, no other one begins. One
+    that broke off is sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes. `far` goes to the app in place of how far it is."""
+    if missing is None:
+        waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
+        if waits.get("version") != version or waits["state"] != "draft":
+            return
+        missing = waits["missing"]
     by = {published.fingerprint(data): data for data in packed.files.values()}
 
     def one(sha256):
@@ -731,8 +757,8 @@ def send(ask, packed, project, version, stop):
                 stop.wait(PAUSE)
 
     # A wired project has more than forty files, and each takes the site most of a second.
-    everything, missing = sum(map(len, by.values())), sum(len(by[one]) for one in waits["missing"])
-    private_line.together(one, waits["missing"], {"round": uuid.uuid4().hex, "before": everything - missing, "all": everything})
+    everything, still = sum(map(len, by.values())), sum(len(by[one]) for one in missing)
+    private_line.together(one, missing, far or {"round": uuid.uuid4().hex, "before": everything - still, "all": everything})
 
 
 def publish(conn, ask, host, part_id, project, version, mark, yes=None):

@@ -9,6 +9,7 @@ played, after whatever a person asks for. What it came to is kept under everythi
 has its own, and a design that changed has none until it is played again.
 """
 
+import ast
 import collections
 import contextlib
 import hashlib
@@ -27,12 +28,14 @@ from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, sh
 OPEN = os.environ.get("NURB_PLAY") == "1"
 VERSION = 1  # of how it is searched and judged
 KEPT = 300  # results on disk
+SETTLED = "safe", "enough"  # what `worth` says when a run can't show anything new
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
 PATIENCE = 240  # seconds for one size, like a build
 SPREAD, GOOD, ROUNDS = 12, 8, 4  # sizes for each size that varies, how many of them go on, and how often it looks closer
 TRADES, CLOSER = 4, 12  # how often it draws a curve through what it has tried, and how many sizes it then tries
 FEW = 4  # cases after which the worse half of the sizes is left
 MOST_CASES = 100  # in a search, more than any kind has
+_found = {}  # part: the sizes that were found for it, until they are in the design or it is another one
 _lock, _jobs, _worker = threading.Condition(), collections.OrderedDict(), None
 
 
@@ -88,7 +91,7 @@ def looked(conn, part, search=False):
             now["stop"].set()  # the design has changed since
             now = None
         if now is None or now["stop"].is_set():
-            said = _read(key)
+            said = _read(key) or _put_in(conn, part, key)
             if said and not (search and said.get("could_search")):
                 return said
             path = conn.execute("PRAGMA database_list").fetchone()["file"]
@@ -99,6 +102,46 @@ def looked(conn, part, search=False):
             _worker = threading.Thread(target=_work, name="jobs", daemon=True)
             _worker.start()
         return {"state": "running", "stage": now["stage"], "tried": now["tried"]}
+
+
+def _settled(job, first):
+    """Whether there is nothing to hold against the first design: it is on the safe side, and so was that one, or this kind has nothing to compare."""
+    return job["state"] in SETTLED or (first["state"] in SETTLED and job.get("settled", False))
+
+
+def _written(source, module, size, value):
+    """This source with another number for one of its sizes."""
+    if module:
+        return shared.set_setting(source, size, value)
+    source, _, skipped = edit.apply_to_source(source, {size: value})
+    if skipped:
+        raise ValueError(f"{size} {skipped[0][1]}")
+    return source
+
+
+def _sources(conn, part):
+    return {one["name"]: (one["kind"] == "module", one["source"] or "") for one in db.parts_of(conn, part["project_id"])}
+
+
+def _put_in(conn, part, key):
+    """What is known of a design that is the last one with the sizes nurb found for it and nothing else: everything, so it isn't played again."""
+    if part["id"] not in _found:
+        return None
+    before, said = _found[part["id"]]
+    before = dict(before)
+    try:
+        for name, value in said["better"].items():
+            file, dot, size = name.partition(".")
+            file, size = (file, size) if dot else (part["name"], name)
+            before[file] = before[file][0], _written(*reversed(before[file]), size, value)
+        now = _sources(conn, part)
+        if now.keys() != before.keys() or any(ast.dump(ast.parse(now[name][1])) != ast.dump(ast.parse(before[name][1])) for name in now):
+            return None
+    except (KeyError, ValueError, SyntaxError, edit.EditError):
+        return None
+    said = {**{k: v for k, v in said.items() if k != "better"}, "now": "chosen"}
+    _keep(key, said)
+    return said
 
 
 def looking(part_id):
@@ -194,14 +237,9 @@ class _Round:
                 for name, value in others:
                     file, _, size = name.partition(".")
                     at = root / "parts" / f"{file}.py"
-                    if at.exists():
-                        source, _, skipped = edit.apply_to_source(at.read_text(encoding="utf-8"), {size: value})
-                        if skipped:
-                            raise ValueError(f"{name} {skipped[0][1]}")
-                    else:
-                        at = root / f"{file}.py"
-                        source = shared.set_setting(at.read_text(encoding="utf-8"), size, value)
-                    at.write_text(source, encoding="utf-8")
+                    module = not at.exists()
+                    at = root / f"{file}.py" if module else at
+                    at.write_text(_written(at.read_text(encoding="utf-8"), module, size, value), encoding="utf-8")
                 self.copies[others] = str(root)
             return self.copies[others]
 
@@ -266,6 +304,9 @@ class _Round:
             said = self._first(first)
         if self.now["search"] and said.get("could_search"):
             said = self._search(said)
+            if "better" in said:
+                with contextlib.closing(db.connect(self.now["path"])) as conn:
+                    _found[self.part["id"]] = _sources(conn, self.part), said
         return said
 
     def _first(self, first):
@@ -368,11 +409,12 @@ class _Round:
         failed = many = off = 0
         wish = 0.0
         for job, first in zip(said["jobs"], self.first["jobs"]):
-            if job["state"] == "safe":
+            if _settled(job, first):
                 continue
-            if job["state"] != "ran" or first["state"] != "ran":
+            # A limit holds or not by itself. Only what has to be better than before needs the first design.
+            if job["state"] != "ran" or first["state"] not in ("ran", *SETTLED):
                 return 1, 0, 0, 0, self._far(values)
-            for outcome, before in zip(job["outcomes"], first["outcomes"]):
+            for outcome, before in zip(job["outcomes"], first.get("outcomes") or [{"goals": [{}] * len(one["goals"])} for one in job["outcomes"]]):
                 if outcome.get("out"):
                     return 1, 0, 0, 0, self._far(values)
                 many += 1
@@ -494,12 +536,14 @@ class _Round:
             return None
         rows = []
         for before, after in zip(first["jobs"], chosen["jobs"]):
-            if after["state"] == "safe":
-                rows.append(self._row(after, None))
+            if _settled(after, before):
+                rows.append(self._row({**after, "state": before["state"] if after["state"] == "ran" else after["state"]}, None))
                 continue
-            if before["state"] != "ran" or after["state"] != "ran":
+            if after["state"] != "ran" or before["state"] not in ("ran", *SETTLED):
                 return None
-            judged = self._judged(after, "last", before["outcomes"], after["outcomes"])
+            judged = self._judged(after, "last", *(one["outcomes"] for one in (before, after) if one["state"] == "ran"))
+            if before["state"] != "ran":
+                judged["chosen"] = judged.pop("first")
             rows.append(self._row(after, judged, "last"))
         rows, safe = [row for row in rows if "judged" in row], [row for row in rows if "judged" not in row]
         if not all(row["judged"]["holds"] for row in rows):
@@ -507,7 +551,7 @@ class _Round:
             return None
         if not self._prints(winner):
             return None
-        return {**said, "jobs": [*rows, *safe], "could_search": False, "searched": True, "tried": self.now["tried"], "better": dict(winner)}
+        return {**said, "jobs": [*rows, *safe], "could_search": False, "searched": True, "tried": self.now["tried"], "better": dict(winner), "was": {name: self.base[name] for name, _ in winner}}
 
     def _prints(self, winner):
         """nurb's own checks: nothing may be wrong with it that isn't wrong with the first design. Of an assembly each part that was
@@ -550,8 +594,21 @@ def _whole(conn, part):
     return next((one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"]), None)
 
 
+def _runs(said):
+    """(the job's row, which run, its case, what it came to, the sizes it is at) for each run worth looking at. What only compares has one
+    of the first design and one of the chosen one; of anything else those of the design as it is are enough."""
+    better, was = said.get("better"), said.get("was")
+    now = said.get("now", "first")
+    for row in said["jobs"]:
+        judged = row.get("judged", {})
+        for half in ("chosen", "first") if judged.get("may_say") == "compare" else (now,):
+            at = {} if half == now else better if half == "chosen" else was
+            for name, case in judged.get(half, {}).get("runs", ()):
+                yield row, name, case, judged[half], tuple((at or {}).items())
+
+
 def watched(conn, part):
-    """[{job, which, url}] of the runs of this design as it is, for the page to play under Move."""
+    """[{job, which, url}] of the runs of this design, for the page to play under Move."""
     if not OPEN:
         return []
     part = _whole(conn, part)
@@ -559,17 +616,15 @@ def watched(conn, part):
     if not said or said["state"] != "done":
         return []
     key = key_of(conn, part)
-    return [{"job": job["name"], "which": name, "url": f"/api/parts/{part['id']}/played/{key}/{job['name']}/{name}"}
-            for job in said["jobs"] if "judged" in job for name, _ in job["judged"]["first"]["runs"]]
+    return [{"job": row["name"], "which": name, "url": f"/api/parts/{part['id']}/played/{key}/{row['name']}/{name}"} for row, name, *_ in _runs(said)]
 
 
 def film(conn, part, key, job, which):
     """One of those runs, recorded. It is played once more for that, exactly as it went, and then kept."""
     part = _whole(conn, part)
     said = _read(key) if part and key == key_of(conn, part) else None
-    row = next((one for one in (said or {}).get("jobs", []) if one["name"] == job and "judged" in one), None)
-    number = dict(map(tuple, row["judged"]["first"]["runs"])).get(which) if row else None
-    if number is None:
+    row, _, case, came, sizes = next((one for one in _runs(said or {"jobs": []}) if (one[0]["name"], one[1]) == (job, which)), [None] * 5)
+    if row is None:
         return None
     kept = _file(key).parent / "ways" / f"{key}-{hashlib.sha256(f'{job} {which}'.encode()).hexdigest()[:8]}.json"
     try:
@@ -577,14 +632,16 @@ def film(conn, part, key, job, which):
     except (OSError, ValueError):
         pass
     now = {"key": key, "path": conn.execute("PRAGMA database_list").fetchone()["file"], "part": dict(part), "stop": threading.Event(), "search": True, "stage": "playing", "tried": 0, "first": None}
-    with engine_run.store_released():
-        ran = _Round(now).ask((), row["when"], fine=row["when"] == "last", only=[job], pick=[number], show=True)
-    ways = next((one["outcomes"][0]["show"]["ways"] for one in ran.get("jobs", []) if one["state"] == "ran"), None)
-    if ways is None:
+    with engine_run.store_released(), (one := _Round(now)).folders:
+        ran = one.ask(sizes, row["when"], fine=row["when"] == "last", only=[job], pick=[case], show=True)
+    shown = next((one["outcomes"][0].get("show") for one in ran.get("jobs", []) if one["state"] == "ran"), None)
+    if not shown:
         return None
-    first = row["judged"]["first"]
-    told = {"job": job, "goal": row["goal"], "which": which, "count": first["worked"] if which == "worked" else first["of"] - first["worked"], "a_second": ways["a_second"], "frames": ways["count"],
-            "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"]}
+    # Water that stands somewhere and a shape that bends have no time of their own. The page lets them come within a second.
+    ways = shown.get("ways") or {"a_second": 30, "count": 31, "things": [], "pieces": [], "rows": ""}
+    count = {"worked": came.get("worked"), "failed": came.get("of", 0) - came.get("worked", 0)}.get(which)
+    told = {"job": job, "goal": row["goal"], "which": which, "count": count, "a_second": ways["a_second"], "frames": ways["count"], "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"],
+            **{name: ways[name] for name in ("trail", "marks") if name in ways}, **{name: shown[was] for name, was in (("water", "level"), ("bent", "corners")) if was in shown}}
     from .weeks import _write
 
     try:
@@ -599,7 +656,7 @@ def film(conn, part, key, job, which):
 # ---------------------------------------------------------------- what an agent hears
 
 BEFORE = (
-    "Tell the person in one or two everyday sentences what this showed, with before and after, and say the word simulated once. No caveat, never that a print will work, "
+    "Tell the person in one or two everyday sentences what this showed, with before and after, and say the word simulated once. That word is the whole caveat: don't add that it still needs a real test. Never that a print will work, "
     "never what it holds, and nothing about friction, runs of a kind or settings."
 )
 
@@ -617,14 +674,14 @@ def brief(said):
     for job in said["jobs"]:
         row = {"goal": job["goal"]}
         if "judged" not in job:
-            # Far on the safe side is nothing to talk about.
-            jobs.append({**row, "holds": "yes"} if job["state"] == "safe" else {**row, "state": "not played", "why": job["why"]})
+            # Far on the safe side is nothing to talk about, and neither is a wish that is as good as granted.
+            jobs.append({**row, "holds": "yes"} if job["state"] == "safe" else {**row, "state": "not worth a run", "why": job["why"]} if job["state"] == "enough" else {**row, "state": "not played", "why": job["why"]})
             continue
         judged = job["judged"]
         for name in ("first", "chosen"):
             if name in judged:
                 one = {k: v for k, v in judged[name].items() if k not in ("runs", "holds")}
-                row["this design" if name == "first" else "with the better sizes"] = one
+                row[("this design" if name == said.get("now", "first") else "before") if "now" in said else "this design" if name == "first" else "with the better sizes"] = one
         if judged["holds"] is not None or judged["may_say"] != "compare":  # alone, a design that is only compared is neither
             row["holds"] = {True: "yes", False: "no", None: "nurb can't tell"}[judged["holds"]]
         jobs.append(row)
@@ -632,6 +689,8 @@ def brief(said):
     if "better" in said:
         where = " One with a dot is in the file named before it." if any("." in name for name in said["better"]) else ""
         out |= {"better_sizes": said["better"], "sizes_tried": said["tried"], "next": f"Put the better sizes in as the defaults with edit_part_source, unless they spoil something the person asked for.{where} " + BEFORE}
+    elif "now" in said:
+        out["next"] = "These are the sizes nurb found and tested, so nothing is played again. " + BEFORE
     elif "not_searched" in said:
         out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
     elif said.get("searched") and all(one["may_say"] == "compare" and one["holds"] is None for one in judged):

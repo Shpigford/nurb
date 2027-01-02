@@ -20,7 +20,7 @@ type Seen = { about: string; words: Waiting; projects: OwnProject[]; own: Made[]
 type Builds = { builds: Build[]; next: string | null };
 
 /** The person's own profile: what others built of theirs, and what everybody sees. Before that, how to get one, and what to put on it first. */
-export default function Profile({ hidden, person, face, faceWaits, stands, parts, tabs, onHome, onNewPart, onFind, onOpen, onPreview, onFace }: {
+export default function Profile({ hidden, person, face, faceWaits, stands, parts, tabs, onHome, onNewPart, onFind, onOpen, onProject, onPreview, onFace }: {
   hidden: boolean;
   person: Person;
   /** The name of their own picture, for `otherPicture`. */
@@ -35,6 +35,8 @@ export default function Profile({ hidden, person, face, faceWaits, stands, parts
   onNewPart: () => void;
   onFind: () => void;
   onOpen: (part: LibraryPart) => void;
+  /** Opens a project as a whole. */
+  onProject: (id: string) => void;
   /** Opens a design on its publish screen. */
   onPreview: (part: LibraryPart) => void;
   /** Their picture is another one now. */
@@ -138,7 +140,7 @@ export default function Profile({ hidden, person, face, faceWaits, stands, parts
       {!seen || !made ? (error ? null : <StageWaiting title="Getting your profile" doing="What’s public, and what others built" />)
         : !things ? (could.length ? <Ready parts={could} all={parts.length > could.length} onPreview={onPreview} onAll={onHome} /> : <Bare designs={person.offers === false && parts.length > 0} onNewPart={onNewPart} onFind={onFind} />)
         : single ? <Single one={single} title={title(single)} page={person.page} parts={parts} next={could.filter(({ id }) => id !== single.part).slice(0, 3)} onOpen={onOpen} onPreview={onPreview} onCalledOff={load} />
-        : <Filled name={name} page={person.page} seen={seen} made={made} parts={parts} onOpen={onOpen} older={older} onOlder={() => void more()} />}
+        : <Filled name={name} page={person.page} seen={seen} made={made} parts={parts} onOpen={onOpen} onProject={onProject} older={older} onOlder={() => void more()} />}
     </>
   ));
 }
@@ -251,7 +253,7 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Filled({ name, page, seen, made, parts, onOpen, older, onOlder }: { name: string; page: string | null; seen: Seen; made: Builds; parts: LibraryPart[]; onOpen: (part: LibraryPart) => void; older: boolean; onOlder: () => void }) {
+function Filled({ name, page, seen, made, parts, onOpen, onProject, older, onOlder }: { name: string; page: string | null; seen: Seen; made: Builds; parts: LibraryPart[]; onOpen: (part: LibraryPart) => void; onProject: (id: string) => void; older: boolean; onOlder: () => void }) {
   const dark = useIsDark();
   const visit = (address: string | null) => { if (address) void openUrl(address).catch(() => {}); };
   const tile = (one: OwnProject) => {
@@ -261,11 +263,12 @@ function Filled({ name, page, seen, made, parts, onOpen, older, onOlder }: { nam
       <li key={one.project.id} className="flex min-w-0">
         <Tile
           title={one.title ?? (part ? spokenName(part) : "Your project")}
-          picture={one.picture ? otherPicture(one.project.id, one.picture) : local ? `${local}${dark ? "&theme=dark" : ""}` : null}
+          picture={one.picture ? otherPicture(one.project.id, one.picture) : one.own ? one.own : local ? `${local}${dark ? "&theme=dark" : ""}` : null}
+          several={one.pictures?.map(({ of, name }) => otherPicture(of, name))}
           photo={one.photo}
-          lines={[lineOf(one)]}
-          hint={part ? undefined : "Isn’t on this computer. Opens its page in the browser"}
-          onOpen={() => (part ? onOpen(part) : visit(one.project.address))}
+          lines={[one.designs ? `${one.designs} ${one.designs === 1 ? "design" : "designs"}` : "", lineOf(one)].filter(Boolean)}
+          hint={part || one.here ? undefined : "Isn’t on this computer. Opens its page in the browser"}
+          onOpen={() => (part ? onOpen(part) : one.here ? onProject(one.here) : visit(one.project.address))}
         />
       </li>
     );
@@ -382,7 +385,7 @@ function Single({ one, title, page, parts, next, onOpen, onPreview, onCalledOff 
         <h2 className="pb-3 font-display text-[20px] leading-[26px] font-semibold tracking-[-0.01em] text-ink">{shown ? "What everybody sees" : held ? "Waiting for a look" : "Being checked"}</h2>
         <div className="flex items-center gap-7">
           <div className="w-[calc((100%-72px)/4)] min-w-[250px] shrink-0">
-            <Tile title={title} picture={one.picture ? otherPicture(one.project.id, one.picture) : part ? pictureOf(part, dark) : null} photo={one.photo} lines={[shown ? lineOf(one) : held ? "You get an email" : "Usually less than a minute"]} onOpen={() => { if (part) onOpen(part); else if (address) void openUrl(address).catch(() => {}); }} />
+            <Tile title={title} picture={one.picture ? otherPicture(one.project.id, one.picture) : one.own ?? (part ? pictureOf(part, dark) : null)} photo={one.photo} lines={[shown ? lineOf(one) : held ? "You get an email" : "Usually less than a minute"]} onOpen={() => { if (part) onOpen(part); else if (address) void openUrl(address).catch(() => {}); }} />
           </div>
           <div className="max-w-[400px] pb-12">
             <h3 className="text-[16px] leading-6 font-semibold text-ink">{shown ? "Your profile is public now." : "You don’t have to wait here."}</h3>

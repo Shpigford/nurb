@@ -27,6 +27,8 @@ export type { AskedSize } from './SizeCard';
 export { PRINTER, toolUnits } from './tools';
 export type { CommonTool, ToolModel } from './tools';
 export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
+export { pulledColors } from './viewer/bent';
+export { playedTracks, timed, type PlayedRun } from './viewer/played';
 export { ViewerIsland } from './viewer/ViewerIsland';
 export { stageFor, StepStage, type Shown, type StageState } from './viewer/steps/stage';
 export { Thing } from './viewer/steps/thing';

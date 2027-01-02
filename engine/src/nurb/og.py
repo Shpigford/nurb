@@ -6,6 +6,7 @@ nurb.app because the engine already has the part and a renderer, and the site ha
 neither.
 """
 
+import io
 import pathlib
 
 import numpy as np
@@ -45,16 +46,21 @@ def _lines(draw, text, font, width, most):
     return lines
 
 
-def card(glb, title, size_mm=None, idea=None):
-    """PNG bytes, 1200 by 630. `idea` says who had it, for a system built on somebody else's."""
+def card(glb, title, size_mm=None, idea=None, drawn=None):
+    """PNG bytes, 1200 by 630. `idea` says who had it, for a system built on somebody else's. `drawn` is a PNG to show in place of the GLB."""
     from PIL import Image, ImageDraw
 
     from . import raster
 
     out = Image.new("RGB", (WIDTH, HEIGHT), STAGE)
-    # Drawn at twice the size and scaled down, so the part's edges stay smooth.
-    shot = Image.fromarray(raster.frame(glb, "iso", 1440, 1260, ghost=False, shadow=raster.SHADOW, scene=True)).resize((720, 630), Image.LANCZOS)
-    out.paste(shot, (0, 0), shot)
+    if drawn:
+        shot = Image.open(io.BytesIO(drawn)).convert("RGBA")
+        shot.thumbnail((668, 630), Image.LANCZOS)
+        out.paste(shot, ((708 - shot.width) // 2, (HEIGHT - shot.height) // 2), shot)
+    else:
+        # Drawn at twice the size and scaled down, so the part's edges stay smooth.
+        shot = Image.fromarray(raster.frame(glb, "iso", 1440, 1260, ghost=False, shadow=raster.SHADOW, scene=True)).resize((720, 630), Image.LANCZOS)
+        out.paste(shot, (0, 0), shot)
 
     draw = ImageDraw.Draw(out)
     left, top, right, bottom = 708, 40, 1160, 590

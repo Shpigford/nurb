@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, trying, turntable, typed, units, variants, wholes, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1177,6 +1177,7 @@ def _part_build(conn, project_id, part, run):
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], _drawn(shown)) if shown else None,
         **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
+        **({"played": played} if ok and not json.loads(run["overrides"] or "{}") and (played := trying.watched(conn, part)) else {}),
         "label_features": ok and bool(stats.get("_features")),
         "render_url": _render_url(project_id, part["name"], _drawn(shown)) if shown else None,
         "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
@@ -1658,7 +1659,7 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
-        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id) | system_desk.whose(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {}), **({"designs": many} if row["folder"] and (many := system_desk.many(conn, project_id)) else {})} if systems.OPEN else {}),
         **({"stands_on": below["title"]} if systems.OPEN and (below := system_on.below(conn, project_id)) else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
@@ -4014,7 +4015,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
                     for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
                 ],
-                **({"things": [{"url": f"{url}/{n}/{k}.png", "count": count, "name": name} for k, (_, count, name) in enumerate(step["things"], len(step["pictures"]) + len(step["hardware"]))]} if step.get("things") else {}),
+                **({"things": [{**({"url": f"{url}/{n}/{k}.png"} if getattr(shot, "what", True) else {}), "count": count, "name": name} for k, (shot, count, name) in enumerate(step["things"], len(step["pictures"]) + len(step["hardware"]))]} if step.get("things") else {}),
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
@@ -4034,6 +4035,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one
                 return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
+
+    async def part_played(request):
+        """One recorded run of the job a design has to do: see `trying.film`."""
+        asked = request.path_params
+        said = await query(lambda conn: trying.film(conn, _part_row(conn, asked["part_id"]), asked["key"], asked["job"], asked["which"]))
+        return JSONResponse(said or {"error": "there is no such run of this design"}, status_code=200 if said else 404)
 
     async def part_step_shapes(request):
         """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
@@ -6197,7 +6204,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return needed.read(things)[request.path_params["n"]]
 
         thing, dark = await query(read), request.query_params.get("theme") == "dark"
-        return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+        if (png := await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark))) is None:
+            raise _Refused(404, "there is no picture of it")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def product_photo(request):
+        """The photo of a product on the list, for the page on this computer's screen and for nothing else."""
+        key = request.path_params["key"]
+        jpeg = re.fullmatch(r"[0-9a-f]{32}", key) and await anyio.to_thread.run_sync(products.photo_named, key)
+        if not jpeg:
+            raise _Refused(404, "there is no photo of it")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
     async def looked_up_picture(request):
         """A thing nurb had never heard of, drawn for the stage."""
@@ -6654,6 +6671,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
         Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
+        Route("/api/products/{key}.jpg", endpoint=answering(product_photo)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
         Route("/api/projects/{project_id}", endpoint=project),
@@ -6785,6 +6803,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
         Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
+        Route("/api/parts/{part_id}/played/{key}/{job}/{which}", endpoint=answering(part_played)),
         Route("/api/parts/{part_id}/steps/{run_id}/moves", endpoint=answering(part_step_moves)),
         Route("/api/parts/{part_id}/steps/{run_id}/shapes", endpoint=answering(part_step_shapes)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),

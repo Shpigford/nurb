@@ -18,7 +18,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked",
+__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through",
            "hang", "weight", "pull", "screw_hole", "clamped", "against_wall", "on_table"]
 
 MOST_JOBS = 4  # on one design
@@ -334,6 +334,32 @@ def knocked(holding=None, grams=None):
         raise ValueError(f"knocked(holding=...) is a solid, not {type(holding).__name__}")
     least, most = grams if isinstance(grams, (tuple, list)) else (grams, grams)
     return Plan("touching", {"knocked": holding, "grams": (_number(least, "grams"), _number(most, "grams", 1))})
+
+
+# ---------------------------------------------------------------- water
+
+
+def drains():
+    """Hardly any of the water may stay, like in a soap dish. nurb looks for the sizes that keep the least."""
+    return {"must": "drains"}
+
+
+def keeps(ml):
+    """One hollow has to take this much before it runs over, like a saucer under a pot."""
+    return {"must": "keeps", "ml": _number(ml, "ml", 1, 50000)}
+
+
+def runs_through():
+    """It may not run over under a tap, like a funnel. The design stands with its spout down."""
+    return {"must": "runs_through"}
+
+
+def water(must, ml=None, soapy=False):
+    """Water on the design, as it stands in use with Z up. `must` is drains(), keeps(ml) or runs_through(). `ml` is how much is poured on it,
+    and without it, it rains until every hollow is full. Say soapy=True where soap is in the water."""
+    if not isinstance(must, dict) or must.get("must") not in ("drains", "keeps", "runs_through"):
+        raise ValueError("water(must=...) is drains(), keeps(ml) or runs_through()")
+    return Plan("watering", {"ml": None if ml is None else _number(ml, "ml", 1, 50000), **must, "soapy": bool(soapy)})
 
 
 # ---------------------------------------------------------------- what hangs on it, and what holds it

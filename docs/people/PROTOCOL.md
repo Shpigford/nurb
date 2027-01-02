@@ -151,7 +151,7 @@ The site hands a video out as it came, or makes it anew, as it does with photos.
 
 ### Inside `design.json`
 
-It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather and format 6 for one that says how it goes together with others, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather, format 6 for one that says how it goes together with others and format 7 for the page of many designs, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
 - `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it. A design that is plain can open without a question, see Plain designs.
 - `programs[].source`: code for boards.
@@ -167,6 +167,8 @@ A `fixed` design is its shape and what loads it: the source of `share.fixed_sour
 **Leather.** A design that makes a piece of leather has format 5, because a nurb from before can't build it and has to say "Update nurb, then open it again". When it is also a large one, its meshes lie beside it as in format 4, and it stays format 5. In the list its pieces have `leather` as their `how`. `plan.json` has no cuts for them: the page shows them from the list, and the pattern is a file of the kind `true-size`.
 
 **Parts of a system.** A design whose code takes the words of `nurb.systems` says where it goes on, and has format 6, because a nurb from before doesn't have them and has to say "Update nurb, then open it again". Format 6 goes before the others: with leather in it, or with its meshes beside it as in format 4, it stays format 6. It has no other fields than those below. What fits what stands in its code, in the constant `SYSTEM` of a shared file, and the site doesn't have to read it.
+
+**Many designs.** The design of a project whose `whole` is `set`, see Many designs, has format 7. It has a `name`, a `title` and an empty `source`, and no `modules`, `parts`, `programs`, `files` or `measurements`: its designs are projects of their own. A nurb from before would open only this one file, so it has to say "Update nurb, then open it again". Any other design in format 7 is refused with `design`, and so is a `set` in another format.
 
 **The fields it can have,** and no other one, because nobody would see what is in it:
 
@@ -295,7 +297,7 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 
 | Field | Rule |
 | :-- | :-- |
-| `whole` | needed: `wall`, `drawer`, `desk` or `stack` |
+| `whole` | needed: `wall`, `drawer`, `desk` or `stack`, or `set`, see Many designs |
 | `first` | up to 20, in the order somebody needs them: `name` (100 characters, needed), `say` (200), `count`, `file`, `sizes`, `picture`, `link` and `test` |
 | `first[].file` | the path of a `3mf` or an `stl` in this list. Without one it is something to buy |
 | `first[].sizes` | not needed. The same thing in 1 to 20 sizes to choose from, each with `name` (40, like "4 × 4") and `file`, a `3mf` or an `stl` in this list. `file` of the entry itself is one of them, best the usual size. It stays one part in every count |
@@ -316,7 +318,7 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 
 | Request | Who | Does |
 | :-- | :-- | :-- |
-| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits` and `picture`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
+| `GET /systems/{id}?next=` | all | `id`, `address`, `title`, `version` and `parts`, those of its owner, each with `id`, `address`, `title`, `version`, `say`, `fits`, `picture` and `at`, the moment that version became public, like `2027-01-02T13:45:10.123Z`. `others` has the parts by everybody else, each with `by` too, newest first and a hundred at a time. `next` leads on, and is `null` at the end. 404 `unknown`, 404 `hidden` and 410 `gone` as for a project |
 | `GET /systems?page=` | all | `all`, how many there are, and `systems`, where most is happening first and a hundred at a time: `id`, `address`, `title`, `about`, `by`, `license`, `whole`, `facts`, `fits`, `parts`, `people`, `new` (parts in seven days), `picture` and `on` |
 | `PUT`, `DELETE /systems/{id}/hidden/{project}` | owner of the system | takes a part by somebody else off the page, and shows it again. `{"hidden": true}`. The part's own page stays, and whoever made it reads on their account who hid it. 404 `unknown` when nobody else has such a part there. Can be asked again |
 | `DELETE /systems/{id}` | owner | takes the system down with every part its owner put on it, also one that waits. Can be asked again |
@@ -330,6 +332,21 @@ The app offers it only when `GET /hello` has `"systems": true` and its own switc
 **An earlier fit.** A part whose `for.fits` has a lower number than the one of the same name in the system's `system.fits` stands on the page as made for an earlier version. It is back with the version that was checked again. A fit the system doesn't name counts as fine. Nobody's part is changed or sent without its maker.
 
 **A system on another system** has both `system` and `for`, and is never shown as a part. The names of the fits from below have the other system's short name in front, `cobble.foot`. `from` names the other system, so its credit and its terms go along.
+
+### Many designs
+
+A project can also have many designs that don't fit one another, like small bricks, bags and pallets for a model yard. It goes up as a system does, with `"whole": "set"`: the project first, then each design with a `POST /projects` and `for`, one yes to all the lists, and it goes on after a restart. People never read "set". They read "project" and "designs".
+
+- **Its list** has `facts` when there is something to say. `first`, `invented`, `wishes` and `fits` belong to systems, and a `set` with one of them is refused with `field`. `pieces` and `buy` are empty, `tools` are those of all its designs, and it has no `size_mm`.
+- **None of its designs is in its own files,** see Many designs under Inside `design.json`. `picture`, `social` and `view` show the first six.
+- **A design** says only `{"system": "k3F9xQ2mPa", "say": "18 × 8.6 × 5.6 mm"}` in `for`. An assembly is one design, and its pieces stay inside. It has a page and an address of its own, and that page names the project. It can have another license than the project, for example because it was made from an NC one.
+- **Only the owner adds designs.** Somebody else's `for` with this id counts for nothing, and their design is a project like any other.
+- **A design that is public already** gets `for` with its next version. It keeps its id and its address, and no longer stands in a list by itself.
+- **While none of its designs can be seen,** the project stands in no list, and its page says that it can't be shown. So nobody sees it empty while its designs are being checked.
+- **Taking down one design** with `DELETE /projects/{id}` also hides `picture`, `social` and `view` of the project, because they can show it. Its next version brings new ones. With the last design that is up or waits, the project goes down too. `DELETE /systems/{id}` takes down all of it.
+- **In lists** it is one project, in the place of its designs, and has `set` instead of `system`, see Lists of projects. `GET /systems/{id}` has its designs in `parts`, `GET /systems` doesn't have it, and `same_as` is never about one of its designs.
+- **Opening** `nurb://open/<id>` takes every design from `GET /systems/{id}` into one project. Nothing of the project's own file is needed for it. They can have gone up at different times, so of a file that several of them bring, the one of the newest `at` counts.
+- **When its designs fit together one day,** its next version has another `whole` and is a system, at the same address.
 
 ### One press as the yes
 
@@ -397,6 +414,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | A kind of file or a `how` the app doesn't know, in a list from the site | The file is left out, the piece is shown without its `how`. The rest opens |
 | `nurb` higher than the reader knows | "Update nurb, then open it again." This number goes up only when leaving something out would be wrong |
 | `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
+| A nurb from before 1.62, given a project with many designs | It knows neither this `whole` nor format 7. It shows the project with its picture, and when somebody opens it, it says the same sentence |
 | A nurb from before projects, given a project's link | It asks `/s/<id>/part.json` and `/s/<id>/part.png`, as for any link. The site answers with `design.json` and `picture.png` of the public version, so it opens like a shared part, without a credit. If the picture is hidden, `part.png` is a plain one |
 | The same nurb, when the project can't be shown | 404 with `{"error": "no shared part at that link"}`, whatever the reason. That is the one answer it has a sentence for |
 | More than the app knows, like a list with more files than it takes (`many`, `big`), from the site | The same sentence, "Update nurb, then open it again": whoever takes more is newer. A nurb up to 1.51.0 has 60 files as its limit and says that the project didn't arrive in one piece |
@@ -426,11 +444,13 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /me/builds?next=` | signed in | what others made from all of one's own projects, see "I made this" |
 | `GET /me/made?next=` | signed in | what one made, from anybody's projects, see "I made this" |
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
+| `POST /projects` with `designs` | signed in | `{"designs": ["…", "…"]}`, 1 to 100 different ones. Answers `{"ids": […]}` in the same order: those that are there, and a new one for each other. New ones are made in that order, in which they stand on a system's page |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
 | `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look. `yes` says how somebody said it, `"page"` or `"one-press"`, see Systems. Anything else is refused with `field`. The answer has `same_as` when the page of the system it is `for` already shows a part with the very same print files, by anybody: `{"id": "k3F9xQ2mPa", "address": "https://…", "title": "Pen cup", "by": {"name": "ben", "shown": "Ben Carter"}}`. This one then isn't shown on that page. That's no refusal, it has a page of its own. `GET /projects/{id}` says the same to its owner, and otherwise the field is missing |
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
+| `GET /projects/{id}/versions/{n}/picture` | owner | `{"picture": "data:image/png;base64,…"}`, the drawing of a version that nobody else can see yet. `null` for one that was called off, for a hidden picture and for one over 700 KB |
 | `DELETE /projects/{id}` | owner | takes it down |
 | `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before, and is `null` at the end |
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
@@ -463,11 +483,12 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `made_with` | the tools in a few words, "Saw and drill" |
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
+| `set` | only for a project with many designs: `{"designs": 8, "names": ["Brick", …], "pictures": ["https://…", …]}`, with the names of all of them and the pictures of the first six. Its `tools` are those its designs take now |
 | `system` | only for a system: `{"parts": 9}`, by everybody, and `invented` as it was sent. Its parts aren't in this list by themselves |
 
 "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for in the app. On `/projects` the visitor's browser does the search. Only a link with words in its address, a reload or a visit without JavaScript sends them. The tools somebody ticks there are sent.
 
-`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it. A system has `"system": {"parts": 220, "new": 5}`. `new` counts the parts by others since its owner last looked at the page. No email says so.
+`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it. For somebody at another computer, `waiting` also has the `title` of that version, and `for`, the id of the system or project whose page it goes on. A project with many designs has `"set": {"designs": 8}`, and `shown` is false while none of them can be seen. Each of its designs that others can see has `of`, the id of that project, so that a list of one's own shows one card for all of them. A system has `"system": {"parts": 220, "new": 5}`. `new` counts the parts by others since its owner last looked at the page. No email says so.
 
 **`numbers`** in it says how one's own project does, `{"built": 2, "downloads": 9, "opens": 4, "views": 61, "since": "2026-12-30"}`, and is `null` while `shown` is false. `built` is how many other people said "I made this" and can be seen on its page. `downloads` and `views` leave out the owner's own while they're signed in on the website. `opens` is how often somebody opened it in nurb, the owner too, because the app doesn't say who. For the next app version, not built yet: the app asks for its owner's own projects with `?mine`, `GET /projects/{id}/versions/{n}?mine`, and the site doesn't count those. The app knows its own from `GET /me/projects`, so it still asks without a session and the site doesn't hear who it is. `since` is the day the last three start: the day it first became public, or the day the site began to count. Nobody but the owner gets `numbers`, here or anywhere else, and the app doesn't mention what's zero.
 

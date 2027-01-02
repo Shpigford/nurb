@@ -65,7 +65,7 @@ def test_one_case_that_says_something_else_is_enough_to_say_nothing():
 
 def test_what_hardly_bends_is_left_alone_and_what_bends_too_far_is_not_worked_out():
     thick = shape(arm(8, 8))
-    assert carrying.worth(plan(0.5), thick)["state"] == "safe"
+    assert carrying.worth(plan(0.5), thick)["state"] == "enough"
     assert carrying.worth(plan(30.0), thick)["state"] == "run"
     assert carrying.worth(plan(900.0), thick)["state"] == "cant"
 

@@ -20,13 +20,14 @@ class Kind(types.ModuleType):
     def __init__(self):
         super().__init__("pretend")
         self.right, self.sag, self.asked, self.vary, self.why, self.state, self.late = lambda sizes: True, None, [], {"high": [0.0, 100.0], "wide": [0.0, 50.0]}, None, "cant", lambda sizes: True
+        self.runs, self.shows, self.may_say = ("worked", "failed"), "level", "number"
 
     def cases(self, plan, when):
         return [{}] * {"first": 12, "search": 12, "last": 40}[when]
 
     def judge(self, plan, cases, first, chosen=None):
-        one = lambda outcomes: {"holds": all(out["goals"][0]["ok"] for out in outcomes), "worked": sum(out["goals"][0]["ok"] for out in outcomes), "of": len(outcomes), "wrong": [], "runs": []}  # noqa: E731
-        said = {"may_say": "number", "first": one(first), **({"chosen": one(chosen)} if chosen else {})}
+        one = lambda outcomes: {"holds": all(out["goals"][0]["ok"] for out in outcomes), "worked": sum(out["goals"][0]["ok"] for out in outcomes), "of": len(outcomes), "wrong": [], "runs": [[self.runs[0], 0]]}  # noqa: E731
+        said = {"may_say": self.may_say, "first": one(first), **({"chosen": {**one(chosen), "runs": [[self.runs[chosen is not None and self.may_say == "compare"], 0]]}} if chosen else {})}
         return {**said, "holds": said["chosen" if chosen else "first"]["holds"], "search": self.sag is not None or not said["first"]["holds"]}
 
 
@@ -45,7 +46,7 @@ def kind(monkeypatch):
         goals = [{"kind": "must", "ok": ok, "off": 0 if ok else abs(sizes["high"] - 80) + 1, "name": "lands"}]
         if pretend.sag:
             goals.append({"kind": "least", "ok": True, "off": 0, "number": pretend.sag(sizes), "name": "sag"})
-        return {"jobs": [{"name": "lands", "goal": "It has to land.", "kind": "pretend", "version": 1, "vary": pretend.vary, "state": "ran", "plan": {}, "outcomes": [{"goals": goals} for _ in cases]}], "sizes": sizes}
+        return {"jobs": [{"name": "lands", "goal": "It has to land.", "kind": "pretend", "version": 1, "vary": pretend.vary, "state": "ran", "plan": {}, "outcomes": [{"goals": goals, **({"show": {pretend.shows: {"at": sizes}}} if request.get("show") else {})} for _ in cases]}], "sizes": sizes}
 
     monkeypatch.setattr(trying, "OPEN", True)
     monkeypatch.setattr(job_runs, "kind_of", lambda name: pretend if name == "pretend" else real(name))
@@ -270,10 +271,57 @@ def test_a_search_ends_soon_when_nothing_works_anywhere(kind, design):
     assert done(*design(20), search=True)["tried"] < 45
 
 
+def test_a_design_that_gets_the_sizes_nurb_found_is_known_already_and_any_other_change_is_played(kind, design):
+    kind.right = lambda sizes: sizes["high"] > 55
+    source = SOURCE + "\n@part\ndef ramp(high={high}, wide=25.0):\n    pass"
+    said = done(*design(20.0, source), search=True)
+    found = SOURCE + f"  # as nurb found it\n@part\ndef ramp(high={said['better']['high']}, wide={said['better'].get('wide', 25.0)}):\n    pass"
+    asked = len(kind.asked)
+    now = done(*design(20.0, found.replace("= {high}", "= 20.0", 1)), search=True)
+    assert len(kind.asked) == asked and now["now"] == "chosen" and "better" not in now
+    told = trying.brief(now)
+    assert told["jobs"][0]["this design"]["worked"] == 40 and told["jobs"][0]["before"]["worked"] == 0 and "better_sizes" not in told
+    done(*design(20.0, found.replace("pass", "return 1")), search=True)
+    assert len(kind.asked) > asked
+
+
+def test_a_wish_that_a_run_could_not_grant_any_better_is_not_played_and_not_claimed(kind, design):
+    kind.why, kind.state = "it bends by nothing", "enough"
+    told = trying.brief(done(*design(20), search=True))
+    assert told["jobs"] == [{"goal": "It has to land.", "state": "not worth a run", "why": "it bends by nothing"}] and len(kind.asked) == 1
+
+
+def test_the_runs_of_the_design_as_it_is_can_be_watched_with_how_many_went_that_way(kind, design):
+    conn, part = design(20)
+    done(conn, part)
+    (one,) = trying.watched(conn, part)
+    key = one["url"].split("/")[-3]
+    told = trying.film(conn, part, key, one["job"], one["which"])
+    assert (told["which"], told["count"], told["water"]["at"]["high"]) == ("worked", 40, 20.0)
+    assert trying.film(conn, part, key, "lands", "failed") is None and trying.film(conn, part, "old", "lands", "worked") is None
+
+
+def test_what_only_compares_shows_the_first_design_and_the_chosen_one_before_and_after_the_sizes_are_in(kind, design):
+    kind.runs, kind.may_say, kind.shows = ("first", "chosen"), "compare", "corners"
+    kind.sag = lambda sizes: 1 + (sizes["high"] - 70) ** 2 / 1000
+    source = SOURCE + "\n@part\ndef ramp(high={high}, wide=25.0):\n    pass"
+    conn, part = design(20.0, source)
+    better = done(conn, part, search=True)["better"]
+
+    def seen(conn, part):
+        return {one["which"]: trying.film(conn, part, one["url"].split("/")[-3], one["job"], one["which"])["bent"]["at"].get("high") for one in trying.watched(conn, part)}
+
+    assert seen(conn, part) == {"first": 20.0, "chosen": better["high"]}
+    conn, part = design(20.0, source.replace("(high={high}, wide=25.0)", f"(high={better['high']}, wide={better.get('wide', 25.0)})"))
+    assert done(conn, part)["now"] == "chosen"
+    # The pretend worker knows only what it is asked, and the design's own sizes aren't named.
+    assert seen(conn, part) == {"chosen": 20.0, "first": 20.0} and kind.asked[-1][1]["high"] == 20.0
+
+
 class Weights:
     """A job of weight, where the design bends less the larger `high` is, and takes as much plastic as both sizes together say."""
 
-    def __init__(self, design, monkeypatch, gains):
+    def __init__(self, design, monkeypatch, gains, light=False):
         plan = {"loads": [{"what": "the bag", "force": [0, 0, -50], "place": []}], "held": [], "least": "sag", "no_more": ["plastic"]}
 
         def answer(request, timeout):
@@ -283,7 +331,11 @@ class Weights:
             goals = [{"name": "sag", "kind": "least", "ok": True, "off": 0.0, "number": sag, "at": [1, 2, 3]}, {"name": "plastic", "kind": "no_more", "ok": True, "off": 0.0, "number": plastic}]
             outcomes = [{"goals": goals, "bows": [50.0]} for _ in carrying.cases(plan, request["when"])]
             outcomes = [outcomes[n] for n in request["pick"] if n < len(outcomes)] if request.get("pick") else outcomes
-            return {"jobs": [{"name": "holds", "goal": "It bends little.", "kind": "carrying", "version": 1, "vary": {"high": [10, 40], "wide": [5, 40]}, "state": "ran", "plan": plan, "outcomes": outcomes}], "sizes": sizes}
+            job = {"name": "holds", "goal": "It bends little.", "kind": "carrying", "version": 1, "vary": {"high": [10, 40], "wide": [5, 40]}, "state": "ran", "plan": plan, "outcomes": outcomes}
+            key = {**job, "name": "key", "goal": "A key hangs there too.", "why": "it hardly bends", "settled": True}
+            if not request["overrides"]:
+                key = {k: v for k, v in key.items() if k not in ("outcomes", "settled")} | {"state": "enough"}
+            return {"jobs": [job, key] if light else [job], "sizes": sizes}
 
         monkeypatch.setattr(engine_run, "_on_worker", answer)
         self.told = trying.brief(done(*design(20), search=True))
@@ -301,3 +353,9 @@ def test_when_nothing_is_better_nobody_is_told_that_it_does_not_work(kind, desig
     told = Weights(design, monkeypatch, False).told
     assert "better_sizes" not in told and "holds" not in told["jobs"][0]
     assert "leave it" in told["next"] and "doesn't work" not in json.dumps(told)
+
+
+def test_a_second_job_that_was_never_worth_a_run_holds_up_nothing(kind, design, monkeypatch):
+    told = Weights(design, monkeypatch, True, light=True).told
+    assert told["better_sizes"]["high"] > 30 and told["jobs"][0]["holds"] == "yes"
+    assert told["jobs"][1] == {"goal": "A key hangs there too.", "state": "not worth a run", "why": "it hardly bends"}

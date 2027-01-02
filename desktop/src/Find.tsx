@@ -174,7 +174,7 @@ export default function Find({ hidden, me, follows, joins, look, onLooked, tabs,
           <ul className="mt-6 grid grid-cols-3 gap-6">
             {own(all).map((one) => (
               <li key={one.id} className="flex min-w-0">
-                <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
+                <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} several={one.pictures?.map((name) => otherPicture(one.id, name))} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
               </li>
             ))}
             {onPick ? (
@@ -227,7 +227,7 @@ export default function Find({ hidden, me, follows, joins, look, onLooked, tabs,
             <ul className="grid grid-cols-3 gap-x-6 gap-y-[26px] @min-[1000px]:grid-cols-4">
               {own(found.projects).map((one) => (
                 <li key={one.id} className="flex min-w-0">
-                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
+                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} several={one.pictures?.map((name) => otherPicture(one.id, name))} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
                 </li>
               ))}
             </ul>

@@ -60,3 +60,35 @@ def test_a_cable_drawn_into_it_is_said_and_cells_a_design_draws_itself_are_not_l
     assert "Take it out" in batteries.drawn_cable(record)[0]
     _, record = ghost(lambda: made(Pos(80, 0, 0) * Cylinder(7, 50), "bought", CELL))
     assert "AA battery" not in circuit.supplies(record)
+
+
+HERE = [("3 V", "printed on it")]
+
+
+def joined(board, pin, back, pack, plus="red", minus="black"):
+    """The rules that fail for a battery on that pin of a board."""
+    from nurb.electronics import wire
+
+    @assembly
+    def thing():
+        one, cells = device(board, Box(20, 20, 4), called="board"), device(pack, Pos(60, 0, 0) * Box(20, 20, 4), called="cells")
+        wire((cells, plus), (one, pin), "red")
+        wire((cells, minus), (one, back), "black")
+        return [one, cells]
+
+    return [row["rule"] for row in circuit.told(circuit.clean(thing()._nurb_scene.circuit))["findings"] if row["severity"] == "fail"]
+
+
+def test_no_battery_goes_where_a_usb_cable_could_charge_it():
+    """A case can't help there, and nobody has to remember what goes in first."""
+    from nurb.electronics import component, ground, need, supply
+
+    coin = component("CR2032 coin cell in a holder", pins={"+": supply(3.0, gives=300, end="bare"), "-": ground(end="bare")}, sources=HERE)
+    small = component("Seeed XIAO nRF52840", pins={"BAT": need(3.7, low=2.0, high=4.2), "GND": ground()}, runs="Seeed_XIAO_nRF52840_Sense", sources=HERE)
+    bank = component("Power bank with a USB socket", pins={"5V": supply(5.0, gives=2000, end="bare"), "-": ground(end="bare")}, sources=HERE)
+    xiao, three = known("seeed_xiao_esp32c3"), known("batteries_with_wires")
+    assert "battery_charged" in joined(xiao, "USB", "USB GND", three)
+    assert "battery_charged" in joined(xiao, "3V", "GND", coin, "+", "-")
+    assert "battery_charged" in joined(small, "BAT", "GND", coin, "+", "-")
+    assert "battery_charged" not in joined(known("pico_on_batteries", soldered=True), "VSYS", "GND", three)
+    assert "battery_charged" not in joined(xiao, "USB", "USB GND", bank, "5V", "-")
