@@ -61,7 +61,8 @@ def printed(map_, end):
     called, pin = end
     face = map_.places[called].face
     says, pin = face.says.get(pin), face.stands_for.get(pin, pin)
-    return map_.record["devices"][called]["pins"].get(pin, {}).get("label") or (says or pin).replace("-", "−")
+    it = map_.record["devices"][called]["pins"].get(pin, {})
+    return (it.get("label") or (says or pin).replace("-", "−")) + (f" (pin {it['no']})" if "no" in it else "")
 
 
 def place_of(map_, wire):

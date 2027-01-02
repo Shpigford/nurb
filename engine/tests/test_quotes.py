@@ -156,7 +156,7 @@ def test_what_a_page_and_a_pdf_say(web):
     words = " ".join(["filler"] * 50)
     page = f"<!doctype html><html><head><style>.a{{}}</style><script>var a = 'takes 9 V'</script></head><body><table><tr><td>Current</td><td>5&nbsp;mA</td></tr></table>{words}<script type='application/ld+json'>{{\"d\": \"runs on 3 V\"}}</script></body></html>"
     web["maker.example", "/a?b=1"] = 200, {}, page.encode()
-    text = pages.read("https://maker.example/a?b=1")
+    text = pages.read("https://maker.example/a?b=1")["text"]
     assert quotes.stands("Current 5 mA filler", text) and quotes.stands("d runs on 3V", text) and "9 V" not in text
     web["maker.example", "/empty"] = 200, {}, b"<html><body><div id=root></div><script src=x></script></body></html>"
     with pytest.raises(pages.Closed, match="can't be read"):

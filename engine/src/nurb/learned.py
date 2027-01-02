@@ -19,7 +19,7 @@ import urllib.parse
 
 import numpy as np
 
-from . import board_book, circuit, electronics, owned, pages, part_face, quotes, raster
+from . import board_book, circuit, electronics, owned, pages, part_face, quotes, raster, read_page
 from .canvas import Canvas, poly, wide
 from .platform_support import kept_json, patiently
 
@@ -34,6 +34,7 @@ FROM = {  # {where a source is from: how a person reads it}
     "photo": "Read on your photo", "printed": "Printed on it", "told": "You said so", "maker": "From its maker’s page", "chip_maker": "From the chip maker’s page",
     "shop": "From a shop’s page", "other": "From a web page",
 }
+YOURS = "the PDF they sent"
 SEEN = ("photo", "printed", "told")  # there is no page to open
 
 
@@ -67,17 +68,40 @@ def checked(given):
     if any("?" in piece.get("names", ()) for piece in kind.get("face", {}).get("pieces", ())) and not given.get("open"):
         fix.append('There is a "?" on the face, so ask for it in `open`: what it is, and why nobody can read it. A pin that doesn\'t matter has the name "" instead.')
     fix += _of_the_board(kind["pins"], given, chip, book)
+    numbered = {}
+    for pin, it in kind["pins"].items():
+        if "no" in it and numbered.setdefault(it["no"], pin) != pin:
+            fix.append(f"{pin} and {numbered[it['no']]} can't both be pin {it['no']}. Look at the drawing again, at that corner alone.")
     if fix:
         raise Refused("Not saved yet. Fix all of this and send it again:\n- " + "\n- ".join(fix))
     looked = _looked(sources)
-    if wrong := [one for one in sources if looked.get((one.get("link"), one.get("quote"))) == "missing"]:
-        raise Refused("Not saved yet. These words are not on their page. Open it again, and copy them letter by letter or leave the number out:\n- " + "\n- ".join(f"{one['link']}: \"{one['quote']}\"" for one in wrong))
-    closed = [n for n, one in enumerate(sources) if one.get("quote") and one["from"] not in SEEN and looked.get((one["link"], one["quote"])) != "found"]
+    state = lambda one: looked.get(_row(one)) if one.get("quote") and one["from"] not in SEEN else "found"  # noqa: E731
+    if wrong := [one for one in sources if state(one) == "missing"]:
+        raise Refused("Not saved yet. These words are not on their page. Open it again with read_page, and copy them letter by letter, give the page when they stand in a drawing there, or leave the number out:\n- " + "\n- ".join(f"{one['link']}: \"{one['quote']}\"" for one in wrong))
+    if wrong := [one for one in sources if state(one) == "unseen"]:
+        raise Refused("Not saved yet. What you read in a drawing you read twice: read_page with its page, and then with area for the drawing alone. Hold each pin against what you wrote, in the other direction, from its number to its name:\n- " + "\n- ".join(f"{one['link']}, page {one['page']}: \"{one['quote']}\"" for one in wrong))
+    _held_against_its_file(kind["pins"] if given["pins"] else {}, [one["link"] for one in sources if one.get("link")], unsure)
+    closed = [n for n, one in enumerate(sources) if state(one) not in ("found", "drawn")]
     out = {key: given[key] for key in ("pins", "unsure", "face", "runs_like", "chip", *MAY) if given.get(key) not in (None, [], "")}
     out.update(name=name, sources=sources, called=_short(given.get("called", ()), 80), facts=given.get("facts", []), open=given.get("open", []), unread=closed)
     if "face" in out:
         out["face"] = kind["face"]
     return out, [sources[n]["link"] for n in closed]
+
+
+def _row(one):
+    return (one["link"], one["quote"], *([one["page"]] if "page" in one else []))
+
+
+def _held_against_its_file(pins, links, unsure):
+    """A pin read wrong can destroy a part, so its number is held against the table in the same file, and nobody gives up on a drawing unseen."""
+    if (not pins or any("no" in it for it in pins.values())) and (shut := read_page.unseen(links)):
+        raise Refused("Not saved yet. The pins are drawn there and you have not looked:\n- " + "\n- ".join(f"read_page(link=\"{link}\", page={page})" for link, page in shut))
+    if wrong := [row for row in read_page.against(pins, links) if not re.search(rf"(?<![\w+-]){re.escape(row[0])}(?![\w+-])", unsure)]:
+        raise Refused(
+            "Not saved yet. The table in the same file says something else, so one of the two was read wrong. Look at both again, larger. When the file really disagrees with itself, take what the drawing says and name the pin in `unsure`:\n- "
+            + "\n- ".join(f"{pin}: you have pin {no}, and the table on page {page} has {circuit._and([str(n) for n in numbers[:6]])}" for pin, no, numbers, page in wrong)
+        )
 
 
 def _short(words, most):
@@ -102,7 +126,10 @@ def _component(name, given, sources):
 
 
 def _source(one):
-    return (one["says"], *((one["link"], one["quote"]) if one.get("quote") and one.get("link") else (one.get("link") or FROM[one["from"]].lower(),)))
+    link, page = one.get("link"), [one["page"]] if "page" in one else []
+    if link and link.startswith(pages.ATTACHED):  # a design that goes to somebody else has nothing of that name
+        return one["says"], f"{YOURS}{f', page {page[0]}' if page else ''}"
+    return (one["says"], *((link, one["quote"], *page) if one.get("quote") and link else (link or FROM[one["from"]].lower(),)))
 
 
 def _unquoted(pin, it, sources, chip, unsure):
@@ -151,7 +178,7 @@ def _of_the_board(pins, given, chip, book):
 
 
 def _looked(sources):
-    rows = [(one["link"], one["quote"]) for one in sources if one["from"] not in SEEN and one.get("quote")]
+    rows = [_row(one) for one in sources if one["from"] not in SEEN and one.get("quote")]
     return pages.look(rows, SECONDS) if rows else {}
 
 
@@ -229,7 +256,7 @@ def index():
 def page(name):
     """What an agent reads of one: read_guide(topic="electronics-parts/<id>")."""
     one = read()[name]
-    host = lambda link: urllib.parse.urlsplit(link).hostname or link  # noqa: E731
+    host = lambda link: YOURS if link.startswith(pages.ATTACHED) else urllib.parse.urlsplit(link).hostname or link  # noqa: E731
     closed = [host(one["sources"][n]["link"]) for n in one.get("unread", ()) if n < len(one["sources"])]
     return "\n\n".join(filter(None, [
         f"## {one['name']}",
@@ -296,6 +323,8 @@ def _rows(one, known):
         note = ""
         if sources:
             whose = FROM[one["sources"][sources[0]]["from"]]
+            if "page" in one["sources"][sources[0]]:
+                whose = f"Read off the drawing on page {one['sources'][sources[0]]['page']} of its datasheet"
             note = f"{whose}. nurb couldn’t open it to check" if sources[0] in one["unread"] else "" if known else whose
         return {"what": what, "value": value, **({"note": note} if note else {})}
 

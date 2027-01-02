@@ -31,7 +31,7 @@ BOARD = {
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setattr(pages, "read", lambda url: SAYS if url == PAGE else (_ for _ in ()).throw(pages.Closed("no")))
+    monkeypatch.setattr(pages, "read", lambda url: {"text": SAYS} if url == PAGE else (_ for _ in ()).throw(pages.Closed("no")))
     pages._verdicts.clear()
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn

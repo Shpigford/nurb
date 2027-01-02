@@ -18,7 +18,14 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through", "hides_bulb"]
+__all__ = [
+    "job",
+    *("play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by"),
+    *("touch", "push", "knocked"),
+    *("water", "drains", "keeps", "runs_through"),
+    *("hides_bulb",),
+    *("slides",),
+]
 
 MOST_JOBS = 4  # on one design
 
@@ -374,3 +381,18 @@ def hides_bulb(over="table", high=0.0, people=("sitting",), upside_down=False):
     if not people or any(one not in ("sitting", "standing") for one in people):
         raise ValueError('hides_bulb(people=...) is "sitting", "standing" or both of them')
     return Plan("shading", {"over": over, "high": _number(high, "high", 0, 5000), "people": list(dict.fromkeys(people)), "upside_down": bool(upside_down)})
+
+
+# ---------------------------------------------------------------- what slides in a guide
+
+
+def slides(piece, along, to, by=None, inside=None):
+    """Something that slides in a guide may not stick when it is pulled at one side, like a drawer or a lid in its track. `piece` is the name
+    of that piece in the assembly, drawn closed, `along` the way it comes out, and `to` how many mm it has to. `by` is a solid
+    around its handle; without it, a hand is anywhere on its front. Where the design is one part, `piece` and `inside` are the two solids."""
+    for solid, what in ((by, "by"), (inside, "inside"), (None if isinstance(piece, str) else piece, "piece")):
+        if solid is not None and not hasattr(solid, "faces"):
+            raise ValueError(f"slides({what}=...) is a solid, not {type(solid).__name__}")
+    if not isinstance(piece, str) and inside is None:
+        raise ValueError("slides() needs the name of a piece of the assembly, or the solid that slides and, as inside=, the one it slides in")
+    return Plan("sliding", {"piece": piece, "along": _spot(along, "along"), "to": _number(to, "to", 1, 2000), "by": by, "inside": inside})
