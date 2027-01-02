@@ -2,7 +2,7 @@
 
 use crate::apart::{self, Place};
 use crate::hands;
-use crate::solid::{Solid, V, add, by, cross, dot, long, sub};
+use crate::solid::{Solid, V, add, by, cross, dot, long, point_on, sub, to_triangle};
 
 const SPOTS: usize = 400; // on the piece
 const SIDES: usize = 400; // places on the sides of what stands there, as many as that near the piece
@@ -70,11 +70,13 @@ impl Piece<'_> {
     }
 
     fn out_of(&self, stands: &Solid, mut pose: Pose, rounds: usize) -> Option<Pose> {
+        // The triangle that each spot was the nearest to, a round before.
+        let mut lately = vec![u32::MAX; self.spots.len()];
         for _ in 0..rounds {
             if self.fits(stands, &pose) {
                 return Some(pose);
             }
-            let found = self.found(stands, &pose);
+            let found = self.found(stands, &pose, &mut lately);
             if found.is_empty() {
                 return None;
             }
@@ -106,18 +108,18 @@ impl Piece<'_> {
     }
 
     /// What it has to be pushed off, the deepest first. `at` is from its middle.
-    fn found(&self, stands: &Solid, pose: &Pose) -> Vec<Push> {
+    fn found(&self, stands: &Solid, pose: &Pose, lately: &mut [u32]) -> Vec<Push> {
         let middle = add(self.middle, pose.off);
         let mut all: Vec<Push> = Vec::new();
         let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         let mut last = None;
-        for spot in &self.spots {
+        for (spot, lately) in self.spots.iter().zip(lately) {
             let at = pose.turn.map(|row| dot(row, *spot));
             let here = add(middle, at);
             for k in 0..3 {
                 (low[k], high[k]) = (low[k].min(here[k]), high[k].max(here[k]));
             }
-            if let Some(out) = way_out(stands, here, &mut last) {
+            if let Some(out) = way_out(stands, here, &mut last, lately) {
                 let far = long(out);
                 all.push(Push { way: by(out, 1.0 / far), at, far });
             }
@@ -141,7 +143,7 @@ impl Piece<'_> {
         let every = near.len() * 3 / SIDES + 1;
         let apart = self.reach / 12.0;
         for (n, t) in near.iter().step_by(every).map(|n| stands.triangles[*n as usize]).enumerate() {
-            let mut last = None;
+            let (mut last, mut near_now) = (None, u32::MAX);
             for k in 0..3 {
                 let (p, q) = (t[k], t[(k + 1) % 3]);
                 let many = ((long(sub(q, p)) / apart) as usize + 1).min(64);
@@ -150,7 +152,7 @@ impl Piece<'_> {
                     if (0..3).any(|k| here[k] < low[k] || here[k] > high[k]) {
                         continue;
                     }
-                    if let Some(out) = way_out(self.solid, back.of(here), &mut last) {
+                    if let Some(out) = way_out(self.solid, back.of(here), &mut last, &mut near_now) {
                         // The piece goes the other way until its surface is there.
                         let out = by(place.turn.map(|row| dot(row, out)), -1.0);
                         let far = long(out);
@@ -177,13 +179,17 @@ impl Piece<'_> {
 }
 
 /// From a place in something to the nearest one on its surface, or None when it isn't in it. `last` is the last one that was asked about, and how far it was:
-/// this one is no farther than that and the way from there, so nothing beyond is looked at.
-fn way_out(solid: &Solid, p: V, last: &mut Option<(V, f64)>) -> Option<V> {
+/// this one is no farther than that and the way from there,
+/// and no farther than the triangle `lately`, which then is its nearest. So nothing beyond is looked at.
+fn way_out(solid: &Solid, p: V, last: &mut Option<(V, f64)>, lately: &mut u32) -> Option<V> {
     if (0..3).any(|k| p[k] < solid.nodes[0].low[k] || p[k] > solid.nodes[0].high[k]) || !solid.within(p) {
         return None;
     }
     let most = last.map_or(f64::INFINITY, |(q, far)| (far + long(sub(p, q))) * 1.000001 + 1e-9);
-    let out = sub(solid.nearest_point(p, most)?, p);
+    let most = solid.triangles.get(*lately as usize).map_or(most, |t| most.min(to_triangle(p, t).sqrt() * 1.000001 + 1e-9));
+    let which = solid.nearest(p, most)?;
+    *lately = which as u32;
+    let out = sub(point_on(p, &solid.triangles[which]), p);
     let far = long(out);
     *last = Some((p, far));
     (far > 1e-6).then_some(out)

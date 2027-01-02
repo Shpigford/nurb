@@ -1,4 +1,5 @@
-//! Whether a point is in a closed shape, looked up: where no triangle is near, all of a little cell is in it or none.
+//! Whether a point is in a closed shape, looked up: where no triangle is near, all of a little cell is in it or none. From a cell with a triangle a line goes up
+//! only to the next one without.
 
 use crate::solid::{Solid, V};
 
@@ -8,12 +9,11 @@ pub struct Cells {
     low: V,
     per: f64, // cells in a mm
     many: [usize; 3],
-    cells: Vec<u8>,
+    /// How often the shape is round each of them.
+    cells: Vec<i8>,
 }
 
-const OUT: u8 = 0;
-const IN: u8 = 1;
-const NEAR: u8 = 2;
+const NEAR: i8 = i8::MIN;
 
 impl Cells {
     pub fn new(solid: &Solid) -> Cells {
@@ -24,7 +24,7 @@ impl Cells {
         }
         let per = SIDE as f64 / long;
         let many = [0, 1, 2].map(|k| (((high[k] - low[k]) * per) as usize + 1).min(SIDE + 1));
-        let mut all = Cells { low, per, many, cells: vec![OUT; many[0] * many[1] * many[2]] };
+        let mut all = Cells { low, per, many, cells: vec![0; many[0] * many[1] * many[2]] };
         // A hair more than the box round each triangle, so that rounding puts no point of it into a cell that isn't marked.
         for t in &solid.triangles {
             let end = |k: usize, far: fn(f64, f64) -> f64, hair: f64| {
@@ -51,7 +51,7 @@ impl Cells {
                     // Nothing is between it and the one below, so they are alike.
                     let here = last.unwrap_or_else(|| {
                         let p = [x, y, z].map(|n| (n as f64 + 0.5) / per);
-                        if solid.inside([low[0] + p[0], low[1] + p[1], low[2] + p[2]]) { IN } else { OUT }
+                        i8::try_from(solid.winding([low[0] + p[0], low[1] + p[1], low[2] + p[2]], f64::INFINITY)).unwrap_or(NEAR)
                     });
                     all.cells[row + z] = here;
                     last = Some(here);
@@ -77,9 +77,14 @@ impl Cells {
             }
             n[k] = x as usize;
         }
-        match self.cells[self.row(n[0], n[1]) + n[2]] {
-            NEAR => solid.inside(p),
-            here => here == IN,
+        let row = self.row(n[0], n[1]);
+        let row = &self.cells[row..row + self.many[2]];
+        if row[n[2]] != NEAR {
+            return row[n[2]] > 0;
+        }
+        match (n[2] + 1..self.many[2]).find(|z| row[*z] != NEAR) {
+            Some(z) => i32::from(row[z]) + solid.winding(p, self.low[2] + (z as f64 + 0.5) / self.per) > 0,
+            None => solid.inside(p),
         }
     }
 }

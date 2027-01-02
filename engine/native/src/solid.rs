@@ -142,8 +142,13 @@ impl Solid {
 
     /// The nearest point of the surface to `p`, or None when it is `cap` or farther.
     pub fn nearest_point(&self, p: V, cap: f64) -> Option<V> {
+        self.nearest(p, cap).map(|n| point_on(p, &self.triangles[n]))
+    }
+
+    /// The number of the triangle that is the nearest to `p`, or None when it is `cap` or farther.
+    pub fn nearest(&self, p: V, cap: f64) -> Option<usize> {
         let (_, which) = self.find(p, cap * cap);
-        self.triangles.get(which).map(|t| point_on(p, t))
+        (which != usize::MAX).then_some(which)
     }
 
     /// (the square of how far it is to the surface, or `best` when that is more; which triangle that is)
@@ -164,7 +169,7 @@ impl Solid {
             let node = &self.nodes[at as usize];
             if node.many > 0 {
                 for n in node.right as usize..(node.right + node.many) as usize {
-                    let far = to_triangle(p, &self.triangles[n]);
+                    let far = to_triangle_within(p, &self.triangles[n], best);
                     if far < best {
                         (best, which) = (far, n);
                     }
@@ -184,7 +189,7 @@ impl Solid {
     /// Whether `p` is inside: how often a line straight up from it goes out more than in. An edge that two triangles share is asked with
     /// the same numbers in the same order for both, so the line never slips between them.
     pub fn inside(&self, p: V) -> bool {
-        self.round(p, |_| true) > 0
+        self.winding(p, f64::INFINITY) > 0
     }
 
     /// The same, for thousands of points: where no triangle is near, it's looked up.
@@ -201,11 +206,16 @@ impl Solid {
 
     /// Whether `p` is in a hollow of it that has no opening.
     pub fn shut_in(&self, p: V) -> bool {
-        self.round(p, |n| self.hollow[n]) < 0
+        self.round(p, f64::INFINITY, |n| self.hollow[n]) < 0
     }
 
-    /// How often these triangles go round `p`, below zero when they look inward.
-    fn round(&self, p: V, which: impl Fn(usize) -> bool) -> i32 {
+    /// How often the shape is round `p`, more than round the point at the height `until` straight above it.
+    pub fn winding(&self, p: V, until: f64) -> i32 {
+        self.round(p, until, |_| true)
+    }
+
+    /// How often these triangles go round `p`, below zero when they look inward, and more than round the point at the height `until` straight above it.
+    fn round(&self, p: V, until: f64, which: impl Fn(usize) -> bool) -> i32 {
         let mut count = 0;
         let mut stack = [0u32; 64];
         let mut top = usize::from(!self.nodes.is_empty());
@@ -213,12 +223,15 @@ impl Solid {
             top -= 1;
             let at = stack[top];
             let node = &self.nodes[at as usize];
-            if p[0] < node.low[0] || p[0] > node.high[0] || p[1] < node.low[1] || p[1] > node.high[1] || p[2] > node.high[2] {
+            if p[0] < node.low[0] || p[0] > node.high[0] || p[1] < node.low[1] || p[1] > node.high[1] || p[2] > node.high[2] || node.low[2] > until {
                 continue;
             }
             if node.many > 0 {
                 for n in (node.right as usize..(node.right + node.many) as usize).filter(|n| which(*n)) {
                     count += above(p, &self.triangles[n]);
+                    if self.triangles[n].iter().any(|q| q[2] >= until) {
+                        count -= above([p[0], p[1], until], &self.triangles[n]);
+                    }
                 }
             } else {
                 stack[top] = at + 1;
@@ -400,15 +413,25 @@ pub fn to_box(p: V, node: &Node) -> f64 {
 /// The square of how far it is from `p` to the nearest point of a triangle, slivers too.
 #[inline]
 pub fn to_triangle(p: V, t: &[V; 3]) -> f64 {
+    to_triangle_within(p, t, f64::INFINITY)
+}
+
+/// The same, or infinity when it is `cap` or more, which its plane mostly says already.
+#[inline]
+pub fn to_triangle_within(p: V, t: &[V; 3], cap: f64) -> f64 {
     let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
     let across = cross(ab, ac);
     let size = dot(across, across);
     if size > 0.0 {
+        let off = dot(ap, across);
+        // By more than rounding can add.
+        if off * off > cap * size * (1.0 + 1e-9) {
+            return f64::INFINITY;
+        }
         // Over the face itself?
         let v = dot(cross(ap, ac), across);
         let w = dot(cross(ab, ap), across);
         if v >= 0.0 && w >= 0.0 && v + w <= size {
-            let off = dot(ap, across);
             return off * off / size;
         }
     }
