@@ -29,7 +29,7 @@ export default function App() {
   }, [])
 
   const { project, missing } = useProject(projectId)
-  const { choose, arrive } = useWhole({ projectId, project, open: partName, show: setPartName, link: initial })
+  const { choose } = useWhole({ projectId, project, open: partName, show: setPartName, link: initial })
 
   useEffect(() => {
     void loadProjects()
@@ -100,7 +100,7 @@ export default function App() {
                 onChange={(e) => {
                   setProjectId(e.target.value)
                   setPartName(null)
-                  arrive(e.target.value)
+                  choose(e.target.value, null)
                 }}
                 className="text-label -mx-1 max-w-[180px] max-sm:max-w-[16vw] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
               >
