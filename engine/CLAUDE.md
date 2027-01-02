@@ -91,6 +91,7 @@ engine/src/nurb/own_pieces.py   whether a program is one nurb wrote itself, by w
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
 engine/src/nurb/needed.py        what an electronics project takes, on the stage with the first answer: what they have, only when something says so, what to get, and what is in every house, each with its picture
+engine/src/nurb/thing_names.py   what a thing on a list is, by the end of its name's first phrase and by nothing else, so a tape measure is no tape: the one place that says it for every picture of a bought thing. None when nurb isn't sure, because a wrong picture is worse than none. Whether a number in a name is a shop's is `known_parts.numbered`
 engine/src/nurb/inside.py        the look inside a case, measured on the build's triangles: the room beside a board, where its face lies, and a way for each cable that a real one could take
 engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring picture, and the way each wire finds, off names and holes
 engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
