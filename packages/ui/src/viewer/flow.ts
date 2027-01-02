@@ -1,5 +1,6 @@
 import { Box3, BufferAttribute, Color, Vector3, type Mesh, type MeshStandardMaterial, type Object3D } from "three"
 import { meshesOf } from "./scene"
+import { WATER } from "./water"
 
 /** Something that runs through a tube on the stage: which piece, from the end that is nearest to which other piece, and for how long. */
 export interface Flow {
@@ -9,8 +10,6 @@ export interface Flow {
   /** A new one each time it runs. */
   key: string | number
 }
-
-const WATER = 0x58b4f0
 
 /** How far each corner of a tube is from its start, along the tube, from 0 to 1. */
 export function alongTube(positions: ArrayLike<number>, index: ArrayLike<number> | null, start: [number, number, number]): Float32Array {
