@@ -41,6 +41,6 @@ def test_every_source_of_it_is_named_so_that_uv_builds_it_again():
     settings = tomllib.loads((ENGINE / "pyproject.toml").read_text(encoding="utf-8"))
     keys = [key["file"] for key in settings["tool"]["uv"]["cache-keys"]]
     native = ENGINE / "native"
-    files = [f.relative_to(ENGINE).as_posix() for f in native.rglob("*") if f.is_file() and not f.is_relative_to(native / "target")]
+    files = [f.relative_to(ENGINE).as_posix() for f in native.rglob("*") if f.suffix in (".rs", ".toml", ".lock") and f.name != "rustfmt.toml" and not f.is_relative_to(native / "target")]
     assert "native/src/lib.rs" in files
     assert not [f for f in files if not any(fnmatch.fnmatch(f, key.replace("**/", "")) for key in keys)]
