@@ -20,7 +20,7 @@ def test_a_start_loads_none_of_them():
     loaded = said("print(json.dumps(sorted(sys.modules)))")
     assert not {one.partition(".")[0] for one in loaded} & {"scipy", "IPython", "ezdxf", "requests", "threejs_materials", "svgpathtools", "ocpsvg", "shapely", "networkx"}
     # Of the kernel, what makes shapes, and nothing for files and screens.
-    assert not [one for one in loaded if one.startswith(("nanocct._TKDE", "nanocct._TKOpenGl", "nanocct._TKV3d", "nanocct._TKXml"))]
+    assert not [one for one in loaded if one.startswith(("nanocct._TKDE", "nanocct._TKOpenGl", "nanocct._TKXml"))]
 
 
 def test_a_part_gets_the_same_words_as_without_it():
@@ -35,6 +35,36 @@ for file, names in when_used.FILES.items():
         wrong += sorted(mine - set(names)) + [name for name in names if not hasattr(real, name)]
 print(json.dumps(wrong))""")
     assert found == []
+
+
+def test_no_stand_in_is_kept_as_a_value():
+    """In a table, a class or a default nobody puts the real thing in its place, and the kernel takes nothing else."""
+    assert said("""
+import types
+ours, seen, kept = {"build123d", "trimesh", "bd_materials", "nurb"}, set(), []
+def look(at, held, deep=0):
+    if type(held) is when_used.Later:
+        kept.append([at, repr(held)])
+    elif id(held) not in seen and deep < 5:
+        seen.add(id(held))
+        if isinstance(held, dict):
+            inner = [*held.values(), *held]
+        elif isinstance(held, (list, tuple, set, frozenset)):
+            inner = held
+        elif isinstance(held, types.FunctionType):
+            inner = [held.__defaults__, held.__kwdefaults__, getattr(held, "__wrapped__", None)]
+        elif isinstance(held, type) and held.__module__.partition(".")[0] in ours:
+            inner = [value for name, value in vars(held).items() if not name.startswith("__annot")]
+        else:
+            inner = [getattr(held, "__func__", None), getattr(held, "fget", None)] if isinstance(held, (staticmethod, classmethod, property)) else []
+        for one in list(inner):
+            look(at, one, deep + 1)
+for name, module in list(sys.modules.items()):
+    if name.partition(".")[0] in ours and module is not when_used:
+        for at, held in list(vars(module).items()):
+            if type(held) is not when_used.Later and not at.startswith("__"):
+                look(f"{name}.{at}", held)
+print(json.dumps(kept))""") == []
 
 
 @pytest.mark.parametrize("code, right", [

@@ -17,7 +17,8 @@ import types
 
 PACKAGES = {"scipy", "IPython", "ezdxf", "requests", "threejs_materials", "svgpathtools", "ocpsvg", "shapely", "networkx", "ocp_gordon"}
 # Single files, with what is taken from each by `import *`: those of build123d that read and write other programs' files, and
-# the kernel's own for letters and for its containers, which bring all it knows of files and screens.
+# the kernel's own for its containers, which brings all it knows of files and screens. Nothing whose names are handed to the
+# kernel as they are, like its kinds of letters: it takes no stand-in.
 FILES = {
     "build123d.brep_from_stl": ("detect_primitives",),
     "build123d.exporters": ("AutoNameEnum", "ColorIndex", "DotLength", "Drawing", "Export2D", "ExportDXF", "ExportSVG", "LineType"),
@@ -25,7 +26,7 @@ FILES = {
     "build123d.import_dxf": ("import_dxf",),
     "build123d.importers": ("import_brep", "import_step", "import_stl", "import_svg", "import_svg_as_buildline_code"),
     "build123d.mesher": ("Mesher",),
-    "nanocct.Font": (), "nanocct.Graphic3d": (), "nanocct.NCollection": (), "nanocct.StdPrs": (),
+    "nanocct.NCollection": (),
 }
 
 _lock = threading.RLock()
