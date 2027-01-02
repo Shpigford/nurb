@@ -452,11 +452,6 @@ def _thumbnail_url(project_id, name, run_id):
     return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=8"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
-# Run id to the library card's picture. A run's geometry never changes, so neither
-# does its picture, and a library that redraws on every build asks for each again.
-THUMBNAILS = {}
-
-
 def _run_source(conn, project_id, name, run_id):
     """The source that run was built from, or the part's own when its checks are still going."""
     row = conn.execute("SELECT r.source FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
@@ -5602,7 +5597,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def printers_read(request):
         """The workshop: the machines here, everything that could be, and the slicers."""
-        return JSONResponse(_workshop(request.query_params.get("printer")))
+        # Looks for the slicers on the disk, so never where it holds up every other answer.
+        return JSONResponse(await anyio.to_thread.run_sync(_workshop, request.query_params.get("printer")))
 
     async def change_workshop(action, *, removing=False):
         """Serialize machine edits with project choices and retire stale estimates."""
@@ -6164,8 +6160,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The library card's picture: the part alone from the front-left corner, on
         nothing, so the card's own ground shows through. Rendered off the lock, because
         a library full of new builds asks for dozens at once."""
-        from . import raster
-
         project_id, name = request.path_params["project_id"], request.path_params["part"]
         run_id = request.query_params.get("run", "")
         # A dark card asks for its own shadow; the light one stays the default.
@@ -6174,30 +6168,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
         saved = request.query_params.get("sizes", "")
         if saved and not re.fullmatch("[0-9a-f]{32}", saved):
             return PlainTextResponse("no thumbnail", status_code=404)
-        key = f"{run_id or saved}:dark" if dark else run_id or saved
-        png = THUMBNAILS.get(key)
+        # A run's geometry never changes, so neither does its picture, and it is there after the next start too.
+        key = saved or run_id
         if run_id.startswith("sketch-"):
             png = await anyio.to_thread.run_sync(lambda: sketch.picture(run_id, dark))
             if png is None:
                 return PlainTextResponse("no sketch", status_code=404)
-        elif png is None and saved and (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(saved, dark))):
-            THUMBNAILS[key] = png
-        elif png is None:
+        elif not re.fullmatch("[0-9a-f]{32}", key):
+            return PlainTextResponse("no thumbnail", status_code=404)
+        elif (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(key, dark))) is None:
             glb, source = await query(lambda conn: (saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id), _run_source(conn, project_id, name, run_id)))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
+
+            def draw():
+                from . import raster
+
+                png = raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=raster.SHADOW_DARK if dark else raster.SHADOW)
+                saved_sizes.keep(key, dark, png)
+                return png
+
             try:
-                shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-                png = await anyio.to_thread.run_sync(
-                    lambda: raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=shadow)
-                )
+                png = await anyio.to_thread.run_sync(draw)
             except Exception:
                 return PlainTextResponse("no thumbnail", status_code=404)
-            if len(THUMBNAILS) > 1000:
-                THUMBNAILS.clear()
-            THUMBNAILS[key] = png
-            if saved:
-                await anyio.to_thread.run_sync(lambda: saved_sizes.keep(saved, dark, png))
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def needed_picture(request):
