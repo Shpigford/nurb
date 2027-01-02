@@ -66,8 +66,10 @@ impl Skin {
     }
 }
 
+type Welded = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+
 /// The same triangles on corners of which no two lie on each other, in the order they come first, without those nobody uses.
-fn weld(points: &[[f64; 3]], faces: &[[i64; 3]]) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), Wrong> {
+fn weld(points: &[[f64; 3]], faces: &[[i64; 3]]) -> Result<Welded, Wrong> {
     const NEW: u32 = u32::MAX;
     let mut used = vec![false; points.len()];
     for (number, face) in faces.iter().enumerate() {

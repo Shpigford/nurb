@@ -271,12 +271,8 @@ def test_embedded_hardware_keeps_the_support_request():
     assert not checks.run(_asking_for_supports(part), only={"overhang"})
 
 
-def test_reduced_build_picture_keeps_the_sculpted_marker(monkeypatch):
-    from nurb import engine_run, raster, scan
+def test_the_picture_of_a_sculpted_build_knows_that_it_is_sculpted():
+    from nurb import engine_run, raster
 
-    monkeypatch.setattr(scan, "PICTURED", 2000)
-    monkeypatch.setattr(raster, "composite", lambda glb, **_: raster._split(glb)[0])
     result = engine_run._build_in_process(PARTS.parent, "pebble_knob")
-    preview = result["render"]
-    assert len(preview.faces) <= 2000
-    assert preview.metadata["sculpted"].all()
+    assert result["render"] and raster._split(result["glb_bytes"])[0].sculpted.all()

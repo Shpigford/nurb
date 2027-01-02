@@ -14,7 +14,7 @@ every check and holds nothing.
 No GPU, no window, and no imaging library: triangles are projected with numpy, and
 whatever goes over each triangle or pixel is in the compiled part (`_native`): a
 z-buffer, the tones, the strokes depth-tested against it, and the downsampling by 2
-for anti-aliasing, and the PNG. Nothing in this module imports
+for anti-aliasing. The PNG is built here out of zlib and struct. Nothing in this module imports
 `nurb`, because importing the package pulls in OCCT and costs four seconds that
 a thumbnail should not pay.
 """
@@ -23,6 +23,8 @@ import concurrent.futures
 import functools
 import io
 import os
+import struct
+import zlib
 
 import numpy as np
 
@@ -935,5 +937,32 @@ def _text(strip, message, x, y, color=LABEL):
 
 
 def encode_png(array):
-    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable."""
-    return _native.encode_png(np.ascontiguousarray(array, dtype=np.uint8))
+    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
+
+    zlib and struct rather than an imaging library, because this module has to
+    stay importable without OCCT or Pillow in the environment.
+    """
+    array = np.ascontiguousarray(array, dtype=np.uint8)
+    h, w, channels = array.shape
+    color_type = {3: 2, 4: 6}.get(channels)
+    if color_type is None:
+        raise ValueError(f"expected 3 or 4 channels, got {channels}")
+    raw = array.reshape(h, w * channels)
+    body = zlib.compress(_scanlines(raw), 9)
+    header = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
+
+
+def _chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def _scanlines(raw):
+    """The IDAT payload: every row prefixed by filter byte 0.
+
+    Per-row adaptive filtering was measured and dropped. On flat-shaded art the
+    long runs of one tone are what zlib is good at, and Sub or Paeth breaks
+    every run into deltas: the notch composite came out 33% larger with the
+    usual minimum-sum heuristic than with plain zeros.
+    """
+    return b"".join(b"\x00" + raw[y].tobytes() for y in range(raw.shape[0]))

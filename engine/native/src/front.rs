@@ -69,8 +69,8 @@ fn one(p: [[f64; 2]; 3], z: [f64; 3], number: i32, w: usize, h: usize, near: &mu
     };
     let area = |e: &[Edge; 3], x: f64| e[0].at(x) + e[1].at(x) + e[2].at(x);
     let turned = area(&edges(top as f64 + 0.5), left as f64 + 0.5);
-    // Seen from its edge it covers nothing. NaN ends here too.
-    if !(turned.abs() >= 1e-9) {
+    // Seen from its edge it covers nothing.
+    if turned.is_nan() || turned.abs() < 1e-9 {
         return;
     }
     let sign = if turned > 0.0 { 1.0 } else { -1.0 };
