@@ -307,7 +307,8 @@ def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
     if x is not None:
         frame -= Pos(x, -height / 2 - 100, -100) * Box(CORD, 200.1, 220)
     cut = Part() + room + _flat(width, height, corner, ledge - 0.01, 1)
-    return at * (local + frame - cut)
+    # Joined where the body is, so that what it remembers of its screws stays true: they follow where the returned piece was moved to.
+    return body + at * frame - at * cut
 
 
 CORD = 12.8  # mm: wide enough that a plug goes through too
