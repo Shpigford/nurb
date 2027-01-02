@@ -22,6 +22,8 @@ CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a
 LOOKS = 6000  # how much work a search may take. Of 628 in designs of people, examples and tests, 422 find a way, 421 of them within 213 looks and one after 5400. Nearly all others have been everywhere before that. Past it nurb says that it found no way, and never that there is none
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
+STEEP = np.radians(100)  # that a piece is turned at the most
+AHEAD, SHORT = 4, 24  # so many places of a long search are asked about together, and one that has been at no more than so many isn't long
 SPOTS = 64  # of an overlap, for a ball that fits in it
 PLENTY = 3000  # triangles from which on `swept` takes longer than a look at outlines
 CLOSE = 2000  # places and turns that the proof asks about before a piece that sits tight is too close to call
@@ -280,16 +282,32 @@ class Room:
     def slides(self, pose, moves, whole=False):
         """How far it gets on each of these straight moves from here, (which way, how far), in mm, without a spring that gives. One question for all of each way."""
         self._spend(1)
+        return self._slides([pose], moves, whole)
+
+    def _slides(self, poses, moves, whole):
+        """The same for many poses, each with as many of the moves, one after the other."""
         piece, stands = self.less()
-        return np.frombuffer(piece.slides(stands, pose.matrix(self.middle)[None], np.array([[*way, far] for way, far in moves], dtype=np.float64), whole))
+        return np.frombuffer(piece.slides(stands, np.array([pose.matrix(self.middle) for pose in poses]), np.array([[*way, far] for way, far in moves], dtype=np.float64), whole))
 
     def leaves(self, pose, ways):
         """The pose outside, straight from here along the first of these ways that is free, or None."""
-        ends = [Pose(pose.turn, pose.off + way * _far(self, pose, way)) for way in ways]
+        ends = self._ends(pose, ways)
         if self.springs or self.springy:
             return next((end for end in ends if self.goes(pose, end, whole=True) >= 1), None)
         fars = [(way, float(np.linalg.norm(end.off - pose.off))) for way, end in zip(ways, ends)]
         return next((end for end, got in zip(ends, self.slides(pose, fars, whole=True)) if got > 0), None)
+
+    def _ends(self, pose, ways):
+        return [Pose(pose.turn, pose.off + way * _far(self, pose, way)) for way in ways]
+
+    def leave(self, poses, ways):
+        """`leaves` for many poses and the ways of each, without springs, and nothing is spent yet."""
+        if not poses:
+            return []
+        ends = [self._ends(pose, its) for pose, its in zip(poses, ways)]
+        moves = [(way, float(np.linalg.norm(end.off - pose.off))) for pose, its, to in zip(poses, ways, ends) for way, end in zip(its, to)]
+        got = self._slides(poses, moves, True).reshape(len(poses), -1)
+        return [next((end for end, far in zip(to, row) if far > 0), None) for to, row in zip(ends, got.tolist())]
 
     def locked(self):
         """Is it proven that it never gets out, whatever gives way?"""
@@ -326,10 +344,9 @@ class Room:
         return crosses(self.piece, self.middle, self.reach, [pose for pose, _ in keys], other)
 
     def pushes(self, poses, more=8):
-        """For each the nearest pose in which it is in nothing, or None: out of each thing it is in, straight or with a turn. With its springs pushed back."""
+        """For each the nearest pose in which it is in nothing, or None: out of each thing it is in, straight or with a turn. With its springs pushed back. Nothing is spent yet."""
         if not poses:
             return []
-        self._spend(len(poses))
         share = 1.0 if self.springs or self.springy else 0.0
         piece, stands = self.less(share)
         if (key := round(share, 4)) not in self.joined:
@@ -612,33 +629,64 @@ def _tilt(room, ways):
         inside = float(np.prod(np.clip(np.minimum(high, room.its_high) - np.maximum(low, room.its_low), 0, None)) / max(np.prod(high - low), 1e-9))
         return 1.5 * inside + 0.02 * steps + 0.15 * spin(pose.turn)[1]
 
-    for axis in np.argsort(-np.ptp([room.low, room.high], axis=0)):
+    size_, pushed = np.ptp([room.low, room.high], axis=0), {}
+    turns = {(axis, sign): turned(np.eye(3)[axis], sign * angle) for axis in range(3) for sign in (1, -0.2, 0.2, -1)}
+    flat = [[way for way in ways if abs(way[axis]) < 0.1] for axis in range(3)]
+
+    def tries(axis, pose):
+        out = [Pose(pose.turn, pose.off + way * move * much) for way in flat[axis] for much in (1.0, 0.2)] if spin(pose.turn)[1] <= STEEP else []
+        for sign in (1, -0.2, 0.2, -1):
+            turn = turns[axis, sign]
+            new = turn @ pose.turn
+            if spin(new)[1] > STEEP:
+                continue
+            out.append(Pose(new, pose.off))
+            for n in range(3):  # round one of its own ends
+                if n != axis:
+                    for end in (1, -1):
+                        arm = pose.turn @ (np.eye(3)[n] * end * size_ / 2)
+                        out.append(Pose(new, pose.off + arm - turn @ arm))
+        return [one for one in out if np.linalg.norm(one.off) <= room.size * 2]
+
+    def after(row):
+        """Where it can go from there. Once the search is long, those that come next are asked about in the same call: they wait for nobody, and nothing is
+        spent before its turn comes, so the search stays the same."""
+        if row[1] not in pushed:
+            rows = [row, *(one for one in heapq.nsmallest(AHEAD - 1, todo) if one[1] not in pushed)] if len(seen) > SHORT else [row]
+            some = [tries(one[2], one[3]) for one in rows]
+            found = iter(room.pushes([pose for its in some for pose in its]))
+            pushed.update({one[1]: [next(found) for _ in its] for one, its in zip(rows, some)})
+        return pushed.pop(row[1])
+
+    for axis in np.argsort(-size_):
         heapq.heappush(todo, (0.0, next(count), int(axis), HOME, (HOME,)))
+    bends = room.springs or room.springy
     while todo:
-        _, _, axis, pose, path = heapq.heappop(todo)
+        row = heapq.heappop(todo)
+        _, _, axis, pose, path = row
         if any(not proven.get((id(a), id(b)), (True,))[0] for a, b in zip(path, path[1:])):
             continue
-        about = np.eye(3)[axis]
-        flat = [way for way in ways if abs(way @ about) < 0.1]
-        tries = [Pose(pose.turn, pose.off + way * move * much) for way in flat for much in (1.0, 0.2)]
-        for sign in (1, -0.2, 0.2, -1):
-            turn = turned(about, sign * angle)
-            tries.append(Pose(turn @ pose.turn, pose.off))
-            for way in np.eye(3)[[n for n in range(3) if n != axis]]:  # round one of its own ends
-                for end in (1, -1):
-                    arm = pose.turn @ (way * end * np.ptp([room.low, room.high], axis=0) / 2)
-                    tries.append(Pose(turn @ pose.turn, pose.off + arm - turn @ arm))
-        tries = [one for one in tries if spin(one.turn)[1] <= np.radians(100) and np.linalg.norm(one.off) <= room.size * 2]
-        for next_ in room.pushes(tries):
-            if next_ is None or (name := key(axis, next_)) in seen:
-                continue
-            seen[name] = True
-            between_ = [between(pose, next_, far) for far in (0.5, 0.25, 0.75)]
-            if not (room.gaps(between_, 0.0) > 0).all() and not all(room.free(one) for one in between_):
+        nexts = after(row)
+        room._spend(len(nexts))
+        fresh = []
+        for next_ in nexts:
+            if next_ is not None and (name := key(axis, next_)) not in seen:
+                seen[name] = True
+                fresh.append(next_)
+        legs = [[between(pose, next_, far) for far in (0.5, 0.25, 0.75)] for next_ in fresh]
+        clear = (room.gaps([one for leg in legs for one in leg], 0.0).reshape(-1, 3) > 0).all(axis=1).tolist() if fresh else []
+        local = [[*ways, *(next_.turn @ way for way in ways)] for next_ in fresh]
+        outs = iter(() if bends else room.leave([one for one, ok in zip(fresh, clear) if ok], [its for its, ok in zip(local, clear) if ok]))
+        for next_, leg, ok, its in zip(fresh, legs, clear, local):
+            if not ok and not all(room.free(one) for one in leg):
                 continue
             steps = (*path, next_)
-            local = [*ways, *(next_.turn @ way for way in ways)]
-            if (out := room.leaves(next_, local)) and goes(steps):
+            if bends or not ok:
+                out = room.leaves(next_, its)
+            else:
+                room._spend(1)
+                out = next(outs)
+            if out and goes(steps):
                 return _tidy(room, [*steps, out])
             heapq.heappush(todo, (worth(next_, len(steps)), next(count), axis, next_, steps))
     return None

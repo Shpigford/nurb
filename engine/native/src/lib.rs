@@ -417,7 +417,7 @@ mod _native {
             Ok(Solid { solid: py.detach(|| moves::shrunk(&points, &faces, much)), halls: Mutex::default() })
         }
 
-        /// How far this gets on straight moves from a place, (1, 3, 4), before it meets something of what `stands` there: float64 in bytes, one for each row of
+        /// How far this gets on straight moves from a place, or from several that have as many each, (n, 3, 4), before it meets something of what `stands` there: float64 in bytes, one for each row of
         /// `moves`, which is which way it goes, one long, and how far, (n, 4). 0 when it meets something where it starts. With `whole` it is 0 too when it
         /// doesn't get all of the way, which is known sooner.
         fn slides<'py>(
@@ -430,10 +430,13 @@ mod _native {
         ) -> PyResult<Bound<'py, PyByteArray>> {
             let moves = border::rows::<f64, 4>(py, &moves, "moves")?;
             places(moves.as_flattened(), "moves")?;
-            border::shape(&at, "at", [Some(1), Some(3), Some(4)])?;
+            let [many, _, _] = border::shape(&at, "at", [None, Some(3), Some(4)])?;
+            if many == 0 || !moves.len().is_multiple_of(many) {
+                return Err(PyValueError::new_err(format!("{} moves don't go round {many} places", moves.len())));
+            }
             let at = at.to_vec(py)?;
             places(&at, "at")?;
-            let from = place(&at.as_chunks::<12>().0[0]);
+            let from: Vec<_> = at.as_chunks::<12>().0.iter().map(place).collect();
             let moves: Vec<_> = moves.iter().map(|m| moves::Move { way: [m[0], m[1], m[2]], far: m[3].max(0.0) }).collect();
             let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
             border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, &stands, &from, &moves, whole, out))

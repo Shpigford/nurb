@@ -14,10 +14,12 @@ pub struct Move {
     pub far: f64,
 }
 
-/// How far the piece gets on each of them from this place, all of `far` when it meets nothing. 0 when it meets something where it starts.
-pub fn slides(piece: &Solid, stands: &[&Solid], from: &Place, moves: &[Move], whole: bool, out: &mut [u8]) {
+/// How far the piece gets on each of them, where each of these places has as many of them as the others, one place after the other: all of `far` when it meets nothing. 0 when it meets something where it starts.
+pub fn slides(piece: &Solid, stands: &[&Solid], from: &[Place], moves: &[Move], whole: bool, out: &mut [u8]) {
     let size = moves.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len())).sum::<usize>() * 4;
-    hands::share(moves.iter().zip(out.chunks_exact_mut(8)), size, |(go, out)| {
+    let each = (moves.len() / from.len().max(1)).max(1);
+    hands::share(moves.iter().enumerate().zip(out.chunks_exact_mut(8)), size, |((n, go), out)| {
+        let from = &from[n / each];
         // What it comes to first is asked first, and then the others are soon out of the question.
         let mut order: Vec<(f64, &Solid)> = match piece.nodes.first() {
             Some(root) => stands
