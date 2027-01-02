@@ -1,4 +1,5 @@
 import { Matrix4, Vector2, Vector3, Camera, Group, Mesh } from 'three';
+import { PlayedRun } from './played';
 export type MotionTrack = {
     name: string;
     at: number;
@@ -24,6 +25,8 @@ export type MotionTrack = {
     /** The whole part's size at each position, and the room it takes to move through all of them, in mm. */
     sizes?: [number, number, number][];
     room?: [number, number, number];
+    /** Set when this is a run of the job a design has to do. Its positions are seconds. */
+    run?: PlayedRun;
 } & ({
     axis: [number, number, number];
     origin: [number, number, number];
@@ -49,7 +52,7 @@ export declare function movingIndex(track: MotionTrack, mesh: {
 /** Where a track puts its nth moving piece at one position, from where it was built. */
 export declare function placement(track: MotionTrack, frame: number, index: number, matrix?: Matrix4): Matrix4;
 export declare function pose(group: Group, playback?: Playback): void;
-export declare function motionUnit(track: MotionTrack): "mm" | "°";
+export declare function motionUnit(track: MotionTrack): "mm" | "s" | "°";
 export declare function dragVector(track: MotionTrack, piece: number, point: Vector3, group: Group, camera: Camera, width: number, height: number): Vector2;
 /**
  * Where a hand would take hold of what moves, at every position, in the part's own mm: a point just

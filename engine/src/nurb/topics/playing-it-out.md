@@ -1,5 +1,5 @@
-functions: job, play, ball, rod, disc, block, die, screw, battery, thing, let_go, pour, settles_in, passes, stays_out, hands_out, swings, turned_by
-covers: trying out what a thing has to do before it is printed: marbles that roll, jump and land, screws or sweets that get sorted or come out one by one, things that stack, a flap that gets pushed
+functions:
+covers: playing out what a thing does before it is printed: marbles, screws, sweets, a pushed flap
 
 ## Play out the job
 
