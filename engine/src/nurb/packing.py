@@ -10,7 +10,6 @@ holds the session gives them, so nothing here ever sees a session, and no route 
 import ast
 import base64
 import concurrent.futures
-import contextlib
 import hashlib
 import io
 import json
@@ -23,7 +22,6 @@ from dataclasses import dataclass, field, replace
 
 from . import (
     db,
-    drawers,
     engine_run,
     fit_rooms,
     fit_versions,
@@ -548,9 +546,8 @@ def _side_by_side(design, glb):
                     tell(None)
         return hear
 
-    # A design with steps has a hundred pictures, and any other a handful.
-    with drawers.hired() if design.stats.get("assembles") else contextlib.nullcontext(), concurrent.futures.ThreadPoolExecutor(3) as pool:
-        picture = pool.submit(drawers.call, "cutout", glb)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        picture = pool.submit(share.cutout, glb)
         concurrent.futures.wait([pool.submit(design.steps), pool.submit(fit_rooms.carried(design.prints))])  # what is wrong with one is said where it's used
         page = pool.submit(fit_rooms.carried(project_files.as_page), design, counted("page"))
         with progress.heard(counted("files")):

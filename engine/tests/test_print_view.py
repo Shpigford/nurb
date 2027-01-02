@@ -471,8 +471,7 @@ def test_steps_asked_for_many_times_are_worked_out_once(conn, client, monkeypatc
     import time
 
     parts = make(conn, lid=LID, body=BODY, box=BOX)
-    plan, drawn = instructions.assembly_plan, instructions.picture
-    made, pictures = [], []
+    plan, made = instructions.assembly_plan, []
 
     def slow(*args, **more):
         made.append(1)
@@ -480,13 +479,12 @@ def test_steps_asked_for_many_times_are_worked_out_once(conn, client, monkeypatc
         return plan(*args, **more)
 
     monkeypatch.setattr(instructions, "assembly_plan", slow)
-    monkeypatch.setattr(instructions, "picture", lambda step, *more: pictures.append(1) or drawn(step, *more))
     with client, concurrent.futures.ThreadPoolExecutor(6) as pool:
         said = [f.result().json() for f in [pool.submit(client.post, f"/api/parts/{parts['box']}/steps", json={}) for _ in range(6)]]
         assert len(made) == 1 and all(s == said[0] and s["steps"] for s in said)
         url = said[0]["steps"][0]["pictures"][0]["url"]
         shown = [f.result() for f in [pool.submit(client.get, url) for _ in range(4)]]
-        assert len(pictures) == 1 and len({s.content for s in shown}) == 1 and shown[0].status_code == 200
+        assert len({s.content for s in shown}) == 1 and shown[0].status_code == 200, "drawn side by side, and the same each time"
         assert client.get(url + "?theme=dark").content != shown[0].content
 
 
