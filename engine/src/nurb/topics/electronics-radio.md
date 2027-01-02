@@ -15,12 +15,14 @@ nurb writes the programs for all of them, tries what it can, and the person puts
 
 ### A battery: say this before anybody buys
 
+**Of the boards that have Bluetooth, only a CLUE may run on batteries.** On any other, also a XIAO, a QT Py or a Feather, the USB cable can charge what is connected, and a coin cell or an AA battery that is charged can leak, burst or burn. Nobody may have to remember which goes in first, so nurb refuses the wire. They get a USB charger, or a power bank that stays on with little current.
+
 These programs keep the radio awake, so a part that has to hear something at any moment draws a lot, all the time:
 
-- With an nRF52840 about 7 mA or more: a coin cell CR2032 lasts about a day, three AA about ten days.
-- With an ESP32 about 80 mA: a coin cell can't feed it at all, and three AA last about a day.
+- A CLUE lasts a few days on three AA, with its screen dark. Nobody has measured it, so say "a few days" and no more.
+- A coin cell would be empty after about a day, and an ESP32 draws more than one can give.
 
-**So a tiny tag on a coin cell that waits for months can't be done in nurb yet.** Say that in one sentence, in days and not in milliamperes, and offer what can, for them to choose: tags that hang on a USB cable, something bigger with AA batteries, or lights on a thin cable along the shelf, with no battery at all. Never tell them to have the code written somewhere else, and never say that nurb can't program this: it can, and only the battery is the matter.
+**So a tiny tag on a coin cell that waits for months can't be done in nurb yet.** Say that in one sentence, in days and not in milliamperes, and offer what can, for them to choose: tags that hang on a USB cable, or lights on a thin cable along the shelf, with no battery at all. Never tell them to have the code written somewhere else, and never say that nurb can't program this: it can, and only the battery is the matter.
 
 ### The ready piece
 
