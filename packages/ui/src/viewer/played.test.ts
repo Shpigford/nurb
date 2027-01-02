@@ -54,3 +54,8 @@ test("several loads come and go one after the other, and a bend that is large is
   const at = (frame: number) => (placeThings(drawn, track, frame), drawn.userData.bent.geometry.attributes.position.getZ(1))
   expect([at(30), at(60), at(track.positions.length - 1), track.run!.bent!.larger]).toEqual([-30, 0, 7, 1])
 })
+
+test("light on its way has no seconds of its own and is shown where it ends", () => {
+  const [track] = playedTracks([{ ...run, timeless: true, rows: "" }])
+  expect([timed(track), track.at]).toEqual([false, 0.5])
+})

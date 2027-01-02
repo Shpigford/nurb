@@ -10527,7 +10527,7 @@ function SM(e) {
   })), a = Array.from({ length: s }, (l, c) => c / e.a_second);
   return {
     name: e.job,
-    at: r || e.water ? a[s - 1] : 0,
+    at: r || e.water || e.timeless ? a[s - 1] : 0,
     pieces: e.pieces,
     matrices: o,
     positions: a,
@@ -10541,6 +10541,7 @@ function SM(e) {
       rows: n,
       trail: e.trail,
       marks: e.marks,
+      timeless: e.timeless,
       ...e.water ? { water: vM(e.water) } : null,
       ...r ? { bent: r } : null
     }
@@ -10551,7 +10552,7 @@ function K7(e) {
   for (const n of new Set(t.map((i) => i.run.job))) i0(t.flatMap((i) => i.run.job === n && i.run.bent || []));
   return t;
 }
-const Y7 = (e) => !!e.run && !e.run.water && !e.run.bent, AM = (e) => e.run.things.length + e.pieces.length;
+const Y7 = (e) => !!e.run && !e.run.timeless && !e.run.water && !e.run.bent, AM = (e) => e.run.things.length + e.pieces.length;
 function s0(e, t, n) {
   const i = (t * AM(e) + n) * 7;
   return Number.isNaN(e.run.rows[i]) ? void 0 : i;

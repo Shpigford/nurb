@@ -1492,7 +1492,9 @@ export default function PartView({
   const agent = show && shower.current?.turn === show.turn ? shower.current.who : null
   const shownFrame = useShownFrame(show, motion)
   const shownTrack = show?.motion && motion ? motion[show.motion.track] : undefined
-  const stagePlayback = !show ? playback : shownTrack && motion && shownFrame !== undefined
+  // A run is there to watch under Move. Anywhere else the design stands as it is, and its pieces can be taken hold of.
+  const atRest = playback?.track.run && !swings ? motion && { ...playback, track: motion[0], frame: motion[0].positions.indexOf(motion[0].at) } : playback
+  const stagePlayback = !show ? atRest : shownTrack && motion && shownFrame !== undefined
     ? {
         tracks: motion, track: shownTrack, frame: shownFrame,
         // A hand on the handle takes over from where it is.
@@ -2604,7 +2606,7 @@ export default function PartView({
             follow={show && !theirs ? show : null}
             onTurned={onTurned}
             posedBy={show?.id}
-            seeThrough={through === part?.id}
+            seeThrough={through === part?.id || !!stagePlayback?.track.run?.timeless}
             inside={looking ? inside.look : inside.soon && !show ? "soon" : null}
             rulers={looking ? inside.rulers : undefined}
             views={viewing ? undefined : part?.views}

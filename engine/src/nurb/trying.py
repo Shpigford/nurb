@@ -590,7 +590,7 @@ def film(conn, part, key, job, which):
     ways = shown.get("ways") or {"a_second": 30, "count": 31, "things": [], "pieces": [], "rows": ""}
     count = {"worked": came.get("worked"), "failed": came.get("of", 0) - came.get("worked", 0)}.get(which)
     told = {"job": job, "goal": row["goal"], "which": which, "count": count, "a_second": ways["a_second"], "frames": ways["count"], "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"],
-            **{name: ways[name] for name in ("trail", "marks") if name in ways}, **{name: shown[was] for name, was in (("water", "level"), ("bent", "corners")) if was in shown}}
+            **{name: ways[name] for name in ("trail", "marks", "timeless") if name in ways}, **{name: shown[was] for name, was in (("water", "level"), ("bent", "corners")) if was in shown}}
     from .weeks import _write
 
     try:

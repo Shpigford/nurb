@@ -25,7 +25,8 @@ a reason when nothing else counts. A goal is {"name", "kind", "ok", "off"} and w
 
     {"ways": {"a_second", "count", "things": [{"called", "parts"}], "pieces": [the number of each piece that moves], "rows": float32, 7 for each
         thing and then each piece in each picture: where its middle is and how it is turned, NaN while it isn't there}}, and where they say
-        something "trail": False for no line along the way and "marks": [[x, y, z]] for where it jams at the end
+        something "trail": False for no line along the way and "marks": [[x, y, z]] for where it jams at the end,
+        and "timeless": True where its seconds aren't real ones, like those of light
     {"corners": {"points": float32, 3 each, "faces": uint32, 3 each, "loads": [{"shift": float32, 3 for each point in mm, "pull": float32, one each}]}}
         is the design itself as it bends. The page draws the first and the chosen one with one scale, and says how much too large
     {"level": {"corner": [x, y], "side", "tall", "wide", "rows": float32, the height of the water in each cell and then its depth, NaN where none is}}
@@ -40,7 +41,7 @@ import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-KINDS = ("playing", "touching", "watering")
+KINDS = ("playing", "touching", "watering", "shading")
 
 
 @dataclass
