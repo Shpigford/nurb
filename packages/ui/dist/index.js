@@ -16144,10 +16144,11 @@ function Z7({ strip: e, picker: t, children: n, composer: i, hidden: r, dragRegi
 const _S = {
   background: "linear-gradient(transparent, var(--color-ground) 50%) bottom / 100% 40px no-repeat local, linear-gradient(transparent, var(--color-line)) bottom / 100% 20px no-repeat scroll"
 };
-function Q7({ hand: e, problem: t, print: n, actions: i, after: r, printRef: o, handRef: s }) {
-  return /* @__PURE__ */ S("aside", { "aria-label": "Size and printing", className: "pointer-events-none absolute inset-y-0 right-0 z-10 flex w-[244px] flex-col gap-4 *:pointer-events-auto", children: [
-    e ? /* @__PURE__ */ h("section", { ref: s, "aria-label": "Change by hand", className: "panel flex w-full shrink-0 flex-col overflow-hidden", children: e }) : null,
-    /* @__PURE__ */ S("section", { ref: o, "aria-label": "Print", className: `panel mt-auto min-h-0 w-full flex-col overflow-hidden ${i || t ? "flex" : "hidden"}`, children: [
+function Q7({ hand: e, problem: t, print: n, actions: i, after: r, beside: o, printRef: s, handRef: a, besideRef: l }) {
+  return /* @__PURE__ */ S("aside", { "aria-label": "Size and printing", className: "pointer-events-none absolute inset-y-0 right-0 z-10 flex w-[244px] flex-col justify-end gap-4 *:pointer-events-auto", children: [
+    e ? /* @__PURE__ */ h("section", { ref: a, "aria-label": "Change by hand", className: "panel mb-auto flex w-full shrink-0 flex-col overflow-hidden", children: e }) : null,
+    o ? /* @__PURE__ */ h("div", { ref: l, className: "flex w-full shrink-0 flex-col gap-4 empty:hidden", children: o }) : null,
+    /* @__PURE__ */ S("section", { ref: s, "aria-label": "Print", className: `panel min-h-0 w-full flex-col overflow-hidden ${i || t ? "flex" : "hidden"}`, children: [
       /* @__PURE__ */ S("div", { className: "min-h-0 overflow-y-auto", style: _S, children: [
         t,
         n
