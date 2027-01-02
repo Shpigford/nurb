@@ -780,7 +780,7 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops, budget = stopped.sum(axis=2), [8000]
+    stops, solids = stopped.sum(axis=2), step_moves._Solids()
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
@@ -808,7 +808,7 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
             def out_of(i):
                 key = i, frozenset(place + left)  # noqa: B023
                 if key not in asked:
-                    asked[key] = _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)  # noqa: B023
+                    asked[key] = _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], solids)  # noqa: B023
                 return asked[key]
 
             off, how = next((([i], how) for i in likely if (how := out_of(i))), ([likely[0]], None))
@@ -855,18 +855,13 @@ def _falls_over(meshes):
     return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
 
 
-def _gets_out(block, others, budget):
-    """How this gets out of the others, "straight", "corner" or "tilt", or None when there is no way. `budget` is what is left to look for all of a plan, because somebody waits for it."""
-    import manifold3d
-
-    if budget[0] <= 0:
+def _gets_out(block, others, solids):
+    """How this gets out of the others, "straight", "corner" or "tilt", or None when there is no way. `solids` are kept for all of a plan."""
+    piece, stands = solids.of(block["meshes"]), [solids.of(other["meshes"]) for other in others if other["meshes"]]
+    if piece is None or any(solid is None for solid in stands):
         return None
-    piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
-    if piece is None or any(solid is None for solid in solids):
-        return None
-    room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
-    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(way_in.LOOKS, budget[0]))
-    budget[0] -= room.looks
+    room = way_in.Room(piece, stands, kept=solids.small)
+    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP])
     return found and found.kind
 
 

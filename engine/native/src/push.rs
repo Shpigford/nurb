@@ -4,8 +4,8 @@ use crate::apart::{self, Place};
 use crate::hands;
 use crate::solid::{Solid, V, add, by, cross, dot, long, sub};
 
-const SPOTS: usize = 1200; // on the piece
-const SIDES: usize = 1500; // places on the sides of what stands there, as many as that near the piece
+const SPOTS: usize = 400; // on the piece
+const SIDES: usize = 400; // places on the sides of what stands there, as many as that near the piece
 const ROWS: usize = 24; // things that it is pushed off at a time
 
 /// Turned about the middle of the piece, and then moved.

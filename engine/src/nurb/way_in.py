@@ -19,7 +19,7 @@ from . import _native, shadows
 
 SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a tenth, and what rounding adds
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
-LOOKS = 4000  # how much work a search may take. Of 419 in designs of people, examples and tests, 392 found a way, the last one after 3100. Without an end, one for a loose piece that has no way out would go on for good
+LOOKS = 6000  # how much work a search may take. Of 628 in designs of people, examples and tests, 422 find a way, 421 of them within 213 looks and one after 5400. Nearly all others have been everywhere before that. Past it nurb says that it found no way, and never that there is none
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
 SPOTS = 64  # of an overlap, for a ball that fits in it
@@ -174,13 +174,11 @@ class Room:
     Every question goes to the compiled part, with both shapes smaller by half of `most` all round (`less`). So what touches, slides along something or is
     pressed in by less than that is clear of it, and when the two meet it is that deep in something."""
 
-    def __init__(self, piece, stands, springs=(), others=(), until=None, most=SLIDES):
-        import manifold3d
-
-        self.rigid = stands
+    def __init__(self, piece, stands, springs=(), others=(), until=None, most=SLIDES, kept=None):
         self.springy = [(solid.refine_to_length(2.5), its) for solid, its in others]
-        stands = manifold3d.Manifold.batch_boolean([stands, *(solid for solid, _ in others)], manifold3d.OpType.Add) if others else stands
-        self.piece, self.stands, self.until, self.springs, self.kept, self.facing = piece, stands, until, list(springs), {}, {}
+        # What stands there, each by itself: it is the same in many rooms, and `kept` has it for the compiled part.
+        self.stands = [solid for solid in stands if not solid.is_empty()]
+        self.piece, self.until, self.springs, self.bent, self.facing, self.small = piece, until, list(springs), {}, {}, {} if kept is None else kept
         self.fine = piece.refine_to_length(2.5) if springs else None
         self.give = 0.0  # how far the springs are pushed back in the pose that was looked at last, from 0 to 1
         low, high = np.reshape(piece.bounding_box(), (2, 3))
@@ -188,14 +186,20 @@ class Room:
         corners = np.asarray(piece.hull().to_mesh().vert_properties)[:, :3] - self.middle
         self.corners, self.reach = corners, float(np.linalg.norm(corners, axis=1).max())
         self.size = float(np.linalg.norm(high - low))
-        self.its_low, self.its_high = np.reshape(stands.bounding_box(), (2, 3))
-        self.looks, self.most = 0.0, most
+        every = [*self.stands, *(solid for solid, _ in self.springy)]
+        boxes = np.array([solid.bounding_box() for solid in every]).reshape(-1, 2, 3)
+        self.its_low, self.its_high = (boxes[:, 0].min(axis=0), boxes[:, 1].max(axis=0)) if every else (self.middle, self.middle)
+        self.looks, self.most, self.shared, self.joined = 0.0, most, [], {}
         # A press fit is drawn a little into what it is pressed into, and a screw into its thread. That much is cut out of what
         # stands there, once, and there is no other allowance: the wall behind it is as hard as any.
-        self.shared = [one for one in (self.piece ^ stands).decompose() if one.volume() > 1e-4]
-        if self.shared:
-            self.rigid, self.springy = self.rigid - self.piece, [(solid - self.piece, its) for solid, its in self.springy]
-            self.stands = self.stands - self.piece
+        for n in np.flatnonzero((np.minimum(boxes[:, 1], high) - np.maximum(boxes[:, 0], low) > 0).all(axis=1)):
+            if bits := [one for one in (piece ^ every[n]).decompose() if one.volume() > 1e-4]:
+                self.shared += bits
+                left = every[n] - piece
+                if n < len(self.stands):
+                    self.stands[n] = left
+                else:
+                    self.springy[n - len(self.stands)] = left, self.springy[n - len(self.stands)][1]
 
     def bites(self, deep):
         """Is it drawn this deep into what holds it?"""
@@ -205,24 +209,24 @@ class Room:
         return self.piece.transform(pose.matrix(self.middle))
 
     def less(self, share=0.0):
-        """(the piece, what stands there) for the compiled part, with the springs pushed back by this share."""
-        import manifold3d
-
+        """(the piece, [what stands there]) for the compiled part, with the springs pushed back by this share."""
         key = round(share, 4)
-        if key not in self.kept:
-            piece, stands = self.piece, self.stands
-            if key:
-                push = lambda solid, springs: solid.warp_batch(lambda points: _all(points, springs, share))  # noqa: E731
-                there = [push(solid, its) for solid, its in self.springy]
-                piece = push(self.fine, self.springs) if self.springs else piece
-                stands = manifold3d.Manifold.batch_boolean([self.rigid, *there], manifold3d.OpType.Add) if there else stands
-            self.kept[key] = shadows.native(piece, self.most / 2), shadows.native(stands, self.most / 2)
-        return self.kept[key]
+        if key not in self.bent:
+            push = lambda solid, springs: solid.warp_batch(lambda points: _all(points, springs, share)) if key else solid  # noqa: E731
+            piece = push(self.fine, self.springs) if self.springs else self.piece
+            self.bent[key] = self._small(piece), [self._small(solid) for solid in (*self.stands, *(push(*one) for one in self.springy))]
+        return self.bent[key]
+
+    def _small(self, solid):
+        key = id(solid), self.most
+        if key not in self.small:
+            self.small[key] = shadows.native(solid, self.most / 2), solid  # an id is only a name for as long as the solid is there
+        return self.small[key][0]
 
     def gaps(self, poses, within=1.0, share=0.0):
         """How much air there is round it in each of these poses. 0 is too deep in something."""
-        at = np.array([pose.matrix(self.middle) for pose in poses])
-        return np.frombuffer(_native.distances(list(self.less(share)), np.array([(1, 0)] * len(at), dtype=np.int64), at, max(float(within), 1e-9), 0.0, 0.0))
+        piece, stands = self.less(share)
+        return np.frombuffer(piece.gaps(stands, np.array([pose.matrix(self.middle) for pose in poses]), max(float(within), 1e-9)))
 
     def fits(self, pose, share=0.0):
         return self.gaps([pose], 0.0, share)[0] > 0
@@ -296,8 +300,9 @@ class Room:
 
     def locked(self):
         """Is it proven that it never gets out, whatever gives way?"""
-        piece, stands = (shadows.native(one) for one in (self.piece, self.stands))
-        return not (self.springs or self.springy) and bool(piece.locked(stands, self.most, CLOSE)[0])
+        if self.springs or self.springy or not self.stands:
+            return False
+        return bool(shadows.native(self.piece).locked(_native.Solid.joined([shadows.native(solid) for solid in self.stands]), self.most, CLOSE)[0])
 
     def round(self, at):
         """From now on it turns about this point, and not about its middle."""
@@ -325,8 +330,11 @@ class Room:
         if not poses:
             return []
         self._spend(len(poses))
-        piece, stands = self.less(1.0 if self.springs or self.springy else 0.0)
-        found = piece.pushed(stands, tuple(self.middle.tolist()), np.array([[*pose.turn.ravel(), *pose.off] for pose in poses], dtype=np.float64), more)
+        share = 1.0 if self.springs or self.springy else 0.0
+        piece, stands = self.less(share)
+        if (key := round(share, 4)) not in self.joined:
+            self.joined[key] = _native.Solid.joined(stands)
+        found = piece.pushed(self.joined[key], tuple(self.middle.tolist()), np.array([[*pose.turn.ravel(), *pose.off] for pose in poses], dtype=np.float64), more)
         return [None if one is None else Pose(np.array(one[:3]), np.array(one[3])) for one in found]
 
 

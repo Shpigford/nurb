@@ -93,6 +93,16 @@ impl Solid {
         Solid { triangles, hollow: order.iter().map(|n| hollow[*n as usize]).collect(), nodes, slabs, parts }
     }
 
+    /// All of these as one. Where two of them lie on each other both surfaces stay.
+    pub fn joined(some: &[&Solid]) -> Solid {
+        let mut points = Vec::new();
+        for one in some {
+            points.extend_from_slice(one.triangles.as_flattened());
+        }
+        let faces: Vec<[u32; 3]> = (0..points.len() as u32 / 3).map(|n| [n * 3, n * 3 + 1, n * 3 + 2]).collect();
+        Solid::new(&points, &faces)
+    }
+
     pub fn ends(&self) -> (V, V) {
         self.nodes.first().map_or(NOTHING, |node| (node.low, node.high))
     }

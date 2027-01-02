@@ -419,7 +419,7 @@ mod _native {
         fn slides<'py>(
             &self,
             py: Python<'py>,
-            stands: PyRef<'py, Solid>,
+            stands: Vec<Py<Solid>>,
             moves: PyBuffer<f64>,
             whole: bool,
         ) -> PyResult<Bound<'py, PyByteArray>> {
@@ -427,8 +427,27 @@ mod _native {
             places(rows.as_flattened(), "moves")?;
             let moves: Vec<_> =
                 rows.iter().map(|m| moves::Move { off: [m[0], m[1], m[2]], way: [m[3], m[4], m[5]], far: m[6].max(0.0) }).collect();
-            let stands = &stands.solid;
-            border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, stands, &moves, whole, out))
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, &stands, &moves, whole, out))
+        }
+
+        /// How much air there is round this at each place of `at`, (n, 3, 4), among what `stands` there: `within` at the most, and 0 when it meets something.
+        /// float64 in bytes.
+        fn gaps<'py>(&self, py: Python<'py>, stands: Vec<Py<Solid>>, at: PyBuffer<f64>, within: f64) -> PyResult<Bound<'py, PyByteArray>> {
+            border::shape(&at, "at", [None, Some(3), Some(4)])?;
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            places(&[within], "within")?;
+            let at: Vec<_> = at.as_chunks::<12>().0.iter().map(place).collect();
+            let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
+            border::bytes(py, at.len() * 8, |out| apart::gaps(&self.solid, &stands, &at, within.max(0.0), out))
+        }
+
+        /// All of these as one. Where two of them lie on each other both surfaces stay.
+        #[staticmethod]
+        fn joined(py: Python<'_>, some: Vec<Py<Solid>>) -> Solid {
+            let some: Vec<&solid::Solid> = some.iter().map(|one| &one.get().solid).collect();
+            Solid { solid: py.detach(|| solid::Solid::joined(&some)), halls: Mutex::default() }
         }
 
         /// From each of `poses`, which are the rows of a turn about `middle` and a move after it, (n, 12), to the nearest one in which this is in nothing of
@@ -491,8 +510,7 @@ mod _native {
             let (Some(a), Some(b)) = (solid(ask[0]), solid(ask[1])) else {
                 return Err(PyIndexError::new_err(format!("row {row} of asks names a solid that isn't there")));
             };
-            let turn = [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]);
-            all.push((a, b, apart::Place { turn, off: [at[3], at[7], at[11]] }));
+            all.push((a, b, place(at)));
         }
         border::bytes(py, all.len() * 8, |out| apart::all(&all, within.max(0.0), close, touch, out))
     }
@@ -577,6 +595,11 @@ mod _native {
         }
         places(points.as_flattened(), "points")?;
         Ok((points, faces))
+    }
+
+    /// Three rows of a turn, each with how far it is moved after it.
+    fn place(at: &[f64; 12]) -> apart::Place {
+        apart::Place { turn: [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]), off: [at[3], at[7], at[11]] }
     }
 
     /// Says no to a number that no place in a design has.

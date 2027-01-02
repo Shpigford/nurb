@@ -33,6 +33,21 @@ pub fn all(asks: &[Two], within: f64, close: f64, touch: f64, out: &mut [u8]) {
     });
 }
 
+/// How much air there is round a piece at each of these places, `within` at the most and 0 when it meets something.
+pub fn gaps(piece: &Solid, stands: &[&Solid], at: &[Place], within: f64, out: &mut [u8]) {
+    let size = at.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len()) * 4).sum::<usize>();
+    hands::share(at.iter().zip(out.chunks_exact_mut(8)), size, |(place, out)| {
+        let mut best = within;
+        for one in stands {
+            best = apart(one, piece, place, best, 0.0, 0.0);
+            if best == 0.0 {
+                break;
+            }
+        }
+        out.copy_from_slice(&best.to_ne_bytes());
+    });
+}
+
 /// The distance of `a` and `b`, which stands at this place seen from `a`, or `within` when it is more. 0 when they meet, also for one inside the
 /// other. Between `touch` and `close` nobody needs it exactly, and then it is `touch`, which they have at least.
 pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {

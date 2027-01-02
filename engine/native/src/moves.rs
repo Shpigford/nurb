@@ -17,10 +17,25 @@ pub struct Move {
 }
 
 /// How far the piece gets on each of them, all of `far` when it meets nothing. 0 when it meets something where it starts.
-pub fn slides(piece: &Solid, stands: &Solid, moves: &[Move], whole: bool, out: &mut [u8]) {
-    let size = moves.len() * piece.triangles.len().min(stands.triangles.len()) * 4;
+pub fn slides(piece: &Solid, stands: &[&Solid], moves: &[Move], whole: bool, out: &mut [u8]) {
+    let size = moves.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len())).sum::<usize>() * 4;
     hands::share(moves.iter().zip(out.chunks_exact_mut(8)), size, |(go, out)| {
-        out.copy_from_slice(&slide(piece, stands, go, whole).to_ne_bytes())
+        // What it comes to first is asked first, and then the others are soon out of the question.
+        let mut order: Vec<(f64, &Solid)> = match piece.nodes.first() {
+            Some(root) => {
+                stands.iter().filter(|one| !one.nodes.is_empty()).map(|one| (meets(root, &one.nodes[0], go, go.far), *one)).collect()
+            }
+            None => Vec::new(),
+        };
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best = go.far;
+        for (from, one) in order {
+            if from >= best {
+                break;
+            }
+            best = slide(piece, one, &Move { far: best, ..*go }, whole);
+        }
+        out.copy_from_slice(&best.to_ne_bytes());
     });
 }
 

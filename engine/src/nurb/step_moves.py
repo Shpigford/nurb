@@ -721,7 +721,7 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
             moved.append((meshes, its))
         else:
             rigid.append(solid)
-    room = way_in.Room(piece, solids.all(rigid), springs, others)
+    room = way_in.Room(piece, rigid, springs, others, kept=solids.small)
     if room.bites(BITES):
         return "drawn"
     if pitch := _pitch(puts, some, stands):
@@ -804,7 +804,7 @@ def _drives(meshes, way, stands, solids, eyes, driven):
     piece, rigid = solids.of(meshes), [solids.of(its) for its in stands.values()]
     if piece is None or any(solid is None for solid in rigid):
         return "open"
-    room = way_in.Room(piece, solids.all(rigid), most=way_in.CUTS if driven else way_in.SLIDES)
+    room = way_in.Room(piece, rigid, most=way_in.CUTS if driven else way_in.SLIDES, kept=solids.small)
     if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
@@ -822,26 +822,12 @@ class _Solids:
     """The solid of each set of meshes, made once."""
 
     def __init__(self):
-        self.kept, self.sets = {}, {}
+        self.kept, self.small = {}, {}  # and for the compiled part, for `way_in`
 
     def of(self, meshes):
         key = tuple(id(mesh) for _, mesh in meshes)
         if key not in self.kept:
             self.kept[key] = way_in.solid(meshes)
-        return self.kept[key]
-
-    def all(self, solids):
-        """One solid of all of these. Each screw of a step is held against the same ones."""
-        import manifold3d
-
-        key = tuple(id(solid) for solid in solids)
-        if key not in self.kept:
-            # Most of it stood there in the step before, and only what is new is added to that.
-            had = max((known for known in self.sets if known <= set(key)), key=len, default=frozenset())
-            rest = [solid for solid in solids if id(solid) not in had] + ([self.sets[had]] if had else [])
-            self.kept[key] = manifold3d.Manifold.batch_boolean(rest, manifold3d.OpType.Add) if len(rest) > 1 else rest[0] if rest else manifold3d.Manifold()
-            self.sets = {**dict(list(self.sets.items())[-3:]), frozenset(key): self.kept[key]}
-            self.keep = [*getattr(self, "keep", ()), solids]  # an id is only a name for as long as the solid is there
         return self.kept[key]
 
 
