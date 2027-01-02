@@ -1130,7 +1130,7 @@ def _page_stats(conn, part, stats):
     if wired:
         rows, looking = costs.of_rows(rows, first, lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
-            **({"making": {**stats["making"], "rows": rows, **({"check": check} if check else {}), **({"looking": True} if wired and looking else {})}} if check or tools or first else {}),
+            **({"making": {**stats["making"], "rows": rows, **({"check": check} if check else {}), **({"looking": True} if wired and looking else {})}} if rows and (wired or first) else {}),
             # Sewn or folded by hand: it has steps and no film (`instructions.assembly_plan`, `whole`).
             **({"no_film": True} if making.by_hand(stats) else {}),
             # Whether there is something to see in its case.

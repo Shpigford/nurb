@@ -8,6 +8,7 @@ import pytest
 from nurb import costs, db, known_parts, needed, products, region
 from test_needed import basil, call, conn, thing  # noqa: F401
 
+real_read = products._read  # conftest puts one in its place that is never online
 DRIVER, OTHER, TAPE = "https://shop.example/5648", "https://other.example/switch", "https://shop.example/tape"
 
 
@@ -175,3 +176,34 @@ def test_the_list_of_the_finished_design_has_the_same_prices():
     paper = costs.on_paper(found)
     assert paper["text"].startswith("About $6.50 to buy, without shipping. Prices from today. Not counted: M3 × 10 mm screw, Phillips.") and "Double-sided foam tape: $1.50" in paper["text"]
     assert json.dumps(rows).count("price") == 0, "what the design keeps has none"
+
+
+def test_one_opening_of_a_page_serves_the_price_and_the_photo(conn, basil, monkeypatch):  # noqa: F811
+    """And the thing has its place for both from the first moment: one without a drawing would jump up when its page is named."""
+    from test_product_photos import jpeg
+
+    from nurb import pages, product_photos, product_reader
+
+    link, opened = "https://shop.example/probe", []
+    html = ('<h1>Raspberry Pi Debug Probe</h1><p>$12.00</p><script type="application/ld+json">' + json.dumps({"@type": "Product", "name": "Raspberry Pi Debug Probe", "image": "https://cdn.example/probe.jpg", "offers": {"@type": "Offer", "price": "12.00", "priceCurrency": "USD"}}) + "</script>").encode()
+
+    def fetched(address, *_):
+        opened.append(address)
+        return html if address == link else jpeg()
+
+    monkeypatch.setattr(pages, "fetched", fetched)
+    monkeypatch.setattr(products, "_read", real_read)
+    monkeypatch.setattr(pages, "apart", lambda reader, data, _: json.dumps(product_reader.read(data.partition(b"\n")[2], link)).encode() if reader == products.READER else data)
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Raspberry Pi Debug Probe"), thing("Double-sided foam tape")])
+    before = things(conn, basil)
+    assert before["Raspberry Pi Debug Probe"]["photo"] is None and before["Raspberry Pi Debug Probe"]["price"] is None, "room for both"
+    assert "photo" not in before["Double-sided foam tape"], "nurb draws that one"
+    call(conn, "look_up_prices", project_id=basil, things=[{"name": "Raspberry Pi Debug Probe", "pages": [link]}])
+    until = time.monotonic() + 10
+    while not things(conn, basil)["Raspberry Pi Debug Probe"].get("photo") and time.monotonic() < until:
+        time.sleep(0.02)
+    after = things(conn, basil)["Raspberry Pi Debug Probe"]
+    assert after["price"]["says"] == "$12.00" and after["photo"]["width"] == product_photos.WIDE
+    for _ in range(3):
+        needed.of(conn, db.draft_of(conn, basil))
+    assert opened == [link, "https://cdn.example/probe.jpg"]
