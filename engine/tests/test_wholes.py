@@ -472,3 +472,13 @@ def test_a_hole_of_a_board_is_drawn_with_few_triangles():
     round_ = trimesh.creation.cylinder(3.2, 8, sections=400)
     hole = arrange._outline((round_.vertices, round_.faces))
     assert len(hole.faces) < 150 and np.allclose(np.ptp(hole.vertices, axis=0)[:2], 6.4, atol=0.1)
+
+
+def test_a_copy_of_the_project_for_a_trial_draws_no_fit_again(tmp_path, monkeypatch):
+    drawn, was = [], goes_on._drawn
+    monkeypatch.setattr(goes_on, "_drawn", lambda fit, root: drawn.append(root.name) or was(fit, root))
+    for name in ("abc", "abc.trials/one", "abc.trials/two", "other"):
+        shutil.copytree(folder("cobble"), tmp_path / name)
+        root, sources, numbers = systems._here(tmp_path / name)
+        goes_on.pair(systems.read(sources, {**NUMBERS, **numbers})["fits"]["foot"], root, sources, numbers)
+    assert drawn == ["abc", "other"]

@@ -76,21 +76,31 @@ def write_project_files(conn, project_id, root, others=()):
 
 
 def digest(conn, project_id, cards=True):
-    """What `materialize` would write, as one hash, without writing it. Without `cards`, only what makes the shapes."""
+    """What `materialize` would write, as one hash, without writing it."""
+    return together(says(conn, project_id, cards).values())
+
+
+def together(said):
     out = hashlib.sha256()
-
-    def say(*values):
-        out.update(repr(values).encode())
-
-    for row in db.parts_of(conn, project_id):
-        say(row["kind"], row["name"], row["source"], *([row["card_md"]] if cards else []))
-    for row in db.project_files_of(conn, project_id):
-        say(row["path"], row["executable"], hashlib.sha256(row["content"]).digest())
-    project = db.get_project(conn, project_id)
-    say(measurements_toml(db.measurements_of(conn, project_id)), project and project["printer_toml"])
-    if rooms := fit_rooms.toml(conn, project_id):
-        say(rooms)
+    for one in said:
+        out.update(one)
     return out.hexdigest()
+
+
+def says(conn, project_id, cards=True):
+    """What each thing that `materialize` would write says, as {("part", name) or what else it is: a hash}. Without `cards`,
+    only what makes the shapes."""
+    say = lambda *values: hashlib.sha256(repr(values).encode()).digest()  # noqa: E731
+    out = {}
+    for row in db.parts_of(conn, project_id):
+        kind = "shared" if row["kind"] == "module" else "part"
+        out[kind, row["name"]] = say(row["kind"], row["name"], row["source"], *([row["card_md"]] if cards else []))
+    for row in db.project_files_of(conn, project_id):
+        out["file", row["path"]] = say(row["path"], row["executable"], hashlib.sha256(row["content"]).digest())
+    project = db.get_project(conn, project_id)
+    rooms = fit_rooms.toml(conn, project_id)
+    out["settings", ""] = say(measurements_toml(db.measurements_of(conn, project_id)), project and project["printer_toml"], rooms)
+    return out
 
 
 def trial_folder(project_id):
