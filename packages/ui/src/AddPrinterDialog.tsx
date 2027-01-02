@@ -4,6 +4,7 @@ import clsx from "clsx"
 import Button, { IconButton } from "./Button"
 import Icon from "./Icon"
 import PanelStrip from "./PanelStrip"
+import { typedNumber } from "./panels/paramsState"
 import SegmentedControl from "./motion/SegmentedControl"
 import { useModal } from "./motion/useModal"
 
@@ -114,7 +115,7 @@ export default function AddPrinterDialog({
       setLocalError("Give this printer a name.")
       return
     }
-    const nums = [Number(bedX), Number(bedY), Number(bedZ)]
+    const nums = [bedX, bedY, bedZ].map(typedNumber)
     if (nums.some((n) => !Number.isFinite(n) || n < 10 || n > 2000)) {
       setLocalError("Build volume width, depth and height must each be between 10 and 2000 mm.")
       return
