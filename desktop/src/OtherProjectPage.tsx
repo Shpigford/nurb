@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
-import { Several } from "./Tile";
+import { Several } from "@nurb/workbench/PublishedSystem";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Face, { MyFace } from "./Face";
@@ -104,7 +104,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
             ) : null}
           </div>
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-            {several?.length ? <Several pictures={several} className="max-h-[300px]" /> : picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
+            {several?.length ? <Several pictures={several} className="size-full max-h-[300px]" /> : picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
           </div>
           {seen?.about ? <p className="mb-[18px] max-h-[40%] shrink-0 overflow-y-auto text-[15px] leading-[22px] text-pretty wrap-anywhere whitespace-pre-wrap text-ink-soft">{seen.about}</p> : null}
           {error ? <p role="alert" className="mb-3 shrink-0 text-[14px] leading-5 font-medium text-pretty text-fail">{error}</p> : null}

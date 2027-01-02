@@ -1,6 +1,7 @@
 """A project with many designs that don't fit one another on its way to the pretend nurb.app and back: one yes, and never a design that
 somebody took out of the list."""
 
+import base64
 import contextlib
 import functools
 import io
@@ -221,3 +222,20 @@ def test_what_still_waits_for_its_first_look_can_be_called_off_and_what_was_publ
     assert {one["id"] for one in desk.site.projects.values() if one["state"] != "down"} == {alone} and set(up(desk)) == {"Block"}
     assert desk.site.projects[alone]["public"] == 1 and not desk.site._waiting(desk.site.projects[alone])
     assert desk.state()["project"] is None
+
+
+def test_what_waits_has_its_name_and_picture_on_their_profile_here_and_on_another_computer(desk):
+    desk.press(desk.ask_for("block", "post", "bench", words=WORDS))
+    while desk.go()["said"]["left"]:
+        pass
+    for one in desk.site.projects.values():
+        desk.site.look(one["id"], 1, "hold")
+    shape = lambda one: Image.open(io.BytesIO(base64.b64decode(one["own"].partition(",")[2]))).size  # noqa: E731
+    (card,) = desk.now("page")["said"]["projects"]  # one for all of it
+    assert card["title"] == "Yard" and card["designs"] == 3 and card["here"] == desk.project
+    here = shape(card)
+
+    desk.conn.execute("DELETE FROM publications")
+    desk.conn.execute("DELETE FROM system_links")
+    (card,) = desk.now("page")["said"]["projects"]
+    assert card["title"] == "Yard" and card["designs"] == 3 and card["here"] is None and shape(card) == here

@@ -2,6 +2,7 @@
 docs/people/fixtures/races.json, and for the app's tests to talk to. It serves no pages and checks no pictures: a test says
 what the look came to."""
 
+import base64
 import json
 import re
 
@@ -374,6 +375,13 @@ class Site:
                 self._end(one, "down")
         return 200, {"state": project["state"]}
 
+    def own_picture(self, who, body, id, n):
+        project = self._own(who, id, change=False)
+        version = project["versions"].get(int(n)) or no(404, "unknown")
+        sha256 = next(one["sha256"] for one in version["read"].said["files"] if one["kind"] == "picture")
+        png = project["have"].get(sha256) if version["state"] != "gone" else None
+        return 200, {"picture": png and f"data:image/png;base64,{base64.b64encode(png).decode()}"}
+
     def show(self, who, body, id, n=None):
         link = self.links.get(id)
         project = self.projects.get(link["project"] if link and link["state"] in ("moved", "down") and link["project"] else id) or no(404, "unknown")
@@ -547,7 +555,7 @@ class Site:
 
     def _listed(self, project):
         waiting, shown = self._waiting(project), project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
-        out = {"id": project["id"], "address": f"https://nurb.app/@{project['by']}/{project['id']}" if project["public"] else None, "state": project["state"], "shown": shown, "latest": project["public"], "waiting": waiting and {"version": waiting["n"], "state": waiting["state"], "reason": waiting["reason"]}, "title": None, "picture": None, "is_photo": False, "on": None}
+        out = {"id": project["id"], "address": f"https://nurb.app/@{project['by']}/{project['id']}" if project["public"] else None, "state": project["state"], "shown": shown, "latest": project["public"], "waiting": waiting and {"version": waiting["n"], "state": waiting["state"], "reason": waiting["reason"], "title": waiting["read"].said["title"], **({"for": waiting["read"].said["for"]["system"]} if "for" in waiting["read"].said else {})}, "title": None, "picture": None, "is_photo": False, "on": None}
         if project["reason"]:
             out["reason"] = project["reason"]
         if self._system(project["id"]):
@@ -661,6 +669,7 @@ ROUTES = {
     ("PUT", f"/projects/{ID}/files/([0-9a-f]{{64}})"): Site.put_file,
     ("POST", f"/projects/{ID}/versions/([0-9]+)/publish"): Site.publish,
     ("DELETE", f"/projects/{ID}/versions/([0-9]+)"): Site.call_off,
+    ("GET", f"/projects/{ID}/versions/([0-9]+)/picture"): Site.own_picture,
     ("DELETE", f"/projects/{ID}"): Site.take_down,
     ("GET", f"/projects/{ID}"): Site.show,
     ("GET", f"/projects/{ID}/versions/([0-9]+)"): Site.show,

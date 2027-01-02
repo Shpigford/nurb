@@ -17,6 +17,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import shutil
 import threading
 import urllib.parse
@@ -517,6 +518,33 @@ def _shown(host, id, address):
     return others.named(host, id, address) if isinstance(address, str) else None
 
 
+def _name_of(conn, project_id):
+    """What they called a whole project on its publish screen, or how it is called here."""
+    row = db.get_project(conn, project_id) if project_id else None
+    return row and (_read(project_id, "words.json").get("title") or row["name"])
+
+
+def _sent_picture(id):
+    try:
+        return public_picture(id) if id else None
+    except ValueError:
+        return None
+
+
+def _inline(png):
+    return f"data:image/png;base64,{base64.b64encode(png).decode()}" if png else None
+
+
+def _from_site(one):
+    """The drawing of something that waits, as only its owner gets it. None from a site that can't say."""
+    try:
+        said = packing._asked(private_line.ask, "GET", f"/projects/{one['id']}/versions/{one['waiting']['version']}/picture").get("picture")
+    except (packing.No, OSError):
+        return None
+    head = "data:image/png;base64,"
+    return said if isinstance(said, str) and said.startswith(head) and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", said[len(head):]) else None
+
+
 def answers(library):
     """What the app asks without the modal. The page draws its button and the cards from these."""
 
@@ -578,18 +606,29 @@ def answers(library):
             here = {row["system"]: row["project_id"] for row in conn.execute("SELECT project_id, system FROM system_links WHERE host = ? AND made = 'own'", (host,)) if db.get_project(conn, row["project_id"])}
             order = {id: n for n, id in enumerate(ours)}  # as they went up, which is how they stand on the page
             on = lambda id: sorted((one for one in reversed(told) if one.get("of") == id and one["shown"] and one.get("picture")), key=lambda one: order.get(one["id"], len(order)))  # noqa: E731
+            waits = lambda one: (one.get("waiting") or {}) if not one["shown"] else {}  # noqa: E731
+            whole = {row["id"]: here[id] for id in here if id not in there for row in db.parts_of(conn, here[id])}  # of a project that waits itself
+            first = {one["id"]: [its for its in told if its is not one and (waits(its).get("for") == one["id"] or one["id"] in here and whole.get(ours.get(its["id"])) == here[one["id"]])] for one in told if waits(one)}
+            under = {its["id"] for some in first.values() for its in some}
             for one in told:
-                if one.get("of") in there and one["shown"]:
-                    continue  # it stands on the page of its project, which has the one card
+                if one.get("of") in there and one["shown"] or one["id"] in under:
+                    continue  # it stands on the page of its project, which has the one card, or waits together with it
                 if one["state"] in ("down", "removed") or not (one["latest"] or one.get("waiting")):
                     continue
                 part = ours.get(one["id"])
                 projects.append({
                     "project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one),
-                    "title": one.get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
-                    "designs": (one.get("set") or {}).get("designs"), "here": here.get(one["id"]),
+                    "title": one.get("title") or _name_of(conn, here.get(one["id"])) or waits(one).get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
+                    "designs": (one.get("set") or {}).get("designs") or len(first.get(one["id"], ())) or None, "here": here.get(one["id"]),
                     "pictures": [{"of": its["id"], "name": name} for its in on(one["id"])[:6] if (name := _shown(host, its["id"], its["picture"]))] if "set" in one else [],
                 })
+        # Nobody else can load the picture of what waits. What was sent from here is kept here, and the rest the site shows its owner.
+        alone = [one for one in projects if waits(one["project"]) and not one["picture"]]
+        for one in alone:
+            one["own"] = _inline(_sent_picture(one["here"] or one["part"]))
+        far = [one for one in alone if not one["own"]][:24]
+        for one, png in zip(far, private_line.together(lambda one: _from_site(one["project"]), far), strict=True):
+            one["own"] = png
         # The newest first, as on the page itself. What has no day yet stands before it.
         projects.sort(key=lambda one: one["on"] or "9", reverse=True)
         return {"about": me.get("about") or "", "words": me.get("words_waiting"), "projects": projects}

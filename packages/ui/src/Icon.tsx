@@ -58,6 +58,7 @@ export type IconName =
   | "focus"
   | "sidebar"
   | "chevron-right"
+  | "play"
 
 const PATHS: Record<IconName, ReactNode> = {
   section: (
@@ -107,6 +108,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <rect x=".75" y="1.75" width="10.5" height="8.5" rx="2" ry="2" />
     </>
   ),
+  play: <polygon points="3.5 2 10 6 3.5 10" />,
   "chevron-right": <polyline points="4.25 10.25 8.5 6 4.25 1.75" />,
   grid: (
     <>
