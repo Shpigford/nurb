@@ -18,7 +18,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by"]
+__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked"]
 
 MOST_JOBS = 4  # on one design
 
@@ -293,3 +293,43 @@ def play(*goes_in, must, seconds=5.0, table=True, hand_turns=None):
         name, degrees, takes = hand_turns
         hand_turns = [str(name), _number(degrees, "the degrees", -3600, 3600), _number(takes, "the seconds", 0.1, 60)]
     return Plan("playing", {"goes_in": flat, "goals": goals, "seconds": _number(seconds, "seconds", 0.2, 60), "table": bool(table), "hand_turns": hand_turns})
+
+
+# ---------------------------------------------------------------- a hand on something that stands on a desk
+
+
+def _weight(grams, what):
+    """(the least, the most) in grams of something a person has."""
+    if isinstance(grams, (tuple, list)):
+        least, most = (_number(one, "grams", 1, 20000) for one in grams)
+    else:
+        least = most = _number(grams, "grams", 1, 20000)
+    if least > most:
+        raise ValueError(f"grams= of {what} is a number or (the least, the most)")
+    return least, most
+
+
+def touch(held, grams):
+    """A finger taps, scrolls and swipes on something the design holds up, like a phone in its stand. `held` is that thing as a solid
+    where it stands in the design, leaning on what holds it, and `grams` is what it weighs, one number or (least, most). Nothing
+    may tip over, and the thing may not rock."""
+    if not hasattr(held, "faces"):
+        raise ValueError(f"touch() starts with the thing as a solid, like Pos(0, 0, 80) * Box(71, 8, 147), not {type(held).__name__}")
+    return Plan("touching", {"held": held, "grams": _weight(grams, "the thing")})
+
+
+def push(at, toward):
+    """A hand pushes or pulls at the place `at`, the way `toward`, like on a lamp's switch or a hook for headphones. nurb looks for the
+    sizes that take the hardest push before it tips."""
+    return Plan("touching", {"at": _spot(at, "at"), "toward": _spot(toward, "toward")})
+
+
+def knocked(holding=None, grams=None):
+    """Somebody bumps into it near its top, like into a pen cup or a vase. nurb looks for the sizes that take the hardest knock before it goes over.
+    `holding` is what stands in it as a solid, and `grams` what that weighs, one number or (least, most); 0 as the least is empty."""
+    if holding is None:
+        return Plan("touching", {"knocked": None, "grams": (0.0, 0.0)})
+    if not hasattr(holding, "faces"):
+        raise ValueError(f"knocked(holding=...) is a solid, not {type(holding).__name__}")
+    least, most = grams if isinstance(grams, (tuple, list)) else (grams, grams)
+    return Plan("touching", {"knocked": holding, "grams": (_number(least, "grams"), _number(most, "grams", 1))})
