@@ -389,6 +389,57 @@ class _Bearer:
         await self.app(scope, receive, send)
 
 
+class _Agents:
+    """The tools, for the agents that ask over HTTP. What they are served with takes as long to load as everything the first
+    page needs of nurb's own, so it comes once the library is on screen, or with the first agent that asks."""
+
+    def __init__(self, make):
+        """`make` gives the MCP server."""
+        import anyio
+
+        self.make, self.app = make, None
+        self.wanted, self.ready = anyio.Event(), anyio.Event()
+
+    async def __call__(self, scope, receive, send):
+        self.wanted.set()
+        await self.ready.wait()
+        await self.app(scope, receive, send)
+
+    def _load(self):
+        from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        manager = StreamableHTTPSessionManager(
+            app=self.make(),
+            stateless=True,
+            json_response=True,
+            security_settings=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["127.0.0.1:*", "localhost:*"],
+                allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
+            ),
+        )
+        self.app = StreamableHTTPASGIApp(manager)
+        return manager
+
+    @contextlib.asynccontextmanager
+    async def serving(self):
+        import anyio
+
+        async def serve():
+            with anyio.move_on_after(3):  # a serve that no page opens
+                await self.wanted.wait()
+            # Without run() every request answers "Task group is not initialized".
+            async with (await anyio.to_thread.run_sync(self._load)).run():
+                self.ready.set()
+                await anyio.sleep_forever()
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(serve)
+            yield
+            tasks.cancel_scope.cancel()
+
+
 def _glb_url(project_id, name, run_id):
     return f"/glb/{project_id}/{name}.glb?run={run_id}"
 
@@ -1329,9 +1380,10 @@ def _poses(run):
 SAYS_MM = re.compile(rb"\d(?: |\xc2\xa0)?[mc]m\b")
 
 
-def _said_in(conn, project_id, run):
-    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other."""
-    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, units.having(conn, project_id))
+def _said_in(conn, project_id, run, have=None):
+    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other. `have` is from `units.having`,
+    from a caller that asks for many parts of a project."""
+    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, have or units.having(conn, project_id))
     return {"unit": unit} if unit else {}
 
 
@@ -1349,7 +1401,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None, have=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1360,7 +1412,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     uses = placed.get(part["name"], [])
     shown = _shown(conn, part, run)
     poses = _poses(shown)
-    said = _said_in(conn, project_id, shown)
+    said = _said_in(conn, project_id, shown, have)
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = units.shown(built["source"], said.get("unit")) if built else {}
@@ -1469,7 +1521,7 @@ def _share_of(conn, part_id, run):
     }
 
 
-def _card_entry(conn, project_id, part, grouping):
+def _card_entry(conn, project_id, part, grouping, project=None, have=None):
     """Only what a library card and the desktop tabs draw on each build event."""
     run = _newest_run(conn, part)
     shown = _shown(conn, part, run)
@@ -1498,7 +1550,7 @@ def _card_entry(conn, project_id, part, grouping):
         "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
-        **_said_in(conn, project_id, shown),
+        **_said_in(conn, project_id, shown, have),
         "build": build,
     }
 
@@ -1507,17 +1559,17 @@ def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
     opened, made = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}, finished.every()
-    public = db.published_parts(conn)
+    public, owns = db.published_parts(conn), owned.read()
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
-        grouping = _grouping(conn, row["id"], rows)
+        grouping, have = _grouping(conn, row["id"], rows), units.having(conn, row["id"], owns)
         for part in rows:
             if part["kind"] != "part":
                 continue
             out.append(
                 {
-                    **entry(conn, row["id"], part, grouping),
+                    **entry(conn, row["id"], part, grouping, have=have),
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
@@ -1548,7 +1600,7 @@ def _project(conn, project_id, part=None):
     measurements = db.measurements_of(conn, project_id)
     changed = {m["name"]: m["value_changed_at"] or "" for m in measurements}
     plans = spec.by_part(conn, project_id)
-    public = db.published_parts(conn)
+    public, have = db.published_parts(conn), units.having(conn, project_id)
     parts = []
     for entry in rows:
         if entry["kind"] != "part":
@@ -1556,7 +1608,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping, sources)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources, have)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
@@ -1757,8 +1809,6 @@ def _finite(value):
 
 def _routes(conn, lock, server, token, pid, lent=None):
     import anyio
-    from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
-    from mcp.server.transport_security import TransportSecuritySettings
     from starlette import responses
     from starlette.responses import HTMLResponse, PlainTextResponse, Response
     from starlette.routing import Mount, Route, WebSocketRoute, request_response
@@ -1771,16 +1821,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def render(self, content):
             return super().render(_finite(content))
 
-    manager = StreamableHTTPSessionManager(
-        app=server,
-        stateless=True,
-        json_response=True,
-        security_settings=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=["127.0.0.1:*", "localhost:*"],
-            allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
-        ),
-    )
+    agents = _Agents(server)
 
     async def query(work):
         """One read, on the thread and under the lock the tools use, so a read never
@@ -6060,7 +6101,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    tools = _Bearer(StreamableHTTPASGIApp(manager), token)
+    tools = _Bearer(agents, token)
 
     async def health(request):
         # The version lets the app recognise a serve left over from an older install, and it
@@ -6277,6 +6318,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         found = await query(work)
         LIBRARY_SHOWN.set()
+        agents.wanted.set()
         return JSONResponse(found)
 
     async def project(request):
@@ -6843,7 +6885,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     if lent is not None:
         lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
-    return manager, routes, events
+    return agents, routes, events
 
 
 # Set once somebody has their library.
@@ -7106,8 +7148,7 @@ def run(port=None):
         print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
-    server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
+    agents, routes, events = _routes(conn, lock, lambda: mcp_server.make_server(conn, url, lock=lock, lent=lent), token, os.getpid(), lent)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
@@ -7125,8 +7166,7 @@ def run(port=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         await threads_ready()
-        # Without manager.run() every request answers "Task group is not initialized".
-        async with events(), manager.run():
+        async with events(), agents.serving():
             yield
         # Quitting with the window focused never blurs it, so the page's last sync
         # may predate the last edit. A failure here must not hold up the exit.
