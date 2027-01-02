@@ -517,12 +517,20 @@ def test_a_helper_ended_while_it_starts_is_not_waited_for(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("total, free, cores, helpers", [
-    (8, 6, 8, 0), (7.8, 7, 8, 0), (16, 12, 8, 2), (15.8, 12, 12, 2), (16, 4, 8, 1), (16, 2, 8, 0), (128, 100, 16, 5), (64, 60, 4, 1), (0, 0, 16, 0),
+    (8, 6, 8, 3), (8, 3.9, 8, 0), (16, 12, 8, 7), (15.8, 12, 12, 9), (16, 4, 8, 1), (16, 2, 8, 0), (128, 100, 16, 15), (64, 60, 4, 3), (0, 0, 16, 0),
 ])
 def test_helpers_fit_the_memory_there_is(monkeypatch, total, free, cores, helpers):
     monkeypatch.setattr(crew, "memory", lambda: (total, free))
     monkeypatch.setattr(crew.os, "cpu_count", lambda: cores)
+    monkeypatch.setattr(crew, "_hired", set())
     assert crew.size() == helpers
+
+
+def test_helpers_that_are_there_have_their_memory_already(monkeypatch):
+    monkeypatch.setattr(crew, "memory", lambda: (64, 5))
+    monkeypatch.setattr(crew.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(crew, "_hired", {1, 2})
+    assert crew.size() == 4
 
 
 REAL = crew.memory

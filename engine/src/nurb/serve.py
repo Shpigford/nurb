@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -6874,22 +6874,29 @@ async def threads_ready():
             group.start_soon(anyio.to_thread.run_sync, together.wait)
 
 
-def next_unbuilt(conn, skip=()):
-    """(part id, revision id) of the next part whose current source has never been
-    built, projects in the order they arrived and parts by name, or None."""
-    skip = list(skip)
-    row = conn.execute(
-        "SELECT parts.id, parts.current_revision_id FROM parts"
-        " JOIN projects ON projects.id = parts.project_id"
-        " WHERE parts.kind = 'part' AND parts.archived = 0 AND parts.current_revision_id IS NOT NULL"
-        " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
-        f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
+# Parts that place others, and are built on the project's own worker, which has those at hand and can get help.
+_PLACES = "instr(r.source, '@assembly') > 0"
+
+
+def waiting_unbuilt(conn, skip=()):
+    """(part id, revision id, whether it places others) of each part whose current source has never been built: projects
+    in the order they arrived, and the parts of each by name."""
+    rows = conn.execute(
+        f"SELECT p.id, p.current_revision_id, {_PLACES} FROM parts p"
+        " JOIN projects ON projects.id = p.project_id JOIN part_revisions r ON r.id = p.current_revision_id"
+        " WHERE p.kind = 'part' AND p.archived = 0"
+        " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = p.current_revision_id)"
         # Someone else's code waits for the person: never build it before they say yes.
         " AND projects.needs_approval IN (0, ?)"
-        " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip, db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0],
-    ).fetchone()
-    return (row["id"], row["current_revision_id"]) if row else None
+        " ORDER BY projects.created_at, p.name",
+        (db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0,),
+    ).fetchall()
+    return [tuple(row) for row in rows if row[1] not in skip]
+
+
+def next_unbuilt(conn, skip=(), not_mine=()):
+    """(part id, revision id) of the first of them, or None, without these revisions and parts."""
+    return next((one[:2] for one in waiting_unbuilt(conn, skip) if one[0] not in not_mine and not engine_run.at_own_sizes(one[1])), None)
 
 
 def next_unfinished(conn, skip):
@@ -6898,20 +6905,107 @@ def next_unfinished(conn, skip):
     return next(((r["part_id"], r["token"]) for r in rows if r["token"] not in skip), None)
 
 
-def build_unbuilt(wake, stop):
-    """Build every part that has never been built, one at a time, so a library an
-    import just filled gets its pictures without anyone opening each part, then every
-    part a shared file change queued, then every size check a save did not wait for.
+class Ahead:
+    """The parts nurb builds by itself: each one that was never built, so a library an import just filled gets its
+    pictures without anyone opening each part, then every one a shared file change queued.
 
-    Its own connection, not the serve's lock: a cold kernel takes most of a minute,
-    and the page's reads must not wait on it. The warm worker builds one part at a
-    time anyway, so a build somebody asked for waits behind one of these at most. A
-    failed build still leaves its run row, and `tried` covers a build that raised
-    before writing one, so no revision is attempted twice, unless it raised because
-    another writer held the database.
-    """
+    One thread is there all the time and has the projects' own workers. While many parts wait, others with a worker of
+    their own join it (`crew.size` says how many), and leave when nothing is left for them. `tried` covers a build that
+    raised before it wrote a run, so no revision is attempted twice, unless it raised because another writer held the
+    database. No part is ever built twice at once: the second would be given what the first made of older files."""
+
+    def __init__(self, stop):
+        self.stop = stop
+        self.there = threading.Condition()
+        self.tried = set()
+        self.at = set()  # the parts being built now
+        self.others = 0
+        self.heavy = set()  # parts that take too long on a helper's one core
+        self.took = {}  # how long the code of each queued part ran last time
+
+    def take(self, conn, queued, alone):
+        """The next part as (part id, revision id, or None for one from the queue), or None. `alone` is for a helper."""
+        with self.there:
+            not_mine = set()
+            if alone:
+                not_mine = self.heavy | {row[0] for row in conn.execute(f"SELECT r.part_id FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE {_PLACES}")}
+            if queued:
+                part_id = engine_run.take_rebuild(lambda id: id not in self.at | not_mine, self.took)
+                found = part_id and (part_id, None)
+            else:
+                found = next_unbuilt(conn, self.tried, not_mine)
+                if found:
+                    self.tried.add(found[1])
+            if found:
+                self.at.add(found[0])
+            return found
+
+    def build(self, conn, part_id, revision_id):
+        row = conn.execute("SELECT project_id FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone()
+        try:
+            if row:
+                with engine_run.own_work():
+                    engine_run.run_build(conn, part_id, unbuilt=bool(revision_id), attempt=db.new_id())
+        except engine_run.Unwanted as exc:
+            if isinstance(exc, engine_run.TooLong):
+                self.heavy.add(part_id)
+            # Otherwise somebody asked for something, and that comes first. What was built of it is kept.
+            if revision_id:
+                self.tried.discard(revision_id)
+            else:
+                engine_run.want_rebuild([part_id], row["project_id"])
+        except Exception as exc:
+            print(f"  background build of {part_id} failed: {exc}", flush=True)
+            # An import holding the write lock past the busy timeout is not
+            # the part's fault, so it gets another turn once the lock lifts.
+            if revision_id and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                self.tried.discard(revision_id)
+        finally:
+            with self.there:
+                self.at.discard(part_id)
+                self.there.notify_all()
+
+    def get_help(self, conn):
+        """As many others as there are parts for, and room on this computer."""
+        with self.there:
+            queued = engine_run.queued()
+            if queued and not self.took.keys() >= set(queued):
+                # By the index, so no row with a whole model in it is read but the one.
+                self.took = {id: (conn.execute(
+                    "SELECT json_extract(b.stats, '$.ms') FROM parts p JOIN build_runs b ON b.revision_id = p.current_revision_id"
+                    " WHERE p.id = ? ORDER BY b.started_at DESC LIMIT 1", (id,)).fetchone() or [None])[0] or 0 for id in queued}
+            left = len([one for one in waiting_unbuilt(conn, self.tried) if not one[2]]) + len(queued)
+            # To start one takes as long as two parts do.
+            more = min(left // 2, crew.size()) - self.others if left >= crew.FEWEST else 0
+            self.others += max(0, more)
+            self.there.notify_all()
+        for _ in range(more):
+            threading.Thread(target=self._help, daemon=True).start()
+
+    def _help(self):
+        try:
+            with contextlib.closing(db.connect()) as conn, engine_run.beside():
+                since = time.monotonic()
+                while not self.stop.is_set() and time.monotonic() - since < crew.IDLE and crew.memory()[1] >= crew.TIGHT:
+                    found = None if engine_run.asked() else self.take(conn, False, alone=True) or self.take(conn, True, alone=True)
+                    if found:
+                        self.build(conn, *found)
+                        since = time.monotonic()
+                    else:
+                        with self.there:
+                            self.there.wait(0.2)
+        finally:
+            with self.there:
+                self.others -= 1
+
+
+def build_unbuilt(wake, stop):
+    """Build what nobody has built yet (see `Ahead`), then do every size check a save did not wait for.
+
+    Its own connection, not the serve's lock: a cold kernel takes most of a minute, and the page's reads must not wait
+    on it. On a project's own worker a build somebody asked for waits behind one of these at most."""
     conn = db.connect()
-    tried = set()
+    ahead = Ahead(stop)
     try:
         for part_id in typed.left_over(conn):
             try:
@@ -6922,52 +7016,36 @@ def build_unbuilt(wake, stop):
             wake.wait()
             wake.clear()
             while not stop.is_set():
+                ahead.get_help(conn)
                 # Never-built parts first, then the ones a shared file change left behind.
-                next_part = next_unbuilt(conn, tried)
-                if next_part:
-                    part_id, revision_id = next_part
-                    tried.add(revision_id)
-                    if engine_run.at_own_sizes(revision_id):
-                        continue
-                else:
+                found = ahead.take(conn, False, alone=False)
+                if not found:
                     if left := typed.owed():
                         with contextlib.suppress(Exception):  # it is done when the part is opened or left again
                             typed.let_go(conn, lambda: conn.execute("SELECT * FROM parts WHERE id = ?", (left[0],)).fetchone(), only=left[1])
                         continue
-                    part_id = engine_run.take_rebuild()
-                    if part_id is None and (owed := next_unfinished(conn, tried)):
-                        tried.add(owed[1])
-                        try:
-                            family.finish(conn, owed[0])
-                        except Exception as exc:
-                            print(f"  could not finish the size check of {owed[0]}: {exc}", flush=True)
-                            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
-                                tried.discard(owed[1])
-                        continue
-                    if part_id is None:
-                        try:
-                            reports.kernel_rebuild(conn)
-                        except Exception as exc:
-                            print(f"  could not report the kernel rebuild: {exc}", flush=True)
-                        break
-                    row = conn.execute("SELECT project_id FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone()
-                    if row is None:
-                        continue
+                    found = ahead.take(conn, True, alone=False)
+                if found:
+                    ahead.build(conn, *found)
+                    continue
+                if ahead.at:  # the others are still at it, and may leave something behind
+                    with ahead.there:
+                        ahead.there.wait(0.2)
+                    continue
+                if owed := next_unfinished(conn, ahead.tried):
+                    ahead.tried.add(owed[1])
+                    try:
+                        family.finish(conn, owed[0])
+                    except Exception as exc:
+                        print(f"  could not finish the size check of {owed[0]}: {exc}", flush=True)
+                        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                            ahead.tried.discard(owed[1])
+                    continue
                 try:
-                    with engine_run.own_work():
-                        engine_run.run_build(conn, part_id, unbuilt=bool(next_part), attempt=db.new_id())
-                except engine_run.Unwanted:
-                    # Somebody asked for something, and that comes first. What was built of it is kept.
-                    if next_part:
-                        tried.discard(revision_id)
-                    else:
-                        engine_run.want_rebuild([part_id], row["project_id"])
+                    reports.kernel_rebuild(conn)
                 except Exception as exc:
-                    print(f"  background build of {part_id} failed: {exc}", flush=True)
-                    # An import holding the write lock past the busy timeout is not
-                    # the part's fault, so it gets another turn once the lock lifts.
-                    if next_part and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
-                        tried.discard(revision_id)
+                    print(f"  could not report the kernel rebuild: {exc}", flush=True)
+                break
     finally:
         conn.close()
 

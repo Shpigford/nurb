@@ -11,6 +11,7 @@ import copy
 import datetime
 import faulthandler
 import functools
+import gc
 import hashlib
 import importlib
 import json
@@ -1728,6 +1729,10 @@ class Unwanted(ValueError):
     """The build was called off, because a newer size is waiting or somebody stopped it. Nothing was recorded."""
 
 
+class TooLong(Unwanted):
+    """A helper with its one core needed longer than a build may take. Nothing was recorded, and it is for the project's own worker."""
+
+
 # How long a build that was called off may take to notice, before its worker is stopped.
 GRACE = 3
 
@@ -1743,7 +1748,10 @@ def _worker_main(connection):
     # All of it, before any part is known and before the walls go up.
     from . import answers, built_parts, vocabulary  # noqa: F401
     from .assembly import Interrupted, _built
+    from nanocct.OSD import OSD_ThreadPool
 
+    gc.collect()
+    gc.freeze()  # what was just loaded stays, so nobody looks through it again
     building = False  # only a build has an answer for being called off
     current = [None]  # the nonce of the request being served, stamped on every reply
     say = lambda value: connection.send_bytes(answers.write({**value, "n": current[0]}))  # noqa: E731
@@ -1791,7 +1799,10 @@ def _worker_main(connection):
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         building = op == "build"
-        sys.modules["nurb.assembly"].share_out = _share_out if building else None
+        alone = request.pop("alone", False)  # one of many side by side
+        if alone:
+            OSD_ThreadPool.DefaultPool_s(1).Init(1)
+        sys.modules["nurb.assembly"].share_out = _share_out if building and not alone else None
         try:
             if refused:
                 # Fail closed: a worker that could not be walled in runs no part at all.
@@ -1823,6 +1834,9 @@ def _worker_main(connection):
         except (BrokenPipeError, EOFError, OSError):
             return
         built_parts.keep(_built)
+        # A shape that nobody uses any more can be in a ring of Python's, which has no idea how much the kernel holds for it.
+        result = request = None
+        gc.collect()
 
 
 def _share_out(root, rec):
@@ -1877,12 +1891,8 @@ def _piece(root, path, overrides, draft, hinged):
 
 def _piece_in_process(scratch_root, part_name, overrides, draft, hinged, **_):
     """In a helper: make one part and write it down. The answer only says that it is over."""
-    from nanocct.OSD import OSD_ThreadPool
-
     from . import built_parts
 
-    # The kernel meshes on every core there is, and half of that buys nothing. A few of these run side by side.
-    OSD_ThreadPool.DefaultPool_s(2)
     assemblies = sys.modules["nurb.assembly"]
     root = pathlib.Path(scratch_root).resolve()
     _piece(root, assemblies._sibling(root, part_name), overrides, draft, hinged)
@@ -2089,7 +2099,8 @@ class _EngineWorker:
     up once and a part can leave anything behind in memory."""
 
     def __init__(self, helper=False):
-        self.helper = helper  # of another worker, see `crew`
+        self.helper = helper  # of another worker, or beside them all: see `crew`
+        self.copy = None  # what a helper builds from: (what the project says, the folder)
         self.connection = None
         self.process = None
         self.room = None
@@ -2190,6 +2201,31 @@ class _EngineWorker:
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
 
+    def _copy_of(self, database_path, project_id, revision_id):
+        """A helper's own copy of the project, written anew only once something in it changed: for a hundred parts that
+        takes as long as some of them take to build."""
+        conn = db.connect(database_path)
+        try:
+            conn.execute("BEGIN")  # one look at all of it, whoever writes meanwhile
+            if conn.execute("SELECT 1 FROM parts WHERE project_id = ? AND current_revision_id = ?", (project_id, revision_id)).fetchone() is None:
+                raise Unwanted(ELSEWHERE)
+            says = project_id, materialize.digest(conn, project_id)
+            if self.copy is None or self.copy[0] != says:
+                self._drop_copy()
+                folder = materialize.trial_folder(project_id)
+                self.copy = None, folder  # until all of it is there
+                materialize.materialize(conn, project_id, into=folder.name)
+                self.copy = says, folder
+            return self.copy[1].name
+        finally:
+            conn.close()
+
+    def _drop_copy(self):
+        copied, self.copy = self.copy, None
+        if copied:
+            with contextlib.suppress(OSError):
+                copied[1].cleanup()
+
     def _awake(self):
         """Whether a worker inside Windows' walls says that it is there, before it hears of any design. One that doesn't is the last."""
         if not isinstance(self.process, _Walled):
@@ -2229,7 +2265,7 @@ class _EngineWorker:
         if request.get("database_path") is not None:
             try:
                 database_path = request.pop("database_path")
-                request["scratch_root"] = str(_root_for(None, database_path, request["project_id"], revision_id))
+                request["scratch_root"] = str(self._copy_of(database_path, request["project_id"], revision_id) if self.helper else _root_for(None, database_path, request["project_id"], revision_id))
                 if revision_id and request.get("part_name"):
                     # It waited for its turn, and nurb or the person can have named the design meanwhile.
                     request["part_name"] = _name_now(database_path, request["project_id"], revision_id)
@@ -2241,6 +2277,8 @@ class _EngineWorker:
                     (pathlib.Path(request["scratch_root"]) / "printer.toml").write_text(config, encoding="utf-8")
             except HeldOpen:
                 return _empty_result(failures.HELD)
+            except Unwanted as exc:
+                return {**_empty_result(str(exc)), "unwanted": True}
             except ValueError as exc:
                 return _empty_result(str(exc))
             except Exception as exc:  # never the design's fault, so it must not read like one
@@ -2257,7 +2295,7 @@ class _EngineWorker:
             if CLOSING.is_set():
                 self._stop()
                 return {**_empty_result(UNWANTED), "unwanted": True}
-            if request.get("op") == "piece":
+            if self.helper:
                 crew.lower(self.process)
             else:
                 self.hush(hushed)
@@ -2296,7 +2334,7 @@ class _EngineWorker:
                 if "ask" in result:
                     if "crew" in result["ask"]:
                         # Only a build has parts to give out, never a helper: a part's own code can ask here too.
-                        said = request.get("op", "build") == "build" and self._crewed(root, result["ask"]["crew"])
+                        said = request.get("op", "build") == "build" and not self.helper and self._crewed(root, result["ask"]["crew"])
                     else:
                         said = self._answer(root, request.get("target"), result["ask"], kits)
                     with self.talking:
@@ -2334,7 +2372,7 @@ class _EngineWorker:
             self._stop()
             # Somebody ended it. The word that the serve goes too can come a moment later, because both got the signal at once.
             told = exitcode == -signal.SIGTERM
-            if CLOSING.wait(1 if told else 0):
+            if self.helper and self.ending or CLOSING.wait(1 if told else 0):
                 return {**_empty_result(UNWANTED), "unwanted": True}
             found = reports.crash_site(dump, _room(root).parent)
             if found["nurb"] == "nurb.polish.lands" and not request.get("sharp") and not self.ending:
@@ -2364,7 +2402,7 @@ class _EngineWorker:
         most = crew.size() if len(pieces) >= crew.FEWEST else 0
         # Without a helper the worker makes them all, from the folder it is in.
         folder = crew.Copy(root, f"{self.room}.trials", len(pieces)) if most or pieces and self.crew.helpers else None
-        self.crew.want([{"op": "piece", "scratch_root": folder and folder.path, "folder": folder, **one} for one in pieces], most)
+        self.crew.want([{"op": "piece", "alone": True, "scratch_root": folder and folder.path, "folder": folder, **one} for one in pieces], most)
         return True
 
     def _answer(self, root, target, question, kits):
@@ -2481,6 +2519,8 @@ def _stop_all():
     global _WORKER
     for room in list(_PARKED):
         _drop_worker(room)
+    for worker in list(_BESIDE):
+        worker.end()
     stop = getattr(_WORKER, "_stop", None)
     if stop is not None:
         stop()
@@ -2674,6 +2714,32 @@ def own_work():
         _mine.on = False
 
 
+# The workers that build whole parts ahead of time, beside the one that each project has.
+_BESIDE = set()
+
+
+@contextlib.contextmanager
+def beside():
+    """A worker for this thread alone, so what it builds waits for nobody and nobody waits for it. It has one core, goes
+    after everybody else, and works in a copy of the project, because the next build writes the real folder anew."""
+    worker = _mine.beside = _EngineWorker(helper=True)
+    _BESIDE.add(worker)
+    crew.hired(worker)
+    try:
+        yield
+    finally:
+        _mine.beside = None
+        _BESIDE.discard(worker)
+        worker._stop()
+        worker._drop_copy()
+        crew.gone(worker)
+
+
+def asked():
+    """Whether anybody waits for a build right now."""
+    return any(_ASKED.values())
+
+
 @contextlib.contextmanager
 def _in_line(room, attempt=None, until=math.inf, wait=lambda: None, ahead=False):
     """The project's worker, held for its own use, or None when `until` came first. Raises Unwanted for an attempt
@@ -2729,6 +2795,19 @@ def _in_line(room, attempt=None, until=math.inf, wait=lambda: None, ahead=False)
 def _worker_for(request):
     """The worker, once it is free: `run` for this request, which tells the pages how it goes."""
     tell = _telling(request) if not request.get("quiet") else lambda what: None
+    if worker := getattr(_mine, "beside", None):
+        def run(timeout):
+            result = worker.run({**request, "alone": True, "on_progress": tell}, timeout)
+            if result.get("timed_out"):
+                raise TooLong(result["error"])
+            return result
+
+        with store_released():
+            try:
+                yield run
+            finally:
+                tell(None)
+        return
     room = _request_room(request)
 
     def wait():
@@ -2762,7 +2841,7 @@ def call_off(attempt):
 
 def _worker_on(attempt):
     with contextlib.suppress(RuntimeError):  # the parked ones changed under this, and whoever waits asks again
-        worker = next((w for w in (_WORKER, *_PARKED.values()) if w.call_off(attempt)), None)
+        worker = next((w for w in (_WORKER, *_PARKED.values(), *_BESIDE) if w.call_off(attempt)), None)
         if worker is not None:
             worker.hush(False)  # somebody waits for it to end now
         return worker
@@ -3041,13 +3120,22 @@ def _triangles(glb):
     return bytes(glb or b"")[20 + int.from_bytes(bytes(glb or b"")[12:16], "little"):]
 
 
-def take_rebuild():
-    """The next queued part id, or None."""
+def take_rebuild(fits=lambda part_id: True, took={}):
+    """The next queued part id that `fits`, or None: what somebody sees, and then what `took` longest. A long
+    one begun last would keep everybody waiting with one core at work."""
     with _REBUILD_LOCK:
-        if _looked_at in _REBUILD:  # what somebody sees comes first
-            _REBUILD.remove(_looked_at)
-            return _looked_at
-        return _REBUILD.pop(0) if _REBUILD else None
+        found = next((one for one in sorted(_REBUILD, key=lambda one: (one != _looked_at, -took.get(one, 0))) if fits(one)), None)
+        if found:
+            _REBUILD.remove(found)
+        return found
+
+
+def queued():
+    """Every queued part id."""
+    with _REBUILD_LOCK:
+        return list(_REBUILD)
+
+
 atexit.register(_stop_all)
 
 
@@ -3436,8 +3524,11 @@ def run_build(
         gate.waiters += 1
         if overrides:
             _AT_OWN_SIZES[revision_id] += 1
+    if gate.aside and not getattr(_mine, "on", False):
+        stop(gate.aside)  # a helper is on it, with one core and after everybody else. Somebody waits for it now
     try:
         with _taken(gate.lock):
+            gate.aside = attempt if getattr(_mine, "beside", None) else None
             if unbuilt and (at_own_sizes(revision_id) or conn.execute("SELECT 1 FROM build_runs WHERE revision_id = ?", (revision_id,)).fetchone()):
                 return None, None
             if gate.run_id is not None and gate.overrides == (overrides or {}):
@@ -3480,6 +3571,7 @@ class _Inflight:
         self.waiters = 0
         self.run_id = None
         self.overrides = None
+        self.aside = None  # the attempt of a helper that is on it
 
 
 _INFLIGHT = {}
