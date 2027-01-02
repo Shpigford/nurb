@@ -1606,20 +1606,15 @@ def _standing(shape, up):
     return footprint(across)
 
 
-def _inside(solid, point):
-    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
-    from nanocct.TopAbs import TopAbs_IN
+def _within(shape, points):
+    """For each point, whether it is in the material of the shape or on its skin. Ask about all of them at once."""
+    from .skin import of
 
-    # is_inside loads every face for each point. Keep one classifier per oriented
-    # solid for the duration of this check pass, including the probes on its skin.
-    key = ("classifier", solid.wrapped.Orientation())
-    classifier = _remembered(solid, key, lambda: BRepClass3d_SolidClassifier(solid.wrapped))
-    classifier.Perform(point.to_pnt(), 1e-6)
-    return classifier.State() == TopAbs_IN or classifier.IsOnAFace()
+    return of(shape).within([tuple(p) for p in points])
 
 
-def _bridged(solid, face, up, ctx):
-    """The shortest span this face is supported across, or None if it is cantilevered.
+def _bridged(shape, faces, up):
+    """For each face, the shortest span it is supported across, or None if it is cantilevered.
 
     A downward face with material on both sides of it is a bridge, and a printer walks
     across a short one without help. A face with material on one side only is a
@@ -1634,26 +1629,23 @@ def _bridged(solid, face, up, ctx):
     """
     from build123d import Vector
 
-    below = face.center() - up * PROBE
-    over = up * (_span(face, up)[1] + PROBE - below.dot(up))
-    best = None
-    for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)):
-        if abs(axis.dot(up)) > 0.9:
-            continue
-        low, high = _span(face, axis)
-        here = below.dot(axis)
-        ends = [
-            below + axis * (low - here - PROBE),
-            below + axis * (high - here + PROBE),
-        ]
-        held = [
-            _inside(solid, p) or _inside(solid, q)
-            for p in ends
-            for q in [p + over]
-        ]
-        if all(held):
-            reach = high - low
-            best = reach if best is None else min(best, reach)
+    spans, points = [], []
+    for i, face in enumerate(faces):
+        below = face.center() - up * PROBE
+        over = up * (_span(face, up)[1] + PROBE - below.dot(up))
+        for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)):
+            if abs(axis.dot(up)) > 0.9:
+                continue
+            low, high = _span(face, axis)
+            here = below.dot(axis)
+            for end in (below + axis * (low - here - PROBE), below + axis * (high - here + PROBE)):
+                points += [end, end + over]
+            spans.append((i, high - low))
+    best = [None] * len(faces)
+    held = _within(shape, points).reshape(-1, 2, 2).any(axis=2).all(axis=1)
+    for (i, reach), both in zip(spans, held):
+        if both and (best[i] is None or reach < best[i]):
+            best[i] = reach
     return best
 
 
@@ -1673,17 +1665,18 @@ def overhang(shape, ctx, bed=None, carried=None):
 
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
-    solid = shape.solids()[0] if shape.solids() else None
-    found = []
+    steep = []
     for face in shape.faces():
         if _span(face, up)[1] <= bed + 1e-4:
             continue  # grounded, so it is the first layer rather than an overhang
         worst = max(
             degrees(asin(max(-1.0, min(1.0, -n.dot(up))))) for n in _sample_normals(face)
         )
-        if worst <= ctx.overhang_limit + 1e-6:
-            continue
-        crossing = _bridged(solid, face, up, ctx) if solid else None
+        if worst > ctx.overhang_limit + 1e-6:
+            steep.append((face, worst))
+    crossings = _bridged(shape, [face for face, _ in steep], up) if shape.solids() else [None] * len(steep)
+    found = []
+    for (face, worst), crossing in zip(steep, crossings):
         if crossing is not None and crossing <= ctx.bridge_limit:
             continue  # a bridge this printer walks across
         # A polish chamfer that a diagonal stand turns to face the bed is a strip
@@ -1770,8 +1763,7 @@ def floating(shape, ctx, bed=None, carried=None):
     for face in shape.faces():
         for v in face.vertices():
             faces_at.setdefault(key(Vector(v.X, v.Y, v.Z)), []).append(face)
-    solid = shape.solids()[0] if shape.solids() else None
-    found = []
+    low_points, points = [], []
     for spot, directions in leaving.items():
         here = Vector(*spot)
         rise = here.dot(up) - bed
@@ -1792,18 +1784,23 @@ def floating(shape, ctx, bed=None, carried=None):
         # either way. A hinge knuckle's end, flush with a notch in its wall, sits there.
         across = [d for d in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(d.dot(up)) < 0.9]
         nudges = [Vector(0, 0, 0)] + [d * s for d in across for s in (0.05, -0.05)]
-        if solid and any(_inside(solid, below + n) for n in nudges):
-            continue  # sitting on material, which is support however the edges run
+        points += [below + n for n in nudges]
         # A bead anchored on both sides at its own layer is a bridge, and a fin's
         # tine is exactly one: it starts in air and prints anyway, walked across
         # from the part to the fin. Probed a bead out each way, just above the low
         # point, so a floating tip, anchored on one side at best, stays a finding.
         level = here + up * 0.15
         horiz = [a for a in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(a.dot(up)) < 0.9]
-        def held(p):
-            return _inside(solid, p)
-
-        if solid and any(held(level + d * 1.2) and held(level - d * 1.2) for d in horiz):
+        points += [level + d * s for d in horiz for s in (1.2, -1.2)]
+        low_points.append((here, rise, len(nudges), len(horiz)))
+    filled = list(_within(shape, points)) if shape.solids() else [False] * len(points)
+    found = []
+    for here, rise, under, ways in low_points:
+        below, filled = filled[:under], filled[under:]
+        beside, filled = filled[: 2 * ways], filled[2 * ways :]
+        if any(below):
+            continue  # sitting on material, which is support however the edges run
+        if any(a and b for a, b in zip(beside[::2], beside[1::2])):
             continue
         found.append(
             Finding(
@@ -1839,7 +1836,7 @@ def hole_ceiling(shape, ctx):
 
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
-    solid = shape.solids()[0] if shape.solids() else None
+    solid = bool(shape.solids())
     found = []
     for face in shape.faces():
         if face.geom_type != GeomType.PLANE:
@@ -1861,18 +1858,17 @@ def hole_ceiling(shape, ctx):
             # carries the rim as surely as a solid one, but its centre is still void
             # and looks exactly like a hole. `_into_face` finds the material side of
             # the boundary, so its opposite is the region the wire encloses.
-            carried = []
+            above = []
             if solid:
                 step = min(0.05, width / 4)
                 for edge in wire.edges():
                     try:
                         point = edge.position_at(0.5)
                         inward = -_into_face(face, point, edge.tangent_at(0.5))
-                        above = point + inward * step + up * 0.02
-                        carried.append(_inside(solid, above))
+                        above.append(point + inward * step + up * 0.02)
                     except Exception:
                         continue
-            if carried and all(carried):
+            if above and _within(shape, above).all():
                 continue  # a solid or hollow boss through the ceiling, not a hole
             found.append(
                 Finding(
@@ -2122,10 +2118,7 @@ def _pins(shape, up):
         # A standoff between two bodies has the same full cylindrical wrap as a pin,
         # but opens into material beyond its radius instead of ending in a free tip.
         above = top + up * PROBE
-        if any(
-            shape.is_inside(above + across * (radius + PROBE))
-            for across in (first, -first, second, -second)
-        ):
+        if _within(shape, [above + across * (radius + PROBE) for across in (first, -first, second, -second)]).any():
             continue
         out.append((diameter, height, top))
     return out

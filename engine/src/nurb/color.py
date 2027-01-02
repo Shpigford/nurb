@@ -133,6 +133,20 @@ def add_color(part, color, region=None, clear=False):
     return whole
 
 
+def put_together(part, color, bodies):
+    """`part` with each (color, solid) of `bodies` joined to it, the part in `color`. It is what `add_color` makes of them one
+    after the other, a later one winning where two overlap, and takes three cuts of the kernel where that takes three for each."""
+    solids = [body for _, body in bodies]
+    whole = part + solids if solids else copy.copy(part)
+    boxes, regions = [solid.bounding_box() for solid in solids], []
+    for n, solid in enumerate(solids):
+        over = [solids[k] for k in range(n + 1, len(solids)) if boxes[n].intersects(boxes[k])]
+        if (left := _remaining(solid, over) if over else solid) is not None:
+            regions.append((checked(bodies[n][0]), left))
+    whole._nurb_color = Coloring(_remaining(whole, solids) if solids else part, checked(color), regions, **_pin(whole))
+    return whole
+
+
 def _as_mesh(body):
     from .meshpart import Mesh
 

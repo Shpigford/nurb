@@ -97,7 +97,7 @@ def lay(pieces, left, right, weight):
         return None
     map_of = lambda some: _below([(points, faces) for points, faces, _ in some], low, size)  # noqa: E731
     printed = map_of([it for p, it in turned.items() if it[2] and p not in rolls])
-    body = map_of([it for p, it in turned.items() if p not in rolls])
+    body = np.minimum(printed, map_of([it for p, it in turned.items() if not it[2] and p not in rolls]))
     near = maximum_filter(np.isfinite(map_of([turned[p] for p in rolls])), 2 * CLEAR + 1)
     holds = np.isfinite(printed) & (printed <= body + 0.05) & ~near
     if not holds.any():
@@ -150,10 +150,8 @@ def solid(stand):
     """It as one piece, where the design would stand on it."""
     from build123d import Align, Box, Pos, Rot
 
-    out = None
-    for x0, y0, z0, x1, y1, z1 in stand["boxes"]:
-        box = Pos(x0, y0, z0) * Box(x1 - x0, y1 - y0, z1 - z0, align=Align.MIN)
-        out = box if out is None else out + box
+    first, *more = [Pos(x0, y0, z0) * Box(x1 - x0, y1 - y0, z1 - z0, align=Align.MIN) for x0, y0, z0, x1, y1, z1 in stand["boxes"]]
+    out = first + more
     out = Rot(0, 0, stand["turn"]) * out.clean()
     out.label = "Stand"
     return out
