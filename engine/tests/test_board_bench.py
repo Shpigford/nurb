@@ -103,7 +103,7 @@ def test_what_readings_mean():
 
 @pytest.fixture
 def wired(desk, library, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], RECORD))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (library[3], RECORD))
     return desk, library[1], desk.table.board
 
 
@@ -228,7 +228,7 @@ SERVO = {
 
 @pytest.fixture
 def armed(desk, library, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], SERVO))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (library[3], SERVO))
     return desk, library[1], desk.table.board
 
 

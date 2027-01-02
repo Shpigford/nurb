@@ -26,7 +26,7 @@ from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
 # What a CLUE has besides the modules below, as far as the programs here use it.
-BUILT_IN = {"busio", "math", "struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
+BUILT_IN = {"_bleio", "busio", "math", "struct", "displayio", "i2cdisplaybus", "busdisplay", "neopixel_write", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 

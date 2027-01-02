@@ -164,7 +164,7 @@ def test_a_cable_pulled_at_any_moment_can_be_done_again(tmp_path):
 @pytest.fixture
 def desk(library, tmp_path, monkeypatch):  # noqa: F811
     library[3]["devices"][0].update(name="ESP32", runs=ESP32)
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (None, None))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (None, None))
     bench = Bench(tmp_path)
     tool = Tool()
     monkeypatch.setattr(board_tools, "run", tool)

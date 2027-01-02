@@ -11,7 +11,7 @@ import nurb
 from nurb import moving, programs
 
 READY = pathlib.Path(nurb.__file__).parent / "ready"
-PIECES = sorted(folder.name for folder in READY.iterdir() if (folder / f"{folder.name}.py").is_file() and folder.name not in ("online", "thirsty", "waterer"))
+PIECES = sorted(folder.name for folder in READY.iterdir() if (folder / f"{folder.name}.py").is_file() and folder.name not in ("online", "thirsty", "waterer", "nearby", "tag", "finder"))  # those have tests of their own
 RUNNER = pathlib.Path(__file__).with_name("parts_on_a_board.py")
 CLUE, PICO = "clue_nrf52840_express", "raspberry_pi_pico"
 CIRCUITPYTHON = os.environ.get("NURB_CIRCUITPYTHON")

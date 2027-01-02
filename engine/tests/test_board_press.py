@@ -58,7 +58,7 @@ def test_what_the_page_says_when_it_doesnt_work():
 def desk(library, tmp_path, monkeypatch):  # noqa: F811
     library[3]["devices"][0].update(name="S2 Mini", runs=S2)
     monkeypatch.setattr(board_link, "PATIENT", 0.2)
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (None, None))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (None, None))
     monkeypatch.setattr(board_tools, "fetch", lambda it, folder, what: image("esp32s2"))
     tool = Tool(S2, memory=BOARDS[S2]["flash"], says=OPEN)
     board = Board(fill(tmp_path / "after", board=S2, code='print("Hello World!")'), board=S2)

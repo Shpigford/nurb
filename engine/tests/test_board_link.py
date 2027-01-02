@@ -533,3 +533,28 @@ def test_nobody_waits_for_the_board_while_a_chat_message_waits_for_the_library(l
     finally:
         held.set()
         it.close()
+
+
+def test_two_designs_of_one_project_each_get_their_own_board(desk, library):
+    """A tag and the box that calls it: both boards are of one kind, and both designs call theirs the same."""
+    conn, project, _, tag = library
+    box = {**tag, "part": "box", "programs": [{"device": "clue", "code": "calls", "signals": {"knob": "board.P2"}}]}
+    tag["part"] = "tag"
+    circuit.of_project = lambda conn, project: [tag, box]  # the fixture puts the real one back
+    db.create_part(conn, project, "calls", CODE.replace("SOIL", "KNOB"), kind=db.CODE_KIND)
+    assert board_link.boards(conn, project) == ["tag.clue", "box.clue"]
+    look = lambda which: desk.state(project, which)  # noqa: E731
+    desk.load(project, "person", "box.clue")
+    on = next(p for p in desk.table.board.folder.iterdir() if p.name.startswith("nurb_"))
+    assert {p.name for p in on.iterdir()} == {"calls.py", "wiring.py"} and "KNOB = board.P2" in (on / "wiring.py").read_text()
+    end = time.monotonic() + 8
+    while look("box.clue")["state"] != "running":
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    now = look("tag.clue")
+    assert now["state"] == "other_design" and now["other"] == "box" and "code of their box" in now["says"]
+    desk.load(project, "person", "tag.clue")
+    while look("tag.clue")["state"] != "running":
+        assert time.monotonic() < end + 8
+        time.sleep(0.05)
+    assert look("box.clue")["other"] == "tag"

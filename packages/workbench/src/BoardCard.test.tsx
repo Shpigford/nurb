@@ -202,3 +202,21 @@ it("hands the line and the file to the fix, and says too little memory as it is"
   const newer = liveWords({ ...board, back: { ...back, newer: true } }, plant)
   expect([newer.big[0], newer.small.endsWith("This one stays in History.")]).toEqual(["The code stopped with an error.", true])
 })
+
+it("asks about the board of the design on the page, in a project with several", async () => {
+  const fetched: string[] = []
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    fetched.push(`${init?.method ?? "GET"} ${url.replace(/^https?:\/\/[^/]+/, "")}`)
+    return new Response(JSON.stringify(init?.method === "POST" ? { rev: "x", copy: null, stopped: null } : answer))
+  })
+  const One = ({ design }: { design: string }) => {
+    const desk = useBoard("p1", true, plant, null, design)
+    return desk ? <CodeButton desk={desk} onNext={() => {}} /> : null
+  }
+  const { rerender } = render(<One design="tag" />)
+  await screen.findByRole("button", { name: "Put it on the board" })
+  rerender(<One design="box" />)
+  await act(async () => (await screen.findByRole("button", { name: "Put it on the board" })).click())
+  expect(fetched[0]).toBe("GET /api/projects/p1/board?board=tag.clue")
+  expect(fetched).toContain("POST /api/projects/p1/board/load?board=box.clue")
+})
