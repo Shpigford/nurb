@@ -8,6 +8,10 @@ struct PartScreen: View {
     /// The part that was opened. Nil for one that was only just asked for, which is found
     /// by its project once the computer has it.
     var id: String?
+    /// Asked for in a project a moment ago, so the computer may not have it yet.
+    private let begun: Bool
+    /// For what is about all of a project and no one part.
+    private let whole: Part.Project?
     let pair: () -> Void
     /// The part this screen began with, as the computer last had it.
     @State private var first: Part?
@@ -69,31 +73,42 @@ struct PartScreen: View {
         }
     }
 
-    init(chat: String, id: String? = nil, pair: @escaping () -> Void) {
-        (project, self.id, self.pair) = (chat, id, pair)
+    init(chat: String, id: String? = nil, begun: Bool = false, pair: @escaping () -> Void) {
+        (project, self.id, self.begun, whole, self.pair) = (chat, id, begun, nil, pair)
+    }
+
+    /// The conversation about a whole project.
+    init(about whole: Part.Project, pair: @escaping () -> Void) {
+        (project, id, begun, self.whole, self.pair) = (whole.id, whole.id, false, whole, pair)
     }
 
     /// The project whose conversation this is. A part on its own has one to itself.
     private var chat: String { first?.project.id ?? project }
     private var part: Part? {
+        if whole != nil { return nil }
         if let id, let part = state.library?.part(id) { return part }
         return id == nil || named ? state.library?.parts(in: chat).first : nil
     }
     /// The empty part that the first message started went away when its system got a name, and the conversation
     /// is the whole system's now. Without a word in it the project itself is gone.
     private var named: Bool {
-        guard let first, first.state == .draft, let library = state.library, library.part(first.id) == nil else { return false }
+        guard whole == nil, let first, first.state == .draft, let library = state.library, library.part(first.id) == nil else { return false }
         return !(conversation?.whole == true && conversation?.rows.isEmpty == true)
     }
-    private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
-    private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
+    private var talk: Talk { coming || whole != nil ? Talk(chat: chat, part: id) : state.talk(in: chat, about: id) }
+    /// Not in the library yet, and never was.
+    private var coming: Bool { begun && first == nil }
+    private var conversation: Conversation? { state.conversation.flatMap { $0.talk == talk ? $0 : nil } }
+    private var busy: Bool { conversation?.busy ?? (part.map(state.works) ?? (!coming && state.working[chat].map { whole == nil || $0.part == nil } == true)) }
     private var agent: Agent? { state.agent == nil ? nil : conversation?.agent ?? state.agent }
-    private var unsent: [Outgoing] { state.outbox.messages.filter { $0.chat == chat } }
+    private var unsent: [Outgoing] { state.outbox.messages.filter(talk.has) }
+    /// It waits while another part of the project is being made.
+    private var waits: Bool { conversation?.now?.elsewhere == true && conversation?.now?.queue.isEmpty == false }
     private var beside: Bool { width == .regular || height == .compact }
 
     var body: some View {
         Group {
-            if id != nil, part == nil, !named, state.library != nil {
+            if id != nil, part == nil, whole == nil, !named, !coming, state.library != nil {
                 ContentUnavailableView(
                     "This part is gone", systemImage: "cube", description: Text("It is no longer in the library on your computer."))
             } else {
@@ -101,13 +116,18 @@ struct PartScreen: View {
             }
         }
         .background(Theme.stage)
-        .navigationTitle(named ? part?.project.name ?? "New system" : part?.name ?? "New part")
+        .navigationTitle(whole?.name ?? (named ? part?.project.name ?? "New system" : part?.name ?? "New part"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: part, initial: true) {
             if let part, first == nil || first?.id == part.id { first = part }
         }
-        .onAppear { state.show(chat, part: id) }
+        .onAppear { state.show(talk, part: id) }
+        .onChange(of: talk) { was, now in
+            // Which one it is can turn out while it is open: the computer was updated, or the part went into an assembly.
+            state.hide(was)
+            state.show(now, part: id)
+        }
         .onChange(of: state.asks?.text, initial: true) {
             // From a step somebody has a question about.
             guard let asks = state.asks, asks.part == id else { return }
@@ -115,7 +135,7 @@ struct PartScreen: View {
             text = text.isEmpty ? asks.text : text + "\n" + asks.text
             writing = true
         }
-        .onDisappear { state.hide(chat) }
+        .onDisappear { state.hide(talk) }
         .asks($asking) { agent in
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
             (resending, sized) = (nil, nil)
@@ -136,9 +156,11 @@ struct PartScreen: View {
             if let part, part.glb != nil, state.ops.contains("part.file") {
                 ToolbarItem(placement: .topBarTrailing) { ShareMenu(part: part, slicer: slicer, printed: !unprinted, handoff: handoff, open: openInSlicer) }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Show the whole part", systemImage: "viewfinder") { placed = false }
-                    .disabled(shape == nil)
+            if whole == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Show the whole part", systemImage: "viewfinder") { placed = false }
+                        .disabled(shape == nil)
+                }
             }
         }
         .onChange(of: part?.glb) { handoff.forget() }
@@ -219,6 +241,8 @@ struct PartScreen: View {
                 }
                     // A build under way dims the shape it is about to replace.
                     .opacity(part?.state == .building ? 0.45 : 1)
+            } else if let whole {
+                if !writing { ProjectPictures(project: whole, parts: state.library?.parts(in: whole.id) ?? []).padding(16) }
             } else if let problem {
                 Text(problem)
                     .lineSpacing(4)
@@ -339,7 +363,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("out-of-reach")
                     }
                     Composer(
-                        placeholder: busy ? "Add something for \(Agent.speaker)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
+                        placeholder: whole != nil && !busy ? "Ask for a change to all parts" : busy ? "Add something for \(Agent.speaker)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
                         text: $text, photos: $photos, files: files, spots: $spots, scan: $scan, scanning: $scanning, focus: $writing,
                         stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
                 }
@@ -367,7 +391,9 @@ struct PartScreen: View {
 
     private var headline: String {
         if needed > 0 { return needed == 1 ? "\(Agent.speaker) needs a size" : "\(Agent.speaker) needs \(needed) sizes" }
+        if let whole, !waits { return busy ? "\(Agent.speaker) is working on \(whole.name)" : "Project chat" }
         if busy { return part?.glb == nil ? "\(Agent.speaker) is designing this" : "\(Agent.speaker) is working on this" }
+        if waits, part?.glb == nil { return state.turn(of: talk.part, in: chat) ?? "Waits for its turn" }
         if let part { return mixed && part.state == .built && part.verdict != .fail ? "Ready to make" : part.headline }
         return unsent.isEmpty ? "Not made yet" : "Not sent yet"
     }
@@ -397,7 +423,12 @@ struct PartScreen: View {
                             .multilineTextAlignment(.leading)
                             .accessibilityIdentifier("headline")
                     }
-                    if busy, part?.glb == nil {
+                    if whole != nil, !busy, needed == 0 {
+                        Text("About all parts of this project")
+                            .font(Theme.text(15, .subheadline))
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.leading)
+                    } else if busy, part?.glb == nil {
                         Text(state.alerting ? "You can close the app. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close the app.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
@@ -510,9 +541,16 @@ struct PartScreen: View {
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
         let taken = files.take()
-        state.send(
-            Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, files: taken, scan: scan, to: agent,
-            chat: chat, part: named ? nil : part)
+        let words = Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let whole {
+            state.send(toAll: whole.id, words, photos: photos, files: taken, scan: scan, to: agent)
+        } else if named, talk.part == chat {
+            state.send(toAll: chat, words, photos: photos, files: taken, scan: scan, to: agent)
+        } else if coming, let id {
+            state.begin(id, in: chat, words, photos: photos, files: taken, scan: scan, to: agent)
+        } else {
+            state.send(words, photos: photos, files: taken, scan: scan, to: agent, chat: chat, part: named ? nil : part)
+        }
         (text, photos, spots, scan, checking, writing) = ("", [], [], nil, false, false)
     }
 
@@ -535,7 +573,7 @@ struct PartScreen: View {
         }
         Task {
             if await sizing.send(given, with: { size, id in
-                try await state.answer(ask, size: size, unit: sizing.unit(for: ask), how: sizing.how, skip: given == .skip, id: id, to: agent, chat: chat, part: named ? nil : part)
+                try await state.answer(ask, size: size, unit: sizing.unit(for: ask), how: sizing.how, skip: given == .skip, id: id, to: agent, talk: talk, part: named ? nil : part)
             }), conversation?.missing == 0 { measuring = false }
         }
     }
