@@ -100,10 +100,9 @@ def prepare(conn, part, args):
             raise ValueError("Choose a photo of your print.")
 
         def side_by_side():
-            from . import raster, scan
+            from . import raster
 
-            mesh = scan._thinned(download_mesh(geometry, item["format"]), scan.PICTURED)
-            png = raster.render(mesh.export(file_type="glb"), width=588, height=352, shadow=None)
+            png = raster.render(raster.Shot([("part", download_mesh(geometry, item["format"]))]), width=588, height=352, shadow=None)
             return dict(download=item, **photo(digest), reference_png=base64.b64encode(png).decode())
 
         return side_by_side

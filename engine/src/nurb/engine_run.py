@@ -581,21 +581,11 @@ def _build_in_process(
     # Keep rendering in the killable worker. The same deadline now bounds geometry,
     # checks and the picture instead of letting rasterization run after the timer.
     try:
-        from . import meshpart, scan
-
-        glb = result["glb_bytes"]
-        if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
-            # The rasterizer is linear in triangles, and a downloaded mesh has far more
-            # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
-            preview = scan._thinned(shape.trimesh, scan.PICTURED)
-            if shape.sculpted:
-                preview.metadata["sculpted"] = True
-            glb = preview.export(file_type="glb")
-        elif defer_render:
+        if defer_render:
             # Slider runs display the GLB. The first look or render request makes
-            # and stores the composite. Keep the thinned mesh path above eager.
+            # and stores the composite.
             return result
-        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
+        result["render"] = raster.composite(result["glb_bytes"], views=raster.views_of(result["stats"]))
     except Exception as exc:
         result["stats"] = {
             **result["stats"],

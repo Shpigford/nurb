@@ -141,7 +141,8 @@ def _drawn(mark, dark, pieces, turn, wide, tall):
 
     meshes = []
     for n, (glb, at, tone, *said) in enumerate(pieces):
-        mesh = raster._split(glb)[0].copy()
+        solid = raster._split(glb)[0]
+        mesh = trimesh.Trimesh(solid.vertices, solid.faces, process=False)
         if said:
             rows, fits = json.loads(said[0])
             mesh = trimesh.util.concatenate([one for _, one in arrange.together({"meshes": [("", mesh)], "fits": rows}, fits)["meshes"]])

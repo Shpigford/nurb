@@ -1,0 +1,149 @@
+//! The strokes along the edges of a picture.
+
+pub struct Edges<'a> {
+    /// Both ends of each edge: across, down, and how near to the eye.
+    pub ends: &'a [[f64; 6]],
+    /// Which line it is drawn in. Where two meet the higher one wins.
+    pub line: &'a [i16],
+}
+
+/// Writes the line of each stroked pixel, and -1 beside the strokes. Each edge is tried about once a pixel, and where a
+/// triangle is nearer than it by more than `slack` it is hidden.
+pub fn stroke(edges: &Edges, depth: &[f64], w: usize, h: usize, slack: f64, wide: f64, out: &mut [i16]) {
+    out.fill(-1);
+    if w == 0 || h == 0 {
+        return;
+    }
+    let disc = disc(wide);
+    for (p, line) in edges.ends.iter().zip(edges.line) {
+        let (dx, dy, dz) = (p[3] - p[0], p[4] - p[1], p[5] - p[2]);
+        // Not hypot's own last digit: numpy's is the C library's too, and that is what this calls.
+        let steps = (dx.hypot(dy).ceil() as i64).max(1);
+        let each = 1.0 / steps as f64;
+        // What is off the picture, or no number, lands on its edge. An endless one is no edge.
+        if steps > MOST_STEPS {
+            continue;
+        }
+        let mut last = usize::MAX;
+        for i in 0..=steps {
+            let t = if i == steps { 1.0 } else { i as f64 * each };
+            let x = ((p[0] + dx * t) as i64).clamp(0, w as i64 - 1) as usize;
+            let y = ((p[1] + dy * t) as i64).clamp(0, h as i64 - 1) as usize;
+            let at = y * w + x;
+            if at == last || p[2] + dz * t < depth[at] - slack {
+                continue;
+            }
+            last = at;
+            for &(ox, oy) in &disc {
+                let (Some(x), Some(y)) = (x.checked_add_signed(ox), y.checked_add_signed(oy)) else { continue };
+                if x < w && y < h {
+                    let pixel = &mut out[y * w + x];
+                    *pixel = (*pixel).max(*line);
+                }
+            }
+        }
+    }
+}
+
+const MOST_STEPS: i64 = 1 << 24;
+
+/// The pixels round one that a stroke this wide covers, itself included.
+fn disc(wide: f64) -> Vec<(isize, isize)> {
+    let reach = (wide / 2.0).ceil().clamp(0.0, 64.0) as isize;
+    let far = (wide / 2.0).powi(2) + 0.25;
+    (-reach..=reach)
+        .flat_map(|y| (-reach..=reach).map(move |x| (x, y)))
+        .filter(|(x, y)| (x * x + y * y) as f64 <= far || (*x, *y) == (0, 0))
+        .collect()
+}
+
+/// Where lines crowd they fade towards the face under them, so a grille reads as a grille: from this share of a spot being
+/// lines to that one, down to `LEAST` of the line.
+const CROWDED: (f64, f64) = (0.30, 0.62);
+const LEAST: f64 = 0.3;
+/// A spot is this many cells to each side of its own.
+const REACH: usize = 3;
+
+/// Draws the strokes in their colors, quieter where many of them crowd. What borders the page stays as it is.
+///
+/// How crowded a spot is gets counted in cells of `cell` pixels: a fade needs no more. `border` is how far the page is from
+/// a pixel that the part is all round of.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    lines: &[i16],
+    depth: &[f64],
+    w: usize,
+    h: usize,
+    tones: &[[u8; 3]],
+    cell: usize,
+    border: usize,
+    out: &mut [u8],
+) -> Result<(), i16> {
+    if w == 0 || h == 0 || cell == 0 {
+        return Ok(());
+    }
+    let (across, down) = (w.div_ceil(cell), h.div_ceil(cell));
+    let (mut lined, mut solid) = (vec![0u32; across * down], vec![0u32; across * down]);
+    for (y, row) in lines.chunks_exact(w).enumerate() {
+        let counts = &mut lined[y / cell * across..][..across];
+        for (count, cells) in counts.iter_mut().zip(row.chunks(cell)) {
+            *count += cells.iter().map(|line| (*line >= 0) as u32).sum::<u32>();
+        }
+    }
+    let filled = |x: usize, y: usize| depth[y * w + x] > f64::NEG_INFINITY;
+    for y in 0..down {
+        for x in 0..across {
+            let (px, py) = (x * cell + cell / 2, y * cell + cell / 2);
+            solid[y * across + x] = (px < w && py < h && filled(px, py)) as u32;
+        }
+    }
+    let (lined, solid) = (around(&lined, across, down), around(&solid, across, down));
+    let all = ((2 * REACH + 1) * (2 * REACH + 1)) as f64;
+    let share = |x: usize, y: usize| {
+        let spot = y / cell * across + x / cell;
+        let (lined, solid) = (lined[spot] as f64 / (cell * cell) as f64 / all, solid[spot] as f64 / all);
+        let crowded = ((lined / solid.max(0.15) - CROWDED.0) / (CROWDED.1 - CROWDED.0)).clamp(0.0, 1.0);
+        (1.0 - (1.0 - LEAST) * crowded, solid)
+    };
+    // Beside the page, and not beside a small hole that the page shows through.
+    let inside = |x: usize, y: usize| {
+        let near = |at: usize, end: usize| [at.saturating_sub(border), at, (at + border).min(end - 1)];
+        near(y, h).iter().all(|y| near(x, w).iter().all(|x| filled(*x, *y)))
+    };
+    let (pixels, _) = out.as_chunks_mut::<4>();
+    for (y, (lines, pixels)) in lines.chunks_exact(w).zip(pixels.chunks_exact_mut(w)).enumerate() {
+        for (x, (line, pixel)) in lines.iter().zip(pixels).enumerate() {
+            let Ok(at) = usize::try_from(*line) else { continue };
+            let tone = tones.get(at).ok_or(*line)?;
+            let (share, solid) = share(x, y);
+            if share < 1.0 && (solid > 0.75 || inside(x, y)) {
+                for i in 0..3 {
+                    pixel[i] = (pixel[i] as f64 * (1.0 - share) + tone[i] as f64 * share).round_ties_even() as u8;
+                }
+            } else {
+                pixel[..3].copy_from_slice(tone);
+            }
+            pixel[3] = 255;
+        }
+    }
+    Ok(())
+}
+
+/// The sum of each cell's surroundings, REACH to each side. Outside the picture is nothing.
+fn around(cells: &[u32], w: usize, h: usize) -> Vec<u32> {
+    let mut rows = vec![0; w * h];
+    for (row, out) in cells.chunks_exact(w).zip(rows.chunks_exact_mut(w)) {
+        for (x, out) in out.iter_mut().enumerate() {
+            *out = row[x.saturating_sub(REACH)..(x + REACH + 1).min(w)].iter().sum();
+        }
+    }
+    let mut all = vec![0; w * h];
+    for (y, out) in all.chunks_exact_mut(w).enumerate() {
+        for row in rows[y.saturating_sub(REACH) * w..(y + REACH + 1).min(h) * w].chunks_exact(w) {
+            for (out, add) in out.iter_mut().zip(row) {
+                *out += add;
+            }
+        }
+    }
+    all
+}

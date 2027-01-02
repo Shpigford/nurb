@@ -68,7 +68,7 @@ def of(glb_bytes, view):
         mesh, ghost = _split(glb_bytes, True)
     except Unrenderable:  # a design with nothing in it hides behind nothing
         return np.asarray(view, dtype=float), 1.0
-    around = mesh.metadata.get("around", np.zeros(len(mesh.faces), dtype=bool))
+    around = np.zeros(len(mesh.corners), dtype=bool) if mesh.around is None else mesh.around
     others = mesh.triangles[around] if ghost is None else np.concatenate([mesh.triangles[around], ghost.triangles])
     if around.all() or not len(others):
         return np.asarray(view, dtype=float), 1.0
