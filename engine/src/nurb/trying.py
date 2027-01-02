@@ -21,6 +21,8 @@ import traceback
 
 from . import crew, db, engine_run, job_runs, materialize, saved_sizes
 
+# The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
+OPEN = False
 VERSION = 1  # of how it is searched and judged
 KEPT = 300  # results on disk
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
@@ -69,7 +71,7 @@ def _keep(key, said):
 def looked(conn, part, search=False):
     """What the jobs of this design came to, None for a design without one, and how far it is while it runs. `search` is for an
     agent that is at work on it: then nurb also looks for better sizes."""
-    if not job_runs.has(part["source"]) or engine_run.needs_approval(conn, part["project_id"]):
+    if not OPEN or not job_runs.has(part["source"]) or engine_run.needs_approval(conn, part["project_id"]):
         return None
     run = db.latest_run(conn, part["id"], part["current_revision_id"])
     if run is None or run["status"] != "ok":

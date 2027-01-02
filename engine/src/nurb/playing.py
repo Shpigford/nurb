@@ -23,12 +23,14 @@ SMALL = 1.2  # mm. Under this, static, air and the lines of a print decide, and 
 FILMED = 60  # pictures a second
 COUNTS = {"first": (0, 12), "search": (100, 12), "last": (1000, 200)}  # the first seed, and how many
 PLASTIC = 1.24e-3  # g/mm3
-# Least and most of what differs from case to case. Plastic on steel, glass and plastic starts to slip at 0.15 to 0.5, and a
-# printed surface lies all over that, because its lines run across one way and along another.
-GRIP, BOUNCE, ROLLING = (0.15, 0.5), (0.2, 0.6), (0.003, 0.02)
+# Least and most of what differs from case to case. Printed plastic on itself starts to slip at 0.10 to 0.38
+# (doi.org/10.1177/1464420720978997, incoherency.co.uk/notes/20241213.html), on steel at 0.14 to 0.30
+# (tribology.rs/journals/2024/2024-1/9-1546.pdf). Nobody has measured bounce and rolling on a print, so those two are nurb's own, and wide.
+GRIP, BOUNCE, ROLLING = (0.10, 0.38), (0.2, 0.6), (0.003, 0.02)
 LEVEL = 1.0  # degrees that the table is off to each side
 HELD = (0.02, 0.6)  # mm: the friction in a hinge pin, as its arm
 SOLID = (0.35, 1.0)  # how much of a printed piece is plastic
+HEAVIER = 30  # times the weight of a piece on a hinge. What is heavier sinks into it, without an error
 STILL, MOVES, AWAY, TAKEN, WAITS = range(5)
 OFF_TABLE = 400.0  # mm, for what fell away altogether
 
@@ -93,7 +95,7 @@ def shape(build, plan, fine):
         origin, axis = tuple(hinge.axis.position), tuple(hinge.axis.direction)
         grams = max(hinge.solid.volume * PLASTIC, 0.01)
         pieces.append((at, of.astype(np.uint32), grams, origin, axis, (math.radians(hinge.lo - hinge.at), math.radians(hinge.hi - hinge.at))))
-        hinges.append({"name": hinge.name, "index": moving.index(hinge), "origin": origin, "axis": axis})
+        hinges.append({"name": hinge.name, "grams": grams, "index": moving.index(hinge), "origin": origin, "axis": axis})
     every = np.concatenate([points, *(piece[0] for piece in pieces)])
     if not len(every):
         raise ValueError("there is nothing in this design for things to land on")
@@ -108,6 +110,9 @@ def worth(plan, shape):
     for name in [goal["piece"] for goal in plan["goals"] if goal["goal"] == "swings"] + ([plan["hand_turns"][0]] if plan["hand_turns"] else []):
         if name not in names:
             return {"state": "cant", "why": f"no piece called {name!r} is on a hinge() of this design" + (f". There is {', '.join(names)}" if names else "")}
+    heavy = max(plan["things"], key=lambda one: one["grams"])
+    if light := next((hinge for hinge in shape.hinges if heavy["grams"] > HEAVIER * hinge["grams"] * SOLID[0]), None):
+        return {"state": "cant", "why": f"a {heavy['called']} of {heavy['grams']:.0f} g is too heavy beside {light['name']}, which weighs {light['grams']:.1f} g at most, for nurb to play honestly"}
     for goal in plan["goals"]:
         if goal["goal"] == "settles_in":
             for put in plan["puts"]:
