@@ -18,6 +18,9 @@ const SLAB: f32 = 2000.0;
 const STIFF: f32 = 0.125;
 /// How often is looked where things are, in steps.
 const LOOK: usize = 4;
+/// A thing lies still when its middle stays within so many mm for so many seconds. How fast it is says less: a screw that leans on two
+/// others trembles and turns in its place for as long as anybody looks.
+const STAYS: (f32, f32) = (0.24, 0.12);
 
 /// One solid of a thing: what it is, its sizes, and where it sits in the thing.
 pub enum Kind {
@@ -41,6 +44,8 @@ pub struct Thing {
     mass: MassProperties,
     /// How far it reaches from its middle.
     reach: f32,
+    /// What it may go in one step and still meet a wall before its middle is through, in mm.
+    thin: f32,
 }
 
 /// Where something is, by the planes around it: a normal and how far out it lies, in mm.
@@ -106,8 +111,9 @@ pub struct Rules {
     pub film: f32,
     /// A hand takes what lies in this place, the lowest first, whenever everything is at rest.
     pub taken_from: Option<usize>,
-    /// A piece that is turned by hand: which, how far in radians, and how many seconds that takes.
-    pub driven: Option<(usize, f32, f32)>,
+    /// A piece that is turned: which, how far in radians, how many seconds that takes when nothing is in the way, and how hard a motor
+    /// can push, in N mm. A hand pushes as hard as it has to.
+    pub driven: Option<(usize, f32, f32, Option<f32>)>,
 }
 
 #[derive(Clone, Default)]
@@ -187,9 +193,10 @@ impl Thing {
             body.push(ColliderBuilder::new(shape).position(at).density(0.0).build());
         }
         // The same plastic or steel all through, and as heavy as it is said to be.
+        let thin = body.iter().map(|one: &Collider| one.shape().ccd_thickness()).fold(f32::MAX, f32::min);
         let mut mass = body.iter().map(|one| one.shape().mass_properties(1.0).transform_by(one.position())).reduce(|a, b| a + b)?;
         mass.set_mass(grams, true);
-        (grams > 0.0 && mass.mass() > 0.0).then_some(Thing { body, mass, reach })
+        (grams > 0.0 && mass.mass() > 0.0).then_some(Thing { body, mass, reach, thin })
     }
 }
 
@@ -210,6 +217,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     with.normalized_prediction_distance = 0.01;
     with.contact_recycling = false;
     with.contact_clustering = false;
+    with.max_ccd_substeps = 0;
     // Friction and bounce are those of the pair, which the design and the table have.
     let pair = |shape: SharedShape, grip: f32| {
         ColliderBuilder::new(shape).friction(grip).friction_combine_rule(CoefficientCombineRule::Max).restitution(case.bounce).density(0.0)
@@ -225,8 +233,9 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     }
     let anchor = world.insert_body(RigidBodyBuilder::fixed());
     let mut pieces = Vec::new();
+    let mut motor = None;
     for (number, piece) in stage.pieces.iter().enumerate() {
-        let by_hand = rules.driven.is_some_and(|(which, _, _)| which == number);
+        let by_hand = rules.driven.is_some_and(|(which, _, _, strong)| which == number && strong.is_none());
         let body = if by_hand { RigidBodyBuilder::kinematic_position_based() } else { RigidBodyBuilder::dynamic() };
         let mut mass = piece.mass;
         mass.set_mass(mass.mass() * case.solid, true);
@@ -237,7 +246,14 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             let mut joint = RevoluteJointBuilder::new(axis).local_anchor1(at).local_anchor2(at).contacts_enabled(false);
             joint = joint.limits(piece.turns).motor_velocity(0.0, 1e9).motor_model(MotorModel::AccelerationBased);
             joint = joint.motor_max_force(case.stiff * mass.mass() * weight);
-            world.insert_impulse_joint(anchor, body, joint);
+            if let Some((which, angle, takes, Some(strong))) = rules.driven
+                && which == number
+            {
+                joint = joint.motor_velocity(angle / takes, 1e9).motor_max_force(strong * 1e6);
+                motor = Some((world.insert_impulse_joint(anchor, body, joint), angle));
+            } else {
+                world.insert_impulse_joint(anchor, body, joint);
+            }
         }
         pieces.push(body);
     }
@@ -247,6 +263,9 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     let mut ends = vec![Ended { at: [0.0; 3], how: 4, speed: 0.0, touches: 0, visits: far, when: -1.0 }; many];
     let mut film = Vec::new();
     let (mut calm, mut broken, mut pictures) = (vec![0f32; many], false, 0usize);
+    // How far each piece has turned, over more than one round.
+    let mut round = vec![0f32; pieces.len()];
+    let mut stood = vec![Vector::splat(f32::MAX); many];
     let steps = (rules.seconds / rules.step).ceil() as usize;
     let (mut time, mut moved) = (0.0, 0.0);
     for step in 0..steps {
@@ -268,7 +287,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
                 ends[i].how = 1;
             }
         }
-        if let Some((which, angle, takes)) = rules.driven {
+        if let Some((which, angle, takes, None)) = rules.driven {
             let part = ((time + rules.step) / takes).min(1.0);
             let (at, axis) = (vector(stage.pieces[which].origin), vector(stage.pieces[which].axis).normalize());
             let turn = Rotation::from_axis_angle(axis, angle * part);
@@ -282,11 +301,32 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
                 film.extend(if body.is_some() { [t.x, t.y, t.z, q.x, q.y, q.z, q.w] } else { [f32::NAN; 7] });
             }
         }
+        // Rapier sweeps whatever goes half as far as it is thin, which took more than half of the time of a handful of screws.
+        let sweeps = bodies.iter().zip(things).any(|(body, thing)| {
+            body.is_some_and(|body| {
+                let one = &world.bodies[body];
+                (one.linvel().length() + one.angvel().length() * thing.reach) * rules.step > thing.thin
+            })
+        });
+        world.integration_parameters.max_ccd_substeps = sweeps as usize;
         world.step();
         if step % LOOK != 0 {
             continue;
         }
         let passed = rules.step * LOOK as f32;
+        for ((body, piece), round) in pieces.iter().zip(&stage.pieces).zip(&mut round) {
+            let more = turned(world.bodies[*body].rotation(), piece.axis) - *round;
+            *round += more - (more / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+        }
+        if let (Some((joint, angle)), Some((which, ..))) = (motor, rules.driven)
+            && (round[which] - angle) * angle.signum() >= 0.0
+        {
+            // It is where it has to be, and holds.
+            if let Some(joint) = world.impulse_joints.get_mut(joint, true) {
+                joint.data.set_motor_velocity(JointAxis::AngX, 0.0, 1e9);
+            }
+            motor = None;
+        }
         let (mut quiet, mut waiting) = (true, false);
         for i in 0..many {
             let Some(body) = bodies[i] else {
@@ -328,8 +368,11 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
                 let left = (1.0 - slower / spin.length()).max(0.0);
                 world.bodies[body].set_angvel(spin * left, false);
             }
-            calm[i] = if fast < 2.0 || fast < 6.0 && calm[i] > 0.0 { calm[i] + passed } else { 0.0 };
-            if calm[i] < 0.12 {
+            calm[i] = if (at - stood[i]).length() < STAYS.0 { calm[i] + passed } else { 0.0 };
+            if calm[i] == 0.0 {
+                stood[i] = at;
+            }
+            if calm[i] < STAYS.1 {
                 quiet = false;
             } else if end.how != 0 {
                 end.how = 0;
@@ -342,7 +385,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
         if broken {
             break;
         }
-        let turning = rules.driven.is_some_and(|(_, _, takes)| time < takes);
+        let turning = rules.driven.is_some_and(|(_, _, takes, strong)| time < if strong.is_some() { takes.min(0.5) } else { takes });
         quiet &= pieces.iter().all(|piece| world.bodies[*piece].angvel().length() < 0.05);
         if quiet && !waiting && !turning && time > moved + 0.1 {
             // A hand takes the next one.
@@ -381,11 +424,12 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             }
         }
     }
-    let turned = pieces.iter().zip(&stage.pieces).map(|(body, piece)| {
-        let q = world.bodies[*body].rotation();
-        2.0 * libm_atan2(Vector::new(q.x, q.y, q.z).dot(vector(piece.axis).normalize()), q.w)
-    });
-    Ran { turned: turned.collect(), ends, seconds: time, film, broken }
+    Ran { turned: round, ends, seconds: time, film, broken }
+}
+
+/// How far a piece is turned about its axis, between minus and plus one round.
+fn turned(now: &Rotation, axis: [f32; 3]) -> f32 {
+    2.0 * libm_atan2(Vector::new(now.x, now.y, now.z).dot(vector(axis).normalize()), now.w)
 }
 
 fn libm_atan2(y: f32, x: f32) -> f32 {

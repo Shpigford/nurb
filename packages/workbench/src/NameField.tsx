@@ -40,6 +40,8 @@ export default function NameField({ name, label, placeholder, maxLength, problem
         }}
         onBlur={() => finish(true, true)}
         onKeyDown={(e) => {
+          // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+          if (e.keyCode === 229) return
           if (e.key === "Enter") finish(true)
           else if (e.key === "Escape") finish(false)
         }}

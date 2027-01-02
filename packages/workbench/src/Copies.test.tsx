@@ -217,6 +217,20 @@ describe("Copies", () => {
     expect(asks).toEqual([])
   })
 
+  it("is done laying out when a second copy is taken back and asked for again", async () => {
+    const two = laid({ asked: 2, fits: 2, full: false, plates: [{ count: 2, times: 1 }] })
+    answer = () => (current = two)
+    render(<Bench fill={false} />)
+    const more = await screen.findByRole("button", { name: "One more copy" })
+    await userEvent.click(more)
+    await waitFor(() => expect(asks).toHaveLength(1))
+    await userEvent.click(screen.getByRole("button", { name: "One fewer copy" }))
+    await userEvent.click(more)
+    await waitFor(() => expect(screen.getByRole("button", { name: /Download 3MF/ })).toBeEnabled())
+    expect(screen.queryByText("Laying them out again")).toBeNull()
+    expect(asks).toHaveLength(1)
+  })
+
   it("lays out no copies without a printer, because its bed decides the count", async () => {
     render(<Bench printer={null} fill={false} />)
     expect(screen.getByRole("button", { name: "One more copy" })).toBeDisabled()

@@ -162,6 +162,9 @@ describe("ProjectStrip", () => {
     await pick("Rename…")
     const field = await screen.findByRole("textbox", { name: "Rename Arm" })
     fireEvent.change(field, { target: { value: "Boom" } })
+    // The Enter that picks Japanese characters goes to the input method, and the name is still being typed.
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 })
+    expect(actions.current.rename).not.toHaveBeenCalled()
     fireEvent.keyDown(field, { key: "Enter" })
     expect(actions.current.rename).toHaveBeenCalledWith(arm, "Boom")
     await pick("Delete…")
