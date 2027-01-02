@@ -1310,7 +1310,20 @@ def once(shape, what, work):
 def _area(face):
     # Integrating a curved face can cost milliseconds per tooth. The rules
     # and the inspector see the same faces within one build.
-    return _remembered(face, ("area",), lambda: face.area)
+    return _mass(face)[0]
+
+
+def _mass(face):
+    """A face's area and its center of mass, which the kernel works out together."""
+    from nanocct.BRepGProp import BRepGProp
+    from nanocct.GProp import GProp_GProps
+
+    def ask():
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, props)
+        return props.Mass(), props.CentreOfMass()
+
+    return _remembered(face, ("mass",), ask)
 
 
 def _box(shape):
@@ -2830,184 +2843,22 @@ def concave_cosmetic(shape, ctx):
     return found
 
 
-def _probes(face, grid=2):
-    """Points across a face with the outward normal at each."""
-    from build123d import GeomType, Vector
-    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
-    from nanocct.BRepGProp import BRepGProp_Face
-    from nanocct.BRepTools import BRepTools
-    from nanocct.gp import gp_Pnt, gp_Vec
-
-    # The centre of a ring, or a grid point inside its hole, is not on the face.
-    classifier = BRepClass3d_SolidClassifier(face.wrapped)
-    out = []
-    center = face.center()
-    try:
-        classifier.Perform(center.to_pnt(), 1e-6)
-        if classifier.IsOnAFace():
-            out.append((center, face.normal_at(center)))
-    except Exception:
-        pass
-    if face.geom_type == GeomType.PLANE and _area(face) <= 25:
-        return out
-
-    # Stay off the edges, where a probe measures whatever is around the corner.
-    # Read the point and normal together, without projecting back onto the face.
-    surface = BRepGProp_Face(face.wrapped)
-    left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
-    point, normal = gp_Pnt(), gp_Vec()
-    for i in range(grid):
-        u = left + (i + 1) / (grid + 1) * (right - left)
-        for j in range(grid):
-            try:
-                v = bottom + (j + 1) / (grid + 1) * (top - bottom)
-                surface.Normal(u, v, point, normal)
-                classifier.Perform(point, 1e-6)
-                if classifier.IsOnAFace():
-                    out.append((Vector(point), _unit_normal(face.wrapped, point, normal)))
-            except Exception:
-                continue
-    return out
-
-
-WALL_EXIT_COSINE = 0.3
-
-
-def _wall_query(shape):
-    """Nearest boundary point inside a probe sphere, or None if it fits."""
-    from build123d import Compound, GeomType, Vector
-    from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-    from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
-    import numpy as np
-    from nanocct.Bnd import Bnd_Box
-    from nanocct.BRepAdaptor import BRepAdaptor_Surface
-    from nanocct.BRepBndLib import BRepBndLib
-    from nanocct.TopAbs import TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
-    from nanocct.TopExp import TopExp_Explorer
-
-    # A cut can return a bare solid. OCCT gives every interior point distance
-    # zero to a solid, so measure its boundary just as we do for a Part.
-    if shape.wrapped.ShapeType() == TopAbs_SOLID:
-        shape = Compound([shape])
-    distance = BRepExtrema_DistShapeShape()
-    distance.LoadS1(shape.wrapped)
-    # A face cannot cut the sphere if its box misses, or if even its infinite
-    # plane misses. On a grille this settles most probes without walking all
-    # the holes.
-    bounds = []
-    if (
-        shape.wrapped.ShapeType() == TopAbs_COMPOUND
-        and not TopExp_Explorer(shape.wrapped, TopAbs_EDGE, TopAbs_FACE).More()
-        and not TopExp_Explorer(shape.wrapped, TopAbs_VERTEX, TopAbs_EDGE).More()
-    ):
-        for face in shape.faces():
-            box = Bnd_Box()
-            BRepBndLib.Add_s(face.wrapped, box, False)
-            plane = (0, 0, 0, 0)
-            if face.geom_type == GeomType.PLANE:
-                plane = BRepAdaptor_Surface(face.wrapped).Plane().Coefficients()
-            low, high = box.CornerMin(), box.CornerMax()
-            bounds.append((low.X(), low.Y(), low.Z(), high.X(), high.Y(), high.Z(), *plane))
-    if bounds:
-        low, high, planes = np.split(np.array(bounds).T.copy(), [3, 6])
-
-    def nearest(center, radius):
-        if bounds:
-            xyz = np.array(tuple(center))[:, None]
-            gap = np.maximum(low - xyz, xyz - high)
-            possible = (gap < radius).all(axis=0) & (abs((*center, 1) @ planes) < radius)
-            if not possible.any():
-                return None
-        distance.LoadS2(BRepBuilderAPI_MakeVertex(center.to_pnt()).Vertex())
-        distance.Perform()
-        if distance.Value() >= radius:
-            return None
-        return Vector(distance.PointOnShape1(1))
-
-    return nearest
-
-
-def _sphere_at(nearest, point, outward, chord):
-    """The largest sphere tangent to the solid at `point`, as a diameter, or None.
-
-    The shrinking ball: start at half the ray's chord, ask the kernel for the nearest
-    boundary point to the center, and where something is nearer than the radius, shrink
-    to the sphere through it. Distances are exact B-rep queries, so this stays a check
-    on the solid rather than on a mesh, and it converges in a handful of steps because
-    the tangency update jumps straight to the answer rather than bisecting toward it.
-
-    None means the far contact was a graze rather than a wall. The contact normal comes
-    free, as (q - c) / r, and it gets the same 0.3 floor the ray's exit filter uses,
-    with the same meaning: a measurement has to leave through a surface facing back at
-    it. Without this, a shallow depression reads as a thin section of whatever it is
-    pressed into: the scraper's detent dimple measured 1.07mm sitting in a 2.3mm web,
-    between two surfaces bounding the same air.
-    """
-    inward = -outward
-    r = chord / 2
-    w = None
-    for _ in range(12):
-        center = point + inward * r
-        q = nearest(center, r - 1e-5)
-        if q is None:
-            break
-        w = point - q
-        if w.length < 1e-6:
-            return None  # pinned at the tangent point, which is curvature, not a wall
-        denom = 2 * w.dot(outward)
-        if denom <= 1e-9:
-            return None  # the contact is behind the tangent plane, nothing to measure
-        grown = w.dot(w) / denom
-        if grown >= r - 1e-6:
-            break
-        r = grown
-    if w is not None and w.dot(w) / (2 * r * r) - 1 <= WALL_EXIT_COSINE:
-        return None
-    return 2 * r
-
-
-def _wall_hits(intersector, axis, reach):
-    from build123d import Vector
-    from nanocct.BRepGProp import BRepGProp_Face
-    from nanocct.Geom import Geom_Line
-    from nanocct.GeomAdaptor import GeomAdaptor_Curve
-    from nanocct.gp import gp_Pnt, gp_Vec
-
-    # The same OCCT query as find_intersection_points, with one shape load per
-    # part. Both consumers take a minimum, so no plane transform or sort per hit.
-    line = Geom_Line(axis.wrapped)
-    intersector.Init(GeomAdaptor_Curve(line, -PROBE, reach))
-    hits = []
-    spot, normal = gp_Pnt(), gp_Vec()
-    while intersector.More():
-        point = intersector.Pnt()
-        face = intersector.Face()
-        BRepGProp_Face(face).Normal(intersector.U(), intersector.V(), spot, normal)
-        hits.append((Vector(point), _unit_normal(face, point, normal)))
-        intersector.Next()
-    return hits
-
-
 @rule("min_wall")
 def min_wall(shape, ctx, probe_shape=None):
-    """The thinnest section in the solid: a ray cast, corrected by an inscribed sphere
-    wherever the correction could change the verdict.
+    """The thinnest section in the solid, as the largest ball that fits in it where a probe
+    stands on its skin. `walls.py` finds and measures it.
 
-    The ray is exact on the flat parallel walls that make up most of a printed part,
-    and an overestimate everywhere else: through a skewed wall it measures the slant,
-    up to 1/0.3 of the true section at its own exit filter's floor. So any chord thin
-    enough that the true section might still be under `min_wall` gets refined by
-    `_sphere_at`, which measures the way a wall is actually thin, perpendicular to
-    nothing in particular. The gate follows from the filter rather than being tuned: an
-    accepted chord leaves within the 0.3 cosine floor, so a chord past `min_wall / 0.3`
-    cannot be hiding a failing section, and the sphere is only paid for where it could
-    matter. That also prices `min_wall = 0`, the card's way of saying "this rule cannot
-    measure this part", at nothing.
+    A ball measures the way a wall is actually thin, perpendicular to nothing in
+    particular, where a line straight through a skewed wall measures the slant. It counts
+    only where it touches a surface that faces back at the probe: a shallow depression
+    would otherwise read as a thin section of whatever it is pressed into, like the
+    scraper's detent dimple, 1.07mm in a 2.3mm web, between two surfaces that bound the
+    same air. There the wall is measured straight through instead.
 
-    Two caveats survive the correction, and live on cards rather than in code:
+    Two caveats remain, and live on cards rather than in code:
 
     - A taper reads as a wall. Near the tip of a designed knife edge every section is
-      short, sphere and chord alike. The gridfinity shelves' sockets measure 0.84mm
+      short, whichever way it is measured. The gridfinity shelves' sockets measure 0.84mm
       where their 45 degree walls meet, and their cards allow 0.7 next to the sentence
       saying why.
     - A relief reads as a wall. Lettered parts use the original surfaces as probe
@@ -3017,65 +2868,23 @@ def min_wall(shape, ctx, probe_shape=None):
     Probes sample faces, so a pinch nothing lands near is still missed. Treat a clean
     result as "no thin walls found", not as "no thin walls".
     """
-    from build123d import Axis, TOLERANCE
-    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-    from nanocct.Standard import Standard_ConstructionError
+    from . import walls
 
     if ctx.min_wall <= 0:
         return []
-    thinnest, spot = None, None
-    floor = ctx.min_wall * 0.01
-    # Longer chords cannot trigger a warning or a sphere correction.
-    reach_limit = ctx.min_wall / WALL_EXIT_COSINE
-    nearest = None
-    intersector = BRepIntCurveSurface_Inter()
-    intersector.Load(shape.wrapped, TOLERANCE)
-    for face in (probe_shape if probe_shape is not None else shape).faces():
-        if _tooth(face, ctx) or _area(face) < ctx.sliver_area:
-            continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
-        for point, normal in _probes(face):
-            inward = -normal
-            try:
-                hits = _wall_hits(intersector, Axis(point + inward * PROBE, inward), reach_limit)
-            except Standard_ConstructionError:
-                continue  # the ray struck a cone's tip, which has no normal to judge it by
-            # Only count a surface the ray leaves through: its outward normal points
-            # along the way the ray is going. A hit facing back at the ray means the
-            # ray had already left the material and struck something across a gap,
-            # which is how a chamfer two corners away reads as a thin wall.
-            reach = [
-                (hit - point).length
-                for hit, hit_normal in hits
-                if (hit - point).dot(inward) > floor
-                and hit_normal.dot(inward) > WALL_EXIT_COSINE
-            ]
-            if not reach:
-                continue
-            near = min(reach)
-            if near * WALL_EXIT_COSINE < ctx.min_wall:
-                # The sphere starts from the first boundary crossing rather than from
-                # the accepted chord, because half of that is guaranteed to sit inside
-                # the material, and the shrink only ever moves down from there.
-                first = min(
-                    ahead
-                    for hit, _ in hits
-                    if (ahead := (hit - point).dot(inward)) > floor
-                )
-                if nearest is None:
-                    nearest = _wall_query(shape)
-                section = _sphere_at(nearest, point, normal, first)
-                if section is not None and floor < section < near:
-                    near = section
-            if thinnest is None or near < thinnest:
-                thinnest, spot = near, point
+    whole = probe_shape if probe_shape is not None else shape
+    # A face this small has no wall to speak of, and a tooth's is gear()'s.
+    faces = [f for f in whole.faces() if not _tooth(f, ctx) and _area(f) >= ctx.sliver_area]
     # Slack, because a card declaring the value it measured should not then fail on the
     # last bit of a float. One percent rather than a micron: the same solid measures
     # 0.500 against one OCCT build and 0.498 against another, and a threshold tight
     # enough to see that turns a card into a claim about which machine wrote it. A card
     # can also set `min_wall = 0` to say the rule cannot measure this part at all, which
     # is honest for anything whose thinnest apparent section is not a wall.
-    if thinnest is None or thinnest >= ctx.min_wall * 0.99 - 1e-3:
+    found = walls.thinnest(shape, *walls.probes(faces), ctx.min_wall * 0.99 - 1e-3, ctx.min_wall * 0.01)
+    if found is None:
         return []
+    thinnest, spot = found
     return [
         Finding(
             "min_wall",
