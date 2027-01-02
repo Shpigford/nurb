@@ -170,7 +170,7 @@ def _depths(meshes, view, bounds, size=160):
     mesh = raster._split(raster.Shot(meshes))[0]
     view = view / np.linalg.norm(view)
     project, _ = raster._camera(_corners(bounds.min(axis=0), bounds.max(axis=0)), view, size, size)
-    near, painted = mesh.front(*project(mesh.vertices), (mesh.face_normals @ view) > 1e-6, size, size)
+    near, painted = raster._front(mesh.seen(project.rows), size, size)
     return np.where(painted >= 0, near, -np.inf)
 
 
