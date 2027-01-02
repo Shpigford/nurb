@@ -189,7 +189,7 @@ def test_editing_one_part_rebuilds_only_that_part_for_the_plate(tmp_path, monkey
     (tmp_path / "parts" / "lid.py").write_text(TILE.replace("tile", "lid"))
     built = []
     solid = engine_run._solid
-    monkeypatch.setattr(engine_run, "_solid", lambda root, name, *rest: built.append(name) or solid(root, name, *rest))
+    monkeypatch.setattr(engine_run, "_solid", lambda root, name, *rest, **more: built.append(name) or solid(root, name, *rest, **more))
     monkeypatch.setattr(engine_run, "_plate_shapes", {})
     items, names = [("tile", 1), ("lid", 1)], ["tile", "lid"]
     engine_run._plate_in_process(tmp_path, items, names)
