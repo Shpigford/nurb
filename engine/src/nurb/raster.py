@@ -972,23 +972,30 @@ def _text(strip, message, x, y, color=LABEL):
 
 
 def encode_png(array):
-    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable. Most pictures have few colors, and get
-    a palette.
+    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
+
+    Most pictures have at most 256 colors: five tones for each, and what the edges between two of them are mixed to. Those get
+    a palette, which loses nothing, and are a third smaller in a tenth of the time. One with more colors takes zlib's slowest
+    level, because it travels to nurb.app, to phones and to agents, and nothing quicker that was tried is as small.
 
     zlib and struct rather than an imaging library, because this module has to
     stay importable without OCCT or Pillow in the environment.
     """
     array = np.ascontiguousarray(array, dtype=np.uint8)
+    if array.ndim != 3 or array.shape[2] not in (3, 4):
+        raise ValueError(f"expected (h, w) with 3 or 4 channels, got {array.shape}")
     h, w, channels = array.shape
-    if min(h, w) and channels in (3, 4) and (few := _native.png_of_few_colors(array)):
-        return few
-    color_type = {3: 2, 4: 6}.get(channels)
-    if color_type is None:
-        raise ValueError(f"expected 3 or 4 channels, got {channels}")
-    raw = array.reshape(h, w * channels)
-    body = zlib.compress(_scanlines(raw), 9)
+    chunks, color_type, level = [], {3: 2, 4: 6}[channels], 9
+    if few := _native.palette(array):
+        colors = np.frombuffer(few[0], dtype=np.uint8).reshape(-1, 4)
+        array, color_type, level = np.frombuffer(few[1], dtype=np.uint8), 3, 6
+        chunks.append(_chunk(b"PLTE", colors[:, :3].tobytes()))
+        # How opaque each is, up to the last that isn't quite.
+        if len(clear := np.flatnonzero(colors[:, 3] < 255)):
+            chunks.append(_chunk(b"tRNS", colors[: clear[-1] + 1, 3].tobytes()))
     header = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
+    body = zlib.compress(_scanlines(array.reshape(h, -1)), level)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + b"".join(chunks) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
 
 
 def _chunk(kind, data):
@@ -1003,4 +1010,4 @@ def _scanlines(raw):
     every run into deltas: the notch composite came out 33% larger with the
     usual minimum-sum heuristic than with plain zeros.
     """
-    return b"".join(b"\x00" + raw[y].tobytes() for y in range(raw.shape[0]))
+    return np.concatenate([np.zeros((len(raw), 1), dtype=np.uint8), raw], axis=1).tobytes()

@@ -116,29 +116,22 @@ def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_sha
     assert not three.edges(np.array([1, 0, 0], np.uint8), 0.9)[0]
 
 
-@pytest.mark.parametrize("size", [(1, 1), (1, 9000), (700, 1), (3, 7), (64, 90)])
 @pytest.mark.parametrize("channels", [3, 4])
-def test_a_png_of_few_colors_shows_every_pixel(size, channels):
-    """Another reader than nurb's own opens it. Noise, flat areas, slanted edges and a repeated row are what its search meets."""
-    import io
-
-    from PIL import Image
-
-    h, w = size
-    rng = np.random.default_rng(h * w + channels)
-    colors = rng.integers(0, 256, (256, channels), dtype=np.uint8)
-    y, x = np.mgrid[:h, :w]
-    for numbers in (rng.integers(0, 256, size), np.zeros(size, int), (x > y) * 3 + (x == y), (x * 7919 % 251), rng.geometric(0.5, size).clip(0, 255)):
-        image = np.ascontiguousarray(colors[numbers])
-        made = _native.png_of_few_colors(image)
-        with Image.open(io.BytesIO(made)) as seen:
-            assert (np.asarray(seen.convert("RGBA" if channels == 4 else "RGB")) == image).all()
-        assert made == _native.png_of_few_colors(image)
+def test_a_palette_gives_every_pixel_back(channels):
+    rng = np.random.default_rng(channels)
+    for h, w, many in ((1, 1, 1), (1, 900, 256), (70, 1, 3), (64, 90, 256), (0, 5, 1)):
+        colors = np.unique(rng.integers(0, 256, (many, channels), dtype=np.uint8), axis=0)
+        image = np.ascontiguousarray(colors[rng.integers(0, len(colors), (h, w))])
+        found, numbers = (np.frombuffer(part, np.uint8) for part in _native.palette(image))
+        found = found.reshape(-1, 4)
+        assert len(found) <= len(colors) and (channels == 4 or (found[:, 3] == 255).all())
+        assert (found[numbers.reshape(h, w)][..., :channels] == image).all()
 
 
-def test_a_picture_with_more_colors_gets_no_palette_and_one_without_pixels_is_refused():
-    many = np.arange(257, dtype=np.uint16).view(np.uint8).reshape(1, 257, 2)
-    assert _native.png_of_few_colors(np.ascontiguousarray(np.dstack([many, many[..., :1]]))) is None
-    for bad in (np.zeros((0, 4, 4), np.uint8), np.zeros((4, 0, 3), np.uint8), np.zeros((4, 4, 2), np.uint8), np.zeros((4, 4), np.uint8), np.zeros((4, 4, 4))):
+def test_more_colors_than_a_byte_counts_have_no_palette():
+    image = np.zeros((1, 257, 4), np.uint8)
+    image[0, :, 0], image[0, 256, 1] = np.arange(257) % 256, 1
+    assert _native.palette(image) is None and _native.palette(image[:, :256].copy())
+    for bad in (image[..., :2].copy(), image[0], image.astype(float), image[:, ::2]):
         with pytest.raises((ValueError, BufferError)):
-            _native.png_of_few_colors(bad)
+            _native.palette(bad)

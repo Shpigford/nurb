@@ -8,7 +8,6 @@ mod border;
 mod front;
 mod lines;
 mod picture;
-mod png;
 mod skin;
 mod tone;
 
@@ -19,9 +18,9 @@ mod _native {
     use pyo3::buffer::PyBuffer;
     use pyo3::exceptions::{PyIndexError, PyValueError};
     use pyo3::prelude::*;
-    use pyo3::types::{PyByteArray, PyBytes};
+    use pyo3::types::PyByteArray;
 
-    use crate::{border, front, lines, picture, png, skin, tone};
+    use crate::{border, front, lines, picture, skin, tone};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -69,17 +68,19 @@ mod _native {
         py.detach(|| front::fill(&all, w, h, depth, first)).map_err(no_corner)
     }
 
-    /// A PNG of a picture, (h, w, 3) or (h, w, 4) bytes, or None when it has more than 256 colors. The same picture always
-    /// gives the same bytes.
+    /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture
+    /// is (h, w, 3) or (h, w, 4) bytes.
     #[pyfunction]
-    fn png_of_few_colors<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Option<Bound<'py, PyBytes>>> {
-        let [h, w, channels] = border::shape(&image, "image", [None; 3])?;
+    #[allow(clippy::type_complexity)]
+    fn palette<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Option<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)>> {
+        let [_, _, channels] = border::shape(&image, "image", [None; 3])?;
         let pixels = border::pixels(&image, "image")?;
-        if !(3..=4).contains(&channels) || h.min(w) == 0 || pixels.len() > 1 << 31 {
-            return Err(PyValueError::new_err(format!("no picture of {w} x {h} pixels with {channels} channels")));
-        }
-        let made = py.detach(|| if channels == 4 { png::encode::<4>(pixels, w, h) } else { png::encode::<3>(pixels, w, h) });
-        Ok(made.map(|made| PyBytes::new(py, &made)))
+        let found = match channels {
+            3 => py.detach(|| picture::palette::<3>(pixels)),
+            4 => py.detach(|| picture::palette::<4>(pixels)),
+            _ => return Err(PyValueError::new_err(format!("image has {channels} channels and has to have 3 or 4"))),
+        };
+        Ok(found.map(|(colors, numbers)| (border::give(py, colors.as_flattened()), border::give(py, &numbers))))
     }
 
     /// The triangles of a picture as one skin: corners that lie on each other are one. `points` are the corners, (n, 3), and
