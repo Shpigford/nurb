@@ -17,8 +17,7 @@ import base64
 import builtins
 import functools
 import importlib
-import importlib.metadata
-import json
+import importlib.util
 import pathlib
 import pkgutil
 import re
@@ -147,33 +146,36 @@ def _board(source, own):
 # ---- what there is to take ----
 
 
-WORDS = pathlib.Path(__file__).with_name("plain_words.json")
 STARS = ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf", "nurb.jobs")
 
 
-def words_now():
-    """What WORDS has to hold: {"build123d": its version, "words": {module: the names a star import brings}, "modules": {module: those of them
-    that are modules}}."""
-    words, modules = {}, {}
-    for name in STARS:
-        module = importlib.import_module(name)
-        words[name] = sorted(one for one in module.__all__ if not one.startswith("_"))
-        modules[name] = [one for one in words[name] if isinstance(getattr(module, one, None), types.ModuleType)]
-    return {"build123d": importlib.metadata.version("build123d"), "words": words, "modules": modules}
+def _listed(module, **known):
+    """The names a star import from this module brings, off its `__all__` and without loading it: most of them bring the CAD kernel, which the
+    serve never loads. Only the lines about that list run, with `known` for what they use."""
+    source = pathlib.Path(importlib.util.find_spec(module).origin).read_text(encoding="utf-8")
+    lines = [line for line in ast.parse(source).body if not isinstance(line, (ast.FunctionDef, ast.ClassDef)) and any(isinstance(one, ast.Name) and one.id == "__all__" for one in ast.walk(line))]
+    exec(compile(ast.Module(lines, []), module, "exec"), known)
+    return {one for one in known["__all__"] if not one.startswith("_")}
 
 
 @functools.cache
 def _stars():
-    """The same, read: to ask the modules themselves takes the CAD kernel, which the serve never loads. With another build123d than the one
-    it was written for there is no other way, because a name nobody listed could be one that writes files."""
-    kept = json.loads(WORDS.read_text(encoding="utf-8"))
-    return kept if kept["build123d"] == importlib.metadata.version("build123d") else words_now()
+    """{module: the names a star import from it gives a design}, and of nurb's those that are modules under "modules"."""
+    from . import _BOTH, jobs, moving, own_board, systems
+
+    kernel = _listed("build123d")
+    brought = {
+        "nurb": _listed("nurb.vocabulary", _b3d=types.SimpleNamespace(__all__=kernel)), "build123d": kernel, "nurb.sdf": _listed("nurb.sdf"),
+        "nurb.electronics": _listed("nurb.electronics", moving=moving, boards_own=own_board),
+        "nurb.systems": set(systems.__all__), "nurb.jobs": set(jobs.__all__),
+    }
+    return {**brought, "modules": (brought["nurb"] & _modules("nurb")) - _BOTH}
 
 
 @functools.cache
 def _vocabulary(name):
     """What `from nurb import *` and the like may give a design: everything but modules, and what reads or writes by a path."""
-    words = {one for one in _stars()["words"][name] if not one.startswith(("export_", "import_")) and one not in KEPT} - set(_stars()["modules"][name])
+    words = {one for one in _stars()[name] if not one.startswith(("export_", "import_")) and one not in KEPT} - _stars()["modules"]
     return words | ({"sdf", "import_stl", "import_step"} if name == "nurb" else set())
 
 
@@ -187,7 +189,7 @@ def _modules(name):
 def _inner():
     """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
     `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
-    brought = {*_modules("nurb"), *_stars()["words"]["nurb"], *_stars()["words"]["build123d"]}
+    brought = {*_modules("nurb"), *_stars()["nurb"], *_stars()["build123d"]}
     return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems") - _vocabulary("nurb.jobs")
 
 
