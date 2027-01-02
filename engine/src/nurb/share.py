@@ -39,7 +39,10 @@ LEATHER = 5
 # One that says how it goes together with others (`systems.py`), whatever else is in it. A nurb from before has no such words.
 # A published one can have meshes beside it too.
 FITTED = 6
-NEWEST = FITTED
+# The page of a whole project with many designs (`many_designs.py`). None of them is in it, each has a page of its own, so a nurb that
+# would open only this file has to say that it needs an update.
+MANY = 7
+NEWEST = MANY
 WITH_MESHES = (LARGE, LEATHER, FITTED)  # what can have files beside it
 LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
@@ -324,7 +327,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, MANY):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
