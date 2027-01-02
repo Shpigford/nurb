@@ -150,7 +150,7 @@ def tie_findings(shape, placed):
             ring -= Box(across, along, spec["depth"], align=(Align.CENTER, Align.CENTER, Align.MIN))
             ring = at * Pos(x, 0, 0) * ring
             try:
-                missing = 1 - inside(ring, shape)
+                missing = 1 - inside(ring, shape, (across / 2, along / 2))
             except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
                 continue
             if missing > 0.02:
