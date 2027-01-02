@@ -287,7 +287,7 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
             }
             if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
-        part.needs?.takeIf { !model.busy }?.let { Text(it, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodySmall.copy(color = palette.inkSoft)) }
+        part.needs?.takeIf { !model.busy }?.let { Text(it, Modifier.padding(start = 18.dp), style = MaterialTheme.typography.bodySmall.copy(color = palette.inkSoft)) }
         if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             findings.forEach {
                 Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = palette.fail))
