@@ -19,6 +19,7 @@ import {
 } from "three"
 import type { BufferGeometry, Material, Object3D, WebGLRenderer } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
+import { placeThings, thingsOf, ways } from "./played"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { handSpot, type HandSpot } from "./handEdit"
 import { alike, asSpot, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
@@ -626,12 +627,26 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
 /** The path what moves takes, and where pieces meet at this position. */
 function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | undefined) {
   if (!playback && !h.trail.children.length) return
+  const played = h.trail.userData.played as { track: MotionTrack; things: Group } | undefined
+  if (played && played.track === playback?.track && (open || h.previewing) && !h.explode) {
+    placeThings(played.things, played.track, playback.frame)
+    return h.render(true)
+  }
+  h.trail.userData.played = undefined
   disposeGroup(h.trail)
   h.trail.clear()
   if (!h.part || !playback || h.explode || !(open || h.previewing)) return h.render(true)
   const { track, frame } = playback
   const scale = Math.max(0.6, h.size / 90)
   h.trail.position.copy(h.part.position)
+  if (track.run) {
+    for (const way of ways(track)) if (way.length > 1) h.trail.add(trailMark(way, [], scale))
+    const things = thingsOf(track, palette.context)
+    placeThings(things, track, frame)
+    h.trail.add(things)
+    h.trail.userData.played = { track, things }
+    return h.render(true)
+  }
   const { path } = motionOf(h, track)
   if (path.length) h.trail.add(trailMark(path, track.states, scale))
   const state = track.states[frame]
@@ -2831,7 +2846,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {text}
         </div>
       ))}
-      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => (
+      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => track.run ? null : (
         <MotionHandle
           key={i}
           ref={(els) => {

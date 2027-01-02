@@ -1,4 +1,5 @@
 import { Matrix4, Vector2, Vector3, type Camera, type Group, type Mesh, type Object3D } from "three"
+import type { PlayedRun } from "./played"
 import { notPrinted } from "./scene"
 
 export type MotionTrack = {
@@ -19,6 +20,8 @@ export type MotionTrack = {
   /** The whole part's size at each position, and the room it takes to move through all of them, in mm. */
   sizes?: [number, number, number][]
   room?: [number, number, number]
+  /** Set when this is a run of the job a design has to do. Its positions are seconds. */
+  run?: PlayedRun
 } & (
   | { axis: [number, number, number]; origin: [number, number, number] }
   | { matrices: number[][][] }
@@ -69,6 +72,7 @@ function translates(moves: number[][]) {
 }
 
 export function motionUnit(track: MotionTrack) {
+  if (track.run) return "s"
   if ("axis" in track || /(^|_)(deg|degrees|turn|angle)$/i.test(track.name)) return "°"
   if (/(^|_)(mm|travel|slide)$/i.test(track.name)) return "mm"
   return track.matrices.every(translates) ? "mm" : "°"

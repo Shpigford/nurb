@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { Icon, heardMm, inches, motionUnit, typedNumber, useSizeSaid, useUnit, type MotionTrack, type Playback } from "@nurb/ui"
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react"
+import { Icon, SegmentedControl, heardMm, inches, motionUnit, typedNumber, useSizeSaid, useUnit, type MotionTrack, type Playback } from "@nurb/ui"
 
 // A position belongs only to this displayed run. Leaving the assembled
 // view drops it, even if the next build fails and keeps the previous GLB.
@@ -37,6 +37,7 @@ export function useSweep(playback?: Playback): () => void {
     if (!start) return
     const { track, seek } = start
     const last = track.positions.length - 1
+    if (track.run) return playOnce(timer, latest, track, last)
     const built = Math.max(0, track.positions.indexOf(track.at))
     const far = last - built >= built ? last : 0
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return seek(track, far)
@@ -56,11 +57,68 @@ export function useSweep(playback?: Playback): () => void {
   }, [])
 }
 
+/** A recorded run, as fast as it went, from where it is or from the start when it is over. It stays where it ends. */
+function playOnce(timer: RefObject<ReturnType<typeof setInterval> | undefined>, latest: RefObject<Playback | undefined>, track: MotionTrack, last: number) {
+  const from = latest.current!.frame >= last ? 0 : latest.current!.frame
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return latest.current!.seek(track, last)
+  const began = performance.now() - track.positions[from] * 1000
+  let shown = latest.current!.frame
+  timer.current = setInterval(() => {
+    const now = latest.current
+    if (!now || now.track !== track || now.frame !== shown) return clearInterval(timer.current)
+    const passed = (performance.now() - began) / 1000
+    shown = Math.min(last, Math.round((passed / track.positions[last]) * last))
+    now.seek(track, shown)
+    if (shown >= last) clearInterval(timer.current)
+  }, 16)
+}
+
 const label = (t: MotionTrack) => t.name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
 const button = "text-label shrink-0 rounded-[4px] px-2 py-1 focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11"
 
+/** The controls of whatever Move shows. */
+export function MotionControls({ playback, onPlay }: { playback: Playback; onPlay?: () => void }) {
+  return playback.track.run ? <RunControls playback={playback} onPlay={onPlay} /> : <MovingControls playback={playback} />
+}
+
+/** A run of the job the design has to do: which of them, where it is in time, and what had to happen. */
+function RunControls({ playback, onPlay }: { playback: Playback; onPlay?: () => void }) {
+  const { tracks, track, frame, seek } = playback
+  const { run, positions } = track
+  const mine = tracks.filter((one) => one.run?.job === run!.job)
+  // One of each job, and the pieces that a hand can move.
+  const shown = tracks.filter((one) => !one.run || tracks.find((other) => other.run?.job === one.run!.job) === one)
+  const last = positions.length - 1
+  const seconds = positions[frame].toFixed(1)
+  const worked = run!.which === "worked"
+  return (
+    <>
+      {shown.length > 1 ? (
+        <select aria-label="What to show" className="text-label max-w-28 truncate bg-ground font-semibold text-ink pointer-coarse:min-h-11" value={tracks.indexOf(mine[0])}
+          onChange={(e) => seek(tracks[Number(e.target.value)], 0)}>
+          {shown.map((one) => <option key={tracks.indexOf(one)} value={tracks.indexOf(one)}>{label(one)}</option>)}
+        </select>
+      ) : null}
+      {mine.length > 1 ? (
+        <span className="shrink-0">
+          <SegmentedControl label="Which run" value={run!.which} onValueChange={(which) => seek(mine.find((one) => one.run!.which === which)!, 0)}
+            options={mine.map((one) => ({ value: one.run!.which, label: label({ ...one, name: one.run!.which }) }))} />
+        </span>
+      ) : null}
+      <button type="button" aria-label="Play it again" title="Play it again" onClick={onPlay} className={button + " text-ink hover:bg-raised"}><Icon name="turn" /></button>
+      <input type="range" min={0} max={last} value={frame} aria-label="Time in this run" aria-valuetext={`${seconds} seconds`} onChange={(e) => seek(track, e.target.valueAsNumber)}
+        className="param-slider w-32 min-w-14 shrink pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
+      <span className="mono-value w-10 shrink-0 text-right text-ink">{seconds} s</span>
+      <span role="status" title={run!.goal} className="text-label flex min-w-0 items-center gap-[7px] font-normal text-ink-soft">
+        <Icon name={worked ? "check" : "xmark"} className={worked ? "text-pass" : "text-fail"} />
+        <span className="truncate">{run!.goal}</span>
+      </span>
+    </>
+  )
+}
+
 /** The motion's controls in the bar: what moves, how far, and whether it moves freely there. */
-export function MotionControls({ playback }: { playback: Playback }) {
+function MovingControls({ playback }: { playback: Playback }) {
   const { tracks, track, frame, seek } = playback
   const { positions, states, at } = track
   const [draft, edit] = useState<string>()

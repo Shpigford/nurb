@@ -57,6 +57,7 @@ import { EarlierChats } from "./Transcript"
 import ApproveBuild, { approvalCaption } from "./ApproveBuild"
 import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
 import { MotionControls, usePlayback, useSweep } from "./MotionBar"
+import { usePlayedRuns } from "./usePlayedRuns"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
@@ -1461,10 +1462,12 @@ export default function PartView({
   }, [note])
   const ready = currentBuild && !picking && !apart
   const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
+  const runs = usePlayedRuns(currentBuild && !part?.archived ? build?.played : undefined)
+  const tracks = useMemo(() => (runs.length || motion ? [...runs, ...(motion ?? [])] : undefined), [runs, motion])
   // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
   // In a section cut it only moves: the cut stays open and stays the tool.
   const swings = tool === "move" || tool === "section"
-  const played = usePlayback(runId, tool === null || swings ? motion : undefined, swings)
+  const played = usePlayback(runId, tool === null || swings ? tracks : undefined, swings)
   const playback = played && { ...played, seek: (...at: Parameters<typeof played.seek>) => {
     if (at[2] && tool !== "section") setTool("move")
     played.seek(...at)
@@ -1499,7 +1502,7 @@ export default function PartView({
       }
     : undefined
   const position = playback && playback.track.positions[playback.frame] !== playback.track.at
-    ? `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
+    ? playback.track.run ? undefined : `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
   if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
@@ -1509,7 +1512,7 @@ export default function PartView({
     "measure",
     "section",
     ...(pieces.length >= 2 ? ["apart" as const] : []),
-    ...(motion ? ["move" as const] : []),
+    ...(tracks ? ["move" as const] : []),
     ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
     "label",
   ]
@@ -2744,7 +2747,7 @@ export default function PartView({
                 pickTool("hang")
               },
             }))}
-            motion={playback ? <MotionControls playback={playback} /> : null}
+            motion={playback ? <MotionControls playback={playback} onPlay={sweep} /> : null}
             shown={show ? {
               title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
               found: foundThere(show, motion, unit),
