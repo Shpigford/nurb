@@ -344,6 +344,8 @@ def _touched(leaves, sizes, own=()):
     off. Left out when there is none. Tape is often as big as the sensor it holds, one of `own`."""
     bought = [place for place, leaf in leaves.items() if _holding(leaf)]
     boxes = {place: _span(leaf["meshes"]) for place, leaf in leaves.items()}
+    if bought:
+        between.ready([leaf["meshes"] for leaf in leaves.values()])
 
     def far(place, others):
         """{other: how far it is from there, in mm, NEAR at the most}."""

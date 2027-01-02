@@ -298,6 +298,16 @@ impl Solid {
     }
 }
 
+/// Does a surface of these triangles close? Each side of one is there as often one way as the other.
+pub fn closes(faces: &[[u32; 3]]) -> bool {
+    let side = |a: u32, b: u32| u64::from(a) << 32 | u64::from(b);
+    let real = faces.iter().filter(|f| f[0] != f[1] && f[1] != f[2] && f[2] != f[0]);
+    let (mut one, mut other): (Vec<u64>, Vec<u64>) = real.flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).map(|(a, b)| (side(a, b), side(b, a))).unzip();
+    one.sort_unstable();
+    other.sort_unstable();
+    !one.is_empty() && one == other
+}
+
 /// For each corner the number of the first one in its place: corners in one place are one corner.
 pub fn places(points: &[V]) -> Vec<u32> {
     let mut same = std::collections::HashMap::with_capacity(points.len());

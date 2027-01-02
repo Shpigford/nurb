@@ -398,6 +398,13 @@ mod _native {
             Ok(Solid { solid: py.detach(|| solid::Solid::new(&points, &faces)), halls: Mutex::default() })
         }
 
+        /// The same, or None when its surface doesn't close.
+        #[staticmethod]
+        fn closed(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Option<Solid>> {
+            let (points, faces) = corners(py, &points, &faces)?;
+            Ok(py.detach(|| solid::closes(&faces).then(|| Solid { solid: solid::Solid::new(&points, &faces), halls: Mutex::default() })))
+        }
+
         /// How deep each of these points is in it, below zero how far outside: float64 in bytes.
         fn depths<'py>(&self, py: Python<'py>, points: PyBuffer<f64>) -> PyResult<Bound<'py, PyByteArray>> {
             let points = border::rows::<f64, 3>(py, &points, "points")?;
