@@ -636,7 +636,7 @@ def insert_findings(shape, placed):
             Cylinder(inner + wall, length - lead, align=_SEATED) - Cylinder(inner, length - lead, align=_SEATED)
         )
         try:
-            missing = 1 - inside(ring, shape)
+            missing = 1 - inside(ring, shape, inner)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:

@@ -33,3 +33,23 @@ def test_points_are_inside_where_the_kernel_says_so(make, turn):
 def test_a_point_on_a_flat_face_counts_as_inside():
     box = Box(10, 10, 10)
     assert list(checks._within(box, [(5, 0, 0), (0, 0, 5), (5, 5, 5), (5.001, 0, 0), (4.999, 0, 0), (5, 6, 0)])) == [True, True, True, False, True, False]
+
+
+def test_a_ring_or_a_box_is_called_full_or_empty_only_when_it_is(monkeypatch):
+    """`inside` measures with the kernel only what the triangles leave open, and says the same as measuring all of it."""
+    chance = np.random.default_rng(3)
+    ring = Pos(0, 0, 1) * (Cylinder(5, 4) - Cylinder(3, 4))
+    frame = Box(8, 6, 3) - Box(2, 3, 3)
+    block = Box(40, 30, 12) - Pos(6, 0, 3) * Cylinder(3, 12) - Pos(-10, 0, 0) * Box(2, 3, 20)
+    proved = skin.Skin.fills
+    sure = []
+    monkeypatch.setattr(skin.Skin, "fills", lambda *a: sure.append(proved(*a)) or sure[-1])
+    for turn in (Pos(0, 0, 0), Pos(3, 4, 5) * Rot(30, 50, 20)):
+        shape = turn * block
+        with checks.shared_spans():
+            spots = [(6, 0, 1), (-10, 0, 0), (6, 0, 9), (0, 0, 40), *chance.uniform((-22, -17, -8), (22, 17, 8), (30, 3))]
+            for spot in spots:
+                for piece, hollow in ((ring, 3), (frame, (1, 1.5)), (Box(3, 4, 5), None)):
+                    there = turn * Pos(*spot) * piece
+                    assert checks.inside(there, shape, hollow) == pytest.approx((there & shape).volume / there.volume, abs=1e-6)
+    assert sure.count(1.0) > 10 and sure.count(0.0) > 10 and sure.count(None) > 10
