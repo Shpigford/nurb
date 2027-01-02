@@ -56,7 +56,7 @@ import { fitGaps } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { approvalCaption } from "./ApproveBuild"
 import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
-import { MotionControls, usePlayback, useSweep } from "./MotionBar"
+import { MotionControls, RunGoal, usePlayback, useSweep } from "./MotionBar"
 import { usePlayedRuns } from "./usePlayedRuns"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
@@ -2748,6 +2748,7 @@ export default function PartView({
               },
             }))}
             motion={playback ? <MotionControls playback={playback} onPlay={sweep} /> : null}
+            caption={playback?.track.run ? <RunGoal playback={playback} /> : null}
             shown={show ? {
               title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
               found: foundThere(show, motion, unit),

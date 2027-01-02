@@ -90,7 +90,6 @@ function RunControls({ playback, onPlay }: { playback: Playback; onPlay?: () => 
   const shown = tracks.filter((one) => !one.run || tracks.find((other) => other.run?.job === one.run!.job) === one)
   const last = positions.length - 1
   const seconds = positions[frame].toFixed(1)
-  const worked = run!.which === "worked"
   return (
     <>
       {shown.length > 1 ? (
@@ -99,21 +98,33 @@ function RunControls({ playback, onPlay }: { playback: Playback; onPlay?: () => 
           {shown.map((one) => <option key={tracks.indexOf(one)} value={tracks.indexOf(one)}>{label(one)}</option>)}
         </select>
       ) : null}
+      <button type="button" aria-label="Play it again" title="Play it again" onClick={onPlay} className={button + " text-ink hover:bg-raised"}><Icon name="play" /></button>
+      <input type="range" min={0} max={last} value={frame} aria-label="Time in this run" aria-valuetext={`${seconds} seconds`} onChange={(e) => seek(track, e.target.valueAsNumber)}
+        className="param-slider w-32 min-w-8 shrink pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
+      <span className="mono-value w-10 shrink-0 text-right text-ink @max-[700px]:hidden">{seconds} s</span>
+    </>
+  )
+}
+
+/** What has to happen in the run on screen, and whether it did. Somebody who knows what they asked for sees a wrong goal here. */
+export function RunGoal({ playback }: { playback?: Playback }) {
+  const run = playback?.track.run
+  if (!run) return null
+  const worked = run.which === "worked"
+  const mine = playback.tracks.filter((one) => one.run?.job === run.job)
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <p role="status" className="text-label flex min-w-40 flex-1 items-start gap-[7px] font-normal text-ink">
+        <Icon name={worked ? "check" : "xmark"} className={`mt-0.5 ${worked ? "text-pass" : "text-fail"}`} />
+        {run.goal}
+      </p>
       {mine.length > 1 ? (
         <span className="shrink-0">
-          <SegmentedControl label="Which run" value={run!.which} onValueChange={(which) => seek(mine.find((one) => one.run!.which === which)!, 0)}
-            options={mine.map((one) => ({ value: one.run!.which, label: label({ ...one, name: one.run!.which }) }))} />
+          <SegmentedControl label="Which run" value={run.which} onValueChange={(which) => playback.seek(mine.find((one) => one.run!.which === which)!, 0)}
+            options={mine.map((one) => ({ value: one.run!.which, label: one.run!.which.replace(/^./, (c) => c.toUpperCase()) }))} />
         </span>
       ) : null}
-      <button type="button" aria-label="Play it again" title="Play it again" onClick={onPlay} className={button + " text-ink hover:bg-raised"}><Icon name="turn" /></button>
-      <input type="range" min={0} max={last} value={frame} aria-label="Time in this run" aria-valuetext={`${seconds} seconds`} onChange={(e) => seek(track, e.target.valueAsNumber)}
-        className="param-slider w-32 min-w-14 shrink pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
-      <span className="mono-value w-10 shrink-0 text-right text-ink">{seconds} s</span>
-      <span role="status" title={run!.goal} className="text-label flex min-w-0 items-center gap-[7px] font-normal text-ink-soft">
-        <Icon name={worked ? "check" : "xmark"} className={worked ? "text-pass" : "text-fail"} />
-        <span className="truncate">{run!.goal}</span>
-      </span>
-    </>
+    </div>
   )
 }
 
