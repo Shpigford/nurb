@@ -15,6 +15,13 @@ impl Place {
         [0, 1, 2].map(|k| dot(self.turn[k], p) + self.off[k])
     }
 
+    /// A box round all that is in this one, once it stands there.
+    pub fn round(&self, node: &Node) -> Node {
+        let (middle, half) = (self.of(by(add(node.low, node.high), 0.5)), by(sub(node.high, node.low), 0.5));
+        let wide = self.turn.map(|row| dot(row.map(f64::abs), half));
+        Node { low: sub(middle, wide), high: add(middle, wide), ..*node }
+    }
+
     /// The same seen from the other one.
     pub fn back(&self) -> Place {
         let turn = [0, 1, 2].map(|k| [self.turn[0][k], self.turn[1][k], self.turn[2][k]]);

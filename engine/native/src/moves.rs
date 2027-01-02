@@ -5,58 +5,58 @@
 
 use std::collections::HashMap;
 
+use crate::apart::Place;
 use crate::hands;
 use crate::solid::{Node, Solid, V, add, by, cross, dot, long, sub};
 
-/// A move: where it is moved to first, which way it goes then, one long, and how far.
+/// A move: which way it goes, one long, and how far.
 #[derive(Clone, Copy)]
 pub struct Move {
-    pub off: V,
     pub way: V,
     pub far: f64,
 }
 
-/// How far the piece gets on each of them, all of `far` when it meets nothing. 0 when it meets something where it starts.
-pub fn slides(piece: &Solid, stands: &[&Solid], moves: &[Move], whole: bool, out: &mut [u8]) {
+/// How far the piece gets on each of them from this place, all of `far` when it meets nothing. 0 when it meets something where it starts.
+pub fn slides(piece: &Solid, stands: &[&Solid], from: &Place, moves: &[Move], whole: bool, out: &mut [u8]) {
     let size = moves.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len())).sum::<usize>() * 4;
     hands::share(moves.iter().zip(out.chunks_exact_mut(8)), size, |(go, out)| {
         // What it comes to first is asked first, and then the others are soon out of the question.
         let mut order: Vec<(f64, &Solid)> = match piece.nodes.first() {
-            Some(root) => {
-                stands.iter().filter(|one| !one.nodes.is_empty()).map(|one| (meets(root, &one.nodes[0], go, go.far), *one)).collect()
-            }
+            Some(root) => stands
+                .iter()
+                .filter(|one| !one.nodes.is_empty())
+                .map(|one| (meets(&from.round(root), &one.nodes[0], go, go.far), *one))
+                .collect(),
             None => Vec::new(),
         };
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut best = go.far;
-        for (from, one) in order {
-            if from >= best {
+        for (at, one) in order {
+            if at >= best {
                 break;
             }
-            best = slide(piece, one, &Move { far: best, ..*go }, whole);
+            best = slide(piece, one, from, &Move { far: best, ..*go }, whole);
         }
         out.copy_from_slice(&best.to_ne_bytes());
     });
 }
 
-fn slide(piece: &Solid, stands: &Solid, go: &Move, whole: bool) -> f64 {
-    if piece.nodes.is_empty() || stands.nodes.is_empty() {
-        return go.far;
-    }
-    let corner = |n: &Solid| n.parts.clone();
-    if corner(piece).iter().any(|p| stands.inside(add(*p, go.off))) || corner(stands).iter().any(|p| piece.inside(sub(*p, go.off))) {
+fn slide(piece: &Solid, stands: &Solid, from: &Place, go: &Move, whole: bool) -> f64 {
+    let back = from.back();
+    if piece.parts.iter().any(|p| stands.inside(from.of(*p))) || stands.parts.iter().any(|p| piece.inside(back.of(*p))) {
         return 0.0;
     }
     let mut best = go.far;
-    let mut todo = vec![(0.0, 0u32, 0u32)];
-    while let Some((from, i, j)) = todo.pop() {
-        if from >= best {
+    // (when they meet, one and the box round it where it stands, the other)
+    let mut todo = vec![(0.0, 0u32, from.round(&piece.nodes[0]), 0u32)];
+    while let Some((at, i, here, j)) = todo.pop() {
+        if at >= best {
             continue;
         }
         let (one, other) = (&piece.nodes[i as usize], &stands.nodes[j as usize]);
         if one.many > 0 && other.many > 0 {
             for t in &piece.triangles[one.right as usize..(one.right + one.many) as usize] {
-                let t = t.map(|p| add(p, go.off));
+                let t = t.map(|p| from.of(p));
                 for u in &stands.triangles[other.right as usize..(other.right + other.many) as usize] {
                     if let Some(at) = first(&t, u, go.way, best) {
                         if whole {
@@ -69,16 +69,16 @@ fn slide(piece: &Solid, stands: &Solid, go: &Move, whole: bool) -> f64 {
             continue;
         }
         let size = |node: &Node| long(sub(node.high, node.low));
-        let (a, b) = if other.many > 0 || one.many == 0 && size(one) >= size(other) {
-            ((i + 1, j), (one.right, j))
+        let parts = if other.many > 0 || one.many == 0 && size(one) >= size(other) {
+            [i + 1, one.right].map(|i| (i, from.round(&piece.nodes[i as usize]), j))
         } else {
-            ((i, j + 1), (i, other.right))
+            [j + 1, other.right].map(|j| (i, here, j))
         };
-        let [a, b] = [a, b].map(|(i, j)| (meets(&piece.nodes[i as usize], &stands.nodes[j as usize], go, best), i, j));
+        let [a, b] = parts.map(|(i, here, j)| (meets(&here, &stands.nodes[j as usize], go, best), i, here, j));
         // What it comes to first is looked at first.
-        for (at, i, j) in if a.0 < b.0 { [b, a] } else { [a, b] } {
-            if at < best {
-                todo.push((at, i, j));
+        for one in if a.0 < b.0 { [b, a] } else { [a, b] } {
+            if one.0 < best {
+                todo.push(one);
             }
         }
     }
@@ -90,7 +90,7 @@ fn slide(piece: &Solid, stands: &Solid, go: &Move, whole: bool) -> f64 {
 fn meets(one: &Node, other: &Node, go: &Move, far: f64) -> f64 {
     let (mut from, mut to) = (0f64, far);
     for k in 0..3 {
-        let (low, high) = (other.low[k] - one.high[k] - go.off[k] - 1e-9, other.high[k] - one.low[k] - go.off[k] + 1e-9);
+        let (low, high) = (other.low[k] - one.high[k] - 1e-9, other.high[k] - one.low[k] + 1e-9);
         if go.way[k].abs() < 1e-12 {
             if low > 0.0 || high < 0.0 {
                 return f64::INFINITY;

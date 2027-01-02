@@ -413,22 +413,26 @@ mod _native {
             Ok(Solid { solid: py.detach(|| moves::shrunk(&points, &faces, much)), halls: Mutex::default() })
         }
 
-        /// How far this gets on straight moves before it meets what `stands` there: float64 in bytes, one for each row of `moves`, which is where it is moved
-        /// to first, which way, one long, and how far it is to go, (n, 7). 0 when it meets something where it starts. With `whole` it is 0 too when it doesn't get all
-        /// of the way, which is known sooner.
+        /// How far this gets on straight moves from a place, (1, 3, 4), before it meets something of what `stands` there: float64 in bytes, one for each row of
+        /// `moves`, which is which way it goes, one long, and how far, (n, 4). 0 when it meets something where it starts. With `whole` it is 0 too when it
+        /// doesn't get all of the way, which is known sooner.
         fn slides<'py>(
             &self,
             py: Python<'py>,
             stands: Vec<Py<Solid>>,
+            at: PyBuffer<f64>,
             moves: PyBuffer<f64>,
             whole: bool,
         ) -> PyResult<Bound<'py, PyByteArray>> {
-            let rows = border::rows::<f64, 7>(py, &moves, "moves")?;
-            places(rows.as_flattened(), "moves")?;
-            let moves: Vec<_> =
-                rows.iter().map(|m| moves::Move { off: [m[0], m[1], m[2]], way: [m[3], m[4], m[5]], far: m[6].max(0.0) }).collect();
+            let moves = border::rows::<f64, 4>(py, &moves, "moves")?;
+            places(moves.as_flattened(), "moves")?;
+            border::shape(&at, "at", [Some(1), Some(3), Some(4)])?;
+            let at = at.to_vec(py)?;
+            places(&at, "at")?;
+            let from = place(&at.as_chunks::<12>().0[0]);
+            let moves: Vec<_> = moves.iter().map(|m| moves::Move { way: [m[0], m[1], m[2]], far: m[3].max(0.0) }).collect();
             let stands: Vec<&solid::Solid> = stands.iter().map(|one| &one.get().solid).collect();
-            border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, &stands, &moves, whole, out))
+            border::bytes(py, moves.len() * 8, |out| moves::slides(&self.solid, &stands, &from, &moves, whole, out))
         }
 
         /// How much air there is round this at each place of `at`, (n, 3, 4), among what `stands` there: `within` at the most, and 0 when it meets something.

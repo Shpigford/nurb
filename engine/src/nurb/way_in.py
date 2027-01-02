@@ -178,8 +178,9 @@ class Room:
         self.springy = [(solid.refine_to_length(2.5), its) for solid, its in others]
         # What stands there, each by itself: it is the same in many rooms, and `kept` has it for the compiled part.
         self.stands = [solid for solid in stands if not solid.is_empty()]
-        self.piece, self.until, self.springs, self.bent, self.facing, self.small = piece, until, list(springs), {}, {}, {} if kept is None else kept
-        self.fine = piece.refine_to_length(2.5) if springs else None
+        self.piece, self.until, self.springs, self.bent, self.small = piece, until, list(springs), {}, {} if kept is None else kept
+        self.fine, self.proven = piece.refine_to_length(2.5) if springs else None, None
+        self.holder = None  # the number of the one that alone holds it for good, once that is proven
         self.give = 0.0  # how far the springs are pushed back in the pose that was looked at last, from 0 to 1
         low, high = np.reshape(piece.bounding_box(), (2, 3))
         self.low, self.high, self.middle = low, high, (low + high) / 2
@@ -278,17 +279,8 @@ class Room:
     def slides(self, pose, moves, whole=False):
         """How far it gets on each of these straight moves from here, (which way, how far), in mm, without a spring that gives. One question for all of each way."""
         self._spend(1)
-        rows = np.array([[*pose.off, *way, far] for way, far in moves], dtype=np.float64)
-        return np.frombuffer(self._facing(pose).slides(self.less()[1], rows, whole))
-
-    def _facing(self, pose):
-        """The piece turned like this, for the compiled part."""
-        if not spin(pose.turn)[1]:
-            return self.less()[0]
-        key = tuple(pose.turn.ravel().round(9))
-        if key not in self.facing:
-            self.facing[key] = shadows.native(self.at(Pose(pose.turn, np.zeros(3))), self.most / 2)
-        return self.facing[key]
+        piece, stands = self.less()
+        return np.frombuffer(piece.slides(stands, pose.matrix(self.middle)[None], np.array([[*way, far] for way, far in moves], dtype=np.float64), whole))
 
     def leaves(self, pose, ways):
         """The pose outside, straight from here along the first of these ways that is free, or None."""
@@ -300,15 +292,22 @@ class Room:
 
     def locked(self):
         """Is it proven that it never gets out, whatever gives way?"""
-        if self.springs or self.springy or not self.stands:
-            return False
-        return bool(shadows.native(self.piece).locked(_native.Solid.joined([shadows.native(solid) for solid in self.stands]), self.most, CLOSE)[0])
+        if self.proven is None:
+            self.proven = False
+            if self.stands and not self.springs and not self.springy:
+                piece, stands = shadows.native(self.piece), [shadows.native(solid) for solid in self.stands]
+                # What is round all of it mostly holds it alone, and then nobody has to ask again as the others come off.
+                boxes = np.array([solid.bounding_box() for solid in self.stands]).reshape(-1, 2, 3)
+                round_it = np.flatnonzero((boxes[:, 0] <= self.low).all(axis=1) & (boxes[:, 1] >= self.high).all(axis=1))
+                self.holder = next((int(n) for n in round_it if piece.locked(stands[n], self.most, CLOSE)[0]), None)
+                self.proven = self.holder is not None or len(stands) > 1 and bool(piece.locked(_native.Solid.joined(stands), self.most, CLOSE)[0])
+        return self.proven
 
     def round(self, at):
         """From now on it turns about this point, and not about its middle."""
         corners = self.corners + self.middle
         self.middle = np.asarray(at, dtype=float)
-        self.corners, self.reach, self.facing = corners - self.middle, float(np.linalg.norm(corners - self.middle, axis=1).max()), {}
+        self.corners, self.reach = corners - self.middle, float(np.linalg.norm(corners - self.middle, axis=1).max())
 
     def _spend(self, looks):
         """The search ends after so much work and not after so many seconds, so every computer finds the same."""
@@ -454,9 +453,22 @@ class Way:
 
 def find(room, ways, looks=LOOKS):
     """The simplest way out, or None. `ways` are the sides to try, the ones a hand would take first. `looks` is how much work it may take."""
+    return without_tilt(room, ways, looks) or with_tilt(room, ways, looks)
+
+
+def without_tilt(room, ways, looks=LOOKS):
+    """The same for a way that needs no turn. That is known in milliseconds."""
+    return _ends(room, looks, lambda: _straight(room, ways) or (None if room.locked() else _corner(room, ways)))
+
+
+def with_tilt(room, ways, looks=LOOKS):
+    return None if room.locked() else _ends(room, looks, lambda: _tilt(room, ways))
+
+
+def _ends(room, looks, search):
     room.until = room.looks + looks
     try:
-        return _straight(room, ways) or (None if room.locked() else _corner(room, ways) or _tilt(room, ways))
+        return search()
     except TimeoutError:
         return None
     finally:

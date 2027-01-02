@@ -805,13 +805,22 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
         else:
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
-            def out_of(i):
-                key = i, frozenset(place + left)  # noqa: B023
-                if key not in asked:
-                    asked[key] = _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], solids)  # noqa: B023
-                return asked[key]
+            def out_of(i, tilts):
+                here = [j for j in place + left if j != i]  # noqa: B023
+                if asked.get((i, "held by"), i) in here:
+                    return None
+                among = i, frozenset(here)
+                if among not in asked:
+                    asked[among] = _room(blocks[i], [blocks[j] for j in here], solids)
+                if (among, tilts) not in asked:
+                    found = asked[among] and (way_in.with_tilt if tilts else way_in.without_tilt)(asked[among], SIDES)
+                    asked[among, tilts] = found and found.kind
+                    if asked[among] and asked[among].holder is not None:
+                        asked[i, "held by"] = [j for j in here if blocks[j]["meshes"]][asked[among].holder]
+                return asked[among, tilts]
 
-            off, how = next((([i], how) for i in likely if (how := out_of(i))), ([likely[0]], None))
+            # Round a corner before with a tilt: that is easier for a hand, and sooner found.
+            off, how = next((([i], how) for tilts in (False, True) for i in likely if (how := out_of(i, tilts))), ([likely[0]], None))
             if or_none and not how:
                 return None
         if easiest < 1 and len(off) == 1 and len(left) == 2 and not place:
@@ -855,14 +864,13 @@ def _falls_over(meshes):
     return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
 
 
-def _gets_out(block, others, solids):
-    """How this gets out of the others, "straight", "corner" or "tilt", or None when there is no way. `solids` are kept for all of a plan."""
+SIDES = [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP]
+
+
+def _room(block, others, solids):
+    """This one among the others, to look for a way out of them, or None when one of them doesn't close. `solids` are kept for all of a plan."""
     piece, stands = solids.of(block["meshes"]), [solids.of(other["meshes"]) for other in others if other["meshes"]]
-    if piece is None or any(solid is None for solid in stands):
-        return None
-    room = way_in.Room(piece, stands, kept=solids.small)
-    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP])
-    return found and found.kind
+    return None if piece is None or any(solid is None for solid in stands) else way_in.Room(piece, stands, kept=solids.small)
 
 
 def _held(steps, blocks, place, way_to, screws=()):
