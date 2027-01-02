@@ -181,7 +181,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
         except ValueError as why:
             raise ValueError(f"{name}: {why}") from None
     elif LOOSE.search(name) and "power bank" not in name.lower():
-        raise ValueError(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries")
+        raise ValueError(f"{name}: {batteries.NO_HOLDER}")
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))

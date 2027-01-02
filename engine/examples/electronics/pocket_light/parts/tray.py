@@ -11,6 +11,6 @@ def tray(draft=False):
     rim = bay * (extrude(RectangleRounded(long + 3.2, wide + 3.2, 2), 5.0) - extrude(RectangleRounded(long, wide, 0.6), 5.0))
     rim -= bay * Pos(-long / 2, 0, 0) * Box(8, 14, 20)    # the wires leave here
     body += rim
+    body = snap_opening(body, OPEN_W, OPEN_D, LID_AT)     # first, because the board's socket opens the wall below it
     body = hold_board(body, FEATHER, FEATHER_AT, wall="behind")
-    body = snap_opening(body, OPEN_W, OPEN_D, LID_AT)
     return add_color(body, BLUE)

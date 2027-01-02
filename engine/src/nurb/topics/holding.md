@@ -66,7 +66,7 @@ cover = hold_board(cover, CLUE, BACK.inverse() * AT, wall="behind", closes=True)
 
 In the assembly `BACK * Rot(180, 0, 0) * use("cover")`, and `power_cable(charger, clue, away="+Y", via=[(0, 64, 4.4)])`: the cable lies on the floor of the case, 2 mm over it, until it is 24 mm behind it. The opening can be 11 mm narrower and lower than the case, no more. An opening in a front that prints face down takes `down=True`. Without a cable, leave `cable=` out. **A second board behind the first:** `hold_board(..., clear=[AT_2 * true_shape(PUMP_BOARD)])`, and the posts and the rim keep away from it.
 
-A Pico lies in a box the same way: `hold_board(box, PICO, Pos(0, 0, 8), wall="behind")`, and `hold_board(lid, PICO, ..., wall="front", closes=True)`. Leave 6 mm under a board for solder and screws.
+A Pico lies in a box the same way: `hold_board(box, PICO, Pos(0, 0, 8), wall="behind")`, and `hold_board(lid, PICO, ..., wall="front", closes=True)`. Leave 6 mm under a board for solder and screws. **When its socket looks through a side wall under a lid that snaps in, `snap_opening()` comes first and `hold_board()` after it,** or the lid's ledge prints in mid-air.
 
 ### A battery holder
 

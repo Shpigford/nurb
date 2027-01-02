@@ -15,6 +15,8 @@ from . import battery_kinds
 from .canvas import Canvas, box
 
 CABLE = re.compile(r"\busb\b.*\bcable\b|\b(data|charging) cable\b", re.I)
+# What somebody hears who wants a bare holder for an 18650, or a pack of their own.
+NO_HOLDER = "nurb doesn't help with bare lithium cells, because nothing protects the joints you would solder between the cell and its fuse. Take a finished box with a slot for the cell and a USB socket, a round battery that is sold with its protection, wires and plug, or known(\"lithium\")"
 WIRE = 0.75  # half a wire, in mm
 # What gives power out of cells, by its name, where its record doesn't say so. A power bank has a charger and a plug of its own.
 CELLS = re.compile(r"\b(batter(y|ies)|coin cells?|button cells?|AAA?|[CL]I?R ?\d{4}|li-?(ion|po(ly)?)|18650)\b", re.I)
@@ -34,6 +36,12 @@ def charged(w):
 def holders(record):
     """{called: (the cell, how many, how it opens)}"""
     return {called: tuple(kind["cells"]) for called, kind in record["devices"].items() if "cells" in kind}
+
+
+def goes_in_a_box(name, things):
+    """Whether a list may have this lithium cell: it is a finished box for one, a battery with its plug on, or a protected cell beside such a box."""
+    box = lambda one: "power bank" in one.lower()  # noqa: E731
+    return box(name) or bool(re.search(r"\bwith\b.*\bplug\b", name, re.I)) or bool(re.search(r"(?<!un)protected", name, re.I)) and any(box(one) and "slot" in one.lower() for one in things)
 
 
 def charges(record):

@@ -153,3 +153,17 @@ def test_every_lithium_battery_nurb_knows_is_as_its_sheet_says():
         record = known("lithium", mah=mah).record
         assert into <= mah and empty <= battery_kinds.KINDS["lithium"]["empty"] and out <= mah
         assert quotes.check({"devices": {"cell": record}}) == [], mah
+
+
+def test_a_loose_lithium_cell_goes_in_a_finished_box_and_nowhere_else():
+    from nurb import needed
+    from nurb.electronics import component, supply
+
+    thing = lambda name: {"name": name, "note": "", "where": "get"}  # noqa: E731
+    box, cell = thing("USB power bank with a slot for one 18650 cell (Fenix ARE-X1 V2.0)"), thing("Protected 18650 cell")
+    assert len(needed.checked([box, cell], [], False, [])[0]) == 2
+    for wrong in ([cell], [thing("USB power bank"), cell], [box, thing("Unprotected 18650 cell")], [box, thing("18650 cell")], [thing("Holder for an 18650 with bare wires")]):
+        with pytest.raises(needed.Refused, match="joints you would solder"):
+            needed.checked(wrong, [], False, [])
+    with pytest.raises(ValueError, match="joints you would solder"):
+        component("Holder for one 18650", pins={"red": supply(4.2, gives=1000)}, sources=HERE)

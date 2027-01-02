@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import __version__, board_book, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
+from . import __version__, batteries, board_book, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
 from .canvas import Canvas
 
 TOOL = "show_things_needed"
@@ -40,8 +40,8 @@ def checked(things, said, photos, saved):
         name, where = " ".join(thing["name"].split()), thing["where"]
         if not re.search(r"\w", name):
             raise Refused("Give each thing the name to ask for in the shop.")
-        if electronics.LOOSE.search(name) and "power bank" not in name.lower():
-            raise Refused(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries.")
+        if electronics.LOOSE.search(name) and not batteries.goes_in_a_box(name, [one["name"] for one in things]):
+            raise Refused(f"{name}: {batteries.NO_HOLDER}")
         if MAINS.search(name) and not FINISHED.search(name):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
         if wrong_length := _wrong_length(thing):
