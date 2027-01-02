@@ -29,6 +29,19 @@ data class Bounds(val low: Point, val high: Point) {
     val center get() = (low + high) * 0.5f
     val radius get() = (high - low).length() * 0.5f
 
+    /** With what the part is shown with, as far as the part stays large. The numbers are `aroundMade`'s on the desktop. */
+    fun reaching(bodies: List<Body>): Bounds {
+        val size = high - low
+        val room = max(size.x, max(size.y, size.z)) * 0.6f
+        var (l, h) = this
+        for (body in bodies) if (body.scenery) for (i in 0 until body.vertexCount) {
+            val p = body.position(i)
+            l = Point(min(l.x, p.x), min(l.y, p.y), min(l.z, p.z))
+            h = Point(max(h.x, p.x), max(h.y, p.y), max(h.z, p.z))
+        }
+        return Bounds(Point(max(l.x, low.x - room), max(l.y, low.y - room), max(l.z, low.z - room)), Point(min(h.x, high.x + room), min(h.y, high.y + room), min(h.z, high.z + room)))
+    }
+
     companion object {
         fun of(bodies: List<Body>): Bounds {
             // Scenery provides context without making a small part vanish in the frame.
@@ -56,7 +69,8 @@ data class Body(
     /** What something shown beside the design is made of, in the color the design gives it. */
     val look: Look? = null,
 ) {
-    data class Look(val rgb: Int?, val clear: Boolean)
+    /** `share` is how much of something clear is seen, and `place` a wall or a desk, which is seen from one side only. */
+    data class Look(val rgb: Int?, val clear: Boolean, val share: Float = 0.35f, val place: Boolean = false)
     val vertexCount get() = positions.size / 3
     val scenery get() = name.substringBefore('@') == "context"
     fun position(i: Int) = Point(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
@@ -111,7 +125,37 @@ data class Body(
     }
 }
 
-data class Geometry(val bodies: List<Body>, val bounds: Bounds = Bounds.of(bodies))
+/** `bounds` is what the first view shows, and `from` the side it looks from, when that is not the usual one. */
+data class Geometry(val bodies: List<Body>, val bounds: Bounds = Bounds.of(bodies), val from: Point? = null)
+
+/** How a part stands when it is used, as the computer wrote it into the GLB, in `asset.extras.stands`. Without it, a part is shown as it is drawn. */
+private fun standing(bodies: List<Body>, said: JSONObject?): Geometry {
+    val plain = Geometry(bodies)
+    // What this app can't read never keeps the part from showing.
+    return runCatching {
+        val turn = said!!.getJSONArray("turn").let { all -> FloatArray(9) { all.getDouble(it).toFloat() } }
+        val (x, y, z) = listOf(0, 3, 6).map { Point(turn[it], turn[it + 1], turn[it + 2]) }
+        require(abs(x.cross(y).dot(z) - 1f) < 0.01f)
+        fun turned(all: FloatArray) = FloatArray(all.size).also { out ->
+            for (i in all.indices step 3) {
+                val p = Point(all[i], all[i + 1], all[i + 2])
+                out[i] = x.dot(p); out[i + 1] = y.dot(p); out[i + 2] = z.dot(p)
+            }
+        }
+        // What it holds is gray, as in the pictures, and see-through where it covers the part.
+        val held = Body.Look(0xa8b2c0, said.optBoolean("clear"), share = 0.42f)
+        val stood = bodies.map { it.copy(positions = turned(it.positions), normals = it.normals?.let(::turned), look = it.look ?: held.takeIf { _ -> it.scenery }) }
+        val patch = said.optJSONObject("patch")?.let { patch ->
+            val points = patch.getJSONArray("points")
+            val faces = patch.getJSONArray("faces")
+            val corners = IntArray(faces.length() * 3) { faces.getJSONArray(it / 3).getInt(it % 3).also { at -> require(at in 0 until points.length()) } }
+            Body("context", turned(FloatArray(points.length() * 3) { points.getJSONArray(it / 3).getDouble(it % 3).toFloat() }), null, null, corners,
+                Body.Look(patch.getString("color").removePrefix("#").toInt(16), true, patch.getDouble("share").toFloat(), place = true))
+        }
+        val from = said.optJSONArray("from")?.let { Point(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat()) }
+        Geometry(stood + listOfNotNull(patch), Bounds.of(stood).reaching(stood), from)
+    }.getOrDefault(plain)
+}
 
 /** Reads the engine's GLB contract. Unsupported layouts fail before reaching OpenGL. */
 object Glb {
@@ -226,7 +270,7 @@ object Glb {
                 }
             }
             require(bodies.isNotEmpty()) { "This part has no triangles to show." }
-            return Geometry(bodies)
+            return standing(bodies, document.optJSONObject("asset")?.optJSONObject("extras")?.optJSONObject("stands"))
         } catch (e: IllegalArgumentException) {
             throw e
         } catch (e: Exception) {
@@ -264,7 +308,7 @@ object Paint {
             name.startsWith("piece-") && name.endsWith("-1") -> plastic.copy(rgb = 0x8f2a12)
             else -> plastic
         }
-        return if (look?.clear == true) found.copy(alpha = 0.35f) else found
+        return if (look?.clear == true) found.copy(alpha = look.share) else found
     }
     private val plastic = Material(0xff7050, 0xa32409, deepens = true)
     /** The print's orange turns to red in the shade, where a plain shade of it would look like brown. */

@@ -31,6 +31,9 @@ class NurbModel(private val context: Context) {
     var notice: ((String) -> Unit)? = null
     var parts = runCatching { store.read("library")?.let(Part::library) ?: emptyList() }.getOrDefault(emptyList())
         private set
+    /** What the card of each project shows, by its id. */
+    var faces = runCatching { store.read("library")?.let(Face::library) }.getOrNull() ?: emptyMap()
+        private set
     @Volatile var demo = false
         private set
     /** The library came from this computer at least once, so an empty one is really empty. */
@@ -332,10 +335,10 @@ class NurbModel(private val context: Context) {
     fun startDemo() {
         generation++; demo = true; clearPrinters(); client.disconnect(); ready = false
         status = "Example parts · connect a computer to make your own"; showLibrary()
-        parts = Part.library(JSONObject(context.assets.open("demo/library.json").bufferedReader().use { it.readText() })); emit()
+        parts = Part.library(JSONObject(context.assets.open("demo/library.json").bufferedReader().use { it.readText() })); faces = emptyMap(); emit()
     }
     fun leaveDemo() {
-        generation++; demo = false; parts = store.read("library")?.let(Part::library) ?: emptyList(); showLibrary()
+        generation++; demo = false; parts = store.read("library")?.let(Part::library) ?: emptyList(); faces = store.read("library")?.let(Face::library) ?: emptyMap(); showLibrary()
         status = if (paired) "Connecting…" else "Connect your computer"; client.connect(); emit()
     }
     private fun clearPrinters() {
@@ -374,6 +377,7 @@ class NurbModel(private val context: Context) {
                     val old = selectedPart
                     runCatching { parts = Part.library(result); libraryRead = true }.onSuccess { if (builds) bench.met(parts) }.onFailure(::fail)
                     openTapped()
+                    faces = Face.library(result)
                     io.execute { store.write("library", result) }
                     if (selectedPartId != null && parts.none { it.id == selectedPartId }) selectedPartId = null
                     if (selectedPartId == null && chat != null) selectedPartId = parts.firstOrNull { it.projectId == chat && it.assembly == null }?.id

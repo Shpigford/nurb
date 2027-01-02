@@ -42,7 +42,9 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
     /** Where somebody is who is building it. */
     val place: StepPlace? = null,
     /** What its pieces name in `assembly`. */
-    val slug: String = "") {
+    val slug: String = "",
+    /** "Needs 2 pins and 2 locking keys": what a part of a system can't be used without, in the computer's words. */
+    val needs: String? = null) {
     val size: String get() = if (dimensions.size == 3) dimensions.joinToString(" × ") {
         String.format(Locale.getDefault(), "%.1f", it).removeSuffix(".0").removeSuffix(",0")
     } + " mm" else ""
@@ -63,9 +65,29 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
                 (0 until sizes.length()).map { sizes.optDouble(it) }.filter { it.isFinite() }, value.stringOrNull("built_at") ?: value.optString("builtAt"),
                 value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"),
                 value.stringOrNull("picture_dark") ?: value.stringOrNull("pictureDark"),
-                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"), value.optBoolean("assembles"), if (value.isNull("steps")) null else value.optBoolean("steps"), StepPlace.read(value.optJSONObject("place")), value.optString("slug"))
+                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"), value.optBoolean("assembles"), if (value.isNull("steps")) null else value.optBoolean("steps"), StepPlace.read(value.optJSONObject("place")), value.optString("slug"), value.stringOrNull("needs"))
         }
         fun library(value: JSONObject): List<Part> = (value.optJSONArray("parts") ?: JSONArray()).objects().map(::from)
             .sortedWith(compareByDescending<Part> { it.state == "draft" }.thenByDescending { it.builtAt }.thenBy { it.name.lowercase() })
     }
 }
+
+/** What the card of a project shows. An older computer sends none, and then it shows the newest part. */
+data class Face(
+    /** The parts on it, one to four, the main thing first. */
+    val main: List<String>,
+    /** The parts of a system that count, without its test print. Null for a project that is no system. */
+    val members: List<String>? = null,
+    /** All of a system in place, null while nothing in it is built. */
+    val picture: String? = null, val pictureDark: String? = null) {
+    companion object {
+        fun library(value: JSONObject): Map<String, Face> = (value.optJSONArray("projects") ?: JSONArray()).objects().associate { said ->
+            val system = said.optJSONObject("system")
+            said.optString("id") to Face(said.optJSONArray("main")?.strings() ?: emptyList(), system?.let { it.optJSONArray("members")?.strings() ?: emptyList() },
+                system?.stringOrNull("picture"), system?.stringOrNull("picture_dark"))
+        }
+    }
+}
+
+/** Whether the library and the project's page list it. A piece is reached through what it is in, unless it is a part of its system by itself and only shown together with others. */
+fun Map<String, Face>.lists(part: Part) = part.assembly == null || this[part.projectId]?.members?.contains(part.id) == true

@@ -23,6 +23,10 @@ The same as on the iPhone (`docs/ios-app/PROGRESS.md`), in `ui/StepScreen.kt` an
 
 The way to them is always in one place and always called "Assemble": first under the name and size of a part, and under its card in the library. Its second line says how things stand or what has to happen first. `model/Assembling.kt` has the rules, the same as `Assemble.swift`. Two things differ from the iPhone: opening the slicer stays in the menu here, and there is no line for a phone the computer removed, because its saved parts go with it.
 
+### As on the computer since 1.59
+
+The same as on the iPhone (`docs/ios-app/PROGRESS.md`): a project's card shows its main thing and a system's card all of it in place (`Face` in `model/Part.kt`), a part stands the way it is used with what it holds (`standing` in `viewer/Geometry.kt`), and a part of a system says what it can't be used without. All of it needs the nurb after 1.59.0 on the computer. With an older one the cards and the parts are as before.
+
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
 **Verified:** Yes, on a Galaxy A54 (Android 17) paired with a real Mac over the production relay, in light and dark. Every screen was driven by hand and captured; the smoke test passes on the phone

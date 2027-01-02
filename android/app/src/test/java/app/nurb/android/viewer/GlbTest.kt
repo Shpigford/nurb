@@ -24,6 +24,25 @@ class GlbTest {
         assertTrue((0 until part.vertexCount).all { abs(part.normal(it)!!.length() - 1f) < 0.001f })
     }
 
+    @Test fun aPartStandsTheWayItIsUsed() {
+        // +Y of the design is up, and its bed is the wall.
+        val stands = """{"turn":[1,0,0,0,0,-1,0,1,0],"clear":true,"from":[0.7,-0.75,0.6],"patch":{"on":"wall","points":[[0,0,0],[9,0,0],[0,9,0]],"faces":[[0,1,2]],"color":"#64748b","share":0.2}}"""
+        fun with(said: String) = Glb.read(editJson { it.getJSONObject("asset").put("extras", JSONObject().put("stands", JSONObject(said))) })
+        val used = with(stands)
+        assertEquals(5, used.bodies.size)
+        val drawn = Glb.read(golden())
+        val (before, after) = drawn.bodies.first() to used.bodies.first()
+        assertTrue((0 until before.vertexCount).all { (after.position(it) - before.position(it).let { p -> Point(p.x, -p.z, p.y) }).length() < 0.001f })
+        assertTrue(used.bounds.radius < drawn.bounds.radius * 3)
+        assertEquals(0.42f, Paint.of("context", used.bodies[3].look).alpha, 0f)
+        assertTrue(used.bodies.last().look!!.place && Paint.of("context", used.bodies.last().look).alpha == 0.2f)
+        // What this app can't read shows the part as it is drawn.
+        for (odd in listOf("""{"turn":[1,0]}""", """{"later":1}""", """{"turn":[2,0,0,0,1,0,0,0,1]}""")) {
+            assertEquals(drawn.bounds, with(odd).bounds)
+            assertEquals(4, with(odd).bodies.size)
+        }
+    }
+
     @Test fun theBlueBoxHasTwelveCreases() {
         val box = Glb.read(golden()).bodies[1]
         assertEquals(12 * 2 * 3, box.creases().size)
