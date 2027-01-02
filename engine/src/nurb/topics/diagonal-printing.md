@@ -1,5 +1,5 @@
 functions: stand
-covers: printing a part tilted on a flattened corner so nothing needs support: which corner, the facet, offering it as a switch, support fins for tall parts
+covers: a part tilted on a flattened corner so nothing needs support
 
 ## Diagonal printing
 

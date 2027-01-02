@@ -1,5 +1,5 @@
 functions:
-covers: a system of somebody's own around a thing they have, like a panel, a rail, a rod, a drawer, a table edge or a crate: its drawing with the places where things can hold on, and hooks for each that are tried
+covers: a system of somebody's own around a thing they have: a panel, a rail, a rod, a drawer, a table edge, a crate
 
 ## Around something they have
 

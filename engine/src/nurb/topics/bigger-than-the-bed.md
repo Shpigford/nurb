@@ -1,5 +1,5 @@
 functions: split_for_bed
-covers: a part longer than the printer's bed, printed in pieces pinned with filament or joined by dovetails
+covers: a part longer than the printer's bed, in pieces
 
 ## Bigger than the bed
 

@@ -1,5 +1,5 @@
 functions: drag_chain, bend_chain
-covers: cable drag chains (energy chains) for a printer bed, a laser or CNC gantry, a desk that rises; chains of links that print joined and bend one way
+covers: cable drag chains (energy chains) that print joined and bend one way
 
 ## Drag chains
 

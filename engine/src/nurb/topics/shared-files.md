@@ -1,5 +1,5 @@
 functions:
-covers: parts meant to match: the shared file every part imports, its sizes, and when to extract one
+covers: parts meant to match: the shared file every part imports
 
 ## Shared files
 

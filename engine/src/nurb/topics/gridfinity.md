@@ -1,5 +1,5 @@
 functions: gridfinity_bin, gridfinity_baseplate
-covers: gridfinity bins and baseplates in the published size: tool holders, stacking lips, magnets
+covers: gridfinity bins and baseplates in the published size
 
 ## Gridfinity
 

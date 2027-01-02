@@ -1,5 +1,5 @@
 functions: cable_channel, channel_print
-covers: cable management channels with snap-on lids: straight, corner, tee, cross, wye and bend pieces that butt into a run along a desk, a wall or an openGrid or Multiboard wall
+covers: cable channels with snap-on lids along a desk, a wall or an openGrid or Multiboard wall
 
 ## Cable channels
 

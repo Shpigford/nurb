@@ -1,6 +1,6 @@
 functions: assembly, use, hinge, obstacle
 rules: pieces_overlap, not_printed, not_shown
-covers: showing several parts together, placed and moving, and printing them already put together, in several colors: hinges swept for jams, obstacles, clearances in motion
+covers: several parts shown together, placed and moving, and printed already put together or in several colors
 
 ## Assemblies
 

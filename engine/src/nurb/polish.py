@@ -130,7 +130,7 @@ def _advice(count, size, word):
             "  a vertex with four faces and only three edges between them, and OCCT has no",
             "  cap for that corner. Chamfer in two passes and reselect from the result.",
         ]
-    lines += ["", "  The design rules have both cases in full."]
+    lines += ["", '  More on it: read_guide(topic="kernel-failures").']
     return "\n".join(lines)
 
 

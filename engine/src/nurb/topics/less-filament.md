@@ -1,5 +1,5 @@
 functions:
-covers: using less filament, making a part lighter or cheaper to print, a percentage to save
+covers: a part lighter or cheaper to print
 
 ## Using less filament
 

@@ -64,7 +64,7 @@ def test_nobody_hears_of_it_while_it_is_closed(monkeypatch):
         mcp_server._ready(None, None, "online")
     assert "online" not in str(wrong.value).split("It has")[1]
     monkeypatch.setattr(going_online, "OPEN", True)
-    assert "online.step()" in guide.topic_text("electronics-online") and len(guide.topic_text("electronics-online")) < 6000
+    assert "online.step()" in guide.topic_text("electronics-online")
 
 
 def test_what_the_guide_shows_passes_the_rules(monkeypatch):

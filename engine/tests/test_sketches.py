@@ -290,7 +290,7 @@ def test_it_is_not_published_yet(monkeypatch):
 
 def test_the_guide_says_first_what_it_cannot_do(monkeypatch):
     text = guide.topic_text("electronics-arduino")
-    assert text.index("What an Uno and a Nano can't do") < text.index("The program") and len(text) < 9000
+    assert text.index("What an Uno and a Nano can't do") < text.index("The program")
     assert "electronics-arduino" in guide.topic_text("electronics-start") and 'known("uno")' in guide.topic_text("electronics-parts/arduino uno")
     from nurb import going_online
 

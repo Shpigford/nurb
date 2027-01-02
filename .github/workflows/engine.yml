@@ -127,6 +127,7 @@ jobs:
     if: &full github.event.action != 'closed' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
     runs-on: ubuntu-latest
     timeout-minutes: &limit 20
+    permissions: *reads
     # tests/shares.py splits the suite by what each test took.
     env:
       PARTS: 14
@@ -151,6 +152,14 @@ jobs:
         uses: astral-sh/setup-uv@v5
         timeout-minutes: 3
         with: *uv2
+
+      # quick.sh asks the same. Never on main: see the script.
+      - name: Room in the guide
+        if: matrix.part == 0 && runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' | python3 scripts/guide_room.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
 
       - *native
 

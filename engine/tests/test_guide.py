@@ -20,21 +20,22 @@ def conn(tmp_path, monkeypatch):
     conn.close()
 
 
-def test_the_core_fits_in_a_single_tool_result_with_room_to_grow():
-    """100k is what an agent takes in from one tool result; the core stays well under it
-    so a new feature adds a topic rather than pushing the core over."""
-    assert len(guide.text()) < 60000
-
-
-def test_each_topic_is_a_short_read():
+def test_everything_fits_into_one_answer():
+    """ChatGPT's own program cuts an answer at 40,000 letters. How long a text should be is another question, which only the pull request
+    that changes it has to answer (scripts/guide_room.py): a limit here would stop everybody once two of them were merged."""
     for slug in guide.topics():
-        assert len(guide.topic_text(slug)) < 15000, slug
+        assert len(guide.topic_text(slug)) < 39000, slug
+
+
+def test_a_new_topic_costs_every_design_one_short_line():
+    for slug, (_, covers, _) in guide.topics().items():
+        assert len(covers) <= 190, f"{slug}: every design reads this line, so say only when to open the topic"
 
 
 def test_every_topic_is_in_the_index():
     index = guide.index()
     for slug, (_, covers, _) in guide.topics().items():
-        assert f"- {slug}: {covers}" in index
+        assert re.search(rf"(?m)^- {slug}( \([^)]+\))?: {re.escape(covers)}$", index)
 
 
 def test_every_function_a_topic_names_is_exported():
@@ -65,13 +66,13 @@ def test_nothing_ships_undocumented():
     """Every name nurb adds is named in the core or claimed by a topic."""
     core = guide.condensed_doctrine()
     claimed = guide.claimed()
-    loose = [n for n in api.own_names() if n not in claimed and not re.search(rf"\b{n}\b", core)]
+    loose = [n for n in api.own_names() if n not in claimed and n not in api.SAID and not re.search(rf"\b{n}\b", core)]
     assert not loose, f"document these in the doctrine or claim them in a topic: {loose}"
 
 
 def test_the_vocabulary_points_at_the_topic_first():
     report = "\n".join(api.report())
-    assert 'read_guide(topic="<name>")' in report and "\n  magnets: magnet" in report
+    assert "list of topics" in report and "\n- magnets (magnet, weight): " in guide.index()
     assert "magnet(at" not in report
     assert "magnet(at" in guide.topic_text("magnets")
 
@@ -89,7 +90,7 @@ def test_sections_without_a_tool_are_dropped():
 
 
 def test_the_guide_teaches_assemblies():
-    assert "- assemblies:" in guide.text()
+    assert "- assemblies (assembly, use, hinge, obstacle): " in guide.text()
     assert "## Assemblies" in guide.topic_text("assemblies")
 
 
@@ -176,7 +177,7 @@ def test_the_buttons_an_agent_sends_somebody_to_are_there():
 def test_chatgpts_own_program_gets_the_guide_in_parts_that_come_whole():
     """It cuts an answer at 40,000 letters. Inside the app the guide has an entry of its own there, and everybody else gets it in one."""
     parts = guide.parts_of(guide.text())
-    assert "".join(parts) == guide.text() and len(parts) == 2
-    for n in (1, 2):
+    assert "".join(parts) == guide.text() and len(parts) > 1
+    for n in range(1, len(parts) + 1):
         assert len(guide.part(n)) < 39000 and parts[n - 1].strip() in guide.part(n)
-    assert "part=2" in guide.part(1)[:600] and "part=2" in guide.part(1)[-200:] and "part=" not in guide.part(2)[:600]
+    assert "part=2" in guide.part(1)[:600] and "part=2" in guide.part(1)[-200:] and "part=" not in guide.part(len(parts))[:600]

@@ -8,6 +8,7 @@ if [ "$GITHUB_EVENT_NAME" = push ]; then
 else
   files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
 fi
+if [ "$GITHUB_EVENT_NAME" != push ] && [ "$1" = 0 ]; then python3 scripts/guide_room.py <<<"$files"; fi
 git fetch -q --depth=1 origin "$SINCE"
 export NURB_TEST_ONLY="$RUNNER_TEMP/only.json"
 # Python orders a set differently in each process. All machines have to pick the same tests, or one of them runs nowhere.

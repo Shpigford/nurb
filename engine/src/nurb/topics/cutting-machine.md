@@ -1,6 +1,6 @@
 functions: score, letters
 rules: cutter_flat
-covers: flat pieces cut on the person's own cutting machine, like a Cricut: vinyl labels and stickers, iron-on for shirts, card and boxes to fold, stencils, felt and craft foam
+covers: flat pieces cut on a Cricut or the like: vinyl labels, iron-on, card boxes, stencils, felt
 
 ## Pieces for a cutting machine
 

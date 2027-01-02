@@ -1,5 +1,5 @@
 functions: magnet, weight
-covers: magnets that hold a lid shut or snap two parts together: sizes, press-fit or embedded, poles, and nuts or weights closed into the print
+covers: magnets that hold a lid shut or snap two parts together, and nuts or weights closed into the print
 
 ## Magnets
 

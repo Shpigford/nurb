@@ -214,10 +214,10 @@ def index():
     lines = [
         "# Topics",
         "",
-        "Each feature's how-to is a topic. Before a part uses a feature below, or any helper the vocabulary marks with a topic, read it with `read_guide(topic=\"<name>\")`: the helper's rules and signature are there, not here. When a build's `guides` names a topic for a finding, read it before you fix that finding: the remedy is there.",
+        "Each feature's how-to is a topic. Before a part uses a feature below, or one of the words in brackets, read its topic with `read_guide(topic=\"<name>\")`: their rules and signatures are there, not here. When a build's `guides` names a topic for a finding, read it before you fix that finding.",
         "",
     ]
-    lines += [f"- {slug}: {covers}" for slug, (_, covers, _) in topics().items()]
+    lines += [f"- {slug}{' (' + ', '.join(functions) + ')' if functions else ''}: {covers}" for slug, (functions, covers, _) in topics().items()]
     return "\n".join(lines)
 
 

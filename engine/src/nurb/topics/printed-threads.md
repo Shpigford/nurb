@@ -1,5 +1,5 @@
 functions: thread, thread_pitch, thread_depth
-covers: printed threads from M8 up, like a jar and its lid: the printable form, pitch, clearance, fit test and print direction
+covers: printed threads from M8 up, like a jar and its lid
 
 ## Printed threads
 

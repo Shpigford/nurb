@@ -1,5 +1,5 @@
 functions: dovetail, puzzle, sliding_lid
-covers: two printed pieces that lock by shape: dovetails, puzzle tabs and a sliding pencil-box lid
+covers: two printed pieces that lock by shape: dovetails, puzzle tabs, a sliding lid
 
 ## Dovetails and sliding joints
 

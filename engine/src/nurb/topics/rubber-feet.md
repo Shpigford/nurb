@@ -1,5 +1,5 @@
 functions: rubber_feet
-covers: feet that keep a box, stand or tray from sliding: stick-on bumpers or printed TPU pads
+covers: feet that keep a box, stand or tray from sliding
 
 ## Rubber feet
 

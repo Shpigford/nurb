@@ -1,5 +1,5 @@
 functions: scanned
-covers: a holder, mount, cover or clamp made for a scanned object or a maker's STEP model: outline, envelope, fit
+covers: a holder, mount, cover or clamp for a scanned object or a maker's STEP model
 
 ## Designing around a scanned object
 

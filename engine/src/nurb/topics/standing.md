@@ -1,6 +1,6 @@
 functions:
 rules: standing
-covers: things that stand by themselves, like a lamp, a bookend, a plant stand or a robot: where the weight goes, an arm or a drawer that moves out, and what to say when it tips over
+covers: things that stand by themselves: where the weight goes, an arm that moves out, what to say when it tips over
 
 ## Will it stay up
 

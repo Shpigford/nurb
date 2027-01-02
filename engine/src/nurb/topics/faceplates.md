@@ -1,6 +1,6 @@
 functions:
 rules: text
-covers: small, sharp letters on a big part: bolder letters, a plate of small parts for a 0.2 nozzle, or a thin faceplate glued into a recess
+covers: small, sharp letters on a big part: a thin faceplate, a 0.2 nozzle
 
 ## Small letters that print sharp
 

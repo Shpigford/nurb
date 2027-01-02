@@ -1,5 +1,5 @@
 functions: hand_hole, hand_round
-covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, saving a camera view of a detail, pointing at a spot on the person's screen, and keeping the holes and rounded edges a person added by hand
+covers: following a hole or face through edits, its size, count and spacing, changes a person made by hand, saving a view, pointing at a spot on their screen
 
 ## Follow a feature
 

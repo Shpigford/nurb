@@ -1,5 +1,5 @@
 functions:
-covers: finding design decisions in earlier chats, comparing revisions and restoring a diameter
+covers: design decisions in earlier chats, comparing and restoring revisions
 
 ## Project chats
 

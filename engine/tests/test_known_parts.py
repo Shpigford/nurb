@@ -189,7 +189,6 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
     assert said == set(known_parts.KNOWN)
-    assert len(guide.topic_text("electronics-parts")) < 5700 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():

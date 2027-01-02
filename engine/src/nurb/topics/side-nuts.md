@@ -1,6 +1,6 @@
 functions: fasten
 rules: nut_slot
-covers: M3 captive nuts that slide in from an edge after printing, screw access and anti-rotation
+covers: M3 captive nuts that slide in from an edge after printing
 
 ## Load a nut from the side
 

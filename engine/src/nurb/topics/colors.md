@@ -1,6 +1,6 @@
 functions: add_color, FilamentColor
 rules: near_color
-covers: a part in more than one filament color: inlays, colored features, choosing a scheme, and what things that are only shown are made of
+covers: more than one filament color: inlays, choosing a scheme, and what things that are only shown are made of
 
 ## Colors
 

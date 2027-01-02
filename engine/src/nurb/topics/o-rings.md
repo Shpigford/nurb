@@ -1,5 +1,5 @@
 functions: oring_groove
-covers: sealing a container or lid watertight with an O-ring in a groove: face, piston and bore seals, ring sizes, print orientation
+covers: a container or lid made watertight with an O-ring
 
 ## Seals
 

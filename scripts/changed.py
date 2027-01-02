@@ -9,6 +9,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import guide_room
 import queued
 import shutil
 import subprocess
@@ -112,6 +113,8 @@ def main():
             only.write_text(json.dumps([tests, known]), encoding="utf-8")
             their = sorted({t.removeprefix("engine/").split("::")[0] for t in tests})
             steps.insert(0, (f"{len(tests)} engine tests", [PYTHON, "-m", "pytest", "-q", "-n", "auto", "--dist", "worksteal", "--no-header", "-p", "no:warnings", *their], ENGINE))
+    if guide_room.main(files):
+        return 1
     if any(f.startswith("scripts/") for f in files):
         steps.append(("scripts", [sys.executable, "-m", "unittest", "discover", "-s", "scripts"], ROOT))
     if any(f.startswith("desktop/src-tauri/") and f.endswith((".rs", ".toml", ".lock", ".json", ".sb")) for f in files):

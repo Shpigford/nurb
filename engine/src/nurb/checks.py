@@ -1185,7 +1185,8 @@ def sliver(shape, ctx):
         Finding(
             "sliver",
             WARN,
-            f"{len(small)} faces under {ctx.sliver_area}mm2, {allowed} accounted for",
+            f"{len(small)} faces under {ctx.sliver_area}mm2, {allowed} accounted for. Most often chamfers that collide near a "
+            "mating edge, or a chamfered concave edge: take those edges out of the set",
             plain=plain,
             value=round(_area(worst), 3),
             where=tuple(round(v, 2) for v in worst.center()),
@@ -1830,7 +1831,8 @@ def overhang(shape, ctx, bed=None, carried=None):
                     "overhang",
                     FAIL,
                     f"{worst:.0f}deg unsupported over {face.area:.1f}mm2, "
-                    f"limit {ctx.overhang_limit:.0f}deg",
+                    f"limit {ctx.overhang_limit:.0f}deg. Carry it on a 45 degree underside that falls back into the body, or "
+                    "print the part on another side",
                     plain=f"an underside leaning {worst:.0f} degrees out. Past "
                     f"{ctx.overhang_limit:.0f} it droops as it prints",
                     value=round(worst, 1),
@@ -1939,7 +1941,8 @@ def floating(shape, ctx, bed=None, carried=None):
             Finding(
                 "floating",
                 FAIL,
-                f"a region's first layer sits on air, {rise:.1f}mm up with nothing below",
+                f"a region's first layer sits on air, {rise:.1f}mm up with nothing below. Run it down "
+                "to the bed, or carry it on a 45 degree underside that falls back into the body",
                 value=round(rise, 1),
                 where=tuple(round(v, 2) for v in here),
             )
@@ -2008,7 +2011,7 @@ def hole_ceiling(shape, ctx):
                     "hole_ceiling",
                     WARN,
                     f"a {width:.1f}mm hole rim would print on air over the opening "
-                    f"below; stepped bridging layers are the fix",
+                    "below; stepped bridging layers are the fix: cut it with hole(..., kind=\"counterbore\") or counterbore()",
                     plain=f"the top of a {width:.1f}mm hole starts in mid-air, with the "
                     "pocket open underneath it",
                     value=round(width, 1),
@@ -2891,7 +2894,8 @@ def bed_bevel(shape, ctx):
                         "bed_bevel",
                         WARN,
                         f"{degrees(asin(min(1.0, tilt))):.0f}deg face meets the build "
-                        f"plate over {face.area:.1f}mm2, which is polish on the first layer",
+                        f"plate over {face.area:.1f}mm2, which is polish on the first layer. Leave the edges of the bottom "
+                        "face, and a sloped edge that ends on it, out of the set",
                         plain=f"a chamfer along {face.area:.0f}mm2 of the bottom edge, "
                         "where it costs the first layer its grip on the plate",
                         value=round(face.area, 2),
@@ -2974,7 +2978,8 @@ def concave_cosmetic(shape, ctx):
                     "concave_cosmetic",
                     WARN,
                     f"{width:.1f}mm strip sitting in a concave junction over "
-                    f"{face.area:.1f}mm2, which is polish where a structural chamfer belongs",
+                    f"{face.area:.1f}mm2, which is polish where a structural chamfer belongs. Take the concave "
+                    "edges out of the set, and relieve a loaded corner with a 3mm chamfer before the polish pass",
                     plain=f"a {width:.1f}mm cosmetic chamfer tucked into an inside "
                     "corner, where it thins the joint instead of tidying an edge",
                     value=round(width, 2),

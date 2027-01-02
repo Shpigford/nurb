@@ -1,5 +1,5 @@
 functions:
-covers: making a system out of parts that exist: finding what they share, writing it down once, taking each part over without changing it, and when to offer that
+covers: making a system out of parts that exist, and when to offer that
 
 ## A system out of parts
 

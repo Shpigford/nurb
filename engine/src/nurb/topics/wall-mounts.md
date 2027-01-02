@@ -1,6 +1,6 @@
 functions: keyhole, wall_screw_hole, french_cleat, strip_recess, strip_pad
 rules: hole_moved
-covers: hanging a part on a wall: keyholes, adhesive strips, French cleats and wall screw holes
+covers: keyholes, adhesive strips, French cleats and wall screw holes
 
 ## Hanging it on a wall
 

@@ -1,5 +1,5 @@
 functions: check_bending
-covers: flex or sag of a clamped rectangular arm under a known weight, bending limits
+covers: flex or sag of an arm under a known weight
 
 ## Will it bend?
 

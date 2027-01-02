@@ -1,5 +1,5 @@
 functions:
-covers: snug removable rectangular lids, corner relief, locating lands and flexible grip fingers
+covers: snug removable rectangular lids with flexible grip fingers
 
 ## Choose where a lid touches
 

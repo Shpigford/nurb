@@ -1,5 +1,5 @@
 functions: nfc_tag
-covers: NFC tags closed into a print so a phone can tap the part: tag sizes, where the print pauses, and keeping metal away
+covers: NFC tags closed into a print so a phone can tap it
 
 ## NFC tags
 

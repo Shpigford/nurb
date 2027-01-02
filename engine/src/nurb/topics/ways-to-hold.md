@@ -1,5 +1,5 @@
 functions:
-covers: ready-made ways for the pieces of a system to hold each other, each complete and tried: a puzzle edge, a loose key, feet on pegs, a foot that clicks, a rail with clips, a slide with a stop, magnets at the side and under a bin
+covers: ready-made, tried ways for the pieces of a system to hold each other
 
 ## Ways to hold
 

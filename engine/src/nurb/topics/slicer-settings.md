@@ -1,5 +1,5 @@
 functions: print_settings, pause_at
-covers: slicer settings carried in the 3MF: hardware pauses, stronger regions with more walls or infill, and vase mode
+covers: settings carried in the 3MF: pauses, stronger regions, vase mode
 
 ## Slicer settings
 

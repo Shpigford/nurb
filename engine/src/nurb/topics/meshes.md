@@ -1,5 +1,5 @@
 functions: load_mesh, import_stl, import_step, Mesh
-covers: a model (STEP, STL, 3MF, OBJ) attached in chat: changing a downloaded part as it is, or turning it into a solid
+covers: a model (STEP, STL, 3MF, OBJ) attached in chat: changed as it is, or turned into a solid
 
 ## Starting from a STEP file
 

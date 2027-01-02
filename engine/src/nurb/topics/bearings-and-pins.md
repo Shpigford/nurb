@@ -1,6 +1,6 @@
 functions: bearing, pin
 rules: pin
-covers: ball and linear bearings, steel dowel pins, smooth rods and screws as axles, pressed or turning in a printed part
+covers: bearings, steel dowel pins, smooth rods and screws as axles
 
 ## Bearings, pins and rods
 

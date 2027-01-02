@@ -1,5 +1,5 @@
 functions: compartments, compartment_bins, Layout
-covers: sorting trays, drawer organizers, divided boxes, sets of bins for a tool organizer case with removable bins, bento-style layouts
+covers: sorting trays, drawer organizers, divided boxes, removable bins
 
 ## Compartments
 

@@ -12,6 +12,7 @@ LIST = json.loads((REPO / "site" / "can-do.json").read_text(encoding="utf-8"))
 # Guides of features that are on main and in no release yet. The list is on nurb.app as soon as it is on main, and nobody could
 # use them there. {guide: the newest release, which doesn't have it}. The next version turns the test below red until each has
 # its item in site/can-do.json and this is empty again.
+NO_FEATURE = {"kernel-failures"}  # help for whoever writes a design, and nothing a person would look for
 NOT_ANNOUNCED = {"electronics-radio": "1.61.0"}
 
 
@@ -24,7 +25,7 @@ def test_what_is_not_announced_is_announced_with_the_release():
 def test_every_guide_has_a_place_on_the_list():
     """A feature that gets a guide is a feature people should be able to find."""
     listed = {item.get("topic") for item in LIST["items"]}
-    missing = sorted(set(guide.topics()) - listed - NOT_ANNOUNCED.keys())
+    missing = sorted(set(guide.topics()) - listed - NOT_ANNOUNCED.keys() - NO_FEATURE)
     assert not missing, f"add an item to site/can-do.json with \"topic\" set for: {', '.join(missing)}"
 
 

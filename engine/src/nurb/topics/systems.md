@@ -1,6 +1,6 @@
 functions:
 rules: fit_blocked, fit_off_step, fit_loose, fit_height, fit_crowds, fit_unclear
-covers: parts that all fit together or onto one thing: hooks on a panel, tiles that lock, boxes that stack, clips on a rail, a grid in a drawer. How the fit is written once, and how each part says where it uses it
+covers: parts that all fit together or onto one thing: hooks on a panel, tiles that lock, boxes that stack
 
 ## Systems
 

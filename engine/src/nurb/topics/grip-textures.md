@@ -1,5 +1,5 @@
 functions: knurl, grip_pattern
-covers: knurled knobs and ribbed or hex grip patches, added last as a mesh
+covers: knurled knobs and ribbed or hex grip patches
 
 ## Grip textures
 

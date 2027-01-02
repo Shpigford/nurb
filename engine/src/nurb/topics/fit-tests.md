@@ -1,5 +1,5 @@
 functions: cut_from, fit_steps
-covers: comparing a print with its download, making a fit test on request, stepped clearances
+covers: comparing a print with its download, a fit test on request, stepped clearances
 
 ## Fit tests
 

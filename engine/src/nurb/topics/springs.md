@@ -1,5 +1,5 @@
 functions: serpentine_spring, leaf_spring, spiral_spring, centering_spring
-covers: printed springs: a button that springs back, a self-closing knob or lid, a pawl, a centering mount, sized by strain
+covers: printed springs: a button that springs back, a self-closing lid, a pawl, a centering mount
 
 ## Springs
 

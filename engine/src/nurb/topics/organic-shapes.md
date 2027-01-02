@@ -1,5 +1,5 @@
 functions: sdf
-covers: organic and sculpted shapes as distance fields: blobs blended together, stone, bark and lumpy textures, wavy vases, gyroid lattices, tentacles, figurines
+covers: organic and sculpted shapes: blended blobs, stone and bark textures, wavy vases, gyroids, figurines
 
 ## Organic shapes
 

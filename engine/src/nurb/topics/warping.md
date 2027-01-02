@@ -1,6 +1,6 @@
 functions:
 rules: warp_risk
-covers: a big flat part whose corners lift off the bed as it cools: rounded plan corners, ribbed floors, and the materials that warp
+covers: a big flat part whose corners lift off the bed
 
 ## Warping
 

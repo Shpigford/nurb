@@ -1,5 +1,5 @@
 functions: lamp_socket, lamp_bulb, lamp_shade, lamp_puck
-covers: lamps: a base that holds a bought socket on its pipe, a shade round the bulb, a night light on an LED puck, and the safety rules
+covers: lamps: a base for a bought socket, a shade, a night light, and the safety rules
 
 ## Lamps
 

@@ -1,5 +1,5 @@
 functions:
-covers: somebody who wants a system of their own from nothing: ways its pieces could hold each other to pick from, its name, the first small set and its test print
+covers: a system of their own from nothing: ways its pieces could hold, its name, the first small set
 
 ## A system of their own
 

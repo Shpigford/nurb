@@ -1,5 +1,5 @@
 functions:
-covers: the picture of each bought part in the wiring steps: a short recipe of its size, pins and larger shapes
+covers: the picture of each bought part in the wiring steps
 
 ## A face for a bought part
 

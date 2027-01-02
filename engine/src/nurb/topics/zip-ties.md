@@ -1,5 +1,5 @@
 functions: zip_tie_slot, zip_tie_anchor, cable_clip
-covers: tying cables down with zip-tie slots and anchors, and cable clips
+covers: zip-tie slots and anchors, and cable clips
 
 ## Zip ties and cable clips
 

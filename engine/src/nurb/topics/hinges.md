@@ -1,5 +1,5 @@
 functions: add_hinge, living_hinge
-covers: anything that swings: a box lid, a door, a clamshell, a folding stand; in-place, pin and snap hinges; a hinge from a shop that opens in Move
+covers: anything that swings: a lid, a door, a clamshell, a folding stand
 
 ## Hinges
 

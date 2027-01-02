@@ -1,5 +1,5 @@
 functions: add_qr
-covers: QR codes a phone can scan: Wi-Fi logins, web links, menus and contact cards printed on a plate, sign or tag
+covers: QR codes a phone can scan, on a plate, sign or tag
 
 ## QR codes
 
