@@ -55,7 +55,9 @@ struct LibraryTests {
         #expect(new.talk(in: "a", about: "cup", begun: false) == Talk(chat: "a", part: "cup"))
         #expect(new.talk(in: "a", about: "lid", begun: false) == Talk(chat: "a", part: "box"))
         // One that is on its way, and one that is gone.
-        #expect(new.talk(in: "a", about: "tray", begun: true).part == "tray" && new.talk(in: "a", about: "tray", begun: false).part == nil)
+        #expect(new.talk(in: "a", about: "tray", begun: true).part == "tray" && new.talk(in: "a", about: "tray", begun: false).part == "a")
+        // The project's own, which an older computer mixes into all of them.
+        #expect(new.talk(in: "a", about: "a", begun: false) == Talk(chat: "a", part: "a"))
         #expect(new.talk(in: "hook", about: "hook", begun: false) == Talk(chat: "hook"))
         let old = Library(parts: parts, projects: [try face("")])
         #expect(old.talk(in: "a", about: "cup", begun: false) == Talk(chat: "a") && old.face(of: "a")?.new == nil)

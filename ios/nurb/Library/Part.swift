@@ -256,11 +256,12 @@ struct Library: Codable, Equatable, Sendable {
     /// The part whose conversation this one is in: its assembly's for a piece.
     func talker(of part: Part) -> String { whole(of: part)?.id ?? part.id }
 
-    /// The conversation about a part, or about one that was only just asked for. With an older computer all
-    /// parts of a project share one.
+    /// The conversation about a part, about one that was only just asked for, or by the project's id about all
+    /// of it. With an older computer all of a project share one.
     func talk(in project: String, about part: String?, begun: Bool) -> Talk {
         guard let part, face(of: project)?.new != nil else { return Talk(chat: project) }
-        return Talk(chat: project, part: self.part(part).map(talker) ?? (begun ? part : nil))
+        // The empty part that a system's first message started goes away with its name, and what was said is the project's own then.
+        return Talk(chat: project, part: self.part(part).map(talker) ?? (begun ? part : project))
     }
 
     /// What a piece belongs to.

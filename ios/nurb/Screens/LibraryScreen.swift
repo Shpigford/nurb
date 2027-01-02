@@ -8,6 +8,8 @@ enum Place: Hashable {
     case new(String)
     /// The same inside a project, by its id and the one this phone gave the part.
     case begun(String, String)
+    /// The conversation about all of a project.
+    case talk(Part.Project)
     #if THINGS
         /// The messages of something that sends them here.
         case thing(String)
@@ -68,6 +70,7 @@ struct LibraryScreen: View {
                 case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id, pair: pair)
                 case .new(let chat): PartScreen(chat: chat, pair: pair)
                 case .begun(let chat, let part): PartScreen(chat: chat, id: part, begun: true, pair: pair)
+                case .talk(let project): PartScreen(about: project, pair: pair)
                 case .project(let project): ProjectScreen(project: project, pair: pair) { path.append($0) }
                 #if THINGS
                 case .thing(let id): ThingScreen(id: id)
@@ -316,6 +319,10 @@ struct ProjectScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ReachNote(pair: pair)
+                // An older computer mixes it into the conversation of every part.
+                if state.library?.face(of: project.id)?.new != nil {
+                    NavigationLink(value: Place.talk(project)) { ProjectTalkRow(project: project) }.buttonStyle(.plain)
+                }
                 if parts.isEmpty, asked.isEmpty {
                     Text("This project has no parts now.").foregroundStyle(Theme.onStageMuted)
                 } else {
@@ -379,6 +386,32 @@ struct ProjectScreen: View {
         state.begin(part, in: project.id, text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, files: taken, scan: scan, to: agent)
         (text, photos, scan, writing) = ("", [], nil, false)
         open(.begun(project.id, part))
+    }
+}
+
+/// The way to the conversation about all of a project, in the style of the library's other rows.
+private struct ProjectTalkRow: View {
+    let project: Part.Project
+    @Environment(AppState.self) private var state
+
+    private var works: Bool { state.working[project.id].map { $0.part == nil } == true }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Project chat").font(Theme.title(16, .body)).foregroundStyle(Theme.ink)
+                if works { AtWork() } else { Text("Ask for a change to all parts").font(Theme.text(14, .subheadline)).foregroundStyle(Theme.inkSoft) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.ground, in: .rect(cornerRadius: 16))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("project-chat")
     }
 }
 
@@ -508,7 +541,7 @@ private struct AskedCard: View {
     private var words: String {
         switch message.state {
         case .waiting, .handing: state.reach == .connected ? "Sending" : "Waiting to send"
-        case .sent: message.begins ? state.ahead(of: message.part, in: message.chat).map { "Starts after \($0)" } ?? "Starting" : "Starting"
+        case .sent: message.begins ? state.turn(of: message.part, in: message.chat) ?? "Starting" : "Starting"
         case .held: "Not sent"
         }
     }
@@ -563,7 +596,7 @@ private struct ProjectCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Tile { pictures }
+            Tile { ProjectPictures(project: project, parts: parts) }
                 // Cards behind the first say there is more than one, above the row's own top.
                 .background(alignment: .top) {
                     RoundedRectangle(cornerRadius: Theme.radius)
@@ -592,9 +625,15 @@ private struct ProjectCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-\(project.name)")
     }
+}
 
-    /// A system in place, or else what the project makes. Things of which none is the main one share the card.
-    @ViewBuilder private var pictures: some View {
+/// A system in place, or else what the project makes. Things of which none is the main one share the room.
+struct ProjectPictures: View {
+    let project: Part.Project
+    let parts: [Part]
+    @Environment(AppState.self) private var state
+
+    var body: some View {
         if let system = state.library?.face(of: project.id)?.system, let light = system.picture {
             Picture(light: light, dark: system.pictureDark)
         } else {

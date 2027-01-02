@@ -178,7 +178,7 @@ struct TalkView: View {
     /// When one that waits gets its turn. In a project that can be after another part.
     private var turn: String {
         guard now?.elsewhere == true else { return "Goes next, when this is done." }
-        return state.ahead(of: conversation.talk.part, in: conversation.chat).map { "Starts after \($0)." } ?? "Starts when \(Agent.speaker) is done with another part."
+        return (state.turn(of: conversation.talk.part, in: conversation.chat) ?? "Waits for its turn") + "."
     }
 
     private func pending(_ message: Outgoing) -> some View {

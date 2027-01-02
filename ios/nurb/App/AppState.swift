@@ -568,6 +568,7 @@ final class AppState {
         case .part(let id): library?.part(id)?.project.id
         case .new(let chat): chat
         case .begun(let chat, _): chat
+        case .talk(let project): project.id
         default: nil
         }
     }
@@ -583,6 +584,7 @@ final class AppState {
             return .part(part.id)
         }
         if let part = library?.parts.first(where: { Alerts.ref($0.project.id) == ref }) {
+            if library?.face(of: part.project.id)?.new != nil { return .talk(part.project) }
             if shown == part.project.id { return here }
             // Every part of a project shows its conversation, and the project's page does not.
             return .part((library?.parts(in: part.project.id).first ?? part).id)
@@ -677,10 +679,12 @@ final class AppState {
         working[part.project.id].map { !part.project.folder || ($0.part != nil && $0.part == library?.talker(of: part)) } ?? false
     }
 
-    /// The part that is being worked on in a project while another one waits for its turn there.
-    func ahead(of part: String?, in project: String) -> String? {
-        guard let now = working[project], let ahead = now.part, ahead != part else { return nil }
-        return library?.part(ahead)?.name ?? outbox.messages.first { $0.begins && $0.part == ahead }?.title
+    /// When something that waits in a project gets its turn: after the part that is being worked on, or what
+    /// is said about the whole project. Nil when nothing is before it.
+    func turn(of part: String?, in project: String) -> String? {
+        guard let now = working[project], now.part ?? project != part else { return nil }
+        let ahead = now.part.flatMap { id in library?.part(id)?.name ?? outbox.messages.first { $0.begins && $0.part == id }?.title }
+        return "Starts after \(ahead ?? "the project chat")"
     }
 
     private func heard(_ now: [Working]) {
@@ -813,6 +817,11 @@ final class AppState {
     /// an older computer doesn't take.
     private func named(_ part: Part) -> String? {
         !part.project.folder ? nil : library?.face(of: part.project.id)?.new == nil ? part.slug : part.id
+    }
+
+    /// Says something about a whole project, in its own conversation.
+    func send(toAll project: String, _ text: String, photos: [Photo], files: [Attachment] = [], scan: Scan? = nil, to agent: Agent) {
+        add(text, photos: photos, files: files, scan: scan, to: agent, chat: project, new: false, part: project, talk: project)
     }
 
     private func add(_ text: String, photos: [Photo], files: [Attachment], scan: Scan?, to agent: Agent, chat: String, new: Bool, part: String?, talk: String?) {
@@ -980,10 +989,10 @@ final class AppState {
 
     /// Answers a card that asked for a size, or says it is not known, or skips it. The computer records it
     /// at once. `id` names the answer, so sending it again after a lost reply is safe.
-    func answer(_ ask: ChatAsk, size: String?, unit: String, how: String?, skip: Bool, id: String, to agent: Agent, chat: String, part: Part?) async throws {
+    func answer(_ ask: ChatAsk, size: String?, unit: String, how: String?, skip: Bool, id: String, to agent: Agent, talk: Talk, part: Part?) async throws {
         guard let connection else { throw Connection.Closed() }
-        let talk = self.talk(in: chat, about: part?.id).part
-        let part = part.flatMap(named)
+        let chat = talk.chat
+        let part = talk.part == chat ? chat : part.flatMap(named)
         let args = SizeArgs(chat: chat, ask: ask.id, msg: id, agent: agent.id, size: size, unit: size == nil ? nil : unit, how: size == nil ? nil : how, part: part, skip: skip)
         let answer: SizeAnswer
         do {
@@ -996,7 +1005,7 @@ final class AppState {
         }
         // The last one sends them all, as words of this phone's like any other.
         if let say = answer.say, !outbox.messages.contains(where: { $0.id == id }), conversation?.rows.contains(where: { $0.id == id }) != true {
-            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, talk: talk, state: .sent), photos: [])
+            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, talk: talk.part, state: .sent), photos: [])
         }
         readConversation()
     }
