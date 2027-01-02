@@ -6,7 +6,7 @@ from nurb import *
 
 
 @part
-def phone_stand(width=80.0, angle=65.0, back_height=115.0, phone_thickness=12.0, lip=10.0, thickness=5.0, cable_slot=True):
+def phone_stand(width=80.0, angle=65.0, back_height=90.0, phone_thickness=12.0, lip=10.0, thickness=5.0, cable_slot=True):
     """A stand that prints upright: a foot, a back leaning at `angle` with a strut behind it, and a seat with a lip for the phone.
 
     width: how wide the stand is
