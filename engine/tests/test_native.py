@@ -293,3 +293,18 @@ def test_a_distance_of_a_piece_that_is_not_there_or_nowhere_is_refused():
     for wrong in (dict(asks=[(0, 2)]), dict(asks=[(-1, 0)]), dict(asks=[(0, 1), (0, 1)]), dict(at=np.eye(4)[None]), dict(at=away * np.nan), dict(within=np.nan), dict(solids=[])):
         with pytest.raises((ValueError, IndexError, TypeError)):
             far(**wrong)
+
+
+def test_a_move_of_something_that_is_no_move_is_refused():
+    solid, here = _native.Solid(*CUBE), np.eye(4)[None, :3]
+    go = lambda stands=(solid,), at=here - [[0, 0, 0, 20.0], [0, 0, 0, 0], [0, 0, 0, 0]], moves=((1.0, 0, 0, 50), (0, 1.0, 0, 50)), whole=False: np.frombuffer(solid.slides(list(stands), at, np.array(moves, float), whole)).tolist()  # noqa: E731
+    assert go() == [pytest.approx(11), 50] and go(whole=True) == [0, 50] and go(stands=()) == [50, 50] and go(at=here) == [0, 0] and go(moves=np.zeros((0, 4))) == []
+    assert np.frombuffer(solid.gaps([solid], here + [[0, 0, 0, 12.0], [0, 0, 0, 0], [0, 0, 0, 0]], 5.0)).tolist() == [3.0]
+    assert solid.pushed(solid, (4.5, 4.5, 4.5), np.array([[1, 0, 0, 0, 1, 0, 0, 0, 1, 8.5, 0.0, 0.0]]), 8)[0][3][0] == pytest.approx(9, abs=0.1)
+    for wrong in (dict(at=np.eye(4)[None]), dict(at=np.repeat(here, 2, axis=0)), dict(moves=((1, 0, 0),)), dict(moves=((np.nan, 0, 0, 5),)), dict(stands=(None,))):
+        with pytest.raises((ValueError, TypeError)):
+            go(**wrong)
+    for wrong in (lambda: _native.Solid.shrunk(*CUBE, -1.0), lambda: _native.Solid.shrunk(*CUBE, np.nan), lambda: _native.Solid.shrunk(CUBE[0][:3], CUBE[1], 0.1), lambda: solid.pushed(solid, (0.0, 0.0, 0.0), np.zeros((1, 11)), 8), lambda: solid.gaps([solid], here * np.nan, 1.0)):
+        with pytest.raises((ValueError, TypeError, IndexError)):
+            wrong()
+    assert np.frombuffer(_native.Solid.shrunk(*CUBE, 1.0).depths(np.array([[4.5, 4.5, 4.5], [4.5, 4.5, 0.5]]))) == pytest.approx([3.5, -0.5], abs=1e-2)

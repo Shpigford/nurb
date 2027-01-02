@@ -203,7 +203,7 @@ def bent(corners, thing, part, give):
 def test_each_piece_gets_there_through_nothing(moves, name, kinds):
     steps, told, numbers = moves(name)
     assert [part["kind"] for step in steps for part in step["parts"]] == kinds
-    assert deepest(told, numbers) < MOST and max(part["deepest"] for step in steps for part in step["parts"]) <= way_in.SLIDES + 1e-6
+    assert deepest(told, numbers) < MOST
     for step in steps:
         for part in step["parts"]:
             assert part["way"][-1] == {"off": [0, 0, 0]} and np.linalg.norm(part["way"][0]["off"]) > 0.1 * told["whole"]
@@ -337,20 +337,50 @@ def test_a_straight_move_misses_nothing_thin():
     """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
     cube = manifold3d.Manifold.cube((10, 10, 1), True)
     sheet = manifold3d.Manifold.cube((30, 30, 0.2), True).translate((0, 0, 23.217))
-    room = way_in.Room(cube, manifold3d.Manifold.batch_boolean([sheet, manifold3d.Manifold.cube((30, 30, 5), True).translate((0, 0, -4))], manifold3d.OpType.Add))
-    got, _ = room.goes(way_in.HOME, way_in.Pose(way_in.NONE, np.array([0, 0, 60.0])))
-    assert 20 < got * 60 < 23.3
+    room = way_in.Room(cube, [sheet, manifold3d.Manifold.cube((30, 30, 5), True).translate((0, 0, -4))])
+    got = room.goes(way_in.HOME, way_in.Pose(way_in.NONE, np.array([0, 0, 60.0])))
+    assert got * 60 == pytest.approx(23.217 - 0.1 - 0.5 + way_in.SLIDES, abs=0.05)
     # A ring over a post is passed through by neither.
     ring = manifold3d.Manifold.cylinder(4, 12, 12, 48) - manifold3d.Manifold.cylinder(4, 6, 6, 48)
     assert way_in.swept(ring, np.array([0, 0, 30.0])).volume() == pytest.approx(ring.volume() * 34 / 4, rel=1e-3)
     assert way_in.swept(ring, np.array([40.0, 0, 0])).volume() == pytest.approx(ring.volume() + 4 * 40 * 24, rel=0.1)
 
 
+@pytest.mark.parametrize("seed", range(12))
+def test_how_far_something_gets_is_where_the_solids_meet(seed):
+    """A lump that is turned anyhow, on its way through a room with other lumps, against cuts of the exact solids every half millimeter."""
+    rng = np.random.default_rng(seed)
+    lump = lambda size: (manifold3d.Manifold.cube(tuple(rng.uniform(2, size, 3)), True) + manifold3d.Manifold.cylinder(size, size / 4, size / 6, 20, True)).rotate(tuple(rng.uniform(0, 360, 3)))  # noqa: E731
+    piece, stands = lump(12), [lump(20).translate(tuple(at)) for at in rng.uniform(-40, 40, (9, 3)) if np.linalg.norm(at) > 25]
+    room = way_in.Room(piece, stands)
+    for way in rng.normal(size=(6, 3)):
+        way = way / np.linalg.norm(way)
+        pose = way_in.Pose(way_in.turned(rng.normal(size=3), rng.uniform(0, 3)), np.zeros(3))
+        deep = lambda far: max((room.at(way_in.Pose(pose.turn, way * far)) ^ one).volume() for one in stands)  # noqa: B023, E731
+        if deep(0) > 0:
+            continue
+        got = room.goes(pose, way_in.Pose(pose.turn, way * 70)) * 70
+        assert max(deep(far) for far in np.arange(0, got - way_in.SLIDES, 0.5)) < 0.5 and (got == 70 or deep(min(got + 0.3, 70)) > 0)
+        assert room.fits(way_in.Pose(pose.turn, way * max(got - 0.01, 0))) and (got == 70 or not room.fits(way_in.Pose(pose.turn, way * (got + 0.01))))
+
+
+def test_a_piece_is_pushed_out_of_what_it_is_in():
+    """Out of a wall, out of a corner, and a board that stands across an edge nobody would see from its corners."""
+    cube, wall = manifold3d.Manifold.cube((10, 10, 10), True), manifold3d.Manifold.cube((4, 60, 60), True).translate((6, 0, 0))
+    floor, bar = manifold3d.Manifold.cube((60, 60, 4), True).translate((0, 0, -6.2)), manifold3d.Manifold.cube((60, 1.5, 1.5), True).translate((0, 0, 1.4))
+    for piece, stands in ((cube, [wall]), (cube, [wall, floor]), (manifold3d.Manifold.cube((40, 40, 2), True), [bar])):
+        room = way_in.Room(piece, [])
+        room.stands = stands
+        assert not room.fits(way_in.HOME)
+        [out] = room.pushes([way_in.HOME])
+        assert room.fits(out) and np.linalg.norm(out.off) < 4
+
+
 def test_a_screw_whose_head_touches_what_its_thread_is_in_comes_out():
     """The head leaves a film of overlap that made the thread look thinner than it is, and then nothing got out."""
     bar = manifold3d.Manifold.cube((54, 10, 3), True)
     screw = manifold3d.Manifold.cylinder(6, 1, 1, 48).translate((0, 0, -4.5)) + manifold3d.Manifold.cylinder(2, 2, 2, 48).translate((0, 0, 1.4999))
-    assert way_in.drive(way_in.Room(screw, bar), np.array([0, 0, 1.0]), 20).deep <= way_in.SLIDES
+    assert way_in.drive(way_in.Room(screw, [bar]), np.array([0, 0, 1.0]), 20)
 
 
 def test_a_page_bends_a_spring_as_nurb_does():
@@ -410,7 +440,6 @@ def test_the_first_robot():
     assert by["Fasten the front foot to the box"]["looks"][0]["over"] and not by["Put the left motor into the motor deck"]["looks"][-1]["over"]
     # The cells lie in a holder that is drawn as one block, and nobody can say how they get into that.
     assert {text: step["still"] for text, step in by.items() if "still" in step and step["still"] != "nothing"} == {"Put the batteries on the battery plate": "drawn"}
-    assert max(part["deepest"] for step in by.values() for part in step.get("parts", ())) <= way_in.SLIDES + 1e-6
 
 
 def test_a_process_of_its_own_finds_the_same_and_ends_when_nobody_wants_it():
@@ -426,10 +455,11 @@ def test_a_process_of_its_own_finds_the_same_and_ends_when_nobody_wants_it():
         step_moves.beside(plan, ids, nobody)
     # Wires and what is only shown are known by ids, which are others in another process.
     some = []
-    assert step_moves.beside(plan, ids, lambda *far: heard.append(far), so_far=some.append) == step_moves.told(plan, ids) and heard
+    last = step_moves.beside(plan, ids, lambda *far: heard.append(far), so_far=some.append)
+    assert last == step_moves.told(plan, ids) and heard
     # The film is there before it is known how the wires lie, which can take half a minute.
     first, _ = step_moves.first(plan, ids)
-    assert "wires" not in first and "wires" in some[0][0] and first["steps"].keys() == some[0][0]["steps"].keys()
+    assert "wires" not in first and "wires" in last[0] and all(first["steps"].keys() == one["steps"].keys() for one, _ in [*some, last])
 
 
 def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path, monkeypatch):

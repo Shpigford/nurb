@@ -71,18 +71,17 @@ def told(steps, ids, say=lambda done, total: None, so_far=None, first=False, ope
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
-    "objects", "way", "about", "deepest", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
+    "objects", "way", "about", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
     turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}. Where nurb has no way in for them its parts have the kind "there" and appear in
     their places, and `still` says why: "blocked" when there is no way, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
-    "soft" for wires and tubes, "big", "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
+    "soft" for wires and tubes, "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
     nurb looks for one. A step in which nothing is put anywhere has only {"still": "nothing"}. Groups go one after the other, and
     only screws of one group go in side by side.
 
     `way` is where the part is, from where it starts to its place: {"off": moved, "turn": [axis, angle] before that, about
     the point `about`, "give": how far its springs are pushed back}. Between two of them it moves evenly and turns evenly
     round one axis (`way_in.between`), and exactly that was held against everything there. Over the last `held` mm it
-    touches what holds it. `deepest` is how far it was in
-    something on it, in mm, more than the design has them in each other. With a `pitch` it has turned back by one round for each
+    touches what holds it. With a `pitch` it has turned back by one round for each
     pitch it is off its place, up to `threaded` mm off, and no more than that beyond. `aside` are loose wires that are out of
     the way until the part sits. An object that is `limp` is a wire or a tube: it bends, and nothing is held against it. `gives` says which objects bend, and `way_in.given` how.
 

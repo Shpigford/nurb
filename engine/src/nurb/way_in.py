@@ -3,9 +3,9 @@
 It is looked for backwards. The piece sits where the design has it, and is taken out with nothing in its way; that way turned
 round is how it goes in. The simplest one wins: straight, then straight and round a corner, then with a tilt.
 
-Nothing here is sampled and hoped for. A straight move is held against what stands there as one solid, everything the piece
-passes through (`swept`). While it turns, it moves no farther between two looks than the gap that was measured round it, and
-where it touches something it is looked at every tenth of a millimeter. The solids are the design's own.
+Nothing here is sampled and hoped for. A straight move ends where two triangles first meet, and while the piece turns, it moves no farther between two
+looks than the air that was measured round it. That is asked of the compiled part (`native/src/moves.rs`, `apart.rs`), with the design's own solids. Where a spring gives way it
+is looked at every tenth of a millimeter.
 """
 
 import contextvars
