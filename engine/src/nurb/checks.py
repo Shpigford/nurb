@@ -14,7 +14,7 @@ import hashlib
 import os
 import pathlib
 from dataclasses import dataclass, field, replace
-from math import asin, atan2, cos, degrees, pi, sin, sqrt
+from math import asin, atan2, cos, degrees, hypot, pi, sin, sqrt
 
 
 from . import making, progress
@@ -1327,8 +1327,55 @@ def _mass(face):
 
 
 def _box(shape):
-    """The shape's exact bounding box, measured once per `shared_spans` block."""
-    return _remembered(shape, ("box",), shape.bounding_box)
+    """The shape's exact bounding box, measured once per `shared_spans` block. A part's is made
+    of its faces', which the rules ask for one by one anyway."""
+    return _remembered(shape, ("box",), lambda: _measure_box(shape))
+
+
+def _measure_box(shape):
+    from build123d import BoundBox, Compound, Face, GeomType, Shell, Solid
+    from nanocct.Bnd import Bnd_Box
+    from nanocct.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    # Not a wire or an edge: those answer with the faces of what they were taken from.
+    faces = shape.faces() if isinstance(shape, (Compound, Solid, Shell)) else []
+    for face in faces:
+        box.Add(_box(face).wrapped)
+    if isinstance(shape, Face) and shape.geom_type == GeomType.TORUS:
+        box = _torus_box(shape)
+    elif not faces and not shape.is_empty:
+        # Never by the triangles somebody may have asked for before: those made the rim of a hole 20 mm too wide.
+        BRepBndLib.AddOptimal_s(shape.wrapped, box, False, False)
+    return BoundBox(box)
+
+
+def _torus_box(face):
+    """The box of a piece of a ring, like the rounded corner of a hook. The kernel looks for its
+    furthest points step by step, which took 11 ms for each of them. They lie on an edge, or
+    where the surface faces straight along an axis, and for a torus that place has a formula."""
+    from nanocct.Bnd import Bnd_Box
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.BRepBndLib import BRepBndLib
+    from nanocct.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+    from nanocct.TopAbs import TopAbs_State
+    from nanocct.gp import gp_Dir, gp_Pnt2d
+
+    box = Bnd_Box()
+    for edge in face.edges():
+        BRepBndLib.AddOptimal_s(edge.wrapped, box, False, False)
+    surface, within = BRepAdaptor_Surface(face.wrapped, False), BRepTopAdaptor_FClass2d(face.wrapped, 1e-6)
+    at = surface.Torus().Position()
+    for axis in (gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)):
+        x, y, z = (axis.Dot(way) for way in (at.XDirection(), at.YDirection(), at.Direction()))
+        around, out = atan2(y, x), hypot(x, y)
+        # Along the ring's own axis the furthest points are a whole circle. Any one of them will do: where only a part
+        # of it is on the face, it ends at an edge.
+        for u in (around, around + pi):
+            for v in (atan2(z, out if u == around else -out), atan2(-z, -out if u == around else out)):
+                if within.Perform(gp_Pnt2d(u % (2 * pi), v % (2 * pi))) != TopAbs_State.TopAbs_OUT:
+                    box.Add(surface.Value(u, v))
+    return box
 
 
 def _span(shape, up):
@@ -1848,7 +1895,7 @@ def hole_ceiling(shape, ctx):
         for wire in face.inner_wires():
             # The box centre, not wire.center(): a curve's own centre is its centre
             # of mass, which for a circle is a point on the rim, not the middle.
-            centre = wire.bounding_box().center()
+            centre = _box(wire).center()
             width = min(
                 _span(wire, axis)[1] - _span(wire, axis)[0]
                 for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
