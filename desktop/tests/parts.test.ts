@@ -77,6 +77,10 @@ test("search matches the name on the card as well as the slug", () => {
   const named = { name: "part_3", title: "Sticker sheet" };
   assert.ok(matchesSearch(named, "sticker"));
   assert.ok(matchesSearch(named, "part_3"));
+  assert.ok(matchesSearch(chart, " chart  reward "));
+  assert.ok(!matchesSearch(chart, "reward bracket"));
+  assert.ok(matchesSearch({ name: "cafe_sign", title: "Café sign" }, "café"));
+  assert.ok(matchesSearch({ name: "part_4", title: "Étagère murale" }, "etagere"));
 });
 
 test("Everything shows a project as one card among the loose parts, newest build first", () => {

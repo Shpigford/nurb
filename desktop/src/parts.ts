@@ -1,5 +1,6 @@
 import { partWords } from "@nurb/ui";
 import type { LibraryPart, ProjectSummary } from "@nurb/workbench/api";
+import { fold } from "./canDo.ts";
 
 // The part is the unit and the project is a folder. A project the person never
 // named is invisible: it holds one part, and the library shows the part alone.
@@ -58,10 +59,13 @@ const builtAt = (part: Sortable) => part.build?.finished_at ?? "";
 /** Described and not written yet: the engine makes the row on the first prompt. */
 export const isDraft = (part: { source?: string | null }) => part.source === null;
 
-/** Search reads the name on the card as well as the slug, so "reward chart" finds reward_chart. */
+/**
+ * Search reads the name on the card as well as the slug, so "reward chart" finds reward_chart.
+ * Every word has to be there, in any order, and "cafe" finds "Café sign".
+ */
 export function matchesSearch(part: Sortable, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  return [part.name, cardName(part)].some((name) => name.toLowerCase().includes(needle));
+  const names = fold(`${part.name} ${cardName(part)}`);
+  return fold(query).split(/\s+/).every((word) => names.includes(word));
 }
 
 /**
