@@ -44,7 +44,7 @@ def test_hole_controls_shared_with_workbench_and_agent(tmp_path, monkeypatch):
 def test_no_link_on_ambiguous_or_opaque_cut(tmp_path, source, overrides):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts/plate.py").write_text(source)
-    result = engine_run._build_in_process(tmp_path, "plate", overrides=overrides, defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "plate", overrides=overrides)
     assert not result["error"]
     assert len([f for f in result["stats"]["_features"] if f["kind"] == "hole"]) == 3
     assert "hole_controls" not in result["stats"]
@@ -64,7 +64,7 @@ def test_direct_planes(tmp_path, expression, expected):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts/plate.py").write_text(
         f"from nurb import *\n@part\ndef plate(offset=-3.0, wall=2.0):\n    return {expression}\n")
-    result = engine_run._build_in_process(tmp_path, "plate", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "plate")
     assert not result["error"]
     controls = result["stats"].get("face_controls", [])
     assert [(c["center"][0], c["travel"]) for c in controls] == expected
@@ -77,7 +77,7 @@ def test_a_wall_all_round_a_tray_is_every_inside_wall(tmp_path):
         (tmp_path / "parts/tray.py").write_text(
             "from nurb import *\n@part\ndef tray(width=40.0, depth=30.0, wall=2.0):\n"
             f"    return Box(width, depth, 10) - Pos({floor}) * Box(width - 2 * wall, depth - 2 * wall, 10)\n")
-        found = engine_run._build_in_process(tmp_path, "tray", defer_render=True)["stats"].get("face_controls", [])
+        found = engine_run._build_in_process(tmp_path, "tray")["stats"].get("face_controls", [])
         return [(c["param"], c["axis"], c["center"][c["axis"]], c["travel"]) for c in found]
 
     assert walls() == [("wall", 0, -18, 1), ("wall", 0, 18, -1), ("wall", 1, -13, 1), ("wall", 1, 13, -1)]
@@ -87,7 +87,7 @@ def test_a_wall_all_round_a_tray_is_every_inside_wall(tmp_path):
 def test_expression_default_only_reveals_the_slider(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts/plate.py").write_text(PLATE.replace("hole_diameter=12.0", "hole_diameter=2 * 6.0"))
-    result = engine_run._build_in_process(tmp_path, "plate", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "plate")
     controls = result["stats"]["hole_controls"]
     assert {c["param"]: c["editable"] for c in controls} == {"hole_diameter": False, "other": True}
 
@@ -102,7 +102,7 @@ Box = lambda x, y, z: original(2, y, z)
 def plate(wall=2.0):
     return Box(wall, 30, 4)
 """)
-    result = engine_run._build_in_process(tmp_path, "plate", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "plate")
     assert not result["error"]
     assert "face_controls" not in result["stats"]
 

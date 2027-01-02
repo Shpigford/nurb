@@ -25,7 +25,7 @@ DAYS = 3
 def _made(root, name, values):
     from nurb import engine_run
 
-    return engine_run._build_in_process(root, name, values or None, defer_render=True)
+    return engine_run._build_in_process(root, name, values or None)
 
 
 def kept():
@@ -84,7 +84,7 @@ def tidy():
 
 
 def build(root, name, values=None):
-    """What `engine_run._build_in_process(root, name, values, defer_render=True)` says."""
+    """What `engine_run._build_in_process(root, name, values)` says."""
     root = pathlib.Path(root).resolve()
     key = hashlib.sha256(json.dumps([str(root), name, values or {}], sort_keys=True).encode()).hexdigest()[:24]
     file = pathlib.Path(os.environ[FOLDER], key)

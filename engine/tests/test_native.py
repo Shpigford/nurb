@@ -135,3 +135,33 @@ def test_more_colors_than_a_byte_counts_have_no_palette():
     for bad in (image[..., :2].copy(), image[0], image.astype(float), image[:, ::2]):
         with pytest.raises((ValueError, BufferError)):
             _native.palette(bad)
+
+
+def test_depths_stay_in_their_own_picture():
+    x, y, z = np.array([[0.0, 99, 0]]), np.array([[0.0, 0, 99]]), np.array([[1.0, 1, 1]])
+    call = lambda picture, size=40, x=x, high=None: _native.depths(x, y, z, np.array([picture]), low := np.empty(size), np.empty(size) if high is None else high) or low  # noqa: E731
+    low = call([4, 5, 10])
+    assert np.isinf(low[:10]).all() and (low[10:30] == 1).all() and np.isinf(low[30:]).all()
+    for picture in ([4, 5, 21], [4, 5, -1], [-4, 5, 0], [2**40, 2**40, 0], [41, 1, 0]):
+        with pytest.raises(IndexError):
+            call(picture)
+    for more in ({"x": x[:, :2]}, {"x": np.repeat(x, 2, axis=0)}, {"high": np.empty(39)}):
+        with pytest.raises(ValueError):
+            call([4, 5, 0], **more)
+    both = np.empty(40)
+    with pytest.raises(ValueError):
+        _native.depths(x, y, z, np.array([[4, 5, 0]]), both, both)
+    for bad in (np.nan, np.inf, 1e300):
+        assert len(call([4, 5, 0], x=np.array([[0.0, bad, 0]]))) == 40
+
+
+def test_depths_are_the_same_to_the_last_bit_everywhere():
+    """What is measured with them is kept and compared between computers, so every processor has to say the same."""
+    import hashlib
+
+    at = np.arange(1, 1801)
+    x, y, z = ((at * step % 9973 / 9973 * 140 - 10).reshape(-1, 3) for step in (7919, 3571, 6007))
+    low, high = np.empty(90 * 120), np.empty(90 * 120)
+    _native.depths(x, y, z, np.tile([90, 120, 0], (len(x), 1)), low, high)
+    assert np.isfinite(low).mean() > 0.9
+    assert hashlib.sha256(low.astype("<f8").tobytes() + high.astype("<f8").tobytes()).hexdigest() == "b9e51f55e47135f19f32bfd9babc6b15eb01c998201117ba1211333dfcfb5871"

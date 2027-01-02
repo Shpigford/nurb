@@ -11,7 +11,7 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.testclient import TestClient
 
-from nurb import db, engine_run, folder, materialize, sandbox, serve, share, sync
+from nurb import db, engine_run, mcp_server, folder, materialize, sandbox, serve, share, sync
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def test_native_worker_builds_and_exports_from_a_home_with_spaces_and_unicode(li
     _, result = engine_run.run_build(library, part)
     assert result["error"] is None, result.get("traceback") or result["error"]
     assert result["glb_bytes"].startswith(b"glTF")
-    assert result["render"].startswith(b"\x89PNG\r\n\x1a\n")
+    assert mcp_server._render_of(library, db.latest_run(library, part)).startswith(b"\x89PNG\r\n\x1a\n")
     data, filename, _ = engine_run.export_geometry(engine_run.part_identity(library, part), "step")
     assert filename == "bracket.step"
     assert b"ISO-10303-21" in data

@@ -33,7 +33,7 @@ CASES = {
 def told(tmp_path, source):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "thing.py").write_text(source, encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, "thing", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "thing", {})
     assert found["error"] is None, found["traceback"]
     return [f["message"] for f in found["findings"] if f["rule"] == "held"]
 
@@ -120,7 +120,7 @@ def test_a_ready_made_seat_holds_the_board(tmp_path, what):
         lid = f', use("lid", what="{what}")' if closed else ""
         (tmp_path / "parts" / "thing.py").write_text(
             f'from nurb import *\nfrom nurb.electronics import *\n\n@assembly\ndef thing():\n    kind = known("{what}")\n    return use("box", what="{what}"), device(kind, true_shape(kind), called="it", front="+Z"){lid}\n', encoding="utf-8")
-        found = engine_run._build_in_process(tmp_path, "thing", {}, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, "thing", {})
         assert found["error"] is None, found["error"]
         said = {f["rule"] for f in found["findings"]}
         assert "pieces_overlap" not in said and ("held" in said) == (not closed and what != "co2"), found["findings"]
@@ -170,7 +170,7 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
         "open": f"@assembly\ndef open():\n    return {turn}use('body'), device(K, true_shape(K), called='it', front='+Z')\n",
     }.items():
         (tmp_path / "parts" / f"{name}.py").write_text(head + text, encoding="utf-8")
-    found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("body", "closes", "whole", "open")}
+    found = {name: engine_run._build_in_process(tmp_path, name, {}) for name in ("body", "closes", "whole", "open")}
     assert all(one["error"] is None for one in found.values()), [one["error"] for one in found.values()]
     assert not [f for name in ("body", "closes", "whole") for f in found[name]["findings"]]
     assert found["whole"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
@@ -235,7 +235,7 @@ def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
         f"{head}@assembly\ndef gadget():\n    charger = device(known('charger'), called='charger')\n{body}    plug(charger, clue, {{'USB': 'USB', 'GND': 'USB GND'}})\n"
         "    return figure, clue, frame, cable, obstacle(Pos(0, 0, -5) * Box(300, 300, 10), 'Your desk')\n", encoding="utf-8")
     for name in ("figure", "frame", "gadget"):
-        found = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, name, {})
         assert found["error"] is None and found["findings"] == [], (name, found["error"], found["findings"])
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     assert found["stats"]["held"] == {"stays": ["Adafruit CLUE"]} and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]
@@ -280,7 +280,7 @@ def test_a_cover_finds_the_walls_and_lets_the_cable_out_below_it(tmp_path):
     for name in ("case", "cover", "gadget"):
         head, *blocks = CASE.split("\n@")
         (tmp_path / "parts" / f"{name}.py").write_text(head + "\n@" + next(one for one in blocks if f"def {name}(" in one), encoding="utf-8")
-    found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("case", "cover", "gadget")}
+    found = {name: engine_run._build_in_process(tmp_path, name, {}) for name in ("case", "cover", "gadget")}
     assert [one["error"] for one in found.values()] == [None] * 3
     assert [f for one in found.values() for f in one["findings"] if f["rule"] != "dead_space"] == [], "it prints without supports, and nothing collides"
     assert found["gadget"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
@@ -310,10 +310,10 @@ def test_an_opening_in_a_front_prints_face_down(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "front.py").write_text(
         "from nurb import *\n\n@part\ndef front():\n    body = Pos(0, 0, 15) * Box(80, 70, 30) - Pos(0, 0, 17.5) * Box(75, 65, 30)\n    return snap_opening(body, 53, 35, Rot(180, 0, 0), down=True)\n", encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "front", {})
     assert found["error"] is None and found["findings"] == []
     (tmp_path / "parts" / "front.py").write_text("from nurb import *\n\n@part\ndef front():\n    return true_shape(known('clue'))\n", encoding="utf-8")
-    assert "from nurb.electronics import *" in engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)["traceback"]
+    assert "from nurb.electronics import *" in engine_run._build_in_process(tmp_path, "front", {})["traceback"]
 
 
 def test_four_screws_hold_a_board_with_twelve_holes():

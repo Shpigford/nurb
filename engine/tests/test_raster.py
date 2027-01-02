@@ -365,18 +365,16 @@ def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():
     assert np.abs(row[20:-20] - line).sum(axis=1).min() > 60
 
 
-@pytest.mark.parametrize("once", [1 << 22, 500])
-def test_depths_are_those_of_the_rasterizer_that_draws(monkeypatch, once):
+def test_depths_are_those_of_the_rasterizer_that_draws():
     """The pictures draw with the one, and the steps measure with the other: the same pixels, both sides, open shapes and slivers too."""
-    monkeypatch.setattr(zbuffer, "AT_ONCE", once)
     rng = np.random.default_rng(3)
     corners = rng.uniform(-20, 140, (300, 1, 3)) + rng.normal(0, 1, (300, 3, 3)) * rng.choice([0.5, 5, 40], (300, 1, 1))
     corners[:60] = corners[:60].round()  # edges that run right through the middle of pixels, or along them
     corners[:30] += 0.5
     points, faces, every = corners.reshape(-1, 3), np.arange(900).reshape(-1, 3), np.ones(300, dtype=bool)
     low, high = zbuffer.depths(corners[:, :, 0], corners[:, :, 1], corners[:, :, 2], 90, 120)
-    assert np.allclose(high.reshape(90, 120), zbuffer._rasterize(points[:, :2], points[:, 2], faces, every, 120, 90)[0])
-    assert np.allclose(low.reshape(90, 120), -zbuffer._rasterize(points[:, :2], -points[:, 2], faces, every, 120, 90)[0])
+    assert np.allclose(high.reshape(90, 120), raster._rasterize(points[:, :2], points[:, 2], faces, every, 120, 90)[0])
+    assert np.allclose(low.reshape(90, 120), -raster._rasterize(points[:, :2], -points[:, 2], faces, every, 120, 90)[0])
 
 
 def test_many_pictures_drawn_in_one_go_are_each_their_own():

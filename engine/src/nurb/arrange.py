@@ -802,8 +802,6 @@ def _on_screen(drawn, side):
 def _cut_out(flat, depth, faces, size):
     """(first row, last row, first column, last column) of what is drawn, with two pixels round it, which is how wide a line is. Only triangles
     that reach far to a side can end there, so those are drawn, on a strip along that side, and a wider one until no other can reach further."""
-    from .zbuffer import _rasterize
-
     ends = []
     for axis in (1, 0):
         corners = [flat[faces[:, k], axis] for k in range(3)]
@@ -818,7 +816,7 @@ def _cut_out(flat, depth, faces, size):
                 points, strip = flat[some], list(size)
                 points[:, axis] -= start
                 strip[axis] = wide
-                on = (_rasterize(points, depth[some], np.arange(len(some)).reshape(-1, 3), np.ones(len(some) // 3, dtype=bool), *strip)[1] >= 0).any(axis=axis).nonzero()[0]
+                on = (raster._rasterize(points, depth[some], np.arange(len(some)).reshape(-1, 3), np.ones(len(some) // 3, dtype=bool), *strip)[1] >= 0).any(axis=axis).nonzero()[0]
                 end = start + on[0 if out < 0 else -1] if len(on) else None
             ends.append(int(end))
     return max(ends[0] - 2, 0), ends[1] + 3, max(ends[2] - 2, 0), ends[3] + 3
@@ -826,14 +824,12 @@ def _cut_out(flat, depth, faces, size):
 
 def where(whole, printed=None, side=1400):
     """(for every second pixel of `picture` the number of its part from 1, and 0 for none, the parts by that number, where it is cut out)."""
-    from .zbuffer import _rasterize
-
     drawn, whose = shot(whole, printed)
     names = sorted({piece.part for piece in whole.pieces if piece.part})
     number = {name: n for n, name in enumerate(names, 1)}
     of = np.repeat(np.array([*(number.get(piece.part, 0) for piece, _ in whose), 0], dtype=np.uint16), [*(len(mesh.faces) for _, mesh in drawn.meshes), 1])
     flat, depth, faces, size = _on_screen(drawn, side)
-    _, front = _rasterize(flat, depth, faces, np.ones(len(faces), dtype=bool), *size)
+    _, front = raster._rasterize(flat, depth, faces, np.ones(len(faces), dtype=bool), *size)
     y0, y1, x0, x1 = cut = _cut_out(flat, depth, faces, size)
     return of[front][y0:y1, x0:x1], names, cut
 

@@ -201,7 +201,7 @@ def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the
 
 
 def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():
-    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {}, defer_render=True)
+    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {})
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Desk button", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]
