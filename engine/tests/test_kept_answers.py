@@ -15,7 +15,7 @@ NURB = pathlib.Path(kept_answers.__file__).parent
 # What may be used beside the files an answer is named by, because it has no say in it, or is in its name in another way.
 BESIDE = {
     ("between", "zbuffer"): {"progress"},
-    ("ropes", "way_in"): {"kept_answers"},
+    ("ropes", "way_in", "shadows"): {"kept_answers"},
     step_moves.MADE_BY: {
         "kept_answers", "progress", "crew", "with_engine", "engine_run.*", "wiring_steps.Wire",
         "raster.Shot", "raster.eye", "raster._paint_of",  # the eyes are made anew each time, and the paint of each name is in `same`

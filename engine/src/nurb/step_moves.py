@@ -435,7 +435,7 @@ def work():
 # ---- kept on disk ----
 
 
-MADE_BY = "step_moves", "way_in", "ropes", "between", "zbuffer"  # what the ways are worked out with
+MADE_BY = "step_moves", "way_in", "shadows", "ropes", "between", "zbuffer"  # what the ways are worked out with
 
 
 def _engine_key(key):
