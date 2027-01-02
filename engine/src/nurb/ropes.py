@@ -234,7 +234,7 @@ TRIES = ((0.8, 0.4, 400), (0.5, AIR, 120), (0.4, 0.45, 160))  # how finely it is
 def lie(ways, held, solid, r, floor=None, inside=None, more=0.0, long=None, tied=None):
     """`laid`, kept on disk: it takes the most time of all that the steps of a thing with wires show, and it was worked out again after each start of nurb."""
     here = within(solid, *_room(ways, more, long, solid, floor)[1:]).to_mesh()
-    key = "lies " + kept_answers.code("ropes", "way_in") + kept_answers.named(ways, held, _corners(here), r, floor, inside, more, long, tied)
+    key = "lies " + kept_answers.code("ropes", "way_in", "shadows") + kept_answers.named(ways, held, _corners(here), r, floor, inside, more, long, tied)
     found = kept_answers.find_json(key)
     if found is None:
         found = [None if way is None else way.tolist() for way in laid(ways, held, solid, r, floor, inside, more, long, tied)]
