@@ -12,24 +12,68 @@ pub struct Triangles<'a, T> {
 /// Writes for each pixel how near the nearest triangle is (-inf where nothing is) and its number (-1). A pixel belongs to a
 /// triangle when its middle does, the edge included, and where two are equally near to the first of them.
 ///
+/// It goes band by band, because a tall triangle touches another part of the memory with each row, and a whole picture is
+/// far larger than what a processor has at hand. A band isn't.
+///
 /// Returns the number of a triangle whose corner does not exist, if there is one.
 pub fn fill<T: Copy + TryInto<usize>>(all: &Triangles<T>, w: usize, h: usize, near: &mut [f64], front: &mut [i32]) -> Result<(), usize> {
-    near.fill(f64::NEG_INFINITY);
-    front.fill(-1);
-    for (number, (corners, drawn)) in all.faces.iter().zip(all.drawn).enumerate() {
+    if w == 0 || h == 0 {
+        return Ok(());
+    }
+    let tall = (BAND / w).clamp(8, 512);
+    let bands = h.div_ceil(tall);
+    // The triangles of each band, in their order, by counting.
+    let mut start = vec![0u32; bands + 1];
+    let mut of = Vec::new();
+    for (number, drawn) in all.drawn.iter().enumerate() {
         if *drawn == 0 {
             continue;
         }
-        let corner = |i: usize| -> Option<([f64; 2], f64)> {
-            let i: usize = corners[i].try_into().ok()?;
-            Some((*all.at.get(i)?, *all.near.get(i)?))
-        };
-        let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else {
-            return Err(number);
-        };
-        one([a.0, b.0, c.0], [a.1, b.1, c.1], number as i32, w, h, near, front);
+        let (p, _) = all.corners(number).ok_or(number)?;
+        let Some((top, bottom)) = middles(p[0][1], p[1][1], p[2][1], h) else { continue };
+        if middles(p[0][0], p[1][0], p[2][0], w).is_some() {
+            let (first, last) = (top / tall, bottom / tall);
+            of.push((number as u32, first as u32, last as u32));
+            start[first + 1..=last + 1].iter_mut().for_each(|count| *count += 1);
+        }
+    }
+    for band in 0..bands {
+        start[band + 1] += start[band];
+    }
+    let mut place = start.clone();
+    let mut sorted = vec![0u32; start[bands] as usize];
+    for (number, first, last) in of {
+        for band in first..=last {
+            let to = &mut place[band as usize];
+            sorted[*to as usize] = number;
+            *to += 1;
+        }
+    }
+    for (band, (near, front)) in near.chunks_mut(w * tall).zip(front.chunks_mut(w * tall)).enumerate() {
+        near.fill(f64::NEG_INFINITY);
+        front.fill(-1);
+        for number in &sorted[start[band] as usize..start[band + 1] as usize] {
+            let (p, z) = all.corners(*number as usize).ok_or(*number as usize)?;
+            one(p, z, *number as i32, w, h, band * tall, near, front);
+        }
     }
     Ok(())
+}
+
+/// So many pixels are worked on at a time: with 12 bytes each they fit the nearer memory of any processor of today.
+const BAND: usize = 1 << 17;
+
+impl<T: Copy + TryInto<usize>> Triangles<'_, T> {
+    #[inline(always)]
+    fn corners(&self, number: usize) -> Option<([[f64; 2]; 3], [f64; 3])> {
+        let corners = self.faces.get(number)?;
+        let corner = |i: usize| -> Option<([f64; 2], f64)> {
+            let i: usize = corners[i].try_into().ok()?;
+            Some((*self.at.get(i)?, *self.near.get(i)?))
+        };
+        let (a, b, c) = (corner(0)?, corner(1)?, corner(2)?);
+        Some(([a.0, b.0, c.0], [a.1, b.1, c.1]))
+    }
 }
 
 /// The first and last pixel whose middle is between these, a hair of room included.
@@ -48,6 +92,8 @@ struct Edge {
     from: f64,
     slope: f64,
     row: f64,
+    /// One through the slope, for a guess at where the edge crosses a row.
+    steep: f64,
 }
 
 impl Edge {
@@ -57,14 +103,17 @@ impl Edge {
     }
 }
 
+/// Draws a triangle where it crosses the band of rows that begins with `first`.
 #[inline(always)]
-fn one(p: [[f64; 2]; 3], z: [f64; 3], number: i32, w: usize, h: usize, near: &mut [f64], front: &mut [i32]) {
+#[allow(clippy::too_many_arguments)]
+fn one(p: [[f64; 2]; 3], z: [f64; 3], number: i32, w: usize, h: usize, first: usize, near: &mut [f64], front: &mut [i32]) {
     let Some((left, right)) = middles(p[0][0], p[1][0], p[2][0], w) else { return };
     let Some((top, bottom)) = middles(p[0][1], p[1][1], p[2][1], h) else { return };
+    let steep: [f64; 3] = std::array::from_fn(|i| 1.0 / (p[(i + 1) % 3][1] - p[i][1]));
     let edges = |y: f64| -> [Edge; 3] {
         std::array::from_fn(|i| {
             let (a, b) = (p[i], p[(i + 1) % 3]);
-            Edge { from: a[0], slope: b[1] - a[1], row: (b[0] - a[0]) * (y - a[1]) }
+            Edge { from: a[0], slope: b[1] - a[1], row: (b[0] - a[0]) * (y - a[1]), steep: steep[i] }
         })
     };
     let area = |e: &[Edge; 3], x: f64| e[0].at(x) + e[1].at(x) + e[2].at(x);
@@ -74,42 +123,64 @@ fn one(p: [[f64; 2]; 3], z: [f64; 3], number: i32, w: usize, h: usize, near: &mu
         return;
     }
     let sign = if turned > 0.0 { 1.0 } else { -1.0 };
-    for y in top..=bottom {
+    for y in top.max(first)..=bottom.min(first + near.len() / w - 1) {
         let e = edges(y as f64 + 0.5);
         let Some((from, to)) = span(&e, sign, left, right) else { continue };
-        let near = &mut near[y * w + from..=y * w + to];
-        let front = &mut front[y * w + from..=y * w + to];
+        let row = (y - first) * w;
+        let (near, front) = (&mut near[row + from..=row + to], &mut front[row + from..=row + to]);
         paint(&e, z, number, from, near, front);
     }
 }
 
-/// The pixels of one row that the triangle covers, `from` on. Eight at a time, which any processor does side by side.
+/// How many pixels of a row are worked out before they are compared. Loops this plain, and longer than a few steps, are what
+/// a compiler does several steps of at once.
+const AT_ONCE: usize = 64;
+
+/// The pixels of one row that the triangle covers, `from` on.
 #[inline(always)]
 fn paint(e: &[Edge; 3], z: [f64; 3], number: i32, from: usize, near: &mut [f64], front: &mut [i32]) {
     let here = |x: f64| {
         let (w0, w1, w2) = (e[0].at(x), e[1].at(x), e[2].at(x));
         (w1 * z[0] + w2 * z[1] + w0 * z[2]) / (w0 + w1 + w2)
     };
-    let (mut eights, mut fronts) = (near.chunks_exact_mut(8), front.chunks_exact_mut(8));
     let mut x = from as f64 + 0.5;
-    for (near, front) in (&mut eights).zip(&mut fronts) {
-        let (near, front): (&mut [f64; 8], &mut [i32; 8]) = (near.try_into().unwrap(), front.try_into().unwrap());
-        let new: [f64; 8] = std::array::from_fn(|i| here(x + i as f64));
-        for i in 0..8 {
-            let nearer = new[i] > near[i];
-            near[i] = if nearer { new[i] } else { near[i] };
-            front[i] = if nearer { number } else { front[i] };
+    if near.len() < 4 {
+        for (near, front) in near.iter_mut().zip(front) {
+            let new = here(x);
+            if new > *near {
+                (*near, *front) = (new, number);
+            }
+            x += 1.0;
         }
-        x += 8.0;
+        return;
     }
-    for (near, front) in eights.into_remainder().iter_mut().zip(fronts.into_remainder()) {
-        let new = here(x);
-        if new > *near {
-            (*near, *front) = (new, number);
+    let mut new = [0.0; AT_ONCE];
+    for (near, front) in near.chunks_mut(AT_ONCE).zip(front.chunks_mut(AT_ONCE)) {
+        // A few more than there are, so that all go side by side.
+        let (new, _) = new[..near.len().next_multiple_of(8)].as_chunks_mut::<8>();
+        for (new, steps) in new.iter_mut().zip(STEPS.as_chunks::<8>().0) {
+            for i in 0..8 {
+                new[i] = here(x + steps[i]);
+            }
         }
-        x += 1.0;
+        for ((near, front), new) in near.iter_mut().zip(front).zip(new.as_flattened()) {
+            let nearer = *new > *near;
+            *near = if nearer { *new } else { *near };
+            *front = if nearer { number } else { *front };
+        }
+        x += AT_ONCE as f64;
     }
 }
+
+const STEPS: [f64; AT_ONCE] = {
+    let mut steps = [0.0; AT_ONCE];
+    let mut at = 0;
+    while at < AT_ONCE {
+        steps[at] = at as f64;
+        at += 1;
+    }
+    steps
+};
 
 /// The pixels of a row that are inside of all three edges. Along a row each edge is passed once, also in rounded numbers,
 /// so only the two ends have to be tried.
@@ -137,7 +208,7 @@ fn span(e: &[Edge; 3], sign: f64, left: usize, right: usize) -> Option<(usize, u
 #[inline(always)]
 fn border(mut low: usize, mut high: usize, edge: &Edge, same: impl Fn(usize) -> bool) -> usize {
     // Where the edge crosses the row, rounded: nearly always right on the first try.
-    let guess = (edge.from + edge.row / edge.slope - 0.5).floor();
+    let guess = (edge.from + edge.row * edge.steep - 0.5).floor();
     if guess > low as f64 && guess < high as f64 {
         let guess = guess as usize;
         if same(guess) {

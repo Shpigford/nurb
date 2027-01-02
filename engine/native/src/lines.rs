@@ -83,12 +83,18 @@ pub fn draw(
         return Ok(());
     }
     let (across, down) = (w.div_ceil(cell), h.div_ceil(cell));
-    let (mut lined, mut solid) = (vec![0u32; across * down], vec![0u32; across * down]);
-    for (y, row) in lines.chunks_exact(w).enumerate() {
-        let counts = &mut lined[y / cell * across..][..across];
-        for (count, cells) in counts.iter_mut().zip(row.chunks(cell)) {
-            *count += cells.iter().map(|line| (*line >= 0) as u32).sum::<u32>();
+    // Where the lines are, as numbers of pixels: nearly all of a picture has none, and is passed over in large steps.
+    let mut on = Vec::new();
+    let (steps, rest) = lines.as_chunks::<64>();
+    for (n, step) in steps.iter().enumerate() {
+        if step.iter().fold(-1, |most, line| most.max(*line)) >= 0 {
+            on.extend(step.iter().enumerate().filter(|(_, line)| **line >= 0).map(|(i, _)| n * 64 + i));
         }
+    }
+    on.extend(rest.iter().enumerate().filter(|(_, line)| **line >= 0).map(|(i, _)| steps.len() * 64 + i));
+    let (mut lined, mut solid) = (vec![0u32; across * down], vec![0u32; across * down]);
+    for at in &on {
+        lined[at / w / cell * across + at % w / cell] += 1;
     }
     let filled = |x: usize, y: usize| depth[y * w + x] > f64::NEG_INFINITY;
     for y in 0..down {
@@ -111,20 +117,18 @@ pub fn draw(
         near(y, h).iter().all(|y| near(x, w).iter().all(|x| filled(*x, *y)))
     };
     let (pixels, _) = out.as_chunks_mut::<4>();
-    for (y, (lines, pixels)) in lines.chunks_exact(w).zip(pixels.chunks_exact_mut(w)).enumerate() {
-        for (x, (line, pixel)) in lines.iter().zip(pixels).enumerate() {
-            let Ok(at) = usize::try_from(*line) else { continue };
-            let tone = tones.get(at).ok_or(*line)?;
-            let (share, solid) = share(x, y);
-            if share < 1.0 && (solid > 0.75 || inside(x, y)) {
-                for i in 0..3 {
-                    pixel[i] = (pixel[i] as f64 * (1.0 - share) + tone[i] as f64 * share).round_ties_even() as u8;
-                }
-            } else {
-                pixel[..3].copy_from_slice(tone);
+    for at in on {
+        let (x, y, line, pixel) = (at % w, at / w, lines[at], &mut pixels[at]);
+        let tone = tones.get(line as usize).ok_or(line)?;
+        let (share, solid) = share(x, y);
+        if share < 1.0 && (solid > 0.75 || inside(x, y)) {
+            for i in 0..3 {
+                pixel[i] = (pixel[i] as f64 * (1.0 - share) + tone[i] as f64 * share).round_ties_even() as u8;
             }
-            pixel[3] = 255;
+        } else {
+            pixel[..3].copy_from_slice(tone);
         }
+        pixel[3] = 255;
     }
     Ok(())
 }
