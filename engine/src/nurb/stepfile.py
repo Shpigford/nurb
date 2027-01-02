@@ -254,3 +254,40 @@ def import_step(file_name, body=None, placed=True):
     listed = ", ".join(f"{i}. {name or 'unnamed'}" for i, name in enumerate(names[:NAMED], 1)) + (", ..." if len(names) > NAMED else "")
     why = "several bodies called" if body in names else "no body"
     raise ValueError(f"{given.name} has {why} {body!r}; it holds {listed}. Pick one by its number")
+
+
+def write(shape, target):
+    """build123d's `export_step`, without the kernel's search for holes that touch where none do. It compares every hole of
+    a face with every other one: 34 s for 1,600 hexagons."""
+    from build123d import export_step
+    from nanocct.ShapeProcess import ShapeProcess
+    from nanocct.STEPCAFControl import STEPCAFControl_Writer
+    from nanocct.XSControl import XSControl_WorkSession
+
+    # What the kernel does by itself. Never without DirectFaces: it turns some cones round, and else they are missing in the file.
+    repairs = {ShapeProcess.Operation.DirectFaces, ShapeProcess.Operation.SplitCommonVertex}
+    if shape.wrapped and not _outlines_touch(shape.wrapped):
+        repairs.remove(ShapeProcess.Operation.SplitCommonVertex)
+    # The kernel keeps what one writer is told for all that come after it, also the one that `export_step` makes.
+    STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(repairs)
+    export_step(shape, target)
+
+
+def _outlines_touch(shape):
+    """Whether two outlines of one face share a corner. A solid may have that and a STEP file may not, so the corner is doubled there."""
+    from nanocct.NCollection import NCollection_IndexedMap
+    from nanocct.TopAbs import TopAbs_ShapeEnum as kinds
+    from nanocct.TopExp import TopExp
+    from nanocct.TopoDS import TopoDS_Shape
+    from nanocct.TopTools import TopTools_ShapeMapHasher
+
+    def within(whole, kind):
+        found = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
+        TopExp.MapShapes_s(whole, kind, found)
+        return found
+
+    for face in within(shape, kinds.TopAbs_FACE):
+        outlines = within(face, kinds.TopAbs_WIRE)
+        if len(outlines) > 1 and sum(len(within(one, kinds.TopAbs_VERTEX)) for one in outlines) > len(within(face, kinds.TopAbs_VERTEX)):
+            return True
+    return False

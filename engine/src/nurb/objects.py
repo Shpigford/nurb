@@ -211,10 +211,10 @@ def step_bytes(shape):
     """A shape as the bytes of a STEP file in mm."""
     import io
 
-    from build123d import export_step
+    from .stepfile import write
 
     out = io.BytesIO()
-    export_step(shape, out)
+    write(shape, out)
     return out.getvalue()
 
 
