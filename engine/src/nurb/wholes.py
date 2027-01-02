@@ -186,8 +186,8 @@ def with_meshes(part):
 
     loaded = in_use._open(part["glb"])
     names = [(node, loaded.graph[node][1]) for node in loaded.graph.nodes_geometry]
-    meshes = [(name, in_use._triangles(loaded, node)) for node, name in names if name.split("@")[0] != "context"]
-    return {"name": part["name"], "fits": part["fits"], "meshes": meshes, "beside": in_use.beside(part)}
+    meshes = [(name, in_use._triangles(loaded, node, paint=False)) for node, name in names if name.split("@")[0] != "context"]
+    return {"name": part["name"], "fits": part["fits"], "meshes": meshes, "beside": in_use.beside(part, loaded=loaded)}
 
 
 def _runs(found):
