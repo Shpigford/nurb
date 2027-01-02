@@ -152,16 +152,17 @@ GENERIC = {"scan", "object", "model", "mesh", "untitled", "export", "object_3d_s
 
 def called(name):
     """What to call a scan to its owner: the word they gave it, or None when nobody did, like "scan_2"."""
-    plain = re.sub(r"_\d+$", "", name)
+    plain = re.sub(r"(_\d+)+$", "", name)
     return None if plain in GENERIC else name.replace("_", " ")
 
 
 def free_name(conn, project_id, name, mesh=None):
     """`name`, or for a generic one already taken, the next `name_2`, `name_3`. The same
-    scan sent again (a turn retried) keeps the name it already has, not a second copy."""
+    scan sent again (a turn retried) keeps the name it already has, not a second copy.
+    "Крышка 2.stl" and "Дно 2.stl" are both `object_2`, with nothing left of what they say, so that counts as generic too."""
     from . import db
 
-    if name not in GENERIC:
+    if name not in GENERIC and not re.fullmatch(r"object(_\d+)+", name):
         return name
     taken = {row["path"]: bytes(row["content"]) for row in db.project_files_of(conn, project_id)}
     same = mesh.export(file_type="stl") if mesh is not None else None

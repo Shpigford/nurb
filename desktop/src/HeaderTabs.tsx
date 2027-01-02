@@ -10,6 +10,8 @@ export type TabView = {
   renamable: boolean;
   // A project's tab, which holds all its parts and shows whichever is on screen.
   folder: boolean;
+  // That project is a system.
+  system: boolean;
   // The open part, when it is the only one in its project and so nothing else on the page names it.
   only: string | null;
   // The part's last render, or null until it has one.
@@ -164,7 +166,7 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
                     />
                   ) : tab.folder ? (
                     <span className={clsx("grid size-5 shrink-0 place-items-center", !selected && "opacity-80 group-hover:opacity-100")}>
-                      <Icon name="folder" />
+                      <Icon name={tab.system ? "system" : "folder"} />
                     </span>
                   ) : null}
                   <Name

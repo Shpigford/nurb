@@ -67,7 +67,7 @@ export default function ProjectCard({
         >
           {shown.length === 0 ? (
             <div className="flex items-center justify-center bg-raised/60 text-faint">
-              <Icon name="folder" />
+              <Icon name={system ? "system" : "folder"} />
             </div>
           ) : (
             // Three pictures leave the fourth cell, which stays the card's own ground.
@@ -99,7 +99,7 @@ export default function ProjectCard({
         ) : null}
         <div className="flex flex-col gap-1.5 px-[13px] py-[11px]">
           <div className="flex items-center gap-2">
-            <span className="text-muted"><Icon name="folder" /></span>
+            <span className="text-muted"><Icon name={system ? "system" : "folder"} /></span>
             <h2 className="min-w-0 flex-1 truncate text-[13.5px] leading-[18px] font-semibold tracking-[-0.01em] text-ink">
               {project.name}
             </h2>

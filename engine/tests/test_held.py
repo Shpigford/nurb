@@ -1,6 +1,7 @@
 """What holds it: a thing that can get out or tip is said once with all of its sides, and each has a twin that stays put."""
 
 import pytest
+from build123d import Box, Pos, Vector
 
 from nurb import checks, engine_run, held
 
@@ -230,6 +231,29 @@ def test_a_cover_opened_often_fits_the_same_opening():
     assert told(plain) == [(28.0, 1.0)] * 2 and told(often) == [(28.0, 0.9)] * 2
 
 
+@pytest.mark.parametrize("down", [False, True])
+def test_an_opening_with_square_corners_takes_its_cover(down):
+    from nurb import seats
+
+    body = Pos(0, 0, -17) * Box(90, 110, 34) - Pos(0, 0, -17) * Box(85, 105, 28)
+    hair, square = (seats.snap_opening(body, 56, 76, Pos(0, 0, 0), corner=corner, down=down) for corner in (0.05, 0))
+    assert square.is_valid and len(square.solids()) == 1 and square.volume == pytest.approx(hair.volume, abs=30)
+    if not down:
+        assert not square.is_inside(Vector(27.95, 37.95, -9.5)), "the corner itself is open"
+    assert (getattr(square & seats.snap_cover(56, 76, corner=0), "volume", 0) or 0) < 0.001
+
+
+@pytest.mark.parametrize("corner", [-1, 28])
+def test_a_corner_that_cant_be_is_refused(corner):
+    from nurb import seats
+    from nurb.registry import Rejected
+
+    for make in (lambda: seats.snap_opening(Box(90, 110, 34), 56, 76, Pos(0, 0, 17), corner=corner), lambda: seats.snap_cover(56, 76, corner=corner)):
+        with pytest.raises(Rejected, match="0, for square corners") as refused:
+            make()
+        assert refused.value.param == "corner"
+
+
 def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
     """The figure with a CLUE on its head: it prints, holds its board, and its cable gets in and out low at the back."""
     import json
@@ -348,6 +372,22 @@ def test_a_wall_on_the_other_side_of_the_board_is_said():
         hold_board(Pos(0, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
     with pytest.raises(ValueError, match="Check at"):
         hold_board(Pos(300, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
+
+
+def test_screws_stay_in_their_posts_under_a_lid_that_snaps_in(tmp_path):
+    """They once hung in the air over the box, as far up as the opening is."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "box.py").write_text("""from nurb import *
+from nurb.electronics import *
+
+@part
+def box():
+    body = Pos(0, 0, 12.5) * Box(72, 80, 25) - Pos(0, 0, 15) * Box(67, 75, 25)
+    return snap_opening(hold_board(body, known("adafruit_feather_rp2040"), Pos(-4, 17, 6.4), wall="behind"), 57, 65, Pos(0, 0, 25))
+""", encoding="utf-8")
+    found = engine_run._build_in_process(tmp_path, "box", {})
+    assert found["error"] is None, found["traceback"]
+    assert "hole_moved" not in {f["rule"] for f in found["findings"]}
 
 
 def test_a_battery_with_a_plug_in_its_name_is_held_like_any_other(monkeypatch):

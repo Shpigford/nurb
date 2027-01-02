@@ -1152,6 +1152,13 @@ def test_one_measured_sheet_is_not_two_thicknesses():
     assert sheets.owned_sheet({"materials": [{"name": "3/4 in plywood"}]}, {"material": "3/4-inch plywood"})
 
 
+def test_a_material_named_in_another_script_is_only_itself():
+    have = {"materials": [{"name": "Фанера 18 мм"}, {"name": "ДУБ"}]}
+    assert sheets.owned_sheet(have, {"material": "фанера, 18 мм"}) == {"name": "Фанера 18 мм"}
+    assert sheets.owned_sheet(have, {"material": "Дуб"}) == {"name": "ДУБ"}
+    assert sheets.owned_sheet(have, {"material": "МДФ 18 мм"}) is None
+
+
 def test_a_download_can_be_named_in_any_script():
     from nurb import serve
 

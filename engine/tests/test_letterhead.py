@@ -87,6 +87,8 @@ def test_a_name_prints_in_the_script_it_was_typed_in():
         words = doc[0].get_textpage().get_text_bounded()
     assert all(name in words for name in [*names, "Книжная полка"])
     # A name with letters no font here has is not printed with some of them gone.
+    # A count at the end is left out, and the x of a word never is.
+    assert [cutlist.printable(name, "Panel") for name in ("Shelf ×2", "Shelf x 2", "Shelf x4", "Box 2", "Toolbox 3", "Planter 4x8")] == ["Shelf", "Shelf", "Shelf", "Box 2", "Toolbox 3", "Planter 4x8"]
     assert cutlist.printable("선반", "Panel") == cutlist.printable("מדף", "Panel") == "Panel"
 
 
