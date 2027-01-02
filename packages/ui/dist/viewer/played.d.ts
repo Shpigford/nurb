@@ -14,6 +14,8 @@ export type PlayedRun = {
     which: string;
     /** How many of the runs went like this one, where that says anything. */
     count?: number;
+    /** Of many things, how many did it: "19 of 20 screws". */
+    average?: string;
     things: {
         called: string;
         parts: Solid[];
@@ -34,6 +36,7 @@ type Said = {
     goal: string;
     which: string;
     count?: number | null;
+    average?: string;
     a_second: number;
     frames: number;
     things: PlayedRun["things"];

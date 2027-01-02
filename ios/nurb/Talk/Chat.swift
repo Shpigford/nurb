@@ -73,6 +73,8 @@ struct ChatNow: Codable, Equatable, Sendable {
     let said: [Block]
     let text: String
     let notes: [String]
+    /// The agent is at work on another part of this project. Nil for a whole project's conversation.
+    var elsewhere: Bool?
 
     var busy: Bool { phase == .starting || phase == .working || phase == .stopping }
 }
@@ -151,6 +153,8 @@ struct ChatHistory: Codable, Sendable {
 struct Working: Codable, Equatable, Sendable {
     let chat: String
     let agent: String
+    /// The part it is about in a project. Nil for the project's own conversation, and from an older computer.
+    var part: String?
 }
 
 extension String {
