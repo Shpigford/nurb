@@ -1264,7 +1264,7 @@ def _graze_finding(g, solids, names, unit, pose):
     i, j = g.pair
     a, b = names[i], names[j]
     gap, p, q = solids[i].distance_to_with_closest_points(solids[j])
-    if gap >= MOVING:
+    if round(gap, 2) >= MOVING:  # drawn with exactly the moving gap, it measures a hair less at some poses
         return None
     return Finding(
         RULE,
