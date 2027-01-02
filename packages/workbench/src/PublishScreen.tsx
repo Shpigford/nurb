@@ -638,7 +638,7 @@ function Looking({ partId, ready, look, onClose }: { partId: string; ready: Publ
                 {ready.notes.map((note, n) => <div key={n}><dt className="text-muted">{NOTE[note.what] ?? "Note"} in {note.where.replace(/_/g, " ")}</dt><dd className="break-words whitespace-pre-wrap text-ink">{note.text}</dd></div>)}
               </dl>
             ) : text !== undefined ? (
-              <pre className="font-mono text-[12px] leading-[18px] break-words whitespace-pre-wrap text-ink select-text">{text}</pre>
+              <pre className="font-mono text-[12px] leading-[18px] break-words whitespace-pre-wrap text-ink">{text}</pre>
             ) : look.kind === "files" ? <FileLook key={look.files[at].path} partId={partId} run={ready.run_id} file={look.files[at]} /> : null}
           </div>
         </div>

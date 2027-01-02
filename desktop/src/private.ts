@@ -442,6 +442,12 @@ document.addEventListener("keydown", (event) => {
   const last = event.shiftKey ? 0 : stops.length - 1;
   if (stops.length && (at < 0 || at === last)) (event.preventDefault(), stops[event.shiftKey ? stops.length - 1 : 0].focus());
 });
-document.addEventListener("contextmenu", (event) => event.preventDefault());
+// The web view's own menu only where it has Copy, as in the app (selecting.ts in @nurb/ui, which this page doesn't load).
+document.addEventListener("contextmenu", (event) => {
+  const selection = getSelection();
+  const on = event.target as HTMLElement;
+  if (on.matches("input, textarea") || (selection?.toString() && on !== form && selection.getRangeAt(0).intersectsNode(on))) return;
+  event.preventDefault();
+});
 
 invoke<Shows>("private_shows").then(show, over);
