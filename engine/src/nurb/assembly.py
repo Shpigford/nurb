@@ -1117,8 +1117,9 @@ class _Travel:
         return [pair for pair in pairs if sum(self._look(*near)[1] for near in self._near(value, pair)) > _MESH_EPS]
 
     def touching(self, value, pairs):
-        """The `pairs` that aren't sure to be more than `apart` from each other."""
-        return [pair for pair in pairs if any(self._look(*near)[0] <= self.apart for near in self._near(value, pair))]
+        """The `pairs` that aren't sure to be more than `apart` from each other. Of a solid whose mesh doesn't close nobody is sure."""
+        open_ = {i for pair in pairs for i in pair if any(body.empty for body, _ in self._put(value)[i])}
+        return [pair for pair in pairs if open_.intersection(pair) or any(self._look(*near)[0] <= self.apart for near in self._near(value, pair))]
 
     def between(self, low, high, pairs):
         """A value between these two where a pair overlaps that was clear of each other at both, or None: a thin rib can go by

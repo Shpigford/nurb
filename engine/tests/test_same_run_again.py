@@ -131,6 +131,37 @@ def test_a_design_that_compares_an_edge_before_and_after_a_cut_is_run_for_real(s
         alike(a, b)
 
 
+CAUGHT = """    drive('at', through=(0, 20), step=10)
+    a = Pos(0, 0, 20) * Box(20, 20, 10)
+    edges = a.edges().filter_by(Axis.Z)
+    b = a - Pos(0, 0, 20) * Cylinder(2 + at / 100, 30)
+    {}
+    return use('plate'), b
+"""
+
+
+@pytest.mark.parametrize("body", [
+    "try:\n        b = b.fillet(2 + at / 100, edges)\n    except Exception:\n        pass",
+    "try:\n        b = b.fillet(2 + at / 100, edges)\n    except:\n        pass",
+    "b = b.offset_3d([a.faces().sort_by(Axis.Z)[-1]], -1 - at / 100)",
+], ids=["except Exception", "bare except", "an opening of the shape before"])
+def test_a_design_that_catches_everything_or_names_an_older_face_still_gets_its_real_shape(scene, body):
+    it, _ = scene(CAUGHT.format(body))
+    for a, b in zip(it.drive.repose(10), real(it, 10)):
+        alike(a, b)
+
+
+def test_a_hinged_piece_whose_mesh_does_not_close_is_still_checked():
+    from build123d import Axis, Box, Compound, Pos, Rectangle
+
+    door = Compound([(Pos(0, 20, 0) * Box(20, 30, 2)).solid(), (Pos(0, 20, 1.5) * Rectangle(5, 5)).face()])
+    wall = Pos(0, 0, 20) * Box(30, 2, 20)
+    door.label, wall.label = "door", "wall"
+    assert assembly._Meshes().pieces(door)[0][0].empty
+    found = assembly.sweep(assembly.Scene(hinges=[assembly.Hinge(door, Axis((0, 0, 0), (1, 0, 0)), 0, 90, 0, "door", 3)], obstacles=[wall]))
+    assert found and "door jams against wall" in found[0].message
+
+
 def test_a_position_that_fails_fails_with_its_own_words(scene):
     it, _ = scene("    drive('at', through=(0, 4), step=2)\n    if at > 100:\n        raise ValueError('too far')\n    return use('plate'), Pos(0, 0, 20 + at) * Box(5, 5, 5)\n")
     with pytest.raises(ValueError, match="too far"):

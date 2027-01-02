@@ -38,8 +38,11 @@ class Memory:
         self.useless = False  # this design looks at objects, so its positions are built without
 
 
-class _Unsure(Exception):
-    """This run asks for something that only a real one can answer."""
+class _Unsure(BaseException):
+    """This run asks for something that only a real one can answer. No Exception, so that a design's own `except` rarely sees it."""
+
+    def __init__(self):
+        _memory.useless = True  # and when it does and goes on, that run doesn't count either
 
 
 class _Unknown(Exception):
@@ -92,9 +95,11 @@ def again(memory, run):
         try:
             memory.turns.clear()
             with _as(memory, memory, True):
-                return run()
+                out = run()
+            if not memory.useless:
+                return out
         except _Unsure:
-            memory.useless = True
+            pass
         except Exception:
             pass  # whatever went wrong has to go wrong by itself too
     with _as(None, None, True):
@@ -208,7 +213,7 @@ def _move(before, now):
 
 
 def _its_own(shape, edges):
-    """Whether these edges or corners are the shape's own, and not those of a twin."""
+    """Whether these edges, corners or faces are the shape's own, and not those of a twin."""
     from nanocct.NCollection import NCollection_IndexedMap
     from nanocct.TopExp import TopExp
     from nanocct.TopoDS import TopoDS_Shape
@@ -224,7 +229,7 @@ def _its_own(shape, edges):
 
 def _kept(name, fn, moves=False, edges=False):
     """`fn` with its answers kept. `moves` when what it makes of a shape goes along with the shape. `edges` for one that is
-    told which edges or corners to work on: those have to be the shape's own, and next to a shape out of here they might be
+    told which edges, corners or faces to work on: those have to be the shape's own, and next to a shape out of here they might be
     a twin's."""
 
     @functools.wraps(fn)
@@ -339,9 +344,8 @@ def _install():
     for cls, names, moves, edges in (
         (shape_core.Shape, ("_bool_op", "intersect"), True, False),
         (shape_core.Shape, ("mirror", "scale", "transform_geometry"), False, False),
-        (three_d.Mixin3D, ("offset_3d",), True, False),
         (one_d.Mixin1D, ("offset_2d",), False, False),
-        (three_d.Mixin3D, ("fillet", "chamfer", "hollow"), True, True),
+        (three_d.Mixin3D, ("fillet", "chamfer", "hollow", "offset_3d"), True, True),
         (b.Face, ("fillet_2d", "chamfer_2d"), True, True),
         (b.Wire, ("fillet_2d", "chamfer_2d"), True, True),
     ):
