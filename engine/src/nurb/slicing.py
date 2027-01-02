@@ -16,6 +16,7 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import fnmatch
 import functools
 import glob
 import json
@@ -343,9 +344,13 @@ def _installed(name, registry=None):
     if name == "FlashStudio":
         patterns += ("Flash.Studio*.AppImage",)
     for folder in os.get_exec_path():
+        try:
+            there = os.listdir(folder)
+        except OSError:
+            continue
         for pattern in patterns:
-            for found in sorted(pathlib.Path(folder).glob(pattern)):
-                if found.is_file() and os.access(found, os.X_OK):
+            for found in sorted(fnmatch.filter(there, pattern)):
+                if (found := pathlib.Path(folder, found)).is_file() and os.access(found, os.X_OK):
                     return found
     app_id = FLATPAKS.get(name)
     flatpak = shutil.which("flatpak")

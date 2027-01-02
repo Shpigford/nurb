@@ -614,6 +614,7 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 COARSE = 0.1  # mm, what the page is drawn at
 FILE = 0.01  # mm, and a 3MF
+STL_ANGLE = 0.2  # rad, and a 3MF has 0.1
 
 def drawn_as(shape, points, faces):
     """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
@@ -1262,8 +1263,11 @@ def write_stl(shape, target):
     4.7MB, and the slicer turned the micro-segments into constant braking along the
     walls. A 0.01mm chord error is invisible at FDM scale and cuts the mesh to a
     fraction.
+
+    The triangles are the ones nurb keeps, so a part that was read back from disk
+    gives the same file as the one that was just built, on every processor.
     """
-    from build123d import export_stl
+    import trimesh
 
     from .meshpart import Mesh
 
@@ -1272,7 +1276,8 @@ def write_stl(shape, target):
     if isinstance(shape, Mesh):
         shape.trimesh.export(str(target), file_type="stl")
         return
-    export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.2)
+    points, faces, _ = _triangulate(shape, FILE, (0, 0, 1), STL_ANGLE)
+    trimesh.Trimesh(np.array(points), np.array(faces), process=False).export(str(target), file_type="stl")
 
 
 def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):

@@ -1358,7 +1358,7 @@ def _print_rows(root, part_name, overrides):
     from .color import placed_bodies
     from .printsettings import carried
 
-    _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
+    _, shape, ctx = _solid(root, part_name, overrides, None, None, None, kept=True)
     scene = getattr(shape, "_nurb_scene", None)
     # The pieces as modeled, in the order `print_set` lays them out.
     split = getattr(shape, "_nurb_pieces", None)

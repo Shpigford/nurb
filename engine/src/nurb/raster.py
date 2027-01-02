@@ -567,9 +567,9 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     _draw_lines(color, _stroke_lines(seen, kind, depth_px, stroke_width, scale), tones, depth_px, sharp)
     _lay(color, mesh.sheets, project, view, depth_px, scale)
     for clear, tint in mesh.glass:
-        color = _ghost_over(color, clear, project, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
+        _ghost_over(color, clear, project, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
     if ghost is not None:
-        color = _ghost_over(color, ghost, project, depth_px, stroke_width, scale, ghost_edge)
+        _ghost_over(color, ghost, project, depth_px, stroke_width, scale, ghost_edge)
 
     if pool is not None:
         gpts, _ = project(pool)
@@ -598,15 +598,8 @@ def _cap(color, backs, depth_px, face_px, cap_normal):
 
 def _over(src, dst):
     """Source-over of two straight-alpha RGBA arrays."""
-    s, d = src.astype(np.float64), dst.astype(np.float64)
-    sa, da = s[..., 3:4] / 255.0, d[..., 3:4] / 255.0
-    out_a = sa + da * (1 - sa)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    rgb = (s[..., :3] * sa + d[..., :3] * da * (1 - sa)) / safe
-    out = np.empty_like(src)
-    out[..., :3] = np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
-    out[..., 3] = np.clip(np.rint(out_a[..., 0] * 255), 0, 255).astype(np.uint8)
-    return out
+    src, dst = (np.ascontiguousarray(one, dtype=np.uint8) for one in (src, dst))
+    return np.frombuffer(_native.over(src, dst), dtype=np.uint8).reshape(src.shape)
 
 
 def _halve(image):
@@ -617,9 +610,7 @@ def _halve(image):
 
 def _flatten(image, ground=PAPER):
     """RGBA down to RGB on an opaque ground."""
-    a = image[..., 3:4].astype(np.float64) / 255.0
-    rgb = image[..., :3].astype(np.float64) * a + np.array(ground, dtype=np.float64) * (1 - a)
-    return np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
+    return np.frombuffer(_native.flat(np.ascontiguousarray(image, dtype=np.uint8), tuple(int(part) for part in ground)), dtype=np.uint8).reshape(*image.shape[:2], 3)
 
 
 def _fill_polygon(canvas, xs, ys, color):
@@ -653,28 +644,11 @@ def _ghost_over(color, ghost, project, part_depth, stroke_width, scale, stroke, 
     above it. Its own silhouette and creases get a darker stroke, because a
     round object reads as round by its outline.
     """
-    h, w = part_depth.shape
     seen = ghost.seen(project.rows)
-    depth_px, face_px = _front(seen, w, h)
-    painted = face_px >= 0
-    if not painted.any():
-        return color
-    edge = (_stroke_lines(seen, np.zeros(1, dtype=np.int16), depth_px, stroke_width, scale) >= 0) & painted
-    # Only the pixels it covers: a glass of water is a tenth of its picture, and everything else stays as it is.
-    at = np.flatnonzero(painted)
-    nearer, edge = depth_px.reshape(-1)[at] > part_depth.reshape(-1)[at], edge.reshape(-1)[at]
-    alpha = np.where(nearer, ghost.share or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
-    alpha = np.where(edge & ghost.edged, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
-    src = np.where((edge & ghost.edged)[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
-    out = color.copy()
-    dst = out.reshape(-1, 4)[at].astype(np.float64)
-    dst_a = dst[:, 3:4] / 255.0
-    out_a = alpha + dst_a * (1 - alpha)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    dst[:, :3] = (src * alpha + dst[:, :3] * dst_a * (1 - alpha)) / safe
-    dst[:, 3] = out_a[:, 0] * 255
-    out.reshape(-1, 4)[at] = np.clip(np.rint(dst), 0, 255).astype(np.uint8)
-    return out
+    near, first = _front(seen, *part_depth.shape[::-1])
+    lines = _stroke_lines(seen, np.zeros(1, dtype=np.int16), near, stroke_width, scale) if ghost.edged else np.full(near.shape, -1, dtype=np.int16)
+    face, edge = (ghost.share or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0), (0.85, 0.35 if tint is None else 0.0)
+    _native.glaze(color, part_depth, near, first, lines, np.array([GHOST if tint is None else tint, stroke], dtype=np.float64), np.array([face, edge]))
 
 
 def _draw_lines(color, lines, tones, depth_px, sharp=1):
