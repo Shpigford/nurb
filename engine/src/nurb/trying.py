@@ -26,14 +26,18 @@ from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, sh
 # The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
 # NURB_PLAY=1 opens it for one run, to try it.
 OPEN = os.environ.get("NURB_PLAY") == "1"
-VERSION = 1  # of how it is searched and judged
+VERSION = 2  # of how it is searched and judged
 KEPT = 300  # results on disk
 SETTLED = "safe", "enough"  # what `worth` says when a run can't show anything new
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
 PATIENCE = 240  # seconds for one size, like a build
-SPREAD, GOOD, ROUNDS = 12, 8, 4  # sizes for each size that varies, how many of them go on, and how often it looks closer
-FEW = 4  # cases after which the worse half of the sizes is left
-MOST_CASES = 100  # in a search, more than any kind has
+SPREAD, ROUNDS = 12, 4  # sizes for each size that varies, and how often it looks closer
+MOST = 8  # sizes at once. Each is a process with a CAD kernel of its own, and their runs take the other cores
+FEW = 4  # cases after which a size is left when more than one of them went wrong
+BEGIN = 40  # cases of the long test in which the best sizes are held against each other
+MOST_CASES = 10_000  # more than any kind has
+ROOM = 0.15  # of a range. A size that is so far from all that fail is in the middle of what works
+OURS = ("runs", "holds", "when")  # what an agent doesn't need of a design's runs
 _found = {}  # part: the sizes that were found for it, until they are in the design or it is another one
 _lock, _jobs, _worker = threading.Condition(), collections.OrderedDict(), None
 
@@ -100,7 +104,7 @@ def looked(conn, part, search=False):
         if _worker is None:
             _worker = threading.Thread(target=_work, name="jobs", daemon=True)
             _worker.start()
-        return {"state": "running", "stage": now["stage"], "tried": now["tried"]}
+        return {"state": "running", "stage": now["stage"], "tried": now["tried"], "first": now["first"]}
 
 
 def _written(source, module, size, value):
@@ -166,7 +170,7 @@ def _work():
                 return
             part_id, now = next(reversed(_jobs.items()))
         try:
-            with (one := _Round(now)).folders:
+            with (one := _Round(now)).folders, contextlib.closing(one):
                 said = one.go()
         except Over:
             said = None
@@ -198,6 +202,9 @@ class _Round:
         self.now, self.part, self.ran, self.ranges, self.first = now, now["part"], {}, {}, {}
         self.seen = set()  # every size that was tried
         self.missed = {}  # the sizes that looked good and fell through the long test, with what they came to there
+        self.begun = {}  # what came out of the beginning of it
+        self.long = {}  # what came out of the long test, by size
+        self.crew, self.wanted = [], queue.SimpleQueue()
         self.folders, self.copies, self.copying = contextlib.ExitStack(), {}, threading.Lock()
 
     # ------------------------------------------------ asking a worker
@@ -257,35 +264,43 @@ class _Round:
         with engine_run.own_work():
             return self.ask(values, when, hands=max(1, ((os.cpu_count() or 1) - 1) // (1 if self.now["search"] else 2)), **more)
 
-    def many(self, sizes, when, pick=None):
-        """Several sizes side by side. The project's own worker takes its share, and as many helpers as this computer has room for."""
-        waiting = queue.SimpleQueue()
+    def many(self, sizes, when, **more):
+        """Several sizes side by side. The project's own worker takes its share, and as many helpers as this computer has room for. They
+        stay until the search is over, because one takes as long to start as several sizes to try."""
+        sizes, answers, left = list(sizes), {}, threading.Semaphore(0)
+        for n in range(len(self.crew), min(len(sizes), crew.size() + 1, MOST)):
+            self.crew.append(threading.Thread(target=self._help, args=(n > 0,), name=f"jobs-{n}", daemon=True))
+            self.crew[-1].start()
+        # What runs without Python takes the cores that are left.
+        more["hands"] = max(1, ((os.cpu_count() or 1) - 1) // max(1, min(len(sizes), len(self.crew))))
         for values in sizes:
-            waiting.put(values)
-        answers, hands = {}, max(1, min(len(sizes), crew.size() + 1, 8))
-
-        def some(beside):
-            with engine_run.beside() if beside else engine_run.own_work():
-                while True:
-                    try:
-                        values = waiting.get_nowait()
-                    except queue.Empty:
-                        return
-                    try:
-                        answers[values] = self.ask(values, when, pick=pick)
-                    except Over:
-                        return
-                    self.seen.add(values)
-                    self.now["tried"] = len(self.seen)
-
-        helpers = [threading.Thread(target=some, args=(n > 0,), daemon=True) for n in range(hands)]
-        for one in helpers:
-            one.start()
-        for one in helpers:
-            one.join()
+            self.wanted.put((values, when, more, answers, left))
+        for _ in sizes:
+            left.acquire()
         if self.now["stop"].is_set():
             raise Over
+        for values in sizes:
+            if isinstance(answers[values], Exception):
+                raise answers[values]
         return answers
+
+    def _help(self, beside):
+        with engine_run.beside() if beside else engine_run.own_work():
+            while (one := self.wanted.get()) is not None:
+                values, when, more, answers, left = one
+                try:
+                    answers[values] = self.ask(values, when, **more)
+                    self.seen.add(values)
+                    self.now["tried"] = len(self.seen - {()})
+                except Exception as exc:  # Over, or a fault that whoever waits has to hear of
+                    answers[values] = exc
+                finally:
+                    left.release()
+
+    def close(self):
+        """Lets the helpers go, and waits for none of them."""
+        for _ in self.crew:
+            self.wanted.put(None)
 
     # ------------------------------------------------ the whole way
 
@@ -297,6 +312,10 @@ class _Round:
                 return None  # the build of it says what is wrong
             said = self._first(first)
         if self.now["search"] and said.get("could_search"):
+            if said is not self.now["first"]:  # the page shows these while nurb looks for better ones
+                _keep(self.now["key"], said)
+                db.changed("project", self.part["project_id"], self.part["project_id"])
+            self.now["first"] = said
             said = self._search(said)
             if "better" in said:
                 with contextlib.closing(db.connect(self.now["path"])) as conn:
@@ -310,22 +329,23 @@ class _Round:
         told = all(job["state"] != "cant" for job in kinds.values())
         if judged and told and all(one["holds"] for one in judged.values()):
             self.now["stage"] = "testing"
-            last = self.alone((), "last", fine=True)
+            last = self.long[()] = self.alone((), "last", fine=True)
             for job in last.get("jobs", []):
                 if job["state"] == "ran":
                     kinds[job["name"]], judged[job["name"]] = job, self._judged(job, "last", job["outcomes"])
-        jobs = [self._row(job, judged.get(name), self.now["stage"] == "testing" and "last" or "first") for name, job in kinds.items()]
+        jobs = [self._row(job, judged.get(name)) for name, job in kinds.items()]
         can = told and any(one["search"] for one in judged.values())
         return {"state": "done", "jobs": jobs, "sizes": first["sizes"], "could_search": can and any(job["vary"] for job in kinds.values()), "searched": False}
 
     def _judged(self, job, when, first, chosen=None):
         kind = job_runs.kind_of(job["kind"])
-        return kind.judge(job["plan"], kind.cases(job["plan"], when), first, chosen)
+        said = kind.judge(job["plan"], kind.cases(job["plan"], when), first, chosen)
+        return {**said, **{half: {**said[half], "when": when} for half in ("first", "chosen") if half in said}}
 
     @staticmethod
-    def _row(job, judged, when="first"):
+    def _row(job, judged):
         row = {k: job[k] for k in ("name", "goal", "kind", "version", "vary", "state", "why") if k in job}
-        return {**row, **({"judged": judged, "when": when} if judged else {})}
+        return {**row, **({"judged": judged} if judged else {})}
 
     # ------------------------------------------------ the search
 
@@ -344,6 +364,9 @@ class _Round:
         self.ran[()] = self.first = self.alone((), "search")
         if "out" in self.first:
             return {**said, "could_search": False}
+        # Spread evenly however many of them are tried, the same way each time.
+        steps = [1 / (1 + phi) for phi in (0.6180339887, 1.3247179572, 1.2207440846, 1.1673039783)[: len(self.ranges)]]
+        self.spread = list(dict.fromkeys(self._size([(0.5 + n * step) % 1 for step in steps]) for n in range(1, min(SPREAD * len(self.ranges), 36) + 1)))
         turned_down = set()
         for again in range(2):
             self.now["stage"] = "searching"
@@ -363,7 +386,7 @@ class _Round:
             sizes = next(iter(self._ranked([one for one in self.ran if one and "jobs" in self.ran[one]])), ())
             jobs = [{"goal": job["goal"], **self._judged(job, "search", job["outcomes"])["first"]} for job in self.ran[sizes].get("jobs", []) if job["state"] == "ran"]
         if sizes:  # the nearest miss says more of what is wrong with the shape than the first design does
-            left["nearest"] = {"sizes": dict(sizes), "jobs": [{k: v for k, v in job.items() if k not in ("runs", "holds")} for job in jobs]}
+            left["nearest"] = {"sizes": dict(sizes), "jobs": [{k: v for k, v in job.items() if k not in OURS} for job in jobs]}
         return left
 
     def _size(self, parts):
@@ -384,14 +407,8 @@ class _Round:
         return sum(abs(a - b) for a, b in zip(self._parts(values), now))
 
     def _try(self, sizes):
-        """Each of these in all cases, or only in a few when it is among the worse half by then."""
-        new = [one for one in dict.fromkeys(sizes) if one not in self.ran]
-        few = self.many(new, "search", pick=list(range(FEW)))
-        self.ran.update({one: {**said, "few": True} for one, said in few.items()})
-        whole = [one for one in self._ranked(new) if "jobs" in self.ran[one]][:max(GOOD, len(new) // 2)]
-        for one, rest in self.many(whole, "search", pick=list(range(FEW, MOST_CASES))).items():
-            self.ran[one] = rest if "jobs" not in rest else {**rest, "jobs": [
-                {**job, "outcomes": before["outcomes"] + job["outcomes"]} if "outcomes" in job and "outcomes" in before else job for before, job in zip(few[one]["jobs"], rest["jobs"])]}
+        """Each of these in all cases, or only in a few when more than one of those went wrong."""
+        self.ran.update(self.many([one for one in dict.fromkeys(sizes) if one not in self.ran], "search", few=FEW))
 
     def _rank(self, values):
         """Smaller is better: out, how many cases fail, how far off, the wishes, and how far from the first design."""
@@ -430,37 +447,72 @@ class _Round:
 
     def _well(self, values):
         out, failed, *_ = self._rank(values)
-        return not out and failed == 0 and not self.ran[values].get("few")
+        return not out and failed == 0
+
+    def _wishes(self):
+        return any(goal["kind"] in ("least", "most", "no_more") for job in self.first["jobs"] if job["state"] == "ran" for goal in job["outcomes"][0]["goals"])
+
+    def _good(self, turned_down):
+        """The sizes that did it every time, best first: what grants a wish best, then what has room to everything that fails, then the
+        nearest to the first design. One at the edge of what works falls through the long test."""
+        failed = [self._parts(one) for one in self.ran if not self._well(one)]
+
+        def room(one):
+            at = self._parts(one)
+            return min([ROOM, *(max(abs(a - b) for a, b in zip(at, other)) for other in failed)])
+
+        good = [one for one in self.ran if one and one not in turned_down and self._well(one)]
+        return sorted(good, key=lambda one: (self._rank(one)[3], -round(room(one), 2), self._far(one)))
 
     def _winner(self, turned_down):
-        """The size to test, or None. First spread over the ranges, then closer and closer around the best."""
-        wishes = any(goal["kind"] in ("least", "most") for job in self.first["jobs"] if job["state"] == "ran" for goal in job["outcomes"][0]["goals"])
-        if len(self.ran) == 1:
-            many = min(SPREAD * len(self.ranges), 36)
-            # Spread evenly however many there are, the same way each time.
-            steps = [(1 / (1 + phi)) for phi in (0.6180339887, 1.3247179572, 1.2207440846, 1.1673039783)[: len(self.ranges)]]
-            self._try([self._size([(0.5 + n * step) % 1 for step in steps]) for n in range(1, many + 1)])
+        """The size to test, or None. First spread over the ranges until some do it, then closer and closer around the best."""
+        wishes = self._wishes()
+        while self.spread and (wishes or not self._good(turned_down)):
+            self._try([self.spread.pop(0) for _ in self.spread[:SPREAD]])
         for near in range(ROUNDS):
-            good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
-            if good and not (wishes and near < 2):
-                for one in good[:3]:
+            if self._good(turned_down) and not (wishes and near < 2):
+                for _ in range(3):
+                    if not (good := self._good(turned_down)):
+                        break
+                    one = good[0] if wishes else self._inward(good[0], turned_down)
                     if self._stands(one):
                         return one
                     turned_down.add(one)
             centers = [one for one in self._ranked(self.ran) if one not in turned_down and "jobs" in self.ran[one]][:3]
             reach, new = 0.25 / 2**near, []
             for center in centers:
-                at = self._parts(center)
-                for n in range(len(at)):
-                    for way in (-reach, reach):
-                        new.append(self._size([min(max(x + way * (m == n), 0), 1) for m, x in enumerate(at)]))
+                new += self._around(center, reach)
             if len(centers) > 1:
                 new.append(self._size([sum(pair) / 2 for pair in zip(self._parts(centers[0]), self._parts(centers[1]))]))
             self._try(new)
             if all(self._rank(one)[1] == 1 for one in self.ran if "jobs" in self.ran[one]):
                 break  # not one case works anywhere, so it isn't the sizes
-        good = [one for one in self._ranked(self.ran) if one and one not in turned_down and self._well(one)]
-        return next((one for one in good[:3] if self._stands(one)), None)
+        return next((one for one in self._good(turned_down)[:3] if self._stands(one)), None)
+
+    def _around(self, values, reach):
+        """One size after the other a little smaller and larger."""
+        at = self._parts(values)
+        return [self._size([min(max(x + way * (m == n), 0), 1) for m, x in enumerate(at)]) for n in range(len(at)) for way in (-reach, reach)]
+
+    def _inward(self, one, turned_down):
+        """From a size that works to one beside it that works more often. What does it in twelve runs of twelve at the edge of what works
+        fails too often in two hundred, so the best three are held against each other in the first runs of the long test."""
+        for _ in range(2):
+            self._try(self._around(one, ROOM * 2 / 3))
+            self._begin(self._good(turned_down)[:3])
+            best = min((each for each in self._good(turned_down) if each in self.begun), key=self._fails)
+            if best == one or not self._fails(best):
+                return best
+            one = best
+        return one
+
+    def _begin(self, sizes):
+        self.begun |= self.many([one for one in sizes if one not in self.begun], "last", fine=True, pick=list(range(BEGIN)))
+
+    def _fails(self, one):
+        """In how many of the first runs of the long test it didn't do it."""
+        jobs = [job["outcomes"] for job in self.begun[one].get("jobs", []) if job["state"] == "ran"]
+        return sum(any(goal["ok"] is False for job in run for goal in job["goals"]) for run in zip(*jobs)) if "jobs" in self.begun[one] else BEGIN
 
     def _stands(self, values):
         """Whether it still works a little larger and smaller, as a printer makes it."""
@@ -471,29 +523,40 @@ class _Round:
                 continue
             for way in (-1, 1):
                 around.append(tuple(sorted({**dict(values), name: round(now + way * max(0.2, (hi - lo) / 100), 4)}.items())))
-        if not around:
-            return True
-        ran = self.many(around, "search")
-        self.ran.update(ran)
-        failed = [self._rank(one)[:2] for one in ran]
+        self._try(around)
+        failed = [self._rank(one)[:2] for one in around]
         return all(out == 0 and share <= 0.1 for out, share in failed)
 
     def _tested(self, winner, said):
         """What to say of the first design and this one after the long test, or None when it doesn't hold or doesn't print."""
-        first, chosen = self.alone((), "last", fine=True), self.alone(winner, "last", fine=True)
+        # Of a first design that clearly fails, the handful says enough, unless the two are compared.
+        fails = not self._wishes() and self._rank(())[1] > 0.25
+        todo = [one for one in ((), winner)[fails:] if one not in self.long]
+        if hopeless := winner in self.begun and self._fails(winner) > BEGIN / 10:
+            self.long[winner] = self.begun[winner]
+        else:
+            self._begin(todo)
+            # A kind with fewer cases than that has had them all.
+            self.long |= {one: self.begun[one] for one in todo}
+            more = [one for one in todo if any(len(job.get("outcomes", ())) >= BEGIN for job in self.begun[one].get("jobs", ()))]
+            for one, rest in self.many(more, "last", fine=True, pick=list(range(BEGIN, MOST_CASES))).items():
+                self.long[one] = {**rest, "jobs": [{**job, "outcomes": before["outcomes"] + job["outcomes"]} if job["state"] == "ran" else job for before, job in zip(self.begun[one]["jobs"], rest["jobs"])]} if "jobs" in rest else rest
+        first, chosen = self.first if fails or hopeless else self.long.get((), {}), self.long.get(winner, {})
         if "jobs" not in first or "jobs" not in chosen:
             return None
         rows = []
-        for before, after in zip(first["jobs"], chosen["jobs"]):
+        for before, after, old in zip(first["jobs"], chosen["jobs"], said["jobs"]):
             if after["state"] in SETTLED:
                 rows.append(self._row(after, None))
                 continue
             if after["state"] != "ran" or before["state"] not in ("ran", *SETTLED):
                 return None
-            judged = self._judged(after, "last", *(one["outcomes"] for one in (before, after) if one["state"] == "ran"))
-            if before["state"] != "ran":
+            alone = fails or hopeless or before["state"] != "ran"
+            judged = self._judged(after, "last", *(one["outcomes"] for one in (before, after)[alone:]))
+            if alone:
                 judged["chosen"] = judged.pop("first")
-            rows.append(self._row(after, judged, "last"))
+                judged |= {"first": old["judged"]["first"]} if "judged" in old else {}
+            rows.append(self._row(after, judged))
         rows, safe = [row for row in rows if "judged" in row], [row for row in rows if "judged" not in row]
         if not all(row["judged"]["holds"] for row in rows):
             self.missed[winner] = rows
@@ -519,6 +582,15 @@ class _Round:
                         names.add(name)
                         todo.append(name)
 
+        def known(name):
+            """What is wrong with a part as it is, which its build has said."""
+            with contextlib.closing(db.connect(self.now["path"])) as conn:
+                part = next(one for one in db.parts_of(conn, self.part["project_id"]) if one["name"] == name)
+                run = db.latest_run(conn, part["id"], part["current_revision_id"])
+            if run is None or run["status"] != "ok" or json.loads(run["overrides"] or "{}"):
+                return wrong(self._copy(), name, None)
+            return {one["rule"] for one in json.loads(run["findings"]) if one["severity"] == "fail"}
+
         def wrong(root, name, values):
             while True:
                 with engine_run.own_work():
@@ -532,7 +604,7 @@ class _Round:
                 return {"build"}
             return {one["rule"] for one in made["findings"] if one["severity"] == "fail"}
 
-        return all(wrong(self._copy(others), name, own if name == self.part["name"] else None) <= wrong(self._copy(), name, None) for name in sorted(names))
+        return all(wrong(self._copy(others), name, own if name == self.part["name"] else None) <= known(name) for name in sorted(names))
 
 
 # ---------------------------------------------------------------- what a person can watch
@@ -562,9 +634,11 @@ def watched(conn, part):
         return []
     part = _whole(conn, part)
     said = part and looked(conn, part)
-    if not said or said["state"] != "done":
+    if not said:
         return []
     key = key_of(conn, part)
+    if said["state"] != "done" and (said := _read(key)) is None:
+        return []
     return [{"job": row["name"], "which": name, "url": f"/api/parts/{part['id']}/played/{key}/{row['name']}/{name}"} for row, name, *_ in _runs(said)]
 
 
@@ -582,14 +656,14 @@ def film(conn, part, key, job, which):
         pass
     now = {"key": key, "path": conn.execute("PRAGMA database_list").fetchone()["file"], "part": dict(part), "stop": threading.Event(), "search": True, "stage": "playing", "tried": 0, "first": None}
     with engine_run.store_released(), (one := _Round(now)).folders:
-        ran = one.ask(sizes, row["when"], fine=row["when"] == "last", only=[job], pick=[case], show=True)
+        ran = one.ask(sizes, came["when"], fine=came["when"] == "last", only=[job], pick=[case], show=True)
     shown = next((one["outcomes"][0].get("show") for one in ran.get("jobs", []) if one["state"] == "ran"), None)
     if not shown:
         return None
     # Water that stands somewhere and a shape that bends have no time of their own. The page lets them come within a second.
     ways = shown.get("ways") or {"a_second": 30, "count": 31, "things": [], "pieces": [], "rows": ""}
     count = {"worked": came.get("worked"), "failed": came.get("of", 0) - came.get("worked", 0)}.get(which)
-    told = {"job": job, "goal": row["goal"], "which": which, "count": count, "a_second": ways["a_second"], "frames": ways["count"], "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"],
+    told = {"job": job, "goal": row["goal"], "which": which, "count": count, **({"average": came["average"]} if "average" in came else {}), "a_second": ways["a_second"], "frames": ways["count"], "things": ways["things"], "pieces": ways["pieces"], "rows": ways["rows"],
             **{name: ways[name] for name in ("trail", "marks") if name in ways}, **{name: shown[was] for name, was in (("water", "level"), ("bent", "corners")) if was in shown}}
     from .weeks import _write
 
@@ -616,7 +690,8 @@ def brief(said):
         return None
     if said["state"] == "running":
         stage = {"playing": "nurb is playing out the job in the background", "searching": "nurb is trying other sizes", "testing": "nurb is testing it in many more runs"}[said["stage"]]
-        return {"state": "running", "say": f"{stage}{f', {said['tried']} so far' if said['tried'] else ''}. Show the person the shape, then call read_findings: it waits for the answer."}
+        so_far = [{"goal": job["goal"], **{k: v for k, v in job["judged"]["first"].items() if k not in OURS}} for job in (said.get("first") or {"jobs": ()})["jobs"] if "judged" in job]
+        return {"state": "running", **({"this design": so_far} if so_far else {}), "say": f"{stage}{f', {said['tried']} so far' if said['tried'] else ''}. Show the person the shape, then call read_findings: it waits for the answer."}
     if "why" in said:
         return {"state": "failed", "why": said["why"]}
     jobs = []
@@ -629,7 +704,7 @@ def brief(said):
         judged = job["judged"]
         for name in ("first", "chosen"):
             if name in judged:
-                one = {k: v for k, v in judged[name].items() if k not in ("runs", "holds")}
+                one = {k: v for k, v in judged[name].items() if k not in OURS}
                 row[("this design" if name == said.get("now", "first") else "before") if "now" in said else "this design" if name == "first" else "with the better sizes"] = one
         row["holds"] = {True: "yes", False: "no", None: "nurb can't tell"}[judged["holds"]]
         jobs.append(row)
@@ -642,7 +717,7 @@ def brief(said):
     elif "not_searched" in said:
         out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
     elif said.get("searched"):
-        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
+        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges. The nearest sizes are better than the ones in the design, so put them in with that change, and also when you leave it at that."}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):
         out["next"] = "It doesn't work as it is, and no size was free to vary. Read why and where, and change the shape or give job() sizes to vary."
     elif any("judged" in job for job in said["jobs"]) and all(job.get("holds") == "yes" for job in jobs):

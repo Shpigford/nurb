@@ -732,9 +732,11 @@ def _want(who, project_id, key, jobs):
     global _worker
     with _lock:
         now = _queue.get(who)
-        if now is None or now["key"] != key:
+        if now is None and (ran := _kept(key, jobs)):
+            now = {"ran": ran}  # it came to its end since somebody looked, and isn't run again
+        elif now is None or now["key"] != key:
             now = _queue[who] = {"key": key, "project": project_id, "jobs": jobs, "ran": [], "stop": threading.Event()}
-        if _worker is None:
+        if _queue and _worker is None:
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
