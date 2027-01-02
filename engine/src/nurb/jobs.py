@@ -18,7 +18,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through"]
+__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through", "slides"]
 
 MOST_JOBS = 4  # on one design
 
@@ -359,3 +359,18 @@ def water(must, ml=None, soapy=False):
     if not isinstance(must, dict) or must.get("must") not in ("drains", "keeps", "runs_through"):
         raise ValueError("water(must=...) is drains(), keeps(ml) or runs_through()")
     return Plan("watering", {"ml": None if ml is None else _number(ml, "ml", 1, 50000), **must, "soapy": bool(soapy)})
+
+
+# ---------------------------------------------------------------- what slides in a guide
+
+
+def slides(piece, along, to, by=None, inside=None):
+    """Something that slides in a guide may not stick when it is pulled at one side, like a drawer or a lid in its track. `piece` is the name
+    of that piece in the assembly, drawn closed, `along` the way it comes out, and `to` how many mm it has to. `by` is a solid
+    around its handle; without it, a hand is anywhere on its front. Where the design is one part, `piece` and `inside` are the two solids."""
+    for solid, what in ((by, "by"), (inside, "inside"), (None if isinstance(piece, str) else piece, "piece")):
+        if solid is not None and not hasattr(solid, "faces"):
+            raise ValueError(f"slides({what}=...) is a solid, not {type(solid).__name__}")
+    if not isinstance(piece, str) and inside is None:
+        raise ValueError("slides() needs the name of a piece of the assembly, or the solid that slides and, as inside=, the one it slides in")
+    return Plan("sliding", {"piece": piece, "along": _spot(along, "along"), "to": _number(to, "to", 1, 2000), "by": by, "inside": inside})
