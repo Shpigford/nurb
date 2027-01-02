@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from nurb import _native, jobs, playing
+from nurb import _native, job_runs, jobs, playing
 
 UP = (0.0, 0.0, 0.0, 1.0)
 ACROSS = (math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))  # a rod lying along y
@@ -132,7 +132,7 @@ def test_a_heavy_ball_rests_on_a_light_flap_and_never_sinks_into_it(heavy):
 
 def planned(build, *goes_in, **said):
     plan = playing.plain(jobs.play(*goes_in, **said).said)
-    return playing.shape(build, plan, False), plan
+    return playing.shape(job_runs.Build(build, None, {}), plan, False), plan
 
 
 @pytest.fixture(scope="module")
@@ -187,7 +187,7 @@ def test_something_far_too_heavy_for_a_piece_on_a_hinge_is_refused():
     for grams, state in ((5, "run"), (300, "cant")):
         thing = jobs.ball(16, grams=grams)
         plan = playing.plain(jobs.play(jobs.let_go(thing, at=(40, 0, 30)), must=jobs.swings("flap", 5)).said)
-        assert playing.worth(plan, playing.shape(SimpleNamespace(_nurb_scene=scene), plan, False))["state"] == state
+        assert playing.worth(plan, playing.shape(job_runs.Build(SimpleNamespace(_nurb_scene=scene), None, {}), plan, False))["state"] == state
 
 
 def test_it_stops_when_it_is_told_to(cup):

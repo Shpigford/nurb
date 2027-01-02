@@ -225,14 +225,15 @@ class _Round:
         """The handful, and the long test when that looks well."""
         kinds = {job["name"]: job for job in first["jobs"]}
         judged = {name: self._judged(job, "first", job["outcomes"]) for name, job in kinds.items() if job["state"] == "ran"}
-        if judged and all(one["holds"] for one in judged.values()) and len(judged) == len(kinds):
+        told = all(job["state"] != "cant" for job in kinds.values())
+        if judged and told and all(one["holds"] for one in judged.values()):
             self.now["doing"] = "testing"
             last = self.alone((), "last", fine=True)
             for job in last.get("jobs", []):
                 if job["state"] == "ran":
                     kinds[job["name"]], judged[job["name"]] = job, self._judged(job, "last", job["outcomes"])
         jobs = [self._row(job, judged.get(name)) for name, job in kinds.items()]
-        can = bool(judged) and len(judged) == len(kinds) and any(one["search"] for one in judged.values())
+        can = told and any(one["search"] for one in judged.values())
         return {"state": "done", "jobs": jobs, "sizes": first["sizes"], "could_search": can and any(job["vary"] for job in kinds.values()), "searched": False}
 
     def _judged(self, job, when, first, chosen=None):
@@ -307,6 +308,8 @@ class _Round:
         failed = many = off = 0
         wish = 0.0
         for job, first in zip(said["jobs"], self.first["jobs"]):
+            if job["state"] == "safe":
+                continue
             if job["state"] != "ran" or first["state"] != "ran":
                 return 1, 0, 0, 0, self._far(values)
             for outcome, before in zip(job["outcomes"], first["outcomes"]):
@@ -386,6 +389,9 @@ class _Round:
             return None
         rows = []
         for before, after in zip(first["jobs"], chosen["jobs"]):
+            if after["state"] == "safe":
+                rows.append(self._row(after, None))
+                continue
             if before["state"] != "ran" or after["state"] != "ran":
                 return None
             judged = self._judged(after, "last", before["outcomes"], after["outcomes"])
@@ -436,7 +442,8 @@ def brief(said):
     for job in said["jobs"]:
         row = {"goal": job["goal"]}
         if "judged" not in job:
-            jobs.append({**row, "state": "not played", "why": job.get("why") or "it is far on the safe side"})
+            # Far on the safe side is nothing to talk about.
+            jobs.append({**row, "holds": "yes"} if job["state"] == "safe" else {**row, "state": "not played", "why": job["why"]})
             continue
         judged = job["judged"]
         for name in ("first", "chosen"):
@@ -452,6 +459,6 @@ def brief(said):
         out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):
         out["next"] = "It doesn't work as it is, and no size was free to vary. Read why and where, and change the shape or give job() sizes to vary."
-    elif all(job.get("holds") == "yes" for job in jobs):
+    elif any("judged" in job for job in said["jobs"]) and all(job.get("holds") == "yes" for job in jobs):
         out["next"] = "It works as it is. " + BEFORE
     return out

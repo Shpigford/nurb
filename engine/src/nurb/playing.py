@@ -35,10 +35,10 @@ STILL, MOVES, AWAY, TAKEN, WAITS = range(5)
 OFF_TABLE = 400.0  # mm, for what fell away altogether
 
 
-def plain(plan):
+def plain(said):
     """The plan as numbers and text. It raises ValueError in one sentence."""
     things, puts, seen = [], [], {}
-    for put in plan["goes_in"]:
+    for put in said["goes_in"]:
         first = len(things)
         for one in put["things"]:
             seen.setdefault(id(one), []).append(len(things))
@@ -50,7 +50,7 @@ def plain(plan):
         if min(min(sizes) if sizes else SMALL for _, sizes, *_ in one["parts"]) * 2 < SMALL:
             raise ValueError(f"nurb can't play out a {one['called']} thinner than {SMALL:g} mm honestly. What is that small sticks and drifts")
     goals = []
-    for goal in plan["goals"]:
+    for goal in said["goals"]:
         goal = dict(goal)
         if "things" in goal:
             wanted = goal.pop("things")
@@ -60,7 +60,7 @@ def plain(plan):
         goals.append(goal)
     if sum(goal["goal"] == "hands_out" for goal in goals) > 1:
         raise ValueError("one job has one hands_out(), because a hand takes from one place")
-    return {"things": things, "puts": puts, "goals": goals, "seconds": plan["seconds"], "table": plan["table"], "hand_turns": plan["hand_turns"]}
+    return {"things": things, "puts": puts, "goals": goals, "seconds": said["seconds"], "table": said["table"], "hand_turns": said["hand_turns"]}
 
 
 class Shape:
@@ -79,9 +79,9 @@ def shape(build, plan, fine):
         mesh = builder.to_mesh(solid, size, angular=turn)
         return np.asarray(mesh.vertices, float).round(5), np.asarray(mesh.faces, np.int64)
 
-    scene = getattr(build, "_nurb_scene", None)
+    scene = build.scene
     # What an assembly only shows, like the glass beside it, isn't in the way: nurb can't say what of it is really there.
-    still, moving = (scene.statics, scene.hinges) if scene else ([build], [])
+    still, moving = (scene.statics, scene.hinges) if scene else ([build.solid], [])
     points, faces, before = [np.zeros((0, 3))], [np.zeros((0, 3), np.int64)], 0
     for solid in still:
         at, of = corners(solid)

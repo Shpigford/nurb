@@ -19,7 +19,7 @@ class Kind(types.ModuleType):
 
     def __init__(self):
         super().__init__("pretend")
-        self.right, self.sag, self.asked, self.vary, self.why = lambda sizes: True, None, [], {"high": [0.0, 100.0], "wide": [0.0, 50.0]}, None
+        self.right, self.sag, self.asked, self.vary, self.why, self.state = lambda sizes: True, None, [], {"high": [0.0, 100.0], "wide": [0.0, 50.0]}, None, "cant"
 
     def cases(self, plan, when):
         return [{}] * {"first": 12, "search": 12, "last": 40}[when]
@@ -40,7 +40,7 @@ def kind(monkeypatch):
         cases = pretend.cases(None, request["when"])
         cases = [cases[n] for n in request["pick"]] if request.get("pick") else cases
         if pretend.why:
-            return {"jobs": [{"name": "lands", "goal": "It has to land.", "vary": {}, "state": "cant", "why": pretend.why}], "sizes": sizes}
+            return {"jobs": [{"name": "lands", "goal": "It has to land.", "vary": {}, "state": pretend.state, "why": pretend.why}], "sizes": sizes}
         ok = pretend.right(sizes)
         goals = [{"kind": "must", "ok": ok, "off": 0 if ok else abs(sizes["high"] - 80) + 1, "name": "lands"}]
         if pretend.sag:
@@ -186,3 +186,9 @@ def test_why_a_job_was_not_played_reaches_the_agent(kind, design):
     told = trying.brief(done(*design(20), search=True))
     assert told["jobs"] == [{"goal": "It has to land.", "state": "not played", "why": kind.why}]
     json.dumps(told)
+
+
+def test_what_is_far_on_the_safe_side_is_never_played(kind, design):
+    kind.why, kind.state = "a book is too light to bend it", "safe"
+    said = done(*design(20), search=True)
+    assert [when for when, _ in kind.asked] == ["first"] and trying.brief(said)["jobs"] == [{"goal": "It has to land.", "holds": "yes"}]
