@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { Several } from "@nurb/workbench/PublishedSystem";
 
 /** A project in a grid: its picture, its name, and what it takes. A drawing keeps some air around it, and a photo fills the tile. */
-export default function Tile({ title, picture, photo, words, lines, note, hint, onOpen }: { title: string; picture: string | null; photo: boolean; /** Stand in for a picture there is none of. */ words?: string; lines: string[]; /** What somebody wrote about it, in full. */ note?: string; hint?: string; onOpen: () => void }) {
+export default function Tile({ title, picture, several, photo, words, lines, note, hint, onOpen }: { title: string; picture: string | null; /** Of a project with many designs: the first six, each in a cell of the same size. */ several?: string[]; photo: boolean; /** Stand in for a picture there is none of. */ words?: string; lines: string[]; /** What somebody wrote about it, in full. */ note?: string; hint?: string; onOpen: () => void }) {
   const [failed, setFailed] = useState(false);
   return (
     <button type="button" title={hint} onClick={onOpen} className="group flex w-full min-w-0 cursor-default flex-col gap-[9px] rounded-[6px] text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
       <span className="flex aspect-[4/2.72] w-full items-center justify-center overflow-hidden rounded-[6px] border border-panel-edge bg-ground transition-colors group-hover:border-accent">
-        {picture && !failed ? (
+        {several?.length ? <Several pictures={several} className={several.length > 1 ? "size-full p-[5%]" : undefined} /> : picture && !failed ? (
           <img src={picture} alt="" draggable={false} loading="lazy" onError={() => setFailed(true)} className={photo ? "size-full object-cover" : "h-[76%] w-[74%] object-contain"} />
         ) : words ? <span className="line-clamp-6 px-5 text-center text-[15px] leading-[22px] text-balance wrap-anywhere text-ink">“{words}”</span> : null}
       </span>

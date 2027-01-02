@@ -21,6 +21,7 @@ let sizes: Record<string, string[]> = {}
 let missing: Record<string, { what: string; why: string }[]> = {}
 let invented: Invented | null = null
 let empty: string[] = []
+let whole = "desk"
 beforeEach(() => {
   parts = [part("Cup"), part("Tray"), part("Hook", { why: "One foot misses its hole.", ask: "Please fix the hook.", on: false })]
   words = { built: true, license: "CC-BY-4.0", read: true }
@@ -31,6 +32,7 @@ beforeEach(() => {
   missing = {}
   invented = null
   empty = []
+  whole = "desk"
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -44,7 +46,7 @@ beforeEach(() => {
     if (path.startsWith("/texts/")) return say({ found: /@/.test(body.about) ? [{ what: "email", text: "a@example.com", where: "about" }] : [] })
     if (path === "/pack") return say({ stamp: "stamp" })
     if (path === "/ready") return lost[body.part] ? say({ error: lost[body.part] }, 422) : say({ id: body.part, files: [], fixed: null, exposed: found[body.part] ? [{ what: "email", text: found[body.part], where: "code" }] : [], notes: 0, sizes: sizes[body.part] ?? [], missing: missing[body.part] ?? [] })
-    return say({ title: "Cobble", words, found: [], whole: "desk", facts: [], parts, first: [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented, empty })
+    return say({ title: "Cobble", words, found: [], whole, facts: [], parts, first: whole === "set" ? [] : [{ ...part("Tile"), test: false, said: { name: "Tile", say: null } }], buy: null, invented, empty })
   })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -78,6 +80,25 @@ test("one tick is for all parts, and what is out is neither made ready nor asked
   expect(asked.filter(({ path }) => path === "/ready").map(({ body }) => body.part)).toEqual(["Tile", "Cup"])
   fireEvent.click(all)
   expect(screen.getByText("2 of 3 parts")).toBeTruthy()
+})
+
+test("a project with many designs is called that, and has nothing that only a system has", async () => {
+  whole = "set"
+  parts = [part("Brick", { say: "18 × 9 × 6 mm" }), part("Pallet")]
+  words = { ...words, title: "Yard", out: ["Pallet"] }
+  const onAsk = open(here({ parts: { Brick: { ...up, id: "b" } }, apart: ["Brick"] }))
+  await screen.findByRole("list", { name: "Designs" })
+  expect(screen.getByText("1 of 2 designs")).toBeTruthy()
+  expect(screen.getByText("Public already. Its address stays.")).toBeTruthy()
+  expect(screen.queryByText("Start here")).toBeNull()
+  expect(screen.queryByText(/like somebody to make|A system by/)).toBeNull()
+  expect(document.body.textContent).not.toMatch(/\bparts?\b/)
+  await press(/^Publish Yard…/)
+  await waitFor(() => expect(onAsk).toHaveBeenCalledWith({ parts: ["Brick"], whole: true, stamp: "stamp" }))
+  cleanup()
+  const button = (at: SystemPublication) => render(<SystemButton one="design" publication={at} title="Yard" here={false} busy={null} trouble={null} thumb={() => null} whole={null} actions={{} as SystemActions} />)
+  button(here({ project: up, new: ["Pallet"] }))
+  expect(screen.getByRole("button", { name: "Publish 1 new design…" })).toBeTruthy()
 })
 
 test("two parts are made ready at a time, and after a new build both are asked for again", async () => {
