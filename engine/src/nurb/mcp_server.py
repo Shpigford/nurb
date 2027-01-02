@@ -27,7 +27,7 @@ import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, trying, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -503,6 +503,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
     payload["circuit"] = _wiring(conn, part_row, result["stats"])
+    payload["job"] = trying.brief(trying.looked(conn, part_row, search=True))
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row, result["params"], result["stats"]))
     links, image = [], None
@@ -3844,9 +3845,11 @@ def read_findings(conn, args, base_url, waited=False):
     }
     payload["fit_note"] = _fit_note(payload["stats"])
     payload["circuit"] = _wiring(conn, row, stats)
-    if not waited and run["status"] == "ok" and reach.looking(row["id"]):
+    payload["job"] = trying.brief(trying.looked(conn, row, search=True))
+    if not waited and run["status"] == "ok" and (reach.looking(row["id"]) or trying.looking(row["id"])):
         with engine_run.store_released():
             reach.wait(row["id"])
+            trying.wait(row["id"])
         return read_findings(conn, args, base_url, waited=True)  # the design can be another one by now
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},

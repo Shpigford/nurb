@@ -12,6 +12,9 @@ crate-type = ["cdylib"]
 [dependencies]
 # abi3: one file for Python 3.13 and every later one.
 pyo3 = { version = "0.30.1", default-features = false, features = ["macros", "abi3-py313"] }
+# What rolls, falls and stacks, for `play.rs`. Without its parallel part: each case has one core, and the cases run side by side.
+# `enhanced-determinism` takes sines and powers from Rust and not from the system, so every computer gets the same run.
+rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
 
 [profile.release]
 opt-level = 3
