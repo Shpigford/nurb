@@ -1,0 +1,336 @@
+//! A closed shape made of triangles, with a tree over them: how deep a point is in it, for hundreds of thousands of points a second.
+//!
+//! Plain additions, products and square roots only, so that every processor gets the same answer to the last bit. What a system's
+//! own math library works out, like a sine, comes in from Python as numbers or is not used.
+
+pub type V = [f64; 3];
+
+#[inline(always)]
+pub fn sub(a: V, b: V) -> V {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+#[inline(always)]
+pub fn add(a: V, b: V) -> V {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+#[inline(always)]
+pub fn by(a: V, s: f64) -> V {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+#[inline(always)]
+pub fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+#[inline(always)]
+pub fn cross(a: V, b: V) -> V {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+#[inline(always)]
+pub fn long(a: V) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// A box of the tree. Its children are the next one and `right`, or it has `many` triangles from `right` on.
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub low: V,
+    pub high: V,
+    pub right: u32,
+    pub many: u32,
+}
+
+pub struct Solid {
+    /// The corners of each triangle, in the order of the tree.
+    pub triangles: Vec<[V; 3]>,
+    pub nodes: Vec<Node>,
+    /// Of each of them, whether it is on the wall of a hollow: a surface that closes round nothing, with the shape all round it.
+    hollow: Vec<bool>,
+}
+
+const LEAF: usize = 4;
+const BINS: usize = 16;
+
+fn room(low: V, high: V) -> f64 {
+    let d = sub(high, low);
+    d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
+}
+
+const NOTHING: (V, V) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+
+fn join(a: (V, V), low: V, high: V) -> (V, V) {
+    let mut out = a;
+    for k in 0..3 {
+        out.0[k] = out.0[k].min(low[k]);
+        out.1[k] = out.1[k].max(high[k]);
+    }
+    out
+}
+
+impl Solid {
+    /// `corners` are finite. Triangles without an area stay: they close the shape.
+    pub fn new(points: &[V], faces: &[[u32; 3]]) -> Solid {
+        let corners: Vec<[V; 3]> = faces.iter().map(|f| f.map(|n| points[n as usize])).collect();
+        let hollow = hollows(points, faces, &corners);
+        let boxes: Vec<(V, V)> = corners.iter().map(|t| t.iter().fold(NOTHING, |b, p| join(b, *p, *p))).collect();
+        let mut order: Vec<u32> = (0..corners.len() as u32).collect();
+        let mut nodes = Vec::with_capacity(corners.len());
+        if !corners.is_empty() {
+            grow(&boxes, &mut order, 0, &mut nodes, 0);
+        }
+        Solid { triangles: order.iter().map(|n| corners[*n as usize]).collect(), hollow: order.iter().map(|n| hollow[*n as usize]).collect(), nodes }
+    }
+
+    pub fn ends(&self) -> (V, V) {
+        self.nodes.first().map_or(NOTHING, |node| (node.low, node.high))
+    }
+
+    /// How far it is from `p` to the surface, or `cap` when that is more.
+    pub fn nearest(&self, p: V, cap: f64) -> f64 {
+        self.find(p, cap * cap).0.sqrt()
+    }
+
+    /// (the square of how far it is to the surface, or `best` when that is more; which triangle that is)
+    fn find(&self, p: V, mut best: f64) -> (f64, usize) {
+        let mut which = usize::MAX;
+        let mut stack = [(0u32, 0f64); 64];
+        let mut top = 0;
+        if let Some(root) = self.nodes.first() {
+            stack[0] = (0, to_box(p, root));
+            top = 1;
+        }
+        while top > 0 {
+            top -= 1;
+            let (at, off) = stack[top];
+            if off >= best {
+                continue;
+            }
+            let node = &self.nodes[at as usize];
+            if node.many > 0 {
+                for n in node.right as usize..(node.right + node.many) as usize {
+                    let far = to_triangle(p, &self.triangles[n]);
+                    if far < best {
+                        (best, which) = (far, n);
+                    }
+                }
+            } else {
+                let (a, b) = (at + 1, node.right);
+                let (da, db) = (to_box(p, &self.nodes[a as usize]), to_box(p, &self.nodes[b as usize]));
+                let (near, far) = if da <= db { ((a, da), (b, db)) } else { ((b, db), (a, da)) };
+                stack[top] = far;
+                stack[top + 1] = near;
+                top += 2;
+            }
+        }
+        (best, which)
+    }
+
+    /// Whether `p` is inside: how often a line straight up from it goes out more than in. An edge that two triangles share is asked with
+    /// the same numbers in the same order for both, so the line never slips between them.
+    pub fn inside(&self, p: V) -> bool {
+        self.round(p, |_| true) > 0
+    }
+
+    /// Whether `p` is in a hollow of it that has no opening.
+    pub fn shut_in(&self, p: V) -> bool {
+        self.round(p, |n| self.hollow[n]) < 0
+    }
+
+    /// How often these triangles go round `p`, below zero when they look inward.
+    fn round(&self, p: V, which: impl Fn(usize) -> bool) -> i32 {
+        let mut count = 0;
+        let mut stack = [0u32; 64];
+        let mut top = usize::from(!self.nodes.is_empty());
+        while top > 0 {
+            top -= 1;
+            let at = stack[top];
+            let node = &self.nodes[at as usize];
+            if p[0] < node.low[0] || p[0] > node.high[0] || p[1] < node.low[1] || p[1] > node.high[1] || p[2] > node.high[2] {
+                continue;
+            }
+            if node.many > 0 {
+                for n in (node.right as usize..(node.right + node.many) as usize).filter(|n| which(*n)) {
+                    count += above(p, &self.triangles[n]);
+                }
+            } else {
+                stack[top] = at + 1;
+                stack[top + 1] = node.right;
+                top += 2;
+            }
+        }
+        count
+    }
+
+    /// How deep `p` is in it, or below zero how far outside.
+    pub fn depth(&self, p: V) -> f64 {
+        self.depth_within(p, f64::INFINITY)
+    }
+
+    /// The same for a place whose depth is known to be less than `cap`, to either side: that is found sooner.
+    pub fn depth_within(&self, p: V, cap: f64) -> f64 {
+        let (far, which) = self.find(p, cap * cap);
+        if which == usize::MAX {
+            return if self.inside(p) { cap } else { -cap };
+        }
+        let t = &self.triangles[which];
+        let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+        let across = cross(ab, ac);
+        let size = dot(across, across);
+        // Straight over the middle of the nearest triangle, its side says it. At an edge or a corner that can be wrong.
+        let (v, w) = (dot(cross(ap, ac), across), dot(cross(ab, ap), across));
+        let hair = 1e-9 * size;
+        let inside = if size > 1e-18 && far > 1e-12 && v > hair && w > hair && v + w < size - hair { dot(ap, across) < 0.0 } else { self.inside(p) };
+        if inside { far.sqrt() } else { -far.sqrt() }
+    }
+}
+
+/// Of each triangle, whether its surface is the inside of a hollow: a closed one that looks inward has a volume below zero.
+fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
+    // Corners in one place are one corner.
+    let mut same = std::collections::HashMap::new();
+    let mut parent: Vec<u32> = (0..points.len() as u32).map(|n| *same.entry(points[n as usize].map(|x| (x + 0.0).to_bits())).or_insert(n)).collect();
+    fn root(parent: &mut [u32], mut n: u32) -> u32 {
+        while parent[n as usize] != n {
+            parent[n as usize] = parent[parent[n as usize] as usize];
+            n = parent[n as usize];
+        }
+        n
+    }
+    for f in faces {
+        let a = root(&mut parent, f[0]);
+        for n in &f[1..] {
+            let b = root(&mut parent, *n);
+            parent[b as usize] = a;
+        }
+    }
+    let mut volume = vec![0.0; points.len()];
+    let whose: Vec<usize> = faces.iter().map(|f| root(&mut parent, f[0]) as usize).collect();
+    for (t, of) in corners.iter().zip(&whose) {
+        let from = points[*of];
+        volume[*of] += dot(sub(t[0], from), cross(sub(t[1], from), sub(t[2], from)));
+    }
+    whose.iter().map(|of| volume[*of] < 0.0).collect()
+}
+
+fn grow(boxes: &[(V, V)], order: &mut [u32], first: usize, nodes: &mut Vec<Node>, level: usize) {
+    let all = order.iter().fold(NOTHING, |b, n| join(b, boxes[*n as usize].0, boxes[*n as usize].1));
+    let at = nodes.len();
+    nodes.push(Node { low: all.0, high: all.1, right: first as u32, many: order.len() as u32 });
+    if order.len() <= LEAF {
+        return;
+    }
+    let middle = |n: u32, k: usize| boxes[n as usize].0[k] + boxes[n as usize].1[k];
+    let spread = order.iter().fold(NOTHING, |b, n| {
+        let m = [middle(*n, 0), middle(*n, 1), middle(*n, 2)];
+        join(b, m, m)
+    });
+    let mut best = (f64::INFINITY, 0, 0);
+    for k in 0..3 {
+        let wide = spread.1[k] - spread.0[k];
+        // A tree that got this deep is a list, so from there on it is cut in the middle.
+        if wide <= 0.0 || level > 40 {
+            continue;
+        }
+        let bin = |n: u32| (((middle(n, k) - spread.0[k]) / wide * BINS as f64) as usize).min(BINS - 1);
+        let mut bins = [(NOTHING, 0usize); BINS];
+        for n in order.iter() {
+            let one = &mut bins[bin(*n)];
+            *one = (join(one.0, boxes[*n as usize].0, boxes[*n as usize].1), one.1 + 1);
+        }
+        let mut right = [(0.0, 0usize); BINS];
+        let (mut sum, mut many) = (NOTHING, 0);
+        for b in (1..BINS).rev() {
+            sum = join(sum, bins[b].0.0, bins[b].0.1);
+            many += bins[b].1;
+            right[b] = (if many > 0 { room(sum.0, sum.1) } else { 0.0 }, many);
+        }
+        let (mut sum, mut many) = (NOTHING, 0);
+        for b in 1..BINS {
+            sum = join(sum, bins[b - 1].0.0, bins[b - 1].0.1);
+            many += bins[b - 1].1;
+            if many > 0 && right[b].1 > 0 {
+                let cost = room(sum.0, sum.1) * many as f64 + right[b].0 * right[b].1 as f64;
+                if cost < best.0 {
+                    best = (cost, k, b);
+                }
+            }
+        }
+    }
+    let mut cut = 0;
+    if best.0 < f64::INFINITY {
+        let (_, k, b) = best;
+        let wide = spread.1[k] - spread.0[k];
+        let left = |n: u32| (((middle(n, k) - spread.0[k]) / wide * BINS as f64) as usize).min(BINS - 1) < b;
+        order.sort_by_key(|n| !left(*n));
+        cut = order.iter().take_while(|n| left(**n)).count();
+    }
+    if cut == 0 || cut == order.len() {
+        cut = order.len() / 2;
+    }
+    let (left, right) = order.split_at_mut(cut);
+    grow(boxes, left, first, nodes, level + 1);
+    nodes[at].many = 0;
+    nodes[at].right = nodes.len() as u32;
+    grow(boxes, right, first + cut, nodes, level + 1);
+}
+
+#[inline(always)]
+pub fn to_box(p: V, node: &Node) -> f64 {
+    let mut sum = 0.0;
+    for k in 0..3 {
+        let off = (node.low[k] - p[k]).max(p[k] - node.high[k]).max(0.0);
+        sum += off * off;
+    }
+    sum
+}
+
+/// The square of how far it is from `p` to the nearest point of a triangle, slivers too.
+#[inline]
+pub fn to_triangle(p: V, t: &[V; 3]) -> f64 {
+    let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let across = cross(ab, ac);
+    let size = dot(across, across);
+    if size > 0.0 {
+        // Over the face itself?
+        let v = dot(cross(ap, ac), across);
+        let w = dot(cross(ab, ap), across);
+        if v >= 0.0 && w >= 0.0 && v + w <= size {
+            let off = dot(ap, across);
+            return off * off / size;
+        }
+    }
+    let mut best = f64::INFINITY;
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        let (along, off) = (sub(b, a), sub(p, a));
+        let size = dot(along, along);
+        let on = if size > 0.0 { (dot(off, along) / size).clamp(0.0, 1.0) } else { 0.0 };
+        let left = sub(off, by(along, on));
+        best = best.min(dot(left, left));
+    }
+    best
+}
+
+/// 1 when this triangle is over `p` and looks up, -1 when it looks down, else 0.
+fn above(p: V, t: &[V; 3]) -> i32 {
+    // Where the line y = p.y goes through the sides, seen from above, and what is to the right of `p` there.
+    let (mut turns, mut hits) = (0, 0);
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        let (up, down) = (a[1] <= p[1], b[1] <= p[1]);
+        if up == down {
+            continue;
+        }
+        let (from, to) = if up { (a, b) } else { (b, a) }; // the same order for both triangles at this edge
+        if from[0] + (to[0] - from[0]) * ((p[1] - from[1]) / (to[1] - from[1])) > p[0] {
+            hits += 1;
+            turns += if up { 1 } else { -1 };
+        }
+    }
+    if hits != 1 {
+        return 0;
+    }
+    let across = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    if across[2] == 0.0 {
+        return 0;
+    }
+    let z = t[0][2] - ((p[0] - t[0][0]) * across[0] + (p[1] - t[0][1]) * across[1]) / across[2];
+    if z > p[2] { turns } else { 0 }
+}
