@@ -406,6 +406,21 @@ mod _native {
             })
         }
 
+        /// The box round it along each of these frames, (n, 3, 3): [[lowest, highest]] of three numbers.
+        fn ends(&self, py: Python<'_>, frames: PyBuffer<f64>) -> PyResult<Vec<[[f64; 3]; 2]>> {
+            border::shape(&frames, "frames", [None, Some(3), Some(3)])?;
+            let frames = frames.to_vec(py)?;
+            places(&frames, "frames")?;
+            Ok(py.detach(|| {
+                frames
+                    .as_chunks::<9>()
+                    .0
+                    .iter()
+                    .map(|f| self.solid.along(&[[f[0], f[1], f[2]], [f[3], f[4], f[5]], [f[6], f[7], f[8]]]))
+                    .collect()
+            }))
+        }
+
         /// Whether all of `other` is in a hollow of this that has no opening.
         fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> bool {
             let other = &other.solid;

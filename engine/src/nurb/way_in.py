@@ -11,10 +11,13 @@ where it touches something it is looked at every tenth of a millimeter. The soli
 import contextvars
 import copy
 import dataclasses
+import functools
 import heapq
 import itertools
 
 import numpy as np
+
+from . import shadows
 
 SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a tenth, and what rounding adds
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
@@ -24,6 +27,7 @@ FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
 SPOTS = 64  # of an overlap, for a ball that fits in it
 PLENTY = 3000  # triangles from which on `swept` takes longer than a look at outlines
+CLOSE = 2000  # places and turns that the proof asks about before a piece that sits tight is too close to call
 MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile. It gets only `plain`
 BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
 STOP = contextvars.ContextVar("nurb_way_in_stop", default=None)  # raises once nobody waits for the answer any more
@@ -387,6 +391,23 @@ class Room:
         shared = solid ^ self.near(*ends)
         return shared.is_empty() or shared.volume() < 1e-4
 
+    @functools.cached_property
+    def trees(self):
+        """Both for the compiled part: the piece, and what stands there."""
+        return shadows.native(self.piece), shadows.native(self.stands)
+
+    def locked(self):
+        """Is it proven that it never gets out?"""
+        piece, stands = self.trees
+        return bool(piece.locked(stands, self.most, CLOSE)[0])
+
+    def out(self, ways, pose=HOME):
+        """[bool]: does it get straight out this way to the end, from here? All ways at once, and nothing thin is jumped over (`shadows`)."""
+        piece, stands = self.trees
+        if spin(pose.turn)[1]:
+            piece = shadows.native(self.at(Pose(pose.turn, np.zeros(3))))
+        return [not hit for hit in shadows.hits(piece, stands, ways, self.most, pose.off)]
+
     def round(self, at):
         """From now on it turns about this point, and not about its middle."""
         corners = self.corners + self.middle
@@ -596,6 +617,9 @@ def find(room, ways, looks=LOOKS):
 
     It is looked for with lighter shapes, which are off by a hundredth of a millimeter and have a fraction of the triangles, and with that
     much more room. What is found then has to go through with the real ones."""
+    if not (room.springs or room.springy):
+        if (way := _straight(room, ways)) is not None or room.locked():
+            return way
     light = room.lighter()
     for here in (light, room):
         here.until = here.looks + looks
@@ -728,6 +752,9 @@ def keys(room, way, whole):
 
 
 def _straight(room, ways):
+    if not (room.springs or room.springy):
+        free = next((way for way, out in zip(ways, room.out(ways)) if out), None)
+        return None if free is None else Way([HOME, Pose(NONE, free * _far(room, HOME, free))], 0.0, "straight")
     found = _leaves(room, HOME, ways)
     return found and Way([HOME, found[0]], found[1], "straight")
 
