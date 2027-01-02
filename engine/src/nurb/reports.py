@@ -141,7 +141,7 @@ def build_failed(exc, part_path):
         # A `raise` in nurb is a refusal written for the person, whatever its type.
         # Python itself raising one of these inside nurb is a bug.
         said = linecache.getline(innermost.f_code.co_filename, tb_lines[-1]).strip()
-        if said.startswith("raise") or not isinstance(exc, (TypeError, AttributeError, IndexError, KeyError, NameError)):
+        if said.startswith("raise") or not isinstance(exc, (TypeError, AttributeError, IndexError, KeyError, NameError, SystemError)):
             return
         reason = "bug"
     else:

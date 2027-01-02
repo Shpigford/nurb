@@ -36,6 +36,18 @@ def test_half_a_picture_is_the_mean_by_how_opaque_each_pixel_is():
     assert (np.frombuffer(_native.halve(image), np.uint8).reshape(100, 150, 4) == np.rint(np.dstack([color, alpha]))).all()
 
 
+@pytest.mark.parametrize("beside", [False, True])
+def test_what_goes_wrong_in_it_is_an_ordinary_error(beside):
+    """Also in a thread of its own. PyO3's own error for it is none that `except Exception` catches."""
+    with pytest.raises(SystemError, match="on purpose") as wrong:
+        _native.go_wrong(beside)
+    assert isinstance(wrong.value, Exception)
+
+
+def test_every_call_runs_where_that_is_caught():
+    assert "py.detach(" not in (ENGINE / "native/src/lib.rs").read_text(encoding="utf-8"), "use border::free"
+
+
 def test_every_source_of_it_is_named_so_that_uv_builds_it_again():
     """`uv run` looks at these files and at no others."""
     settings = tomllib.loads((ENGINE / "pyproject.toml").read_text(encoding="utf-8"))
