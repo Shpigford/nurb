@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { playedTrack, type MotionTrack } from "@nurb/ui"
+import { playedTracks, type MotionTrack } from "@nurb/ui"
 
 const none: MotionTrack[] = []
 
@@ -10,8 +10,8 @@ export function usePlayedRuns(played?: { job: string; which: string; url: string
   useEffect(() => {
     if (!of) return
     const over = new AbortController()
-    Promise.all(of.split(" ").map((url) => fetch(url, { signal: over.signal }).then((said) => (said.ok ? said.json() : null)).then((said) => (said ? [playedTrack(said)] : []))))
-      .then((tracks) => setGot({ of, tracks: tracks.flat() }))
+    Promise.all(of.split(" ").map((url) => fetch(url, { signal: over.signal }).then((said) => (said.ok ? said.json() : null)).then((said) => (said ? [said] : []))))
+      .then((tracks) => setGot({ of, tracks: playedTracks(tracks.flat()) }))
       .catch(() => {}) // the page has moved on, or the engine has: then there is nothing to watch
     return () => over.abort()
   }, [of])

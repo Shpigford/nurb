@@ -36,9 +36,9 @@ export interface Playback {
 }
 
 /** Which of the track's moving pieces this mesh is, or -1 when it stands still. */
-export function movingIndex(track: MotionTrack, mesh: { userData: { piece?: { index: number }; body?: number } }): number {
+export function movingIndex(track: MotionTrack, mesh: { name?: string; userData: { piece?: { index: number }; body?: number } }): number {
   const { piece, body } = mesh.userData
-  return track.bodies ? track.bodies.indexOf(body ?? -1) : piece ? track.pieces.indexOf(piece.index) : -1
+  return track.bodies ? track.bodies.indexOf(body ?? -1) : piece ? track.pieces.indexOf(piece.index) : track.run && !notPrinted(mesh.name ?? "") ? track.pieces.indexOf(0) : -1
 }
 
 /** Where a track puts its nth moving piece at one position, from where it was built. */
@@ -56,7 +56,8 @@ export function placement(track: MotionTrack, frame: number, index: number, matr
 export function pose(group: Group, playback?: Playback) {
   const matrix = new Matrix4()
   for (const mesh of group.children) {
-    if (!mesh.userData.piece && mesh.userData.body === undefined) continue
+    // A design that is one part has no pieces, and goes over as a whole in a run of its job.
+    if (!mesh.userData.piece && mesh.userData.body === undefined && notPrinted(mesh.name)) continue
     const index = playback ? movingIndex(playback.track, mesh) : -1
     if (playback && index >= 0) placement(playback.track, playback.frame, index, matrix)
     else matrix.identity()

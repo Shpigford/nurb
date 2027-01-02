@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react"
-import { Icon, SegmentedControl, heardMm, inches, motionUnit, typedNumber, useSizeSaid, useUnit, type MotionTrack, type Playback } from "@nurb/ui"
+import { Icon, SegmentedControl, heardMm, inches, motionUnit, pulledColors, timed, typedNumber, useSizeSaid, useUnit, type MotionTrack, type PlayedRun, type Playback } from "@nurb/ui"
 
 // A position belongs only to this displayed run. Leaving the assembled
 // view drops it, even if the next build fails and keeps the previous GLB.
@@ -90,39 +90,52 @@ function RunControls({ playback, onPlay }: { playback: Playback; onPlay?: () => 
   const shown = tracks.filter((one) => !one.run || tracks.find((other) => other.run?.job === one.run!.job) === one)
   const last = positions.length - 1
   const seconds = positions[frame].toFixed(1)
+  const real = timed(track)
   return (
     <>
       {shown.length > 1 ? (
         <select aria-label="What to show" className="text-label max-w-28 truncate bg-ground font-semibold text-ink pointer-coarse:min-h-11" value={tracks.indexOf(mine[0])}
-          onChange={(e) => seek(tracks[Number(e.target.value)], 0)}>
+          onChange={(e) => seekShown(playback, tracks[Number(e.target.value)])}>
           {shown.map((one) => <option key={tracks.indexOf(one)} value={tracks.indexOf(one)}>{label(one)}</option>)}
         </select>
       ) : null}
       <button type="button" aria-label="Play it again" title="Play it again" onClick={onPlay} className={button + " text-ink hover:bg-raised"}><Icon name="play" /></button>
-      <input type="range" min={0} max={last} value={frame} aria-label="Time in this run" aria-valuetext={`${seconds} seconds`} onChange={(e) => seek(track, e.target.valueAsNumber)}
-        className="param-slider w-32 min-w-8 shrink pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
-      <span className="mono-value w-10 shrink-0 text-right text-ink @max-[700px]:hidden">{seconds} s</span>
+      <input type="range" min={0} max={last} value={frame} aria-label="Time in this run" aria-valuetext={real ? `${seconds} seconds` : `${Math.round((100 * frame) / (last || 1))} %`} onChange={(e) => seek(track, e.target.valueAsNumber)}
+        className="param-slider w-64 min-w-8 shrink pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
+      {real ? <span className="mono-value w-10 shrink-0 text-right text-ink @max-[700px]:hidden">{seconds} s</span> : null}
     </>
   )
 }
+
+/** Starts where a run is best looked at: its beginning, or for what has no time of its own its end. */
+const seekShown = ({ seek }: Playback, track: MotionTrack) => seek(track, track.positions.indexOf(track.at))
+
+const ORDER = ["worked", "failed", "first", "chosen"]
+const howMany = ({ which, count }: PlayedRun) => (count ? `${count} ${which}` : which.replace(/^./, (c) => c.toUpperCase()))
 
 /** What has to happen in the run on screen, and whether it did. Somebody who knows what they asked for sees a wrong goal here. */
 export function RunGoal({ playback }: { playback?: Playback }) {
   const run = playback?.track.run
   if (!run) return null
-  const worked = run.which === "worked"
-  const mine = playback.tracks.filter((one) => one.run?.job === run.job)
+  const mine = playback.tracks.filter((one) => one.run?.job === run.job).sort((a, b) => ORDER.indexOf(a.run!.which) - ORDER.indexOf(b.run!.which))
+  const mark = run.which === "worked" ? "check" : run.which === "failed" ? "xmark" : null
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       <p role="status" className="text-label flex min-w-40 flex-1 items-start gap-[7px] font-normal text-ink">
-        <Icon name={worked ? "check" : "xmark"} className={`mt-0.5 ${worked ? "text-pass" : "text-fail"}`} />
+        {mark ? <Icon name={mark} className={`mt-0.5 ${mark === "check" ? "text-pass" : "text-fail"}`} /> : null}
         {run.goal}
       </p>
       {mine.length > 1 ? (
         <span className="shrink-0">
-          <SegmentedControl label="Which run" value={run.which} onValueChange={(which) => playback.seek(mine.find((one) => one.run!.which === which)!, 0)}
-            options={mine.map((one) => ({ value: one.run!.which, label: one.run!.which.replace(/^./, (c) => c.toUpperCase()) }))} />
+          <SegmentedControl fit label="Which run" value={run.which} onValueChange={(which) => seekShown(playback, mine.find((one) => one.run!.which === which)!)}
+            options={mine.map((one) => ({ value: one.run!.which, label: howMany(one.run!) }))} />
         </span>
+      ) : run.count && run.count > 1 ? <span className="text-label shrink-0 font-normal text-muted">All {howMany(run)}</span> : null}
+      {run.bent ? (
+        <p className="text-label flex basis-full items-center gap-2 font-normal text-muted">
+          <span aria-hidden="true" className="h-1.5 w-10 shrink-0 rounded-[2px]" style={{ background: pulledColors }} />
+          Red is pulled hardest.{run.bent.larger > 1 ? ` Bend drawn ${run.bent.larger} times larger.` : ""}
+        </p>
       ) : null}
     </div>
   )

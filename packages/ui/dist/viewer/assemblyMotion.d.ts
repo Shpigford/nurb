@@ -42,6 +42,7 @@ export interface Playback {
 }
 /** Which of the track's moving pieces this mesh is, or -1 when it stands still. */
 export declare function movingIndex(track: MotionTrack, mesh: {
+    name?: string;
     userData: {
         piece?: {
             index: number;

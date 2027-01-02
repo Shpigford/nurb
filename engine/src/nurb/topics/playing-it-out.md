@@ -40,6 +40,6 @@ def lands(p):
 
 **What nurb owns.** Friction, bounce, how level the table is and how often it tries are not yours to set, and there is no word for them. Without `table=False` the design stands on a table at its lowest point. What an assembly only shows, an `obstacle()`, isn't in the way.
 
-**What you say.** One or two sentences with before and after: "In the first version most marbles flew past the cup. I made its back higher, and now 196 of 200 simulated ones land in it." Say simulated once. When the first version worked already, one short sentence is enough. Never that the print will work.
+**What you say.** One or two sentences with before and after: "In the first version most marbles flew past the cup. I made its back higher, and now 196 of 200 simulated ones land in it." Say simulated once: that word is all the caution there is, and the message ends after it. Not "a real print still needs a test", not "actual results may vary", not "check the clearance first". When the first version worked already, one short sentence is enough. Never say that the print will work either.
 
 It can't play what bends, clicks, sticks, flows or is thinner than about a millimeter, a thread, or a thing far heavier than the flap it lands on.
