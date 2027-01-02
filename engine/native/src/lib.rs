@@ -412,32 +412,41 @@ mod _native {
             py.detach(|| self.solid.holds(other))
         }
 
-        /// How far `other` is from this at this place, (3, 4), or `within` when it is more, and 0 when they meet. Below `close` it is only
-        /// sure that they are that close, and whether they are nearer than `touch`.
-        fn apart(
-            &self,
-            py: Python<'_>,
-            other: PyRef<'_, Solid>,
-            place: PyBuffer<f64>,
-            within: f64,
-            close: f64,
-            touch: f64,
-        ) -> PyResult<f64> {
-            let rows = border::rows::<f64, 4>(py, &place, "place")?;
-            border::shape(&place, "place", [Some(3), None])?;
-            places(rows.as_flattened(), "place")?;
-            places(&[within, close, touch], "a distance")?;
-            let place =
-                apart::Place { turn: [0, 1, 2].map(|k| [rows[k][0], rows[k][1], rows[k][2]]), off: [rows[0][3], rows[1][3], rows[2][3]] };
-            let other = &other.solid;
-            Ok(py.detach(|| apart::apart(&self.solid, other, &place, within.max(0.0), close, touch)))
-        }
-
         /// Whether it is proven that this can't get out of `stands`: 0 is no, and else why. And how many ranges that took.
         fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, most: usize) -> (u8, usize) {
             let stands = &*stands;
             py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
         }
+    }
+
+    /// For each of `asks`, rows of two numbers of `solids`: how far the second is from the first when it stands at its one of `at`, (n, 3, 4),
+    /// or `within` when it is more, and 0 when they meet. Between `touch` and `close` it is `touch`. float64 in bytes.
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn distances<'py>(
+        py: Python<'py>,
+        solids: Vec<Py<Solid>>,
+        asks: PyBuffer<i64>,
+        at: PyBuffer<f64>,
+        within: f64,
+        close: f64,
+        touch: f64,
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let asks = border::rows::<i64, 2>(py, &asks, "asks")?;
+        border::shape(&at, "at", [Some(asks.len()), Some(3), Some(4)])?;
+        let at = at.to_vec(py)?;
+        places(&at, "at")?;
+        places(&[within, close, touch], "a distance")?;
+        let solid = |n: i64| usize::try_from(n).ok().and_then(|n| solids.get(n)).map(|one| &one.get().solid);
+        let mut all = Vec::with_capacity(asks.len());
+        for (row, (ask, at)) in asks.iter().zip(at.as_chunks::<12>().0).enumerate() {
+            let (Some(a), Some(b)) = (solid(ask[0]), solid(ask[1])) else {
+                return Err(PyIndexError::new_err(format!("row {row} of asks names a solid that isn't there")));
+            };
+            let turn = [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]);
+            all.push((a, b, apart::Place { turn, off: [at[3], at[7], at[11]] }));
+        }
+        border::bytes(py, all.len() * 8, |out| apart::all(&all, within.max(0.0), close, touch, out))
     }
 
     /// For each of `asks`, rows of (piece, other, the shape of the other, way): is the other one in the way of the piece, when that goes out to the

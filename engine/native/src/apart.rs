@@ -1,6 +1,7 @@
 //! How far two closed shapes are apart, wherever one of them is moved to.
 
-use crate::solid::{Node, Solid, V, add, by, cross, dot, long, point_on, sub, to_triangle};
+use crate::hands;
+use crate::solid::{Node, Slab, Solid, V, add, by, cross, dot, long, point_on, sub, to_triangle};
 
 /// A turn, row by row, and a move after it.
 pub struct Place {
@@ -13,12 +14,28 @@ impl Place {
     fn of(&self, p: V) -> V {
         [0, 1, 2].map(|k| dot(self.turn[k], p) + self.off[k])
     }
+
+    /// The same seen from the other one.
+    fn back(&self) -> Place {
+        let turn = [0, 1, 2].map(|k| [self.turn[0][k], self.turn[1][k], self.turn[2][k]]);
+        Place { turn, off: turn.map(|row| -dot(row, self.off)) }
+    }
+}
+
+/// One question of `all`: two shapes, and where the second stands.
+pub type Two<'a> = (&'a Solid, &'a Solid, Place);
+
+/// The answers of `apart` to many questions, as bytes of 64-bit numbers.
+pub fn all(asks: &[Two], within: f64, close: f64, touch: f64, out: &mut [u8]) {
+    let size = asks.iter().map(|(a, b, _)| a.triangles.len().min(b.triangles.len()) * 4).sum();
+    hands::share(asks.iter().zip(out.chunks_exact_mut(8)), size, |((a, b, place), out)| {
+        out.copy_from_slice(&apart(a, b, place, within, close, touch).to_ne_bytes());
+    });
 }
 
 /// The distance of `a` and `b`, which stands at this place seen from `a`, or `within` when it is more. 0 when they meet, also for one inside the
-/// other. Below `close` nobody needs it exactly, only whether it is more than `touch`: then it is the distance of two places of them, and
-/// the nearest are farther than `touch` too.
-pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
+/// other. Between `touch` and `close` nobody needs it exactly, and then it is `touch`, which they have at least.
+fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
     if a.nodes.is_empty() || b.nodes.is_empty() {
         return within;
     }
@@ -35,9 +52,10 @@ pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch
         }
         sum
     };
-    let (mut best, touch) = (within * within, touch * touch);
+    let (mut best, least) = (within * within, touch * touch);
     // Nothing that is farther than this is worth a look.
     let mut enough = best;
+    let (a_from_b, b_from_a) = (place, &place.back());
     let root = there(&b.nodes[0]);
     let mut todo = vec![(between(&a.nodes[0], &root), 0u32, 0u32, root)];
     while let Some((off, i, j, here)) = todo.pop() {
@@ -45,20 +63,23 @@ pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch
             continue;
         }
         let (one, other) = (&a.nodes[i as usize], &b.nodes[j as usize]);
+        if split(&a.slabs[i as usize], other, a_from_b, enough) || split(&b.slabs[j as usize], one, b_from_a, enough) {
+            continue;
+        }
         if one.many > 0 && other.many > 0 {
-            for u in &b.triangles[other.right as usize..(other.right + other.many) as usize] {
-                let u = u.map(|p| place.of(p));
-                for t in &a.triangles[one.right as usize..(one.right + one.many) as usize] {
-                    if beside(t, &u) >= enough {
+            for m in other.right as usize..(other.right + other.many) as usize {
+                let u = b.triangles[m].map(|p| place.of(p));
+                for n in one.right as usize..(one.right + one.many) as usize {
+                    let t = &a.triangles[n];
+                    if beside(t, &u) >= enough || beyond(t, &u, enough) || beyond(&u, t, enough) {
                         continue;
                     }
                     let far = two(t, &u);
+                    if far == 0.0 {
+                        return 0.0;
+                    }
                     if far < best {
-                        if far == 0.0 {
-                            return 0.0;
-                        }
-                        best = far;
-                        enough = if best < close * close { best.min(touch) } else { best };
+                        (best, enough) = (far, if far < close * close { far.min(least) } else { far });
                     }
                 }
             }
@@ -78,14 +99,10 @@ pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch
         todo.extend(if x.0 < y.0 { [y, x] } else { [x, y] });
     }
     // Their surfaces don't meet, so one of them, or a part of it, can only be all inside the other.
-    let back = |p: V| {
-        let p = sub(p, place.off);
-        [0, 1, 2].map(|k| place.turn[0][k] * p[0] + place.turn[1][k] * p[1] + place.turn[2][k] * p[2])
-    };
-    if b.parts.iter().any(|p| a.inside(place.of(*p))) || a.parts.iter().any(|p| b.inside(back(*p))) {
+    if b.parts.iter().any(|p| a.inside(place.of(*p))) || a.parts.iter().any(|p| b.inside(b_from_a.of(*p))) {
         return 0.0;
     }
-    best.sqrt()
+    if best < close * close && best > least { touch } else { best.sqrt() }
 }
 
 /// The square of how far the boxes round two triangles are apart.
@@ -99,6 +116,28 @@ fn beside(t: &[V; 3], u: &[V; 3]) -> f64 {
         sum += off * off;
     }
     sum
+}
+
+/// Is the box of `node`, which stands at this place, farther than this from all between two planes?
+#[inline(always)]
+fn split(slab: &Slab, node: &Node, place: &Place, far: f64) -> bool {
+    let middle = dot(slab.way, place.of(by(add(node.low, node.high), 0.5)));
+    let half = by(sub(node.high, node.low), 0.5);
+    let wide = (0..3)
+        .map(|k| half[k] * (slab.way[0] * place.turn[0][k] + slab.way[1] * place.turn[1][k] + slab.way[2] * place.turn[2][k]).abs())
+        .sum::<f64>();
+    let off = (middle - wide - slab.high).max(slab.low - middle - wide);
+    off > 0.0 && off * off >= far
+}
+
+/// Does all of `u` lie farther than this on one side of the plane of `t`?
+#[inline(always)]
+fn beyond(t: &[V; 3], u: &[V; 3], far: f64) -> bool {
+    let across = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    let [a, b, c] = u.map(|p| dot(sub(p, t[0]), across));
+    let (least, most) = (a.min(b).min(c), a.max(b).max(c));
+    let off = least.max(-most);
+    off > 0.0 && off * off >= far * dot(across, across)
 }
 
 /// The square of how far two triangles are apart, 0 when they meet.

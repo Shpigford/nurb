@@ -8,6 +8,8 @@ import functools
 
 import numpy as np
 
+from . import _native
+
 
 class Body:
     """A shape's closed mesh, where it was modeled."""
@@ -103,11 +105,21 @@ def _ordered(a, b, place):
     return b, a, np.column_stack([turn, -turn @ place[:, 3]])
 
 
-def measured(a, b, place, within, close=0.0, touch=0.0):
-    """The distance of the two, or `within` when it is more. 0 when they overlap, also for one inside the other. Below `close` it only says that
-    they are that close, and whether they are nearer than `touch`: in a gear thousands of triangles are close, and which two are the closest takes longest."""
-    a, b, place = _ordered(a, b, place)
-    return a.tree.apart(b.tree, np.array(place[:3], dtype=np.float64, order="C"), float(within), float(close), float(touch))
+def measured(a, b, place, within):
+    """The distance of the two, or `within` when it is more. 0 when they overlap, also for one inside the other."""
+    return float(distances([(a, b, place)], within)[0])
+
+
+def distances(rows, within, close=0.0, touch=0.0):
+    """The same for many (a, b, place), by several cores. Between `touch` and `close` it only says `touch`, which they have at least: in a gear
+    thousands of triangles are close, and which two are the closest takes longest."""
+    solids, asks, at = {}, [], []
+    for a, b, place in (_ordered(*row) for row in rows):
+        asks.append([solids.setdefault(id(one), (len(solids), one.tree))[0] for one in (a, b)])
+        at.append(place[:3])
+    if not rows:
+        return np.zeros(0)
+    return np.frombuffer(_native.distances([tree for _, tree in solids.values()], np.array(asks, dtype=np.int64), np.array(at, dtype=np.float64), float(within), float(close), float(touch)))
 
 
 def shared(a, b, place):
