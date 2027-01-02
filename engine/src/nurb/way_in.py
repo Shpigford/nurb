@@ -17,7 +17,7 @@ import itertools
 
 import numpy as np
 
-from . import shadows
+from . import _native, shadows
 
 SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a tenth, and what rounding adds
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
@@ -184,7 +184,7 @@ class Room:
         self.rigid = stands
         self.springy = [(solid.refine_to_length(2.5), its) for solid, its in others]
         stands = manifold3d.Manifold.batch_boolean([stands, *(solid for solid, _ in others)], manifold3d.OpType.Add) if others else stands
-        self.piece, self.stands, self.until, self.springs, self.kept, self.facing, self.parts = piece.as_original(), stands, until, list(springs), {}, {}, {}
+        self.piece, self.stands, self.until, self.springs, self.kept, self.facing, self.parts, self.faces = piece.as_original(), stands, until, list(springs), {}, {}, {}, {}
         self.fine = piece.refine_to_length(2.5) if springs else None
         self.give = 0.0  # how far the springs are pushed back in the pose that was looked at last, from 0 to 1
         low, high = np.reshape(piece.bounding_box(), (2, 3))
@@ -206,7 +206,7 @@ class Room:
         """This room with the finest of all curves left out. `bites` and `keys` are for the real one."""
         out = copy.copy(self)
         out.piece, out.stands, out.rigid = self.piece.simplify(LIGHT).as_original(), self.stands.simplify(LIGHT), self.rigid.simplify(LIGHT)
-        out.most, out.looks, out.kept, out.facing, out.parts = self.most + 2 * LIGHT, 0.0, {}, {}, {}
+        out.most, out.looks, out.kept, out.facing, out.parts, out.faces = self.most + 2 * LIGHT, 0.0, {}, {}, {}, {}
         out.cost = 1 + (out.piece.num_tri() + out.stands.num_tri() / 8) / 3000
         return out
 
@@ -218,9 +218,13 @@ class Room:
         return self.piece.transform(pose.matrix(self.middle))
 
     def deep(self, pose):
-        """(how deep it is in something, what they share or None)."""
+        """(how deep it is in something, what they share or None). Without springs that is 0 as long as it isn't too deep."""
         self._spend(1)
         self.give = 0.0
+        if self.hard:
+            if self.gaps([pose], 0.0)[0] > 0:
+                return 0.0, None
+            return np.inf, None
         deep, shared = self._meet(self.at(pose), self.near(*self.box(pose)))
         if deep > self.most and (self.springs or self.springy) and self.bent(pose, 1.0) <= self.most:
             low, high = 0, 16
@@ -275,6 +279,15 @@ class Room:
         if not angle and (found := self._slides(a, b, whole)) is not None:
             return found
         u, worst, look = 0.0, 0.0, 1.0
+        while self.hard and u < 1:
+            # Nothing of it goes farther from one look to the next than the air it has.
+            [gap] = self.gaps([between(a, b, u)], self.size)
+            self._spend(0.1)
+            if not gap:
+                return max(0.0, u - FINE / travel), 0.0
+            u += max(gap, FINE / 2) / travel
+        if self.hard:
+            return (1.0 if self.gaps([b], 0.0)[0] > 0 else max(0.0, 1 - FINE / travel)), 0.0
         while u < 1:
             pose = between(a, b, u)
             if self.outside(pose):
@@ -297,6 +310,12 @@ class Room:
 
     def _slides(self, a, b, whole=False):
         """`goes` for a straight move, in one look at all it passes through. None when a spring has to give way for it."""
+        if self.hard:
+            # Each is one question to the compiled part, whatever the shapes.
+            long = float(np.linalg.norm(b.off - a.off))
+            self._spend(1)
+            [got] = self._gets(a, [((b.off - a.off) / long, long)], whole)
+            return float(got) / long, 0.0
         key = tuple(a.turn.ravel().round(6))
         if key not in self.facing:
             self.facing[key] = self.piece.transform(Pose(a.turn, np.zeros(3)).matrix(self.middle))
@@ -403,16 +422,43 @@ class Room:
 
     def out(self, ways, pose=HOME):
         """[bool]: does it get straight out this way to the end, from here? All ways at once, and nothing thin is jumped over (`shadows`)."""
-        piece, stands = self.trees
-        if spin(pose.turn)[1]:
-            piece = shadows.native(self.at(Pose(pose.turn, np.zeros(3))))
-        return [not hit for hit in shadows.hits(piece, stands, ways, self.most, pose.off)]
+        return [got > 0 for got in self._gets(pose, [(way, 1e6) for way in ways], whole=True)]
+
+    @functools.cached_property
+    def less(self):
+        """Both with half of what may be in the way taken off all round. So what touches or slides along something is clear of it, and when they meet it's that deep."""
+        return shadows.native(self.piece, self.most / 2), shadows.native(self.stands, self.most / 2)
+
+    @property
+    def hard(self):
+        """Does nothing of it give way?"""
+        return not (self.springs or self.springy)
+
+    def gaps(self, poses, within=1.0):
+        """How much air there is round it in each of these poses, as if half of what may be in the way were off all round. 0 is too deep in something."""
+        at = np.array([pose.matrix(self.middle) for pose in poses])
+        return np.frombuffer(_native.distances(list(self.less), np.array([(1, 0)] * len(at), dtype=np.int64), at, max(float(within), 1e-9), 0.0, 0.0))
+
+    def _gets(self, pose, moves, whole=False):
+        """How far it gets on each of these straight moves from here, (which way, how far)."""
+        rows = np.array([[*pose.off, *way, far] for way, far in moves], dtype=np.float64)
+        return np.frombuffer(self._facing(pose).slides(self.less[1], rows, whole))
+
+    def _facing(self, pose):
+        """The piece turned like this, for the compiled part."""
+        if not spin(pose.turn)[1]:
+            return self.less[0]
+        key = tuple(pose.turn.ravel().round(9))
+        if key not in self.faces:
+            self.faces[key] = shadows.native(self.at(Pose(pose.turn, np.zeros(3))), self.most / 2)
+        return self.faces[key]
 
     def round(self, at):
         """From now on it turns about this point, and not about its middle."""
         corners = self.corners + self.middle
         self.middle = np.asarray(at, dtype=float)
         self.corners, self.reach, self.facing = corners - self.middle, float(np.linalg.norm(corners - self.middle, axis=1).max()), {}
+        self.faces = {}
 
     def _look(self, pose):
         self._spend(1)
@@ -447,6 +493,14 @@ class Room:
             box = manifold3d.Manifold.cube(tuple(map(float, high - low))).translate(tuple(map(float, low)))
             self.parts[key] = self.stands ^ box
         return self.parts[key]
+
+    def pushes(self, poses, more=8):
+        """`push` for many poses, side by side."""
+        if not self.hard:
+            return [self.push(pose, more) for pose in poses]
+        self._spend(len(poses))
+        found = self.less[0].pushed(self.less[1], tuple(self.middle.tolist()), np.array([[*pose.turn.ravel(), *pose.off] for pose in poses], dtype=np.float64), more)
+        return [None if one is None else Pose(np.array(one[:3]), np.array(one[3])) for one in found]
 
     def push(self, pose, more=8):
         """The nearest pose in which it is in nothing, or None: out of each thing it is in, straight or with a turn."""
@@ -617,9 +671,14 @@ def find(room, ways, looks=LOOKS):
 
     It is looked for with lighter shapes, which are off by a hundredth of a millimeter and have a fraction of the triangles, and with that
     much more room. What is found then has to go through with the real ones."""
-    if not (room.springs or room.springy):
-        if (way := _straight(room, ways)) is not None or room.locked():
-            return way
+    if room.hard:
+        room.until = room.looks + looks
+        try:
+            return _straight(room, ways) or (None if room.locked() else _corner(room, ways) or _tilt(room, ways))
+        except TimeoutError:
+            return None
+        finally:
+            room.until = None
     light = room.lighter()
     for here in (light, room):
         here.until = here.looks + looks
@@ -752,7 +811,7 @@ def keys(room, way, whole):
 
 
 def _straight(room, ways):
-    if not (room.springs or room.springy):
+    if room.hard:
         free = next((way for way, out in zip(ways, room.out(ways)) if out), None)
         return None if free is None else Way([HOME, Pose(NONE, free * _far(room, HOME, free))], 0.0, "straight")
     found = _leaves(room, HOME, ways)
@@ -833,14 +892,12 @@ def _tilt(room, ways):
                 for end in (1, -1):
                     arm = pose.turn @ (way * end * np.ptp([room.low, room.high], axis=0) / 2)
                     tries.append(Pose(turn @ pose.turn, pose.off + arm - turn @ arm))
-        for next_ in tries:
-            if spin(next_.turn)[1] > np.radians(100) or np.linalg.norm(next_.off) > room.size * 2:
-                continue
-            next_ = room.push(next_)
+        tries = [one for one in tries if spin(one.turn)[1] <= np.radians(100) and np.linalg.norm(one.off) <= room.size * 2]
+        for next_ in room.pushes(tries):
             if next_ is None or (name := key(axis, next_)) in seen:
                 continue
             seen[name] = True
-            if any(room.deep(between(pose, next_, far))[0] > room.most for far in (0.5, 0.25, 0.75)):
+            if not (room.gaps([between(pose, next_, far) for far in (0.5, 0.25, 0.75)], 0.0) > 0).all() if room.hard else any(room.deep(between(pose, next_, far))[0] > room.most for far in (0.5, 0.25, 0.75)):
                 continue
             steps = (*path, next_)
             local = [*ways, *(next_.turn @ way for way in ways)]

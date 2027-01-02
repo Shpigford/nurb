@@ -97,18 +97,6 @@ impl Solid {
         self.nodes.first().map_or(NOTHING, |node| (node.low, node.high))
     }
 
-    /// The lowest and the highest place of it along each of these ways.
-    pub fn along(&self, ways: &[V; 3]) -> [V; 2] {
-        let mut out = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
-        for p in self.triangles.iter().flatten() {
-            for k in 0..3 {
-                let at = dot(ways[k], *p);
-                (out[0][k], out[1][k]) = (out[0][k].min(at), out[1][k].max(at));
-            }
-        }
-        if self.triangles.is_empty() { [[0.0; 3]; 2] } else { out }
-    }
-
     /// The nearest point of the surface to `p`, or None when it is `cap` or farther.
     pub fn nearest_point(&self, p: V, cap: f64) -> Option<V> {
         let (_, which) = self.find(p, cap * cap);

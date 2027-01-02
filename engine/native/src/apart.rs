@@ -11,12 +11,12 @@ pub struct Place {
 
 impl Place {
     #[inline(always)]
-    fn of(&self, p: V) -> V {
+    pub fn of(&self, p: V) -> V {
         [0, 1, 2].map(|k| dot(self.turn[k], p) + self.off[k])
     }
 
     /// The same seen from the other one.
-    fn back(&self) -> Place {
+    pub fn back(&self) -> Place {
         let turn = [0, 1, 2].map(|k| [self.turn[0][k], self.turn[1][k], self.turn[2][k]]);
         Place { turn, off: turn.map(|row| -dot(row, self.off)) }
     }
@@ -35,7 +35,7 @@ pub fn all(asks: &[Two], within: f64, close: f64, touch: f64, out: &mut [u8]) {
 
 /// The distance of `a` and `b`, which stands at this place seen from `a`, or `within` when it is more. 0 when they meet, also for one inside the
 /// other. Between `touch` and `close` nobody needs it exactly, and then it is `touch`, which they have at least.
-fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
+pub fn apart(a: &Solid, b: &Solid, place: &Place, within: f64, close: f64, touch: f64) -> f64 {
     if a.nodes.is_empty() || b.nodes.is_empty() {
         return within;
     }

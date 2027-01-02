@@ -1,0 +1,206 @@
+//! How far a shape gets on a straight move before it meets another one. Every two triangles are asked when they first touch, so nothing thin is
+//! jumped over, and it takes no longer for a large thing than for a small one.
+//!
+//! What is pressed a little into something, or slides along it, is asked with both of them a little smaller: `shrunk`.
+
+use std::collections::HashMap;
+
+use crate::hands;
+use crate::solid::{Node, Solid, V, add, by, cross, dot, long, sub};
+
+/// A move: where it is moved to first, which way it goes then, one long, and how far.
+#[derive(Clone, Copy)]
+pub struct Move {
+    pub off: V,
+    pub way: V,
+    pub far: f64,
+}
+
+/// How far the piece gets on each of them, all of `far` when it meets nothing. 0 when it meets something where it starts.
+pub fn slides(piece: &Solid, stands: &Solid, moves: &[Move], whole: bool, out: &mut [u8]) {
+    let size = moves.len() * piece.triangles.len().min(stands.triangles.len()) * 4;
+    hands::share(moves.iter().zip(out.chunks_exact_mut(8)), size, |(go, out)| {
+        out.copy_from_slice(&slide(piece, stands, go, whole).to_ne_bytes())
+    });
+}
+
+fn slide(piece: &Solid, stands: &Solid, go: &Move, whole: bool) -> f64 {
+    if piece.nodes.is_empty() || stands.nodes.is_empty() {
+        return go.far;
+    }
+    let corner = |n: &Solid| n.parts.clone();
+    if corner(piece).iter().any(|p| stands.inside(add(*p, go.off))) || corner(stands).iter().any(|p| piece.inside(sub(*p, go.off))) {
+        return 0.0;
+    }
+    let mut best = go.far;
+    let mut todo = vec![(0.0, 0u32, 0u32)];
+    while let Some((from, i, j)) = todo.pop() {
+        if from >= best {
+            continue;
+        }
+        let (one, other) = (&piece.nodes[i as usize], &stands.nodes[j as usize]);
+        if one.many > 0 && other.many > 0 {
+            for t in &piece.triangles[one.right as usize..(one.right + one.many) as usize] {
+                let t = t.map(|p| add(p, go.off));
+                for u in &stands.triangles[other.right as usize..(other.right + other.many) as usize] {
+                    if let Some(at) = first(&t, u, go.way, best) {
+                        if whole {
+                            return 0.0;
+                        }
+                        best = at;
+                    }
+                }
+            }
+            continue;
+        }
+        let size = |node: &Node| long(sub(node.high, node.low));
+        let (a, b) = if other.many > 0 || one.many == 0 && size(one) >= size(other) {
+            ((i + 1, j), (one.right, j))
+        } else {
+            ((i, j + 1), (i, other.right))
+        };
+        let [a, b] = [a, b].map(|(i, j)| (meets(&piece.nodes[i as usize], &stands.nodes[j as usize], go, best), i, j));
+        // What it comes to first is looked at first.
+        for (at, i, j) in if a.0 < b.0 { [b, a] } else { [a, b] } {
+            if at < best {
+                todo.push((at, i, j));
+            }
+        }
+    }
+    best
+}
+
+/// When a box first meets another one on this move, or infinity.
+#[inline(always)]
+fn meets(one: &Node, other: &Node, go: &Move, far: f64) -> f64 {
+    let (mut from, mut to) = (0f64, far);
+    for k in 0..3 {
+        let (low, high) = (other.low[k] - one.high[k] - go.off[k] - 1e-9, other.high[k] - one.low[k] - go.off[k] + 1e-9);
+        if go.way[k].abs() < 1e-12 {
+            if low > 0.0 || high < 0.0 {
+                return f64::INFINITY;
+            }
+            continue;
+        }
+        let (a, b) = (low / go.way[k], high / go.way[k]);
+        (from, to) = (from.max(a.min(b)), to.min(a.max(b)));
+    }
+    if from <= to { from } else { f64::INFINITY }
+}
+
+/// When a triangle that goes this way first touches another one, if that is before `far`.
+fn first(t: &[V; 3], u: &[V; 3], way: V, far: f64) -> Option<f64> {
+    let mut best = far;
+    let mut found = false;
+    let mut take = |at: Option<f64>| {
+        if let Some(at) = at.filter(|at| *at >= 0.0 && *at < best) {
+            (best, found) = (at, true);
+        }
+    };
+    for k in 0..3 {
+        take(hits(t[k], way, u));
+        take(hits(u[k], by(way, -1.0), t));
+        for j in 0..3 {
+            take(pass(t[k], t[(k + 1) % 3], u[j], u[(j + 1) % 3], way));
+        }
+    }
+    found.then_some(best)
+}
+
+/// How far it is from `p` along `way` to this triangle.
+#[inline(always)]
+fn hits(p: V, way: V, t: &[V; 3]) -> Option<f64> {
+    let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let side = cross(way, ac);
+    let flat = dot(ab, side);
+    // Along the triangle it is one of its sides that is met.
+    if flat.abs() < 1e-12 * long(ab) * long(ac) {
+        return None;
+    }
+    let u = dot(ap, side) / flat;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let turned = cross(ap, ab);
+    let v = dot(way, turned) / flat;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    Some(dot(ac, turned) / flat)
+}
+
+/// When the side from `p` to `q`, which goes this way, meets the one from `r` to `s`.
+#[inline(always)]
+fn pass(p: V, q: V, r: V, s: V, way: V) -> Option<f64> {
+    let (d, e, off) = (sub(q, p), sub(s, r), sub(r, p));
+    // p + d x + way t = r + e y
+    let across = cross(d, e);
+    let flat = -dot(way, across);
+    if flat.abs() < 1e-12 * long(d) * long(e) {
+        return None;
+    }
+    let x = -dot(cross(off, e), way) / flat;
+    if !(0.0..=1.0).contains(&x) {
+        return None;
+    }
+    let y = -dot(cross(off, d), way) / flat;
+    if !(0.0..=1.0).contains(&y) {
+        return None;
+    }
+    Some(-dot(off, across) / flat)
+}
+
+/// A shape with every side moved in by this much. What is thinner than a few times that is moved less, so that nothing turns inside out.
+pub fn shrunk(points: &[V], faces: &[[u32; 3]], much: f64) -> Solid {
+    let whole = Solid::new(points, faces);
+    // Corners in one place are one corner.
+    let mut same: HashMap<[u64; 3], u32> = HashMap::new();
+    let name: Vec<u32> = points.iter().enumerate().map(|(n, p)| *same.entry(p.map(|x| (x + 0.0).to_bits())).or_insert(n as u32)).collect();
+    let mut looks: Vec<Vec<V>> = vec![Vec::new(); points.len()];
+    for face in faces {
+        let t = face.map(|n| points[n as usize]);
+        let across = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+        let size = long(across);
+        if size < 1e-12 {
+            continue;
+        }
+        let way = by(across, 1.0 / size);
+        for n in face {
+            let its = &mut looks[name[*n as usize] as usize];
+            if its.iter().all(|other| dot(*other, way) < 1.0 - 1e-9) {
+                its.push(way);
+            }
+        }
+    }
+    let mut moved = points.to_vec();
+    for (n, p) in points.iter().enumerate() {
+        let its = &looks[name[n] as usize];
+        // The shortest step that is in by 1 from each of its sides: pushed off one after the other until all are content.
+        let mut step = [0.0; 3];
+        for _ in 0..60 {
+            let mut worst = 0f64;
+            for way in its {
+                let left = dot(*way, step) + 1.0;
+                if left > 0.0 {
+                    step = sub(step, by(*way, left));
+                    worst = worst.max(left);
+                }
+            }
+            if worst < 1e-3 {
+                break;
+            }
+        }
+        let far = long(step);
+        if far < 1e-9 {
+            continue;
+        }
+        // A corner that is sharper than this goes only so far.
+        let step = by(step, 1f64.min(3.0 / far));
+        let mut share = much;
+        while share > much / 20.0 && whole.depth(add(*p, by(step, share))) < 0.3 * share {
+            share /= 2.0;
+        }
+        moved[n] = add(*p, by(step, share));
+    }
+    Solid::new(&moved, faces)
+}
