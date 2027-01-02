@@ -1,10 +1,10 @@
 //! Which triangle is in front in each pixel.
 
 /// The corners of the triangles on the picture, in pixels, and how near each is to the eye.
-pub struct Triangles<'a> {
+pub struct Triangles<'a, T> {
     pub at: &'a [[f64; 2]],
     pub near: &'a [f64],
-    pub faces: &'a [[i64; 3]],
+    pub faces: &'a [[T; 3]],
     /// Which of them are drawn.
     pub drawn: &'a [u8],
 }
@@ -13,7 +13,7 @@ pub struct Triangles<'a> {
 /// triangle when its middle does, the edge included, and where two are equally near to the first of them.
 ///
 /// Returns the number of a triangle whose corner does not exist, if there is one.
-pub fn fill(all: &Triangles, w: usize, h: usize, near: &mut [f64], front: &mut [i32]) -> Result<(), usize> {
+pub fn fill<T: Copy + TryInto<usize>>(all: &Triangles<T>, w: usize, h: usize, near: &mut [f64], front: &mut [i32]) -> Result<(), usize> {
     near.fill(f64::NEG_INFINITY);
     front.fill(-1);
     for (number, (corners, drawn)) in all.faces.iter().zip(all.drawn).enumerate() {
@@ -21,7 +21,7 @@ pub fn fill(all: &Triangles, w: usize, h: usize, near: &mut [f64], front: &mut [
             continue;
         }
         let corner = |i: usize| -> Option<([f64; 2], f64)> {
-            let i = usize::try_from(corners[i]).ok()?;
+            let i: usize = corners[i].try_into().ok()?;
             Some((*all.at.get(i)?, *all.near.get(i)?))
         };
         let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else {

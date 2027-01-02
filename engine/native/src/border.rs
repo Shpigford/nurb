@@ -65,3 +65,9 @@ pub fn apart<A: Element, B: Element>(a: &PyBuffer<A>, b: &PyBuffer<B>) -> PyResu
     }
     Ok(())
 }
+
+/// Numbers for Python, as a bytearray that numpy reads in place.
+pub fn give<'py, T: Element>(py: Python<'py>, values: &[T]) -> Bound<'py, PyByteArray> {
+    // SAFETY: an Element is a plain number without gaps, and the bytes are only read.
+    PyByteArray::new(py, unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) })
+}

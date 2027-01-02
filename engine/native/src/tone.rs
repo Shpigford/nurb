@@ -1,66 +1,75 @@
 //! The color of each pixel.
 
-/// Gives each pixel the color of the triangle in front of it, and nothing where there is none.
-pub fn flat(front: &[i32], colors: &[[u8; 3]], out: &mut [u8]) -> Result<(), i32> {
-    let (pixels, _) = out.as_chunks_mut::<4>();
-    // A row of pixels shows the same triangle again and again.
-    let (mut last, mut color) = (-1, [0u8; 4]);
-    for (number, pixel) in front.iter().zip(pixels) {
-        if *number != last {
-            last = *number;
-            color = match usize::try_from(last) {
-                Ok(at) => {
-                    let [r, g, b] = *colors.get(at).ok_or(last)?;
-                    [r, g, b, 255]
-                }
-                Err(_) => [0; 4],
-            };
-        }
-        *pixel = color;
-    }
-    Ok(())
-}
-
 /// The triangles of curved surfaces that the border between two tones runs through.
-pub struct Bent<'a> {
-    /// For each triangle its row in the others, or -1.
-    pub row: &'a [i32],
-    /// The corners on the picture.
-    pub corners: &'a [[f64; 6]],
+#[derive(Default)]
+pub struct Round {
+    /// For each triangle its row in `ways`, or -1. Empty when there are none.
+    pub row: Vec<i32>,
     /// Which way the surface faces at each corner.
-    pub ways: &'a [[f64; 9]],
-    /// Its color in each of the five tones of `raster._tones`.
-    pub tones: &'a [[u8; 15]],
+    pub ways: Vec<[[f64; 3]; 3]>,
 }
 
-/// Gives the pixels of those triangles the tone of the way the surface faces there, in place of one for the whole triangle.
-pub fn round(front: &[i32], w: usize, bent: &Bent, out: &mut [u8]) -> Result<(), i32> {
+/// What a triangle's pixels are colored by.
+pub struct Painted<'a> {
+    pub faces: &'a [[u32; 3]],
+    pub tones: &'a [u8],
+    pub round: &'a Round,
+    /// Its corners on the picture.
+    pub at: &'a [[f64; 2]],
+    /// Which body each triangle belongs to, or nothing when there is only one.
+    pub body: Option<&'a [i32]>,
+    /// The color of each body in each of the five tones.
+    pub colors: &'a [[u8; 15]],
+}
+
+/// Gives each pixel the color of the triangle in front of it, and nothing where there is none. Returns the number of a
+/// triangle that isn't there.
+pub fn paint(front: &[i32], w: usize, by: &Painted, out: &mut [u8]) -> Result<(), i32> {
     let (pixels, _) = out.as_chunks_mut::<4>();
     for (y, (front, pixels)) in front.chunks_exact(w.max(1)).zip(pixels.chunks_exact_mut(w.max(1))).enumerate() {
-        for (x, (number, pixel)) in front.iter().zip(pixels).enumerate() {
-            let Ok(at) = usize::try_from(*number) else { continue };
-            let Ok(row) = usize::try_from(*bent.row.get(at).ok_or(*number)?) else { continue };
-            let (Some(p), Some(n), Some(tones)) = (bent.corners.get(row), bent.ways.get(row), bent.tones.get(row)) else {
-                return Err(*number);
-            };
-            let (ab, ac) = ([p[2] - p[0], p[3] - p[1]], [p[4] - p[0], p[5] - p[1]]);
-            let ap = [x as f64 + 0.5 - p[0], y as f64 + 0.5 - p[1]];
-            let area = ab[0] * ac[1] - ab[1] * ac[0];
-            let area = if area.abs() < 1e-9 { 1e-9 } else { area };
-            let v = (ap[0] * ac[1] - ap[1] * ac[0]) / area;
-            let w = (ab[0] * ap[1] - ab[1] * ap[0]) / area;
-            let u = 1.0 - v - w;
-            let way: [f64; 3] = std::array::from_fn(|i| u * n[i] + v * n[3 + i] + w * n[6 + i]);
-            let long = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt().max(1e-12);
-            let tone = tone(way.map(|part| part / long)) * 3;
-            pixel[..3].copy_from_slice(&tones[tone..tone + 3]);
+        let mut x = 0;
+        // A row shows the same triangle many times in a row.
+        for run in front.chunk_by(|a, b| a == b) {
+            let here = &mut pixels[x..x + run.len()];
+            match usize::try_from(run[0]) {
+                Ok(number) => one(by, number, x, y, here).ok_or(run[0])?,
+                Err(_) => here.fill([0; 4]),
+            }
+            x += run.len();
         }
     }
     Ok(())
 }
 
-/// Front, side, top, chamfer or under, as in `raster._tones`.
-fn tone([x, y, z]: [f64; 3]) -> usize {
+#[inline(always)]
+fn one(by: &Painted, number: usize, x: usize, y: usize, out: &mut [[u8; 4]]) -> Option<()> {
+    let body = by.body.map_or(Some(0), |body| body.get(number).and_then(|body| usize::try_from(*body).ok()))?;
+    let colors = by.colors.get(body)?;
+    let color = |tone: usize| [colors[tone * 3], colors[tone * 3 + 1], colors[tone * 3 + 2], 255];
+    let row = by.round.row.get(number).and_then(|row| usize::try_from(*row).ok());
+    let Some(ways) = row.and_then(|row| by.round.ways.get(row)) else {
+        out.fill(color(*by.tones.get(number)? as usize));
+        return Some(());
+    };
+    let corner = |i: usize| by.at.get(by.faces.get(number)?[i] as usize).copied();
+    let (a, b, c) = (corner(0)?, corner(1)?, corner(2)?);
+    let (ab, ac) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
+    let area = ab[0] * ac[1] - ab[1] * ac[0];
+    let area = if area.abs() < 1e-9 { 1e-9 } else { area };
+    for (i, pixel) in out.iter_mut().enumerate() {
+        let ap = [(x + i) as f64 + 0.5 - a[0], y as f64 + 0.5 - a[1]];
+        let v = (ap[0] * ac[1] - ap[1] * ac[0]) / area;
+        let w = (ab[0] * ap[1] - ab[1] * ap[0]) / area;
+        let u = 1.0 - v - w;
+        let way: [f64; 3] = std::array::from_fn(|i| u * ways[0][i] + v * ways[1][i] + w * ways[2][i]);
+        let long = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt().max(1e-12);
+        *pixel = color(tone(way.map(|part| part / long)));
+    }
+    Some(())
+}
+
+/// Which of the five tones something has by the way it faces: front, side, top, chamfer or under.
+pub fn tone([x, y, z]: [f64; 3]) -> usize {
     if z < -0.3 {
         4
     } else if z > 0.85 {
