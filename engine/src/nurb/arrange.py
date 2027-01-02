@@ -183,8 +183,9 @@ def _item(part, row):
     right, front, up = EYES["wall"]
     covers = points[:, :2] + np.maximum(points[:, 2:], 0) * (right / front, up / front)
     top = (_points(part) @ into[:3, :3].T + into[:3, 3])[:, 1].max()
-    seen = np.minimum(points[:, :2].min(0), covers.min(0)), points[:, :2].max(0)
-    return _Item(points.min(0), points.max(0), [Piece(part["meshes"], into, part["name"], beside=beside)], places, seen, top)
+    # Plain numbers, because `_wall` asks for them in every number of rows it tries.
+    seen = np.minimum(points[:, :2].min(0), covers.min(0)).tolist(), points[:, :2].max(0).tolist()
+    return _Item(points.min(0), points.max(0), [Piece(part["meshes"], into, part["name"], beside=beside)], places, seen, float(top))
 
 
 class _Steps:
@@ -310,16 +311,17 @@ def _least(ends, step, edge, gap):
 def _shared(items, wide):
     """The ways to share things out into rows that are about as wide: the widest first, each into the shortest row, or things that are about as
     tall together, which takes less of the wall when there are many. The widest of a row is in its middle."""
-    total = sum(wide(item) for item in items)
+    widest, widths = sorted(items, key=wide, reverse=True), [wide(item) for item in items]
+    lengths, total = [wide(item) for item in widest], sum(widths)
     for count in range(1, len(items) + 1):
         even, alike, long, used = [[] for _ in range(count)], [[] for _ in range(count)], [0.0] * count, 0.0
-        for item in sorted(items, key=wide, reverse=True):
+        for item, width in zip(widest, lengths):
             shortest = long.index(min(long))
             even[shortest].append(item)
-            long[shortest] += wide(item)
-        for item in items:  # the tallest first
-            alike[int(count * (used + wide(item) / 2) / total)].append(item)
-            used += wide(item)
+            long[shortest] += width
+        for item, width in zip(items, widths):  # the tallest first
+            alike[int(count * (used + width / 2) / total)].append(item)
+            used += width
         for rows in (even, alike) if all(alike) else (even,):
             yield [row[::2][::-1] + row[1::2] for row in (sorted(row, key=wide, reverse=True) for row in rows)]
 
@@ -329,11 +331,11 @@ def _wall(items, steps, gap, tile, size):
     shape, all about as wide, with the widest thing of each in the middle. The parts of a row have their upper edges on one line, as far as
     the steps allow. One step stays free at every edge, and what else is free is shared out evenly. What a part is shown with counts as much
     as the part."""
-    step = np.array([steps.x or 1.0, steps.y or 1.0])
+    step = steps.x or 1.0, steps.y or 1.0
     edge = [steps.x or BESIDE, steps.y or BESIDE]
     gaps = [gap, min(gap, edge[1])]
-    unit = np.array([*tile] if tile else step)
-    low = -step / 2  # half a step beside the first place, which is where a tile begins
+    unit = tile or step
+    low = [-one / 2 for one in step]  # half a step beside the first place, which is where a tile begins
     wide = lambda item: item.seen[1][0] - item.seen[0][0]  # noqa: E731
     best = None
     for rows in _shared(items, lambda item: wide(item) + gap):
@@ -356,7 +358,7 @@ def _wall(items, steps, gap, tile, size):
     for row, ys, ends, y in zip(rows, off, across, reversed(_even(tall[::-1], sides[1], step[1], edge[1], gaps[1]))):
         xs = _even(ends, sides[0], step[0], edge[0], gaps[0], [steps.left(y + up) for up in ys])
         placed += [(item, x, y + up) for item, x, up in zip(row, xs, ys)]
-    return placed, low, low + sides
+    return placed, np.array(low), np.array(low) + sides
 
 
 def arrange(system, parts, shapes=None):
@@ -607,9 +609,11 @@ def _panel(whole, steps, mark, role, low, high, down, edge=None):
         for k in range(math.ceil((x0 - wide[1]) / steps.x) - 1, math.floor((x1 - wide[0]) / steps.x) + 2):
             x = k * steps.x + steps.left(y)
             if x + wide[0] > x0 and x + wide[1] < x1:
-                marks.append(mark.copy().apply_translation((x, y + down, 0)))
+                marks.append((x, y + down, 0.0))
     if marks:
-        whole.pieces.append(Piece([(role, trimesh.util.concatenate(marks))], np.eye(4), None, role))
+        points = (np.asarray(mark.vertices) + np.array(marks)[:, None]).reshape(-1, 3)
+        faces = (np.asarray(mark.faces) + len(mark.vertices) * np.arange(len(marks))[:, None, None]).reshape(-1, 3)
+        whole.pieces.append(Piece([(role, trimesh.Trimesh(points, faces, process=False))], np.eye(4), None, role))
 
 
 def _outline(hole):
@@ -786,32 +790,58 @@ def _size(side):
     return side, round(side * 0.75)
 
 
+def _on_screen(drawn, side):
+    """(its points in pixels of half the picture's size, how far towards the eye, its triangles, that size)."""
+    wide, tall = _size(side)
+    at = np.cumsum([0, *(len(mesh.vertices) for _, mesh in drawn.meshes)])
+    points, faces = np.concatenate([mesh.vertices for _, mesh in drawn.meshes]), np.concatenate([np.asarray(mesh.faces) + first for (_, mesh), first in zip(drawn.meshes, at)])
+    flat, depth = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide, tall)[0](points)
+    return flat / 2, depth, faces, (wide // 2, tall // 2)
+
+
+def _cut_out(flat, depth, faces, size):
+    """(first row, last row, first column, last column) of what is drawn, with two pixels round it, which is how wide a line is. Only triangles
+    that reach far to a side can end there, so those are drawn, on a strip along that side, and a wider one until no other can reach further."""
+    from .zbuffer import _rasterize
+
+    ends = []
+    for axis in (1, 0):
+        corners = [flat[faces[:, k], axis] for k in range(3)]
+        for out in (-1, 1):
+            reach = np.maximum.reduce([out * corner for corner in corners])
+            most, near, end, wide = reach.max(), 1, None, 0
+            while wide < size[axis] and (end is None or most - near > out * (end + out + 0.5) - 1e-6):  # the middle of the next pixel
+                near *= 4
+                wide = min(near + 2, size[axis])
+                start = min(max(math.floor(-most if out < 0 else most + 1 - wide), 0), size[axis] - wide)
+                some = faces[reach >= most - near].ravel()
+                points, strip = flat[some], list(size)
+                points[:, axis] -= start
+                strip[axis] = wide
+                on = (_rasterize(points, depth[some], np.arange(len(some)).reshape(-1, 3), np.ones(len(some) // 3, dtype=bool), *strip)[1] >= 0).any(axis=axis).nonzero()[0]
+                end = start + on[0 if out < 0 else -1] if len(on) else None
+            ends.append(int(end))
+    return max(ends[0] - 2, 0), ends[1] + 3, max(ends[2] - 2, 0), ends[3] + 3
+
+
 def where(whole, printed=None, side=1400):
     """(for every second pixel of `picture` the number of its part from 1, and 0 for none, the parts by that number, where it is cut out)."""
     from .zbuffer import _rasterize
 
     drawn, whose = shot(whole, printed)
-    wide, tall = _size(side)
     names = sorted({piece.part for piece in whole.pieces if piece.part})
     number = {name: n for n, name in enumerate(names, 1)}
-    points, faces, of, at = [], [], [], 0
-    for (_, mesh), (piece, _) in zip(drawn.meshes, whose):
-        points.append(mesh.vertices)
-        faces.append(np.asarray(mesh.faces) + at)
-        of.append(np.full(len(mesh.faces), number.get(piece.part, 0), dtype=np.uint16))
-        at += len(mesh.vertices)
-    points, faces, of = np.concatenate(points), np.concatenate(faces), np.concatenate([*of, [0]]).astype(np.uint16)
-    flat, depth = raster._camera(raster._corners(drawn.used), np.array(drawn.used["from"]), wide, tall)[0](points)
-    _, front = _rasterize(flat / 2, depth, faces, np.ones(len(faces), dtype=bool), wide // 2, tall // 2)
-    rows, columns = ((front >= 0).any(axis=axis).nonzero()[0] for axis in (1, 0))
-    # A line round it is two pixels wide.
-    y0, y1, x0, x1 = max(rows[0] - 2, 0), rows[-1] + 3, max(columns[0] - 2, 0), columns[-1] + 3
-    return of[front][y0:y1, x0:x1], names, (y0, y1, x0, x1)
+    of = np.repeat(np.array([*(number.get(piece.part, 0) for piece, _ in whose), 0], dtype=np.uint16), [*(len(mesh.faces) for _, mesh in drawn.meshes), 1])
+    flat, depth, faces, size = _on_screen(drawn, side)
+    _, front = _rasterize(flat, depth, faces, np.ones(len(faces), dtype=bool), *size)
+    y0, y1, x0, x1 = cut = _cut_out(flat, depth, faces, size)
+    return of[front][y0:y1, x0:x1], names, cut
 
 
 def picture(whole, printed=None, dark=False, side=1400):
     """The picture as PNG bytes, on nothing, cut out as `where` says."""
-    _, _, (y0, y1, x0, x1) = where(whole, printed, side)
+    drawn = shot(whole, printed, dark)[0]
+    y0, y1, x0, x1 = _cut_out(*_on_screen(drawn, side))
     wide, tall = _size(side)
-    image = raster.frame(shot(whole, printed, dark)[0], width=wide, height=tall, ghost=False, page=raster.PAGE[dark])
+    image = raster.frame(drawn, width=wide, height=tall, ghost=False, page=raster.PAGE[dark])
     return raster.encode_png(image[2 * y0 : 2 * y1, 2 * x0 : 2 * x1])

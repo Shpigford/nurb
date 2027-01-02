@@ -13,7 +13,9 @@ import contextvars
 import hashlib
 import os
 import pathlib
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from math import asin, atan2, cos, degrees, hypot, pi, sin, sqrt
 
 
@@ -681,12 +683,20 @@ def _wall_checks(shape, ctx, only, blank, cosmetic):
     return found + thin
 
 
-def inside(piece, shape):
-    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one."""
+def inside(piece, shape, hollow=None):
+    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one. `hollow` is the room in the middle
+    of a ring, where something bought goes: its radius, or how far a square one reaches to each side."""
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):
         piece = Mesh(piece)
+    else:
+        from .skin import of
+
+        box = piece.moved(piece.location.inverse()).bounding_box()
+        sure = of(shape).fills(piece.location.wrapped, tuple(box.min), tuple(box.max), hollow)
+        if sure is not None:
+            return sure
     return (piece & shape).volume / piece.volume
 
 
@@ -800,6 +810,19 @@ def _tooth(face, ctx):
     return bool(ctx.teeth) and face.wrapped.TShape() in ctx.teeth
 
 
+def _faces(shape):
+    """The shape's faces, listed once per `shared_spans` block: each list makes a new object for every face."""
+    return _remembered(shape, ("faces", shape.wrapped.Orientation()), lambda: list(shape.faces()))
+
+
+def _edges(face):
+    return _remembered(face, ("edges", face.wrapped.Orientation()), lambda: list(face.edges()))
+
+
+def _length(edge):
+    return _remembered(edge, ("length",), lambda: edge.length)
+
+
 def edge_faces(shape):
     """Every edge mapped to the faces sharing it."""
     key = ("edge_faces", shape.wrapped.Orientation())
@@ -808,8 +831,8 @@ def edge_faces(shape):
 
 def _edge_faces(shape):
     out = {}
-    for face in shape.faces():
-        for edge in face.edges():
+    for face in _faces(shape):
+        for edge in _edges(face):
             out.setdefault(edge, []).append(face)
     return out
 
@@ -848,21 +871,39 @@ def is_convex(edge, f1, f2):
     direction along the face and not the normal.
     """
     from build123d import GeomType
-    from nanocct.BRepTools import BRepTools
-    from nanocct.TopAbs import TopAbs
 
-    tangent = edge.tangent_at(0.5)
-    if f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
-        # In the face's traversal direction, material lies to the left even
-        # around holes. A distance probe at every rim scans every other hole
-        # and can pick the wrong side on a densely perforated face.
-        relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
-        if TopAbs.Compose_s(f1.wrapped.Orientation(), relative) != edge.wrapped.Orientation():
-            tangent = -tangent
-        across = _sample_normals(f1)[0].cross(tangent)
-        return _sample_normals(f2)[0].dot(across) < 0
+    turn = _turn(edge, f1, f2)
+    if abs(turn) > 1e-3 or f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
+        return turn < 0
+    # The two run into each other smoothly, or nearly so, like a rounding and its wall.
     point = edge.center()
-    return f1.normal_at(point).dot(_into_face(f2, point, tangent)) < 0
+    return f1.normal_at(point).dot(_into_face(f2, point, edge.tangent_at(0.5))) < 0
+
+
+def _turn(edge, f1, f2):
+    """`n2 . u1` in the middle of an edge: how far the normal of the second face leans the way the first one extends.
+
+    In the face's traversal direction, material lies to the left even around holes. A distance
+    probe at every rim scans every other hole and can pick the wrong side on a densely
+    perforated face."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.TopAbs import TopAbs, TopAbs_Orientation
+    from nanocct.gp import gp_Pnt, gp_Vec
+
+    line, spot, ahead, normals = BRepAdaptor_Curve(edge.wrapped), gp_Pnt(), gp_Vec(), []
+    middle = (line.FirstParameter() + line.LastParameter()) / 2
+    line.D1(middle, spot, ahead)
+    for face in (f1, f2):
+        at, normal = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(middle), gp_Vec()
+        BRepGProp_Face(face.wrapped).Normal(at.X(), at.Y(), spot, normal)
+        normals.append(normal)
+    relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
+    across = normals[0].Crossed(ahead)
+    size = across.Magnitude() * normals[1].Magnitude()
+    turn = normals[1].Dot(across) / size if size > 1e-20 else 0.0
+    return -turn if TopAbs.Compose_s(f1.wrapped.Orientation(), relative) == TopAbs_Orientation.TopAbs_REVERSED else turn
 
 
 def concave_edges(shape):
@@ -1116,7 +1157,7 @@ def sliver(shape, ctx):
     silence. The count is the assertion, not the individual faces, because which face
     is which shifts as soon as anything upstream of the polish pass moves.
     """
-    small = [f for f in shape.faces() if not _tooth(f, ctx) and _area(f) < ctx.sliver_area]
+    small = [f for f in _faces(shape) if not _tooth(f, ctx) and _area(f) < ctx.sliver_area]
     allowed = ctx.accepted.get("sliver", 0)
     if len(small) <= allowed:
         return []
@@ -1190,6 +1231,26 @@ def _sample_normals(face, grid=5):
     return _remembered(face, key, lambda: _normals(face, grid))
 
 
+def _plane_normal(face):
+    from build123d import Vector
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.TopAbs import TopAbs_Orientation
+
+    plane = BRepAdaptor_Surface(face.wrapped, False).Plane()
+    way = plane.Axis().Direction()
+    flipped = (face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED) != (not plane.Position().Direct())
+    return -Vector(way) if flipped else Vector(way)
+
+
+def _lean(face, up):
+    """The least and the most of `n . up` over a face's sampled normals."""
+    def ask():
+        leans = [n.dot(up) for n in _sample_normals(face)]
+        return min(leans), max(leans)
+
+    return _remembered(face, ("lean", face.wrapped.Orientation(), up.X, up.Y, up.Z), ask)
+
+
 def _unit_normal(face, point, normal):
     from build123d import Face, Vector
 
@@ -1218,7 +1279,7 @@ def _normals(face, grid):
     from nanocct.gp import gp_Pnt, gp_Vec
 
     if face.geom_type == GeomType.PLANE:
-        return [face.normal_at()]
+        return [_plane_normal(face)]
     if grid < 2:
         return [face.normal_at(face.center())]
     # The grid already supplies the surface parameters. Asking for a point
@@ -1557,8 +1618,8 @@ def _reach(face, up):
         for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
         if abs(axis.dot(up)) < 0.9
     ]
-    half = sum(e.length for e in face.edges()) / 2
-    strip = (half - sqrt(max(0.0, half * half - 4 * face.area))) / 2
+    half = sum(map(_length, _edges(face))) / 2
+    strip = (half - sqrt(max(0.0, half * half - 4 * _area(face)))) / 2
     return min(across + [strip]) if across else 0.0
 
 
@@ -1587,7 +1648,7 @@ def _standing(shape, up):
     FACET = 5.0
     bed, _ = _span(shape, up)
     footing = [
-        f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4 and f.area >= 4.0
+        f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4 and _area(f) >= 4.0
     ]
     if not footing:
         return None
@@ -1713,12 +1774,10 @@ def overhang(shape, ctx, bed=None, carried=None):
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
     steep = []
-    for face in shape.faces():
+    for face in _faces(shape):
         if _span(face, up)[1] <= bed + 1e-4:
             continue  # grounded, so it is the first layer rather than an overhang
-        worst = max(
-            degrees(asin(max(-1.0, min(1.0, -n.dot(up))))) for n in _sample_normals(face)
-        )
+        worst = degrees(asin(max(-1.0, min(1.0, -_lean(face, up)[0]))))
         if worst > ctx.overhang_limit + 1e-6:
             steep.append((face, worst))
     crossings = _bridged(shape, [face for face, _ in steep], up) if shape.solids() else [None] * len(steep)
@@ -1764,6 +1823,25 @@ def overhang(shape, ctx, bed=None, carried=None):
     return found
 
 
+def _ends(edge):
+    """Both ends of an edge, each with the direction that leaves it along the edge. None of it where the kernel gives none."""
+    from nanocct.BRepAdaptor import BRepAdaptor_Curve
+    from nanocct.gp import gp_Pnt, gp_Vec
+
+    out = []
+    try:
+        line, point, along = BRepAdaptor_Curve(edge.wrapped), gp_Pnt(), gp_Vec()
+        for at, way in ((line.FirstParameter(), 1), (line.LastParameter(), -1)):
+            line.D1(at, point, along)
+            size = along.Magnitude() * way
+            if not size:
+                return []
+            out.append(((point.X(), point.Y(), point.Z()), (along.X() / size, along.Y() / size, along.Z() / size)))
+    except Exception:
+        return []
+    return out if edge.is_forward else out[::-1]
+
+
 @rule("floating")
 def floating(shape, ctx, bed=None, carried=None):
     """A region whose first layer would be laid on air.
@@ -1791,37 +1869,28 @@ def floating(shape, ctx, bed=None, carried=None):
     bed = _span(shape, up)[0] if bed is None else bed
     droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
 
-    def key(p):
-        return (round(p.X, 4), round(p.Y, 4), round(p.Z, 4))
-
     # Directions leaving each vertex, off the edge tangents rather than the chords,
     # keyed by position: the kernel hands back fresh objects on every call, so
     # identity would never match anything.
-    leaving = {}
+    lowest, meeting = {}, {}
     for edge in shape.edges():
-        try:
-            ends = (edge.position_at(0), edge.position_at(1))
-            tangents = (edge.tangent_at(0), -edge.tangent_at(1))
-        except Exception:
-            continue
-        for point, tangent in zip(ends, tangents):
-            leaving.setdefault(key(point), []).append(tangent)
-    faces_at = {}
-    for face in shape.faces():
-        for v in face.vertices():
-            faces_at.setdefault(key(Vector(v.X, v.Y, v.Z)), []).append(face)
+        for point, tangent in _ends(edge):
+            spot = tuple(round(v, 4) for v in point)
+            lean = tangent[0] * up.X + tangent[1] * up.Y + tangent[2] * up.Z
+            lowest[spot] = min(lowest.get(spot, 2.0), lean)
+            meeting.setdefault(spot, []).append(edge)
     low_points, points = [], []
-    for spot, directions in leaving.items():
+    for spot, lean in lowest.items():
+        if lean < -1e-6:
+            continue  # material runs further down, so this is not the low point
         here = Vector(*spot)
         rise = here.dot(up) - bed
         if rise <= 1e-4:
             continue  # on the bed, which is the one place a low point belongs
-        if any(d.dot(up) < -1e-6 for d in directions):
-            continue  # material runs further down, so this is not the low point
         wide = [
             f
-            for f in faces_at.get(spot, [])
-            if min(n.dot(up) for n in _sample_normals(f)) < -0.03 and _reach(f, up) > droop
+            for f in {f: None for edge in meeting[spot] for f in edge_faces(shape).get(edge, [])}
+            if _lean(f, up)[0] < -0.03 and _reach(f, up) > droop
         ]
         if not wide or (carried is not None and carried(here)):
             continue
@@ -1885,10 +1954,10 @@ def hole_ceiling(shape, ctx):
     bed, _ = _span(shape, up)
     solid = bool(shape.solids())
     found = []
-    for face in shape.faces():
+    for face in _faces(shape):
         if face.geom_type != GeomType.PLANE:
             continue
-        if face.normal_at(face.center()).dot(up) > -0.97:
+        if _sample_normals(face)[0].dot(up) > -0.97:
             continue  # not a flat ceiling
         if _span(face, up)[0] <= bed + 1e-4:
             continue  # the first layer, where every mouth belongs
@@ -1939,7 +2008,7 @@ def stability(shape, ctx):
 
     up = Vector(*ctx.up).normalized()
     bed, top = _span(shape, up)
-    footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
+    footing = [f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4]
     if not footing:
         return [Finding("stability", FAIL, "nothing flat to stand on")]
     stance = _standing(shape, up)
@@ -1979,6 +2048,19 @@ def stability(shape, ctx):
     return []
 
 
+def _evenly(wire, n):
+    """`n` points at equal steps along a wire. `wire.position_at` lists and measures its edges again for each of them."""
+    edges = wire.edges()
+    ends = list(accumulate(edge.length for edge in edges))
+    out = []
+    for i in range(n):
+        far = (i / n if wire.is_forward else 1 - i / n) * ends[-1]
+        k = min(bisect_right(ends, far), len(edges) - 1)
+        before = ends[k - 1] if k else 0.0
+        out.append(edges[k].position_at((far - before) / (ends[k] - before) if ends[k] > before else 0.0))
+    return out
+
+
 def _sharp_plan_corners(face, up, radius):
     """Where a face's outline turns a corner's worth too fast for a `radius` round.
 
@@ -1994,7 +2076,7 @@ def _sharp_plan_corners(face, up, radius):
     first, second = _bed_axes(up)
     wire = face.outer_wire()
     n = max(int(wire.length), 24)
-    pts = [wire.position_at(i / n) for i in range(n)]
+    pts = _evenly(wire, n)
     flat = [(p.dot(first), p.dot(second)) for p in pts]
     spacing = wire.length / n
     turns = []
@@ -2073,7 +2155,7 @@ def warp_risk(shape, ctx):
 
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
-    footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
+    footing = [f for f in _faces(shape) if _span(f, up)[1] <= bed + 1e-4]
     area = sum(f.area for f in footing)
     pull = SHRINK[(ctx.material or "pla").lower()] / SHRINK["pla"]
     if area * pull <= ctx.warp_area:
@@ -2120,7 +2202,7 @@ def _pins(shape, up):
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     groups = {}
-    for face in shape.faces():
+    for face in _faces(shape):
         if face.geom_type != GeomType.CYLINDER:
             continue
         surf = BRepAdaptor_Surface(face.wrapped)
@@ -2774,7 +2856,7 @@ def bed_bevel(shape, ctx):
         # it from a bevel, but the stance can.
         return []
     found = []
-    for face in shape.faces():
+    for face in _faces(shape):
         if _tooth(face, ctx):
             continue  # a helical flank leans where it meets the bed, and it is not polish
         low, high = _span(face, up)
@@ -2837,10 +2919,10 @@ def concave_cosmetic(shape, ctx):
     neighbours = edge_faces(shape)
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
-    for face in shape.faces():
+    for face in _faces(shape):
         if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
             continue  # the land between a rack's teeth is a tooth space, not a polish strip
-        edges = [(edge, edge.length) for edge in face.edges()]
+        edges = [(edge, _length(edge)) for edge in _edges(face)]
         perimeter = sum(length for _, length in edges)
         if perimeter <= 0:
             continue
@@ -2850,7 +2932,7 @@ def concave_cosmetic(shape, ctx):
         long_edges = [edge for edge, length in edges if length > width * 1.5]
         if len(long_edges) < 2:
             continue
-        here = face.normal_at(face.center())
+        here = _sample_normals(face)[0]
         tested = False
         for edge in long_edges:
             pair = neighbours.get(edge, [])
@@ -2862,7 +2944,8 @@ def concave_cosmetic(shape, ctx):
             other = pair[1] if pair[0] == face else pair[0]
             # A bevel leans against what it joins. A pocket floor is square to its
             # walls, and a pocket is not polish however narrow it is.
-            if abs(here.dot(other.normal_at(edge.center()))) <= 0.3 or is_convex(edge, *pair):
+            there = _sample_normals(other)[0] if other.geom_type == GeomType.PLANE else other.normal_at(edge.center())
+            if abs(here.dot(there)) <= 0.3 or is_convex(edge, *pair):
                 break
             tested = True
         else:
@@ -2914,7 +2997,7 @@ def min_wall(shape, ctx, probe_shape=None):
         return []
     whole = probe_shape if probe_shape is not None else shape
     # A face this small has no wall to speak of, and a tooth's is gear()'s.
-    faces = [f for f in whole.faces() if not _tooth(f, ctx) and _area(f) >= ctx.sliver_area]
+    faces = [f for f in _faces(whole) if not _tooth(f, ctx) and _area(f) >= ctx.sliver_area]
     # Slack, because a card declaring the value it measured should not then fail on the
     # last bit of a float. One percent rather than a micron: the same solid measures
     # 0.500 against one OCCT build and 0.498 against another, and a threshold tight

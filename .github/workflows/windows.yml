@@ -174,7 +174,7 @@ jobs:
       - name: Install the locked Windows Python environment
         if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: engine
-        run: python3 ../.github/scripts/again.py 90 uv sync --locked --dev --python 3.13
+        run: python3 ../.github/scripts/again.py 180 uv sync --locked --dev --python 3.13
       - name: Stage the locked engine and verified uv sidecar
         if: matrix.part != 'ui'
         run: python3 .github/scripts/again.py 120 npm run stage --workspace desktop

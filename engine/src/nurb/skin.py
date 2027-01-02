@@ -8,6 +8,7 @@ asks knows where that could change the answer and asks the kernel about those pl
 import copy
 
 import numpy as np
+from nanocct.TopLoc import TopLoc_Location
 
 from . import builder
 
@@ -29,6 +30,16 @@ def _rough(shape):
     held = builder._facet(still, builder.COARSE, 0.25)
     BRepTools.Clean_s(still.wrapped)  # or whoever asks the same faces for finer ones gets these
     return held
+
+
+def _from_middle(triangles):
+    """How far flat triangles are from the origin: the least of their sides' distances, or nothing when it is in them."""
+    a, b = triangles, np.roll(triangles, -1, axis=1)
+    way = b - a
+    along = np.clip(-(a * way).sum(axis=2) / np.maximum((way**2).sum(axis=2), 1e-300), 0, 1)
+    turns = a[:, :, 0] * b[:, :, 1] - a[:, :, 1] * b[:, :, 0]
+    inside = (turns > 0).all(axis=1) | (turns < 0).all(axis=1)
+    return np.where(inside, 0, np.linalg.norm(a + along[:, :, None] * way, axis=2).min(axis=1))
 
 
 def through(shape, point, inward, reach):
@@ -87,6 +98,30 @@ class Skin:
 
         near = ((self.low < high + 1e-3) & (self.high > low - 1e-3)).all(axis=1)
         return Compound([self.faces[i] for i in np.flatnonzero(near)]) if near.any() else None
+
+    def fills(self, at, low, high, hollow=None):
+        """1.0 where the part fills a box that stands at a place, 0.0 where it has nothing there, and None where its skin
+        goes into it, so that somebody has to measure. `hollow` leaves out the middle and makes the box a ring: a radius, with
+        round sides, or how far a square middle reaches to each side."""
+        turn = at.Transformation().Inverted()
+        corners = builder._moved(self.corners.reshape(-1, 3), TopLoc_Location(turn)).reshape(-1, 3, 3)
+        low, high, hair = np.array(low), np.array(high), self.off + 1e-3
+        least, most = corners.min(axis=1), corners.max(axis=1)
+        enters = ((least < high - hair[:, None]) & (most > low + hair[:, None])).all(axis=1)
+        corners, least, most, hair = corners[enters], least[enters], most[enters], hair[enters]
+        middle = (low + high) / 2
+        if hollow is None:
+            aside = np.zeros(len(corners), dtype=bool)
+        elif isinstance(hollow, tuple):
+            aside = ((least[:, :2] > -np.array(hollow) - hair[:, None]) & (most[:, :2] < np.array(hollow) + hair[:, None])).all(axis=1)
+            middle[:2] = (hollow[0] + high[0]) / 2, 0
+        else:
+            flat = corners[:, :, :2]
+            aside = (np.linalg.norm(flat, axis=2).max(axis=1) < hollow + hair) | (_from_middle(flat) > high[0] - hair)
+            middle[:2] = (hollow + high[0]) / 2, 0
+        if not aside.all():
+            return None
+        return float(self.within(builder._moved(middle[None], at))[0])
 
     def within(self, points):
         """For each point, whether it is in the material or on its skin.

@@ -16,7 +16,7 @@ import zipfile
 
 import numpy as np
 
-from . import db
+from . import _native, db
 
 ROOM = 200_000_000  # bytes on disk in all
 
@@ -28,13 +28,14 @@ class Unknown(Exception):
 @functools.lru_cache(maxsize=32)
 def code(*files):
     """What these files of nurb's say, by their names without `.py`, and the libraries that calculate for them. Whoever names files here names
-    every one that has a say in the answer: `tests/test_kept_answers.py` holds each list against what the files import. Without any it is all of nurb."""
+    every one that has a say in the answer, and the compiled part counts with each file that uses it: `tests/test_kept_answers.py` holds each list against what the files import. Without any it is all of nurb."""
     import importlib.metadata
 
     out = hashlib.blake2b(" ".join(importlib.metadata.version(name) for name in ("numpy", "scipy", "trimesh", "manifold3d", "pillow")).encode(), digest_size=16)
     here = pathlib.Path(__file__).parent
     for file in [here / f"{name}.py" for name in files] or sorted(here.glob("*.py")):
-        out.update(file.read_bytes())
+        text = file.read_bytes()
+        out.update(text + _native.SOURCES.encode() if b"_native" in text else text)
     return out.hexdigest()
 
 

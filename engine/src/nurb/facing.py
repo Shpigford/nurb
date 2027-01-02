@@ -24,7 +24,7 @@ def sides(view):
 
 def shown(own, others, view):
     """How much of the thing can be seen from there, from 0 to 1. Both are triangles, as (n, 3, 3)."""
-    from .inside import _hits
+    from .back import far
 
     view = np.asarray(view, dtype=float) / np.linalg.norm(view)
     toward = np.cross(own[:, 1] - own[:, 0], own[:, 2] - own[:, 0]) @ view
@@ -41,8 +41,11 @@ def shown(own, others, view):
     others = others[(others @ view).max(axis=1) > (at @ view).min() + NEAR]
     if not len(others):
         return 1.0
-    hits = _hits(at, view, others)
-    return 1 - float(((hits > NEAR) & np.isfinite(hits)).any(axis=1).mean())
+    # Turned so that the eye is straight up, where only triangles over a point can hide it.
+    right = np.cross(np.eye(3)[np.argmin(np.abs(view))], view)
+    right /= np.linalg.norm(right)
+    turned = np.stack([right, np.cross(view, right), view], axis=1)
+    return float(np.isinf(far(at @ turned, 2, 1, others @ turned, NEAR, 1e-9)).mean())
 
 
 def seen(own, others, view):

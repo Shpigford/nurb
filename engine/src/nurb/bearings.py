@@ -217,7 +217,7 @@ def wall_findings(shape, placed):
             ring = ring - _bore(2 * r, width + 1, up)
         ring = at * ring
         try:
-            missing = 1 - inside(ring, shape)
+            missing = 1 - inside(ring, shape, r)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:

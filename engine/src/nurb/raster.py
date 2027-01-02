@@ -28,7 +28,7 @@ import zlib
 
 import numpy as np
 
-from . import facing, in_use, tints
+from . import _native, facing, in_use, tints
 from .zbuffer import _rasterize
 
 VIEW = np.array([0.7, -0.75, 0.6])
@@ -578,28 +578,9 @@ def _over(src, dst):
 
 
 def _halve(image):
-    """2x2 box mean over premultiplied alpha, which is the anti-aliasing.
-
-    Averaging straight alpha would drag the transparent background's color into
-    every silhouette pixel and fringe the part with black.
-    """
-    h, w = image.shape[0] // 2, image.shape[1] // 2
-    # Flat shading leaves most blocks identical. Compare all four channels
-    # together and do the floating point work only at boundaries.
-    image = np.ascontiguousarray(image[: h * 2, : w * 2])
-    pixels = image.view(np.uint32)[..., 0]
-    first = pixels[::2, ::2]
-    mixed = (first != pixels[::2, 1::2]) | (first != pixels[1::2, ::2]) | (first != pixels[1::2, 1::2])
-    y, x = np.nonzero(mixed)
-    out = image[::2, ::2].copy()
-    out[(out[..., 3] == 0) & (first != 0)] = 0
-    samples = image.reshape(h, 2, w, 2, 4)[y, :, x].reshape(-1, 4, 4).astype(np.float64)
-    samples[..., :3] *= samples[..., 3:4] / 255.0
-    mean = samples.mean(axis=1)
-    alpha = mean[:, 3:4] / 255.0
-    mean[:, :3] /= np.where(alpha > 0, alpha, 1.0)
-    out[y, x] = np.clip(np.rint(mean), 0, 255).astype(np.uint8)
-    return out
+    """2x2 box mean over premultiplied alpha, which is the anti-aliasing."""
+    h, w = image.shape[:2]
+    return np.frombuffer(_native.halve(np.ascontiguousarray(image)), dtype=np.uint8).reshape(h // 2, w // 2, 4)
 
 
 def _flatten(image, ground=PAPER):
