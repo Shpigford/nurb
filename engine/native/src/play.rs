@@ -1,13 +1,12 @@
 //! Things that roll, fall, slide and stack in a design, with Rapier: one world for each case, on one core.
 //!
 //! Python says what goes in and what nobody knows for sure in this case, and gets back where each thing ended up and which places
-//! it came through. Nothing in here decides whether that is good. Lengths come in mm and grams, and are m and kg inside.
+//! it came through. Nothing in here decides whether that is good. Lengths are mm and weights grams, inside Rapier too: it takes two
+//! contacts that are a thousandth of its unit apart for the same, and with meters a rod rolled a quarter as far as it should.
 
 use rapier3d::parry::shape::{TriMesh, TriMeshFlags};
 use rapier3d::prelude::*;
 
-const MM: f32 = 1e-3;
-const GRAM: f32 = 1e-3;
 /// A thing that is this far under everything is gone, in mm.
 const GONE: f32 = 150.0;
 /// How often is looked where things are, in steps.
@@ -33,7 +32,7 @@ pub struct Solid {
 pub struct Thing {
     body: Vec<Collider>,
     mass: MassProperties,
-    /// How far it reaches from its middle, in m.
+    /// How far it reaches from its middle.
     reach: f32,
 }
 
@@ -43,7 +42,7 @@ pub struct Place(pub Vec<[f32; 4]>);
 impl Place {
     /// How far a point is outside, and below zero how deep inside.
     fn off(&self, at: Vector) -> f32 {
-        self.0.iter().map(|p| p[0] * at.x / MM + p[1] * at.y / MM + p[2] * at.z / MM - p[3]).fold(f32::MIN, f32::max)
+        self.0.iter().map(|p| p[0] * at.x + p[1] * at.y + p[2] * at.z - p[3]).fold(f32::MIN, f32::max)
     }
 }
 
@@ -145,7 +144,7 @@ fn rotation(q: [f32; 4]) -> Rotation {
 
 /// The triangles of something. Every contact has to know which triangles lie beside its own, or a marble trips over their seams.
 pub fn skin(points: &[[f64; 3]], faces: &[[u32; 3]]) -> Option<SharedShape> {
-    let points = points.iter().map(|p| Vector::new((p[0] * 1e-3) as f32, (p[1] * 1e-3) as f32, (p[2] * 1e-3) as f32)).collect();
+    let points = points.iter().map(|p| Vector::new(p[0] as f32, p[1] as f32, p[2] as f32)).collect();
     let flags = TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES;
     TriMesh::with_flags(points, faces.to_vec(), flags).ok().map(SharedShape::new)
 }
@@ -154,7 +153,7 @@ pub fn skin(points: &[[f64; 3]], faces: &[[u32; 3]]) -> Option<SharedShape> {
 pub fn piece(points: &[[f64; 3]], faces: &[[u32; 3]], grams: f32, origin: [f32; 3], axis: [f32; 3], turns: [f32; 2]) -> Option<Piece> {
     let shape = skin(points, faces)?;
     let mut mass = shape.mass_properties(1.0);
-    mass.set_mass(grams * GRAM, true);
+    mass.set_mass(grams, true);
     (mass.mass() > 0.0 && mass.local_com.is_finite()).then_some(Piece { shape, mass, origin, axis, turns })
 }
 
@@ -164,24 +163,24 @@ impl Thing {
         let mut reach = 0f32;
         for solid in solids {
             let (shape, turn) = match &solid.kind {
-                Kind::Ball(r) => (SharedShape::ball(r * MM), Rotation::IDENTITY),
+                Kind::Ball(r) => (SharedShape::ball(*r), Rotation::IDENTITY),
                 // Its own axis is y.
                 Kind::Cylinder(r, half) => {
-                    (SharedShape::cylinder(half * MM, r * MM), Rotation::from_xyzw(0.5f32.sqrt(), 0.0, 0.0, 0.5f32.sqrt()))
+                    (SharedShape::cylinder(*half, *r), Rotation::from_xyzw(0.5f32.sqrt(), 0.0, 0.0, 0.5f32.sqrt()))
                 }
-                Kind::Box(half) => (SharedShape::cuboid(half[0] * MM, half[1] * MM, half[2] * MM), Rotation::IDENTITY),
+                Kind::Box(half) => (SharedShape::cuboid(half[0], half[1], half[2]), Rotation::IDENTITY),
                 Kind::Hull(corners) => {
-                    (SharedShape::convex_hull(&corners.iter().map(|c| vector(*c) * MM).collect::<Vec<_>>())?, Rotation::IDENTITY)
+                    (SharedShape::convex_hull(&corners.iter().map(|c| vector(*c)).collect::<Vec<_>>())?, Rotation::IDENTITY)
                 }
             };
-            let at = Pose::from_parts(vector(solid.at) * MM, rotation(solid.turned) * turn);
+            let at = Pose::from_parts(vector(solid.at), rotation(solid.turned) * turn);
             let round = shape.compute_bounding_sphere(&at);
             reach = reach.max(round.center().length() + round.radius());
             body.push(ColliderBuilder::new(shape).position(at).density(0.0).build());
         }
         // The same plastic or steel all through, and as heavy as it is said to be.
         let mut mass = body.iter().map(|one| one.shape().mass_properties(1.0).transform_by(one.position())).reduce(|a, b| a + b)?;
-        mass.set_mass(grams * GRAM, true);
+        mass.set_mass(grams, true);
         (grams > 0.0 && mass.mass() > 0.0).then_some(Thing { body, mass, reach })
     }
 }
@@ -189,11 +188,11 @@ impl Thing {
 /// One case, until everything is at rest or the time is up.
 pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules: &Rules) -> Ran {
     let mut world = PhysicsWorld::new();
-    world.gravity = vector(case.down);
+    world.gravity = vector(case.down) * 1000.0;
     let weight = world.gravity.length();
     let with = &mut world.integration_parameters;
     with.dt = rules.step;
-    with.length_unit = 0.01;
+    with.length_unit = 10.0;
     with.num_solver_iterations = rules.rounds;
     with.friction_model = FrictionModel::Coulomb;
     with.contact_recycling = false;
@@ -208,7 +207,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     }
     if let Some(table) = stage.table {
         let shape = SharedShape::halfspace(Vector::Z);
-        ground.push(world.insert_collider(pair(shape, case.grip[0]).translation(Vector::new(0.0, 0.0, table * MM)).build(), None));
+        ground.push(world.insert_collider(pair(shape, case.grip[0]).translation(Vector::new(0.0, 0.0, table)).build(), None));
     }
     let anchor = world.insert_body(RigidBodyBuilder::fixed());
     let mut pieces = Vec::new();
@@ -218,10 +217,10 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
         let body = world.insert_body(body.additional_mass_properties(piece.mass).can_sleep(false));
         world.insert_collider(pair(piece.shape.clone(), case.grip[0]).build(), Some(body));
         if !by_hand {
-            let (at, axis) = (vector(piece.origin) * MM, vector(piece.axis).normalize());
+            let (at, axis) = (vector(piece.origin), vector(piece.axis).normalize());
             let mut joint = RevoluteJointBuilder::new(axis).local_anchor1(at).local_anchor2(at).contacts_enabled(false);
             joint = joint.limits(piece.turns).motor_velocity(0.0, 1e9).motor_model(MotorModel::AccelerationBased);
-            joint = joint.motor_max_force(case.stiff * 1e-3);
+            joint = joint.motor_max_force(case.stiff * 1e6);
             world.insert_impulse_joint(anchor, body, joint);
         }
         pieces.push(body);
@@ -233,15 +232,15 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     let mut film = Vec::new();
     let (mut calm, mut broken, mut pictures) = (vec![0f32; many], false, 0usize);
     let steps = (rules.seconds / rules.step).ceil() as usize;
-    let lowest = (stage.low - GONE) * MM;
+    let lowest = (stage.low - GONE);
     let (mut time, mut moved) = (0.0, 0.0);
     for step in 0..steps {
         time = step as f32 * rules.step;
         for (i, start) in case.starts.iter().enumerate() {
             if ends[i].how == 4 && time >= start.when {
                 let thing = &things[i];
-                let at = Pose::from_parts(vector(start.at) * MM, rotation(start.turned));
-                let body = RigidBodyBuilder::dynamic().pose(at).linvel(vector(start.speed) * MM);
+                let at = Pose::from_parts(vector(start.at), rotation(start.turned));
+                let body = RigidBodyBuilder::dynamic().pose(at).linvel(vector(start.speed));
                 let body = world.insert_body(body.additional_mass_properties(thing.mass).can_sleep(false).gyroscopic_forces_enabled(true));
                 for solid in &thing.body {
                     let mut solid = solid.clone();
@@ -256,7 +255,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
         }
         if let Some((which, angle, takes)) = rules.driven {
             let part = ((time + rules.step) / takes).min(1.0);
-            let (at, axis) = (vector(stage.pieces[which].origin) * MM, vector(stage.pieces[which].axis).normalize());
+            let (at, axis) = (vector(stage.pieces[which].origin), vector(stage.pieces[which].axis).normalize());
             let turn = Rotation::from_axis_angle(axis, angle * part);
             world.bodies[pieces[which]].set_next_kinematic_position(Pose::from_parts(at - turn * at, turn));
         }
@@ -264,7 +263,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             pictures += 1;
             for body in bodies.iter().copied().chain(pieces.iter().map(|body| Some(*body))) {
                 let at = body.map_or(Pose::IDENTITY, |body| *world.bodies[body].position());
-                let (t, q) = (at.translation / MM, at.rotation);
+                let (t, q) = (at.translation, at.rotation);
                 film.extend(if body.is_some() { [t.x, t.y, t.z, q.x, q.y, q.z, q.w] } else { [f32::NAN; 7] });
             }
         }
@@ -284,7 +283,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             let (at, speed, spin) = (one.center_of_mass(), one.linvel(), one.angvel());
             let fast = speed.length() + spin.length() * thing.reach;
             let end = &mut ends[i];
-            if !at.is_finite() || fast > 50.0 {
+            if !at.is_finite() || fast > 50_000.0 {
                 broken = true;
             }
             for (place, visit) in places.iter().zip(&mut end.visits) {
@@ -294,8 +293,8 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
                     visit.first = time;
                 }
             }
-            end.at = (at / MM).into();
-            end.speed = speed.length() / MM;
+            end.at = (at).into();
+            end.speed = speed.length();
             if broken || at.z < lowest {
                 end.how = 2;
                 end.when = time;
@@ -314,7 +313,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
                 let left = (1.0 - slower / spin.length()).max(0.0);
                 world.bodies[body].set_angvel(spin * left, false);
             }
-            calm[i] = if fast < 2e-3 || fast < 6e-3 && calm[i] > 0.0 { calm[i] + passed } else { 0.0 };
+            calm[i] = if fast < 2.0 || fast < 6.0 && calm[i] > 0.0 { calm[i] + passed } else { 0.0 };
             if calm[i] < 0.12 {
                 quiet = false;
             } else if end.how != 0 {
@@ -329,6 +328,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
             break;
         }
         let turning = rules.driven.is_some_and(|(_, _, takes)| time < takes);
+        quiet &= pieces.iter().all(|piece| world.bodies[*piece].angvel().length() < 0.05);
         if quiet && !waiting && !turning && time > moved + 0.1 {
             // A hand takes the next one.
             let next = rules.taken_from.and_then(|place| {
