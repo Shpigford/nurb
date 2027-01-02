@@ -8,7 +8,6 @@ so it lies on a light page and on a dark one. One with wires on it comes a secon
 
 import concurrent.futures
 import functools
-import io
 import os
 import re
 
@@ -81,9 +80,8 @@ def png(pixels):
     """Flat colors take a quarter of the room with a palette, and nobody sees the difference."""
     from PIL import Image
 
-    out = io.BytesIO()
-    Image.fromarray(np.ascontiguousarray(pixels)).quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(out, "PNG", optimize=True)
-    return out.getvalue()
+    few = Image.fromarray(np.ascontiguousarray(pixels)).quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    return raster.encode_png(np.asarray(few.convert("RGB" if pixels.shape[2] == 3 else "RGBA")))
 
 
 def seen(shot, view, dark, room=ROOM, tall=TALL, page=None):

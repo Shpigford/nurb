@@ -4,6 +4,7 @@
 //! Python hands over, run it without the GIL and give the answer back. Its tests are in Python, like all others, and
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
+mod blend;
 mod border;
 mod depth;
 mod front;
@@ -25,7 +26,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{border, depth, front, lines, picture, scene, skin};
+    use crate::{blend, border, depth, front, lines, picture, scene, skin};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -67,6 +68,57 @@ mod _native {
         let all = all.map(|face| front::Triangle { part: 0, triangle: face, number: face as i32 });
         py.detach(|| front::fill(all, |_, face| faces[face as usize].map(corner), w, h, depth, first));
         Ok(())
+    }
+
+    /// Lays a see-through thing over `picture`, (h, w, 4) bytes, whose own things are as near as `depth`. The thing is what `Scene`
+    /// filled and stroked: `near`, `first` and `lines`. `colors` are those of its faces and of its lines, and `shares` how much of
+    /// a pixel each takes in front of what is there and behind it, (2, 2).
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn glaze(
+        py: Python<'_>,
+        mut picture: PyBuffer<u8>,
+        depth: PyBuffer<f64>,
+        near: PyBuffer<f64>,
+        first: PyBuffer<i32>,
+        lines: PyBuffer<i16>,
+        colors: PyBuffer<f64>,
+        shares: PyBuffer<f64>,
+    ) -> PyResult<()> {
+        let [h, w, _] = border::shape(&picture, "picture", [None, None, Some(4)])?;
+        border::shape(&depth, "depth", [Some(h), Some(w)])?;
+        border::shape(&near, "near", [Some(h), Some(w)])?;
+        border::shape(&first, "first", [Some(h), Some(w)])?;
+        border::shape(&lines, "lines", [Some(h), Some(w)])?;
+        border::apart(&depth, &picture)?;
+        border::apart(&near, &picture)?;
+        border::apart(&first, &picture)?;
+        border::apart(&lines, &picture)?;
+        border::shape(&colors, "colors", [Some(2), Some(3)])?;
+        border::shape(&shares, "shares", [Some(2), Some(2)])?;
+        let (colors, shares) = (border::rows::<f64, 3>(py, &colors, "colors")?, border::rows::<f64, 2>(py, &shares, "shares")?);
+        let [face, line] = [0, 1].map(|i| blend::Glaze { color: colors[i], shares: shares[i] });
+        let (near, first, lines) = (border::pixels(&near, "near")?, border::pixels(&first, "first")?, border::pixels(&lines, "lines")?);
+        let (depth, picture) = (border::pixels(&depth, "depth")?, border::room(&mut picture, "picture")?);
+        py.detach(|| blend::glaze(picture, depth, &blend::Thing { near, first, lines }, &face, &line));
+        Ok(())
+    }
+
+    /// One picture on another, both (h, w, 4) bytes, as the bytes of a new one.
+    #[pyfunction]
+    fn over<'py>(py: Python<'py>, upper: PyBuffer<u8>, lower: PyBuffer<u8>) -> PyResult<Bound<'py, PyByteArray>> {
+        let [h, w, _] = border::shape(&upper, "upper", [None, None, Some(4)])?;
+        border::shape(&lower, "lower", [Some(h), Some(w), Some(4)])?;
+        let (upper, lower) = (border::pixels(&upper, "upper")?, border::pixels(&lower, "lower")?);
+        border::bytes(py, h * w * 4, |out| blend::over(upper, lower, out))
+    }
+
+    /// A picture, (h, w, 4) bytes, on a ground of this color, as the bytes of an RGB one.
+    #[pyfunction]
+    fn flat<'py>(py: Python<'py>, picture: PyBuffer<u8>, ground: [u8; 3]) -> PyResult<Bound<'py, PyByteArray>> {
+        let [h, w, _] = border::shape(&picture, "picture", [None, None, Some(4)])?;
+        let picture = border::pixels(&picture, "picture")?;
+        border::bytes(py, h * w * 3, |out| blend::flat(picture, ground, out))
     }
 
     /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture

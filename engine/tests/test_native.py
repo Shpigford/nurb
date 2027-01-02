@@ -177,6 +177,24 @@ def test_more_colors_than_a_byte_counts_have_no_palette():
             _native.palette(bad)
 
 
+def test_see_through_things_lie_over_what_is_there():
+    picture = np.array([[[200, 100, 50, 255], [200, 100, 50, 255], [0, 0, 0, 0], [9, 9, 9, 255]]], np.uint8)
+    depth, near = np.zeros((1, 4)), np.array([[1.0, -1, 1, 1]])
+    first, lines = np.array([[0, 0, 0, -1]], np.int32), np.array([[-1, -1, 0, -1]], np.int16)
+    colors, shares = np.array([[100, 100, 100], [10, 20, 30.0]]), np.array([[0.5, 0.25], [0.8, 0.0]])
+    call = lambda **other: _native.glaze(*({"picture": picture, "depth": depth, "near": near, "first": first, "lines": lines, "colors": colors, "shares": shares} | other).values())  # noqa: E731
+    for wrong in ({"depth": depth[:, :3]}, {"near": near[:, :3].copy()}, {"colors": colors[:1]}, {"shares": shares[:, :1]}, {"picture": picture[..., :3].copy()}, {"lines": picture.view(np.int16)[..., 0].copy()[:, :2]}):
+        with pytest.raises((ValueError, BufferError)):
+            call(**wrong)
+    call()
+    assert picture.tolist() == [[[150, 100, 75, 255], [175, 100, 62, 255], [10, 20, 30, 204], [9, 9, 9, 255]]]
+    under, over = np.full((1, 2, 4), 100, np.uint8), np.array([[[7, 8, 9, 255], [7, 8, 9, 0]]], np.uint8)
+    assert list(_native.over(over, under)) == [7, 8, 9, 255, 100, 100, 100, 100]
+    assert list(_native.flat(over, (1, 2, 3))) == [7, 8, 9, 1, 2, 3]
+    with pytest.raises(ValueError):
+        _native.over(over, under[:, :1].copy())
+
+
 def test_depths_stay_in_their_own_picture():
     x, y, z = np.array([[0.0, 99, 0]]), np.array([[0.0, 0, 99]]), np.array([[1.0, 1, 1]])
     call = lambda picture, size=40, x=x, high=None: _native.depths(x, y, z, np.array([picture]), low := np.empty(size), np.empty(size) if high is None else high) or low  # noqa: E731

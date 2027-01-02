@@ -207,6 +207,8 @@ def keep(built, whole={}):
             if key in whole and hasattr(shape, "wrapped"):
                 for body in [one for _, one in bodies(shape) or []] or [shape]:
                     builder._facets_of(body, builder.FILE, 0.1)
+                # An STL has no colors, so it is one body.
+                builder._facets_of(shape, builder.FILE, builder.STL_ANGLE)
             meshes, answers = [], []
             seen = set()
             for at, body in enumerate(_bodies(shape)):
