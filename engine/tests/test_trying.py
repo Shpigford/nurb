@@ -348,3 +348,45 @@ def test_the_long_test_has_every_case_once_and_builds_no_size_again_for_nothing(
     assert said["jobs"][0]["judged"]["chosen"]["of"] == many
     winner = {"high": 20.0, "wide": 25.0, **said["better"]}
     assert [sizes for when, sizes in kind.asked if when == "last"].count(winner) == looks
+
+
+def test_when_nothing_works_well_enough_the_best_sizes_come_first_with_both_numbers(kind, design):
+    """An agent once left a size unused that sorted two screws more, because it stood behind all that went wrong."""
+    kind.right = lambda sizes: False
+    told = trying.brief(done(*design(20), search=True))
+    assert list(told)[:4] == ["state", "say", "best_sizes", "next"]
+    assert told["best_sizes"]["high"] == pytest.approx(80, abs=5) and f"high={told['best_sizes']['high']}" in told["say"]
+    assert "With them 0 of 20 runs work, and as it is 0 of 20 runs work" in told["say"] and "Put best_sizes in" in told["next"]
+    assert trying._came([{"average": "13.5 of 20 screws", "worked": 0, "of": 12}]) == "13.5 of 20 screws get there"
+
+
+def test_the_best_sizes_say_what_they_came_to_in_the_long_test(kind, design):
+    kind.right, kind.late = lambda sizes: sizes["high"] > 55, lambda sizes: False
+    told = trying.brief(done(*design(20), search=True))
+    assert told["best_sizes"]["high"] > 55 and "of 40 runs work, and as it is 0 of 20 runs work" in told["say"]
+
+
+def test_sizes_that_gain_nothing_in_fresh_runs_are_not_offered(kind, design, monkeypatch):
+    """The best of forty in the same twelve runs can be luck."""
+    kind.right = lambda sizes: False
+    before = engine_run._on_worker
+
+    def lucky(request, timeout):
+        said = before(request, timeout)
+        if request["when"] == "last":
+            for outcome in said["jobs"][0]["outcomes"]:
+                outcome["goals"][0]["off"] = 7
+        return said
+
+    monkeypatch.setattr(engine_run, "_on_worker", lucky)
+    told = trying.brief(done(*design(20), search=True))
+    assert "best_sizes" not in told and "leave its sizes alone" in told["say"] and "change the shape" in told["next"]
+
+
+def test_a_gain_that_chance_makes_too_is_none():
+    ran = lambda offs: {"jobs": [{"state": "ran", "outcomes": [{"goals": [{"kind": "must", "ok": False, "off": off}, {"kind": "least", "ok": True, "off": 0, "number": 1}]} for off in offs]}]}  # noqa: E731
+    better = trying._Round._clearly_better
+    first = [9, 5, 8, 6, 9, 5, 8, 6]
+    assert better(ran([off - 2 for off in first]), ran(first))  # two screws more in each handful
+    assert not better(ran([5, 9, 5, 9, 5, 9, 5, 6]), ran(first))  # more on average, and worse in half of them
+    assert not better(ran(first), ran(first)) and not better({"out": "it doesn't build"}, ran(first))

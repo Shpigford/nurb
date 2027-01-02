@@ -9,6 +9,7 @@ What nobody can know is different in every case, over a real range, and only wha
 import base64
 import collections
 import concurrent.futures
+import copy
 import functools
 import math
 
@@ -16,7 +17,7 @@ import numpy as np
 
 from . import _native
 
-VERSION = 2  # of what is played: another one plays everything again
+VERSION = 3  # of what is played: another one plays everything again
 STEP = 1 / 2000  # seconds, and half of it for the finer run
 MOST_THINGS = 60
 SMALL = 1.2  # mm. Under this, static, air and the lines of a print decide, and none of them is in here
@@ -106,17 +107,36 @@ def _shape(build, plan, size, turn):
     points, faces = np.concatenate(points), np.concatenate(faces)
     pieces, hinges = [], []
     for hinge in moving:
+        least, most = _turns(hinge, still)
         at, of = corners(hinge.solid)
         origin, axis = tuple(hinge.axis.position), tuple(hinge.axis.direction)
         grams = max(hinge.solid.volume * PLASTIC, 0.01)
-        pieces.append((at, of.astype(np.uint32), grams, origin, axis, (math.radians(hinge.lo - hinge.at), math.radians(hinge.hi - hinge.at))))
-        hinges.append({"name": hinge.name, "grams": grams, "index": moving.index(hinge), "origin": origin, "axis": axis})
+        pieces.append((at, of.astype(np.uint32), grams, origin, axis, (math.radians(least), math.radians(most))))
+        hinges.append({"name": hinge.name, "grams": grams, "index": moving.index(hinge), "origin": origin, "axis": axis, "turns": (least, most)})
     every = np.concatenate([points, *(piece[0] for piece in pieces)])
     if not len(every):
         raise ValueError("there is nothing in this design for things to land on")
     low, high = every.min(0).tolist(), every.max(0).tolist()
     stage = _native.Stage(np.ascontiguousarray(points), np.ascontiguousarray(faces.astype(np.uint32)), pieces, low[2] if plan["table"] else None, low, high)
     return Shape(stage, hinges)
+
+
+def _turns(hinge, still):
+    """How far a piece can turn from where it was built, in degrees: as far as hinge() says, and no farther than to where it meets what stands
+    still. The same look as the check of its motion, so a worker that has just built the design knows it already."""
+    from .assembly import MOVING, _apart, _hinge_walk, _Meshes, _reach
+
+    hinge = copy.copy(hinge)
+    hinge.held = []
+    near = [one for one in still if not _apart(_reach(hinge), one.bounding_box(), MOVING)]
+    if not near:
+        return hinge.lo - hinge.at, hinge.hi - hinge.at
+    _, walk, hits, marks = _hinge_walk(hinge, near, _Meshes())
+    if walk is None:
+        raise ValueError(f"{hinge.name} runs into something where it stands, so it can't swing. Fix that first")
+    # A snap that it has to be pushed past stops it too.
+    stops = [*hits, *(edge for mark in marks if mark["kind"] == "catch" for edge in mark.get("span", [mark["at"]]))]
+    return max([hinge.lo, *(one for one in stops if one <= hinge.at)]) - hinge.at, min([hinge.hi, *(one for one in stops if one >= hinge.at)]) - hinge.at
 
 
 def worth(plan, shape):
@@ -204,7 +224,8 @@ def run(shape, plan, cases, fine, stop=lambda: False, hands=1, show=False):
     turns = None
     if plan["hand_turns"]:
         name, degrees, seconds = plan["hand_turns"]
-        turns = next(hinge["index"] for hinge in shape.hinges if hinge["name"] == name), math.radians(degrees), seconds, None
+        hinge = next(hinge for hinge in shape.hinges if hinge["name"] == name)
+        turns = hinge["index"], math.radians(min(max(degrees, hinge["turns"][0]), hinge["turns"][1])), seconds, None
     seconds = plan["seconds"] * (1 if takes is None else 1 + len(plan["things"]) / 4)
     rules = (min(seconds, 120.0), 4, FILMED if show else 0.0, takes)
     things, planes = _things(plan), [[tuple(plane) for plane in place] for place in places]

@@ -29,7 +29,7 @@ def lands(p):
 
 1. **Save the design without a job first,** so the person sees it at once. Then add the job with one edit.
 2. **The docstring is the goal as the person would say it.** They read it beside the run, and it is how they notice that you understood something else.
-3. Call `read_findings`. It waits for the answer. Put better sizes in as defaults with `edit_part_source`.
+3. Call `read_findings`. It waits for the answer. Put better sizes in as defaults with `edit_part_source`, and also the best ones it found when none works fully.
 4. When no size works, the answer says what went wrong and where, in mm of the design. Change the shape there, and the job runs again. Two attempts at that are enough; then tell the person what still goes wrong.
 
 **What goes in.** Say each thing once and use that name again: `marble = ball(16)`. There are `ball(diameter)`, `disc(diameter, thick)` for coins, `rod(diameter, length)`, `battery("AA")`, `screw("M3", 8)`, `die()`, `block(x, y, z)`, and `thing(solid, grams=...)` for any other, in several solids when it has a dent. Weight comes from `of="steel"`, glass, plastic, wood and others, or from `grams=`. `let_go(things, at=...)` is a hand that lets go there, with the thing's middle at `at`, which has to be clear of the walls. `turned=(0, 90, 0)` lays it down, `any_way=True` leaves that open, `speed=(mm a second)` is a push, `every=` seconds between several. `pour(things, within=a solid)` is a handful from a jar, any way round.

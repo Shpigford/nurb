@@ -17,6 +17,7 @@ import json
 import math
 import os
 import queue
+import statistics
 import threading
 import time
 import traceback
@@ -26,7 +27,7 @@ from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, sh
 # The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
 # NURB_PLAY=1 opens it for one run, to try it.
 OPEN = os.environ.get("NURB_PLAY") == "1"
-VERSION = 2  # of how it is searched and judged
+VERSION = 3  # of how it is searched and judged
 KEPT = 300  # results on disk
 SETTLED = "safe", "enough"  # what `worth` says when a run can't show anything new
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
@@ -35,6 +36,7 @@ SPREAD, ROUNDS = 12, 4  # sizes for each size that varies, and how often it look
 MOST = 8  # sizes at once. Each is a process with a CAD kernel of its own, and their runs take the other cores
 FEW = 4  # cases after which a size is left when more than one of them went wrong
 BEGIN = 40  # cases of the long test in which the best sizes are held against each other
+FRESH = 20  # other runs in which the best miss is held against the design as it is
 MOST_CASES = 10_000  # more than any kind has
 ROOM = 0.15  # of a range. A size that is so far from all that fail is in the middle of what works
 OURS = ("runs", "holds", "when")  # what an agent doesn't need of a design's runs
@@ -379,14 +381,19 @@ class _Round:
                 return tested
             turned_down.add(winner)
         left = {**said, "could_search": False, "searched": True, "tried": self.now["tried"]}
+        told = lambda jobs: [{k: v for k, v in job.items() if k not in OURS} for job in jobs]  # noqa: E731
         if self.missed:  # good in a few runs, and not good enough in many
-            sizes = max(self.missed, key=lambda one: sum(row["judged"]["chosen"].get("worked", 0) for row in self.missed[one]))
-            jobs = [{"goal": row["goal"], **row["judged"]["chosen"]} for row in self.missed[sizes]]
+            share = lambda one: sum(row["judged"]["chosen"].get("worked", 0) / row["judged"]["chosen"].get("of", 1) for row in self.missed[one])  # noqa: E731
+            sizes = max(self.missed, key=share)
+            jobs = told({"goal": row["goal"], **row["judged"]["chosen"]} for row in self.missed[sizes])
         else:
             sizes = next(iter(self._ranked([one for one in self.ran if one and "jobs" in self.ran[one]])), ())
-            jobs = [{"goal": job["goal"], **self._judged(job, "search", job["outcomes"])["first"]} for job in self.ran[sizes].get("jobs", []) if job["state"] == "ran"]
-        if sizes:  # the nearest miss says more of what is wrong with the shape than the first design does
-            left["nearest"] = {"sizes": dict(sizes), "jobs": [{k: v for k, v in job.items() if k not in OURS} for job in jobs]}
+            jobs = None
+        if sizes:
+            # The best of forty sizes in the same few runs is partly luck, so it is held against the design as it is in other ones.
+            fresh = self.many([(), sizes], "last", pick=list(range(FRESH)))
+            now, then = ([{"goal": job["goal"], **self._judged(job, "last", job["outcomes"])["first"]} for job in fresh[one].get("jobs", []) if job["state"] == "ran"] for one in ((), sizes))
+            left["nearest"] = {"sizes": dict(sizes), "jobs": jobs or told(then), "before": told(now), "gains": self._clearly_better(fresh[sizes], fresh[()])}
         return left
 
     def _size(self, parts):
@@ -441,6 +448,20 @@ class _Round:
                         off += goal["off"]
                 failed += not well
         return 0, round(failed / max(many, 1), 4), round(off / max(many, 1), 4), round(wish, 2), self._far(values)
+
+    @staticmethod
+    def _clearly_better(chosen, first):
+        """Whether these sizes miss by less than the design as it is, by more than chance does from one run to the next. Both went through the
+        same runs, so each is held against its twin. A wish says nothing here."""
+
+        def misses(ran):
+            runs = [[goal for goal in one["goals"] if goal["kind"] == "must"] for job in ran.get("jobs", []) if job["state"] == "ran" for one in job["outcomes"]]
+            return [sum(goal["off"] + (not goal["ok"]) for goal in goals) for goals in runs]
+
+        gains = [was - now for was, now in zip(misses(first), misses(chosen))]
+        if len(gains) < 2:
+            return sum(gains) > 0
+        return statistics.fmean(gains) > 2 * statistics.stdev(gains) / math.sqrt(len(gains))
 
     def _ranked(self, sizes):
         return sorted((one for one in sizes if one in self.ran), key=self._rank)
@@ -684,6 +705,11 @@ BEFORE = (
 )
 
 
+def _came(jobs):
+    """What sizes came to, in a few words: 13.5 of 20 screws get there."""
+    return " and ".join(f"{job['average']} get there" if "average" in job else f"{job['worked']} of {job['of']} runs work" for job in jobs if "average" in job or "worked" in job)
+
+
 def brief(said):
     """The same for an agent, or None when there is nothing to hear."""
     if said is None:
@@ -717,7 +743,15 @@ def brief(said):
     elif "not_searched" in said:
         out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
     elif said.get("searched"):
-        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges. The nearest sizes are better than the ones in the design, so put them in with that change, and also when you leave it at that."}
+        near, change = said.get("nearest") or {}, "Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."
+        if near.get("gains"):
+            # First of all, because an agent that reads on sees only what goes wrong.
+            now, then = _came(near["before"]), _came(near["jobs"])
+            out = {"state": "done", "say": f"No size works well enough, but these are the best of {said['tried']} tried: {', '.join(f'{name}={value}' for name, value in near['sizes'].items())}." + (f" With them {then}, and as it is {now}." if now and then else ""),
+                   "best_sizes": near["sizes"], "next": f"Put best_sizes in as the defaults with edit_part_source now, also when you leave it at that, unless they spoil something the person asked for. Then, to get further: {change}",
+                   "with the best sizes": near["jobs"], "jobs": jobs, "sizes_tried": said["tried"]}
+        else:
+            out = {"state": "done", "say": f"None of the {said['tried']} sizes tried is clearly better than the design as it is, so leave its sizes alone.", "next": change, "jobs": jobs, "sizes_tried": said["tried"]}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):
         out["next"] = "It doesn't work as it is, and no size was free to vary. Read why and where, and change the shape or give job() sizes to vary."
     elif any("judged" in job for job in said["jobs"]) and all(job.get("holds") == "yes" for job in jobs):

@@ -64,7 +64,7 @@ pub struct Piece {
     pub mass: MassProperties,
     pub origin: [f32; 3],
     pub axis: [f32; 3],
-    /// How far it turns from where it was built, in radians.
+    /// How far it turns from where it was built until it meets what stands still, in radians.
     pub turns: [f32; 2],
 }
 
@@ -222,9 +222,13 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     let pair = |shape: SharedShape, grip: f32| {
         ColliderBuilder::new(shape).friction(grip).friction_combine_rule(CoefficientCombineRule::Max).restitution(case.bounce).density(0.0)
     };
+    // A piece on a hinge can only turn, so all that the frame does to it is to end its turn, and `Piece::turns` says where. To let their
+    // triangles meet too took seconds for each run, for the pin in its hole alone.
+    let frame = InteractionGroups::new(Group::GROUP_1, !Group::GROUP_2, InteractionTestMode::And);
+    let hinged = InteractionGroups::new(Group::GROUP_2, !Group::GROUP_1, InteractionTestMode::And);
     let mut ground = Vec::new();
     if let Some(still) = &stage.still {
-        ground.push(world.insert_collider(pair(still.clone(), case.grip[0]).build(), None));
+        ground.push(world.insert_collider(pair(still.clone(), case.grip[0]).collision_groups(frame).build(), None));
     }
     if let Some(table) = stage.table {
         // A thick slab and not Rapier's endless plane, on which a round foot falls over by itself.
@@ -240,7 +244,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
         let mut mass = piece.mass;
         mass.set_mass(mass.mass() * case.solid, true);
         let body = world.insert_body(body.additional_mass_properties(mass).can_sleep(false));
-        world.insert_collider(pair(piece.shape.clone(), case.grip[0]).build(), Some(body));
+        world.insert_collider(pair(piece.shape.clone(), case.grip[0]).collision_groups(hinged).build(), Some(body));
         if !by_hand {
             let (at, axis) = (vector(piece.origin), vector(piece.axis).normalize());
             let mut joint = RevoluteJointBuilder::new(axis).local_anchor1(at).local_anchor2(at).contacts_enabled(false);

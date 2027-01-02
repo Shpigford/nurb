@@ -3,6 +3,7 @@ are wrong: 80 of 80 marbles became 3 by the seams between triangles, and a rod r
 
 import itertools
 import math
+import time
 
 import numpy as np
 import pytest
@@ -255,7 +256,7 @@ def test_something_far_too_heavy_for_a_piece_on_a_hinge_is_refused():
     from build123d import Axis, Box, Pos
 
     flap = Pos(30, 0, 0) * Box(60, 30, 1)  # 2 g
-    scene = SimpleNamespace(statics=[Pos(0, 0, -20) * Box(60, 30, 5)], hinges=[SimpleNamespace(solid=flap, axis=Axis.Y, lo=-30, hi=0, at=0, name="flap")])
+    scene = SimpleNamespace(statics=[Pos(0, 0, -20) * Box(60, 30, 5)], hinges=[SimpleNamespace(solid=flap, axis=Axis.Y, lo=-30, hi=0, at=0, name="flap", step=3.0)])
     for grams, state in ((5, "run"), (300, "cant")):
         thing = jobs.ball(16, grams=grams)
         plan = playing.plain(jobs.play(jobs.let_go(thing, at=(40, 0, 30)), must=jobs.swings("flap", 5)).said)
@@ -343,7 +344,7 @@ def test_a_servo_tips_what_it_can_carry_and_it_says_when_it_cannot():
 
     def tried(grams):
         arm = Pos(-40, 0, 0) * Box(80, 20, 20)
-        scene = SimpleNamespace(statics=[Pos(0, 0, -60) * Box(60, 60, 5)], hinges=[SimpleNamespace(solid=arm, axis=Axis.Y, lo=0, hi=90, at=0, name="arm")])
+        scene = SimpleNamespace(statics=[Pos(0, 0, -60) * Box(60, 60, 5)], hinges=[SimpleNamespace(solid=arm, axis=Axis.Y, lo=0, hi=90, at=0, name="arm", step=3.0)])
         stone = jobs.block(12, 12, 12, grams=grams)
         plan = playing.plain(jobs.play(jobs.let_go(stone, at=(-70, 0, 16.2), spread=(0.2, 0.2, 0)), must=jobs.swings("arm", 60), motor=jobs.turned_by("servo", "arm", 80), seconds=2).said)
         made = playing.shape(job_runs.Build(SimpleNamespace(_nurb_scene=scene), None, {}), plan, False)
@@ -356,3 +357,25 @@ def test_a_servo_tips_what_it_can_carry_and_it_says_when_it_cannot():
     assert heavy["worked"] == 0 and "couldn't push arm on" in heavy["wrong"][0]["why"]
     with pytest.raises(ValueError, match="nurb knows how hard"):
         jobs.turned_by("windmill", "arm", 90)
+
+
+def test_a_piece_turns_as_far_as_the_frame_lets_it_and_its_pin_costs_nothing():
+    """A bar on a pin in a hole, over a block that it meets at 30 degrees. Its triangles in the hole's once took seconds for each run."""
+    from types import SimpleNamespace
+
+    from build123d import Axis, Box, Cylinder, Pos, Rot
+    from nurb.assembly import Hinge
+
+    lying = Rot(90, 0, 0)
+    bar = Pos(25, 0, 0) * Box(70, 10, 4) + lying * Cylinder(1.9, 30)
+    posts = [Pos(0, side * 12, 0) * Box(8, 5, 12) - Pos(0, side * 12, 0) * lying * Cylinder(2.2, 6) for side in (-1, 1)]
+    at = math.radians(30)
+    block = Pos(50, 0, -math.tan(at) * 52 - 2 / math.cos(at) - 10) * Box(4, 30, 20)
+    for claimed, ends in ((90, 30), (20, 20)):
+        scene = SimpleNamespace(statics=[*posts, block], hinges=[Hinge(bar, Axis.Y, 0, claimed, 0, "bar", 3.0)])
+        marble = jobs.ball(16)
+        plan = playing.plain(jobs.play(jobs.let_go(marble, at=(40, 0, 10.2), spread=(0, 0, 0)), must=jobs.swings("bar", 5), seconds=1).said)
+        made = playing.shape(job_runs.Build(SimpleNamespace(_nurb_scene=scene), None, {}), plan, False)
+        began = time.process_time()
+        goal = playing.run(made, plan, playing.cases(plan, "first")[:1], False)[0]["goals"][0]
+        assert goal["number"] == pytest.approx(ends, abs=1) and time.process_time() - began < 1
