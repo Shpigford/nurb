@@ -2,7 +2,7 @@
 # Builds the Linux desktop bundles (a .deb and an AppImage) into desktop/dist-linux.
 # It publishes nothing: no tag, no GitHub release, no updater feed.
 #
-# Needs Rust, Node 22+, uv, and the WebKitGTK 4.1 development files.
+# Needs Rust, Node 22.18+, uv, and the WebKitGTK 4.1 development files.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
