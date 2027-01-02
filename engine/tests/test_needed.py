@@ -1,6 +1,5 @@
 """What an electronics project takes, on the stage before any part of it exists."""
 
-import io
 import json
 
 import pytest

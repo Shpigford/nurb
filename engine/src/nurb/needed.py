@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import __version__, board_book, circuit, electronics, learned, own_board, part_face, part_pictures, raster, step_tools, thing_names
+from . import __version__, board_book, electronics, learned, own_board, part_face, part_pictures, raster, step_tools, thing_names
 from .canvas import Canvas
 
 TOOL = "show_things_needed"
