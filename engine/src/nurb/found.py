@@ -76,9 +76,9 @@ def _says(quote, mm):
 
 def _not_there(products):
     """The quotes that are not on their page, and the pages that nurb could not open."""
-    rows = {(one["link"], one["quote"]) for product in products for size in product["sizes"] for one in size["found"]}
+    rows = {(one["link"], one["quote"], *([one["page"]] if "page" in one else [])) for product in products for size in product["sizes"] for one in size["found"]}
     seen = pages.look(sorted(rows), SECONDS) if rows else {}
-    return [row for row in seen if seen[row] == "missing"], sorted({link for (link, _), what in seen.items() if what == "closed"})
+    return [row for row in seen if seen[row] in ("missing", "unseen")], sorted({link for (link, *_), what in seen.items() if what == "closed"})
 
 
 def kept(product):
@@ -183,6 +183,11 @@ def _now(size, row):
     return [mm], ("Tested" if settled == "tested" else "You measured it") + published
 
 
+def _at(one):
+    """The page it is on. A browser opens a PDF right there."""
+    return one["link"] + (f"#page={one['page']}" if "page" in one and "#" not in one["link"] else "")
+
+
 def shown(card, on_file):
     """The card for the page, without its photos. `on_file` is {name: row} of the project's measurements."""
     yes = card["state"] == "yes"
@@ -191,7 +196,7 @@ def shown(card, on_file):
         rows = []
         for size in product["sizes"]:
             mm, note = _now(size, on_file.get(size["name"])) if yes and n == card["picked"] else (values(size), source(size))
-            rows.append({"name": size["name"], "label": size["label"], "mm": mm, "note": note, "link": size["found"][0]["link"] if size["found"] else None, "open": len(mm) != 1})
+            rows.append({"name": size["name"], "label": size["label"], "mm": mm, "note": note, "link": _at(size["found"][0]) if size["found"] else None, "open": len(mm) != 1})
         out.append({**{key: product[key] for key in ("name", "about", "link", "from")}, "sizes": rows})
     return {"type": "found", "state": card["state"], "picked": card["picked"], "products": out}
 
@@ -325,7 +330,7 @@ def ask(conn, args, base_url):
         missing, closed = _not_there(given)
         photos = photos.result()
     if missing:
-        raise server.Refused("These words are not on their page: " + "; ".join(f'"{quote}" on {link}' for link, quote in missing) + ". Quote what the page itself says, take the page that has the number, or leave it out: with found empty they measure it.")
+        raise server.Refused("These words are not on their page: " + "; ".join(f'"{quote}" on {link}' for link, quote, *_ in missing) + ". When they stand in a drawing there, look at it with read_page, the page and then the drawing alone with area, and give its page. Else quote what the page itself says, take the page that has the number, or leave it out: with found empty they measure it.")
     close(conn, pid, part)
     products = [kept(one) for one in given]
     card_id = server._record(conn, pid, "ask_found", in_words(products), f"asked whether it is {best[0]}", {"type": "found", "state": "open", "picked": 0, "products": products})
