@@ -10,7 +10,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from nurb import db, engine_run, in_use, project_files, raster, share
+from nurb import back, db, engine_run, in_use, inside, project_files, raster, share
 
 WALL = 'IN_USE = {"up": "+Y", "on": "wall"}\n'
 HOOK = """from nurb import *
@@ -142,6 +142,15 @@ def test_the_shape_says_which_side_is_against_the_wall():
     # A slot in a holder as large in front as behind is a slot. In a rack that stands on the floor it was the gap round a dial.
     box = lambda deep: solids(*SLOTTED, ((-deep, 0, 0), (-10, 40, 50)))  # noqa: E731
     assert in_use.back_of(box(60)) == (0, 1) and in_use.back_of(box(230)) is None
+
+
+def test_every_triangle_is_asked_at_once_and_says_what_each_ray_says():
+    """`far` looks along an axis at all of them together, `inside._hits` at each by itself."""
+    triangles = np.concatenate([trimesh.creation.icosphere(2, 12).triangles, solids(*SLOTTED, HOOK_OUT)])
+    points = np.random.default_rng(1).uniform(-20, 30, (200, 3))
+    for axis, sign in in_use.SIDES:
+        hits = inside._hits(points, sign * np.eye(3)[axis], triangles)
+        assert np.allclose(back.far(points, axis, sign, triangles), np.where(hits > 0.2, hits, np.inf).min(axis=1))
 
 
 def test_a_holder_is_seen_from_the_front(conn):
