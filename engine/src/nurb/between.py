@@ -8,14 +8,14 @@ here but `progress`, which only says how far it is.
 
 import numpy as np
 
-from . import progress
+from . import _native, progress
 from .zbuffer import depths
 
 TOUCH = 1.0  # mm. Closer than this two pieces touch: a drawn screw has its clearance hole around it
 GRID = 400  # pixels across the assembly, for seeing what is in the way
 CATCHES = 0.3  # mm. What is this much behind another is in its way
 DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
-_closed = {}  # pieces as solids, for `_gap`
+_closed = {}  # pieces as solids, for `closed`
 
 
 def _span(meshes):
@@ -80,24 +80,35 @@ def _met(blocks, axes):
     return np.array(out, dtype=float).reshape(-1, 4)
 
 
-def _gap(one, other):
+def closed(meshes):
+    """These as one solid for the compiled part, or None when they don't close. Each piece is held against many others, so it is kept."""
     import manifold3d
     import trimesh
 
+    key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
+    if key not in _closed:
+        whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+        whole.merge_vertices(digits_vertex=3)
+        points, faces = np.asarray(whole.vertices, dtype=np.float32), np.asarray(whole.faces, dtype=np.uint32)
+        if len(_closed) > 1000:
+            _closed.clear()
+        # Only who can cut with it knows whether it closes.
+        _closed[key] = None if manifold3d.Manifold(manifold3d.Mesh(vert_properties=points, tri_verts=faces)).is_empty() else _native.Solid(points.astype(np.float64), faces)
+    return _closed[key]
+
+
+def apart(one, others, within):
+    """How far this solid is from each of these, or `within` when it is more. 0 when they meet."""
+    at = np.repeat(np.eye(4)[None, :3], len(others), axis=0)
+    return np.frombuffer(_native.distances([one, *others], np.array([(0, n + 1) for n in range(len(others))], dtype=np.int64).reshape(-1, 2), at, float(within), 0.0, 0.0))
+
+
+def _gap(one, other):
     (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
     if (alow > bhigh + TOUCH * 2).any() or (blow > ahigh + TOUCH * 2).any():
         return TOUCH * 2
-    made = []
-    for meshes in (one, other):
-        key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
-        if key not in _closed:  # each piece is held against many others
-            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
-            whole.merge_vertices(digits_vertex=3)
-            if len(_closed) > 1000:
-                _closed.clear()
-            _closed[key] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
-        made.append(_closed[key])
-    return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
+    a, b = closed(one), closed(other)
+    return 0.0 if a is None or b is None else float(apart(a, [b], TOUCH * 2)[0])
 
 
 def _stands_before(way, mouth, meshes, head, near=None):

@@ -35,6 +35,15 @@ def native(solid, less=0.0):
     return _native.Solid.shrunk(points, faces, less) if less else _native.Solid(points, faces)
 
 
+def apart(solids, pairs, close):
+    """For each of these pairs of numbers how far the two solids are apart, or `close` when it is more. Any less only says that they are closer than that."""
+    used = sorted({n for pair in pairs for n in pair})
+    if not pairs:
+        return []
+    rows = np.array([(used.index(a), used.index(b)) for a, b in pairs], dtype=np.int64)
+    return np.frombuffer(_native.distances([native(solids[n]) for n in used], rows, np.repeat(np.eye(4)[None, :3], len(rows), axis=0), float(close), float(close), 0.0)).tolist()
+
+
 class Shadows:
     """These closed solids, each where it stands in the finished thing, and the ways that any of them may go."""
 

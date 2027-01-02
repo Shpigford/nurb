@@ -341,27 +341,19 @@ def _afterwards(item, whole, block, joins):
 def _touched(leaves, sizes, own=()):
     """{place: the bigger ones it touches} for everything bought, or the nearest when it stands just
     off. Left out when there is none. Tape is often as big as the sensor it holds, one of `own`."""
-    import manifold3d
-    import trimesh
-
     bought = [place for place, leaf in leaves.items() if _holding(leaf)]
     boxes = {place: _span(leaf["meshes"]) for place, leaf in leaves.items()}
-    closed = {}
 
-    def solid(place):
-        if place not in closed:
-            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in leaves[place]["meshes"]])
-            whole.merge_vertices(digits_vertex=3)
-            made = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
-            closed[place] = None if made.is_empty() else made
-        return closed[place]
-
-    def gap(a, b, within):
-        one, other = solid(a), solid(b)
-        if one is None or other is None:  # a shape that does not close as a mesh still has its box
-            (low, high), (others_low, others_high) = boxes[a], boxes[b]
-            return float(np.linalg.norm(np.maximum(0, np.maximum(others_low - high, low - others_high))))
-        return one.min_gap(other, within)
+    def far(place, others):
+        """{other: how far it is from there, in mm, NEAR at the most}."""
+        one, its = between.closed(leaves[place]["meshes"]), {p: between.closed(leaves[p]["meshes"]) for p in others}
+        known = [p for p, solid in its.items() if solid is not None] if one is not None else []
+        out = dict(zip(known, between.apart(one, [its[p] for p in known], NEAR).tolist())) if known else {}
+        for p in others:
+            if p not in out:  # a shape that does not close as a mesh still has its box
+                (low, high), (others_low, others_high) = boxes[place], boxes[p]
+                out[p] = float(np.linalg.norm(np.maximum(0, np.maximum(others_low - high, low - others_high))))
+        return {p: out[p] for p in others}
 
     out = {}
     for n, place in enumerate(bought, 1):
@@ -370,9 +362,9 @@ def _touched(leaves, sizes, own=()):
         # A screw drawn in a drawer holds the drawer together, however close the case it runs in comes.
         inside = place.split(".")[0] + "." if "." in place else ""
         by = [p for p in leaves if (p.startswith(inside) or inside in leaves[p].get("reaches", ())) and (sizes[p] > sizes[place] * 1.05 or p in own and TAPE.search(leaves[place]["label"])) and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
-        touched = [p for p in by if gap(place, p, TOUCH) < TOUCH]
+        gaps = far(place, by)
+        touched = [p for p in by if gaps[p] < TOUCH]
         if not touched and by:
-            gaps = {p: gap(place, p, NEAR) for p in by}
             near = min(gaps, key=gaps.get)
             touched = [near] if gaps[near] < NEAR else []
         if not touched and own and TAPE.search(leaves[place]["label"]) and (rest := [p for p in leaves if p not in bought or p in own]):
@@ -813,7 +805,7 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
                 if among not in asked:
                     asked[among] = _room(blocks[i], [blocks[j] for j in here], solids)
                 if (among, tilts) not in asked:
-                    found = asked[among] and (way_in.with_tilt if tilts else way_in.without_tilt)(asked[among], SIDES)
+                    found = asked[among] and (way_in.with_tilt(asked[among], SIDES, TILTS) if tilts else way_in.without_tilt(asked[among], SIDES))
                     asked[among, tilts] = found and found.kind
                     if asked[among] and asked[among].holder is not None:
                         asked[i, "held by"] = [j for j in here if blocks[j]["meshes"]][asked[among].holder]
@@ -864,6 +856,7 @@ def _falls_over(meshes):
     return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
 
 
+TILTS = 600  # of `way_in`'s looks, for the order alone: whoever tilts out does so within 213. The film looks longer for the one piece of its step
 SIDES = [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP]
 
 
