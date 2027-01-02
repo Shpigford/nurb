@@ -42,8 +42,8 @@ One row for each thing the iPhone app does. Keep it right with every change to e
 | Parts and projects, also offline; printers with live status | Yes | Yes | Yes |  |
 | A system in place on its card, a project's main thing | Yes (1.11.0) | No | Yes ([#1652](https://github.com/Shpigford/nurb/pull/1652)) |  |
 | A card says “Needs a fix” or “Did not build” | Yes | No | No |  |
-| A card says “nurb is working” | Yes | No | Yes (#PR3) |  |
-| A card for a new part until the computer has made it | Yes | Partly | Yes (#PR3) |  |
+| A card says “nurb is working” | Yes | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| A card for a new part until the computer has made it | Yes | Partly | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
 | Last time the computer was there; pull to read again | Yes | No | No |  |
 | Start a part from a photo in another app (share) | Yes (1.2.0) | No | No | Visual Intelligence itself is Apple's only |
 | **A part** |  |  |  |  |
@@ -51,7 +51,7 @@ One row for each thing the iPhone app does. Keep it right with every change to e
 | Stands the way it's used; “Needs 2 pins …” | Yes (1.11.0) | No | Yes ([#1652](https://github.com/Shpigford/nurb/pull/1652)) |  |
 | Open the pieces of an assembly | Yes | No | No | On Android nothing leads to them |
 | Slicer settings, “Nothing to fix”, when it was built | Yes (1.3.0) | No | No |  |
-| “nurb needs a size”, “nurb is designing this” at the top of a part | Yes | No | Yes (PR3) |  |
+| “nurb needs a size”, “nurb is designing this” at the top of a part | Yes | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
 | How far a new part is, before it has a shape | Yes | No | No |  |
 | Point at a spot | Yes | No | No |  |
 | **Conversation** |  |  |  |  |
@@ -66,16 +66,16 @@ One row for each thing the iPhone app does. Keep it right with every change to e
 | Scan an object | Yes (1.1.0) | No | No |  |
 | Report a reply | – | Yes | Yes | Google asks for it |
 | **Inside a project** |  |  |  |  |
-| Start a part there | Yes (main) | No | Yes (#PR3) | Needs nurb 1.62 on the computer |
-| Each part its own conversation | Yes (main) | No | Yes (#PR3) |  |
-| The project's own chat | Yes (main) | No | Yes (#PR3) |  |
+| Start a part there | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) | Needs nurb 1.62 on the computer |
+| Each part its own conversation | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| The project's own chat | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
 | **Building steps** |  |  |  |  |
 | Follow the steps, kept on the phone, same place as the computer | Yes (1.9.0) | No | Yes (main) |  |
 | One “Assemble” button, always there | Yes (1.11.0) | No | Yes ([#1325](https://github.com/Shpigford/nurb/pull/1325)) |  |
 | **Alerts and the relay** |  |  |  |  |
 | Part ready, question, reply, print finished or stopped | Yes | No | Yes (main) | Google's key and the relay's side are in place; the computer since 1.48.0 |
 | Messages from things, also with the computer off | Yes (1.10.0) | No | Yes (main) | A row in Parts: [#1325](https://github.com/Shpigford/nurb/pull/1325) |
-| An alert opens the new part in a project, or the project's chat | Yes (main) | No | Yes (#PR3) |  |
+| An alert opens the new part in a project, or the project's chat | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
 | Requests in PROTOCOL.md a phone may make | Yes (all 32) | Partly (25 of 32) | Partly (30 of 32) | Left on Android: `scan.begin` and `scan.put` |
 | Fields of those requests | Yes | Partly | Partly | Left on Android: `how` in `chat.size` |
 
