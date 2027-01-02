@@ -82,6 +82,7 @@ mod _native {
             _ => return Err(PyValueError::new_err(format!("image has {channels} channels and has to have 3 or 4"))),
         };
         Ok(found.map(|(colors, numbers)| (border::give(py, colors.as_flattened()), border::give(py, &numbers))))
+    }
 
     /// How deep triangles are in each pixel: writes the lowest and the highest into `low` and `high`, inf and -inf where
     /// nothing is. `x`, `y` and `z` are their corners, (n, 3), and `pictures` has for each the rows and columns of the picture it
