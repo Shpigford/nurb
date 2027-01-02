@@ -19,8 +19,8 @@ CELLS = re.compile(r"\b(batter(y|ies)|coin cells?|button cells?|AAA?|[CL]I?R ?\d
 # The one pin of a board where its USB plug can push nothing into batteries, by its maker's papers as read on January 2, 2027. Anywhere
 # else a charger may hang on it, or the plug's 5 V:
 # - CLUE, BAT: USB and the battery each have a diode of their own, D1 and D5, before the regulator. Its drawing: https://github.com/adafruit/Adafruit-CLUE-PCB
-# - Cytron Motion 2350 Pro, VIN: nobody found a drawing of it. Its data sheet has both plugged in as "perfectly safe", and with VIN below USB
-#   the motors then run on USB less 0.4 V and not on VIN: https://www.farnell.com/datasheets/4726021.pdf
+# - Cytron Motion 2350 Pro, VIN: by its maker's word and NOT proven by a drawing, because none was found. Of USB and VIN at the same time its
+#   data sheet says "not recommended" and "perfectly safe to do so": https://www.farnell.com/datasheets/4726021.pdf
 # Not on this list, because USB does get there:
 # - Pico, VSYS: over the diode from VBUS. Its data sheet asks for a second one there: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf
 # - Uno and Nano, VIN: the regulator has a diode from its output back to its input, so USB feeds empty batteries there.

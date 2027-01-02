@@ -773,11 +773,13 @@ def _robot_board():
             ("The newer one does, and carries more", new, "The motor driver is integrated with overcurrent and overtemperature features."),
             ("How to tell them apart", new, "The REV 2.0 board has ‘REV 2.0' silkscreen label just below the 'MOTION 2350 PRO' logo."),
             ("Its small white buttons turn the motors, whatever the program does", new, "The motor will run at full speed."),
+            ("The USB cable may go in while the batteries are on. That is its maker's word", new, "Although it’s perfectly safe to do so"),
         ],
         unsure=[
             "Which of its two versions somebody gets. nurb plans with the weaker one",
             "Whether a resistor holds its motors still while no program runs. Its chip holds those pins at 0 V as it starts",
             "How much the board itself draws. nurb keeps 250 mA free for it",
+            "How it keeps the USB cable's power out of the batteries. Its maker calls both together safe, and no circuit drawing of it was found",
         ],
         face={"name": "Robot board", "size": [95.2, 57.2], "color": "purple", "corner": 3, "pieces": [
             {"piece": "pins", "names": [f"GP{n}" for n in range(8)], "from": [17, 8.4], "to": [34.8, 8.4], "header": True, "names_go": "above"},
