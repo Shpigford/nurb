@@ -1,4 +1,5 @@
 import { Matrix4, Vector2, Vector3, type Camera, type Group, type Mesh, type Object3D } from "three"
+import type { PlayedRun } from "./played"
 import { notPrinted } from "./scene"
 
 export type MotionTrack = {
@@ -19,6 +20,8 @@ export type MotionTrack = {
   /** The whole part's size at each position, and the room it takes to move through all of them, in mm. */
   sizes?: [number, number, number][]
   room?: [number, number, number]
+  /** Set when this is a run of the job a design has to do. Its positions are seconds. */
+  run?: PlayedRun
 } & (
   | { axis: [number, number, number]; origin: [number, number, number] }
   | { matrices: number[][][] }
@@ -33,9 +36,9 @@ export interface Playback {
 }
 
 /** Which of the track's moving pieces this mesh is, or -1 when it stands still. */
-export function movingIndex(track: MotionTrack, mesh: { userData: { piece?: { index: number }; body?: number } }): number {
+export function movingIndex(track: MotionTrack, mesh: { name?: string; userData: { piece?: { index: number }; body?: number } }): number {
   const { piece, body } = mesh.userData
-  return track.bodies ? track.bodies.indexOf(body ?? -1) : piece ? track.pieces.indexOf(piece.index) : -1
+  return track.bodies ? track.bodies.indexOf(body ?? -1) : piece ? track.pieces.indexOf(piece.index) : track.run && !notPrinted(mesh.name ?? "") ? track.pieces.indexOf(0) : -1
 }
 
 /** Where a track puts its nth moving piece at one position, from where it was built. */
@@ -53,7 +56,8 @@ export function placement(track: MotionTrack, frame: number, index: number, matr
 export function pose(group: Group, playback?: Playback) {
   const matrix = new Matrix4()
   for (const mesh of group.children) {
-    if (!mesh.userData.piece && mesh.userData.body === undefined) continue
+    // A design that is one part has no pieces, and goes over as a whole in a run of its job.
+    if (!mesh.userData.piece && mesh.userData.body === undefined && notPrinted(mesh.name)) continue
     const index = playback ? movingIndex(playback.track, mesh) : -1
     if (playback && index >= 0) placement(playback.track, playback.frame, index, matrix)
     else matrix.identity()
@@ -69,6 +73,7 @@ function translates(moves: number[][]) {
 }
 
 export function motionUnit(track: MotionTrack) {
+  if (track.run) return "s"
   if ("axis" in track || /(^|_)(deg|degrees|turn|angle)$/i.test(track.name)) return "°"
   if (/(^|_)(mm|travel|slide)$/i.test(track.name)) return "mm"
   return track.matrices.every(translates) ? "mm" : "°"
