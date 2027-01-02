@@ -6,6 +6,7 @@ import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { AllThere, focus, heading, link, soft, upper } from "./MakeParts"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
+import { CountAndCost, hasCosts, onceEach, Sum } from "./costs"
 import { asText, firstOf, shopping, shoppingApart, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 import { verdictOf } from "./verdict"
@@ -220,7 +221,7 @@ function PrintRow({ parts, all, many, broken, printer, plates, marked, onMark, o
   )
 }
 
-function Buy({ rows, title = "Buy", onCopy, onManage }: { rows: ToBuy[]; title?: string; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
+function Buy({ rows, title = "Buy", looking, onCopy, onManage }: { rows: ToBuy[]; title?: string; looking?: boolean; onCopy?: (text: string) => Promise<unknown> | void; onManage?: () => void }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -235,7 +236,8 @@ function Buy({ rows, title = "Buy", onCopy, onManage }: { rows: ToBuy[]; title?:
     clearTimeout(wait.current)
     wait.current = setTimeout(() => setCopied(null), 2000)
   }
-  const first = firstOf(rows)
+  const all = onceEach(rows)
+  const first = firstOf(all)
   return (
     <section aria-label={title} className="border-t border-line-soft px-4 py-[13px]">
       <div className="flex justify-between pb-1">
@@ -246,16 +248,17 @@ function Buy({ rows, title = "Buy", onCopy, onManage }: { rows: ToBuy[]; title?:
       </div>
       {rows.every((row) => row.have) ? <AllThere /> : null}
       <ul>
-        {(open ? rows : first).map(({ name, count: many, note, have }) => (
-          <li key={name} className={clsx("flex min-h-[26px] items-start justify-between gap-3 py-1 text-[13px] leading-[18px]", have ? "text-muted" : "text-ink-soft")}>
+        {(open ? all : first).map((row) => (
+          <li key={row.name} className={clsx("flex min-h-[26px] items-start justify-between gap-3 py-1 text-[13px] leading-[18px]", row.have ? "text-muted" : "text-ink-soft")}>
             <span className="min-w-0 wrap-anywhere">
-              {name}
-              {note ? <span className="block text-[12px] leading-4 text-muted">{note}</span> : null}
+              {row.name}
+              {row.note ? <span className="block text-[12px] leading-4 text-muted">{row.note}</span> : null}
             </span>
-            {have ? <span className="shrink-0">You have these</span> : many ? <span className="shrink-0 font-medium text-ink">×{many}</span> : null}
+            {row.have ? <span className="shrink-0">You have these</span> : <CountAndCost row={row} costs={hasCosts(rows, looking)} />}
           </li>
         ))}
       </ul>
+      <Sum rows={rows} looking={looking} />
       {rows.length > first.length || onManage ? (
         <div className="flex justify-between gap-3 pt-1">
           {rows.length > first.length ? <button type="button" aria-expanded={open} className={quiet} onClick={() => setOpen(!open)}>{open ? "Show fewer" : `Show all ${rows.length}`}</button> : null}
@@ -317,6 +320,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
   const boards = built.filter((part) => makingOf(part)?.rows.some((row) => row.board))
   const plates = usePlates(projectId, plateKey, prints, !lead && prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
   const buy = shopping(under ? built.filter(under) : built, saved, many)
+  const looking = built.some((part) => makingOf(part)?.looking)
   const single = under ? shoppingApart(built.filter((part) => !under(part)), saved) : []
   const loose = built.flatMap((part) => makingOf(part)?.rows.filter((row) => row.how === "loose").map((row) => ({ part, count: row.count })) ?? [])
   const scroller = useRef<HTMLDivElement>(null)
@@ -355,7 +359,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
               {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}
             </ul>
           </section>}
-          {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
+          {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} looking={looking} onCopy={onCopy} /></div> : <Buy rows={buy} looking={looking} onCopy={onCopy} onManage={onManageHardware} />}
           {single.length ? <Buy title="Buy only for some parts" rows={single} onCopy={onCopy} onManage={buy.length ? undefined : onManageHardware} /> : null}
           <ListOffer rows={buy} />
           {onExport ? (

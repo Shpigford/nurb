@@ -6,6 +6,7 @@ envelope, a clamp from one fitted spot, and the checks say where a part cuts int
 
 import io
 import json
+import time
 
 import numpy as np
 import pytest
@@ -201,27 +202,30 @@ def test_a_part_reads_its_object_by_name_and_shows_it(conn, tmp_path):
     assert tapped["center"][2] == pytest.approx(94, abs=0.2)
 
 
-def test_an_object_that_only_touches_costs_no_depth_measure(monkeypatch):
-    """A battery in its cradle overlaps it by a few thousandths of a mm³. Splitting the
-    whole part to measure that took 7 seconds a battery, past the limit on saving."""
-    from nurb import compare
+def test_an_object_that_only_touches_is_fine_and_one_too_big_says_by_how_much():
     from nurb import Box, Cylinder, Pos
 
     holder = Box(40, 40, 20) - Cylinder(10, 30)
-    monkeypatch.setattr(compare, "nearest", lambda *a: pytest.fail("split the whole part"))
     assert objects.interference(holder, [Cylinder(10, 40), Pos(60, 0, 0) * Box(5, 5, 5)]) == []
     deep, = objects.interference(holder, [Cylinder(10.6, 40)])
     assert deep.severity == "fail" and deep.value == pytest.approx(0.6, abs=0.02)
     assert "cuts 0.6" in deep.message
 
 
-def test_the_short_way_to_a_depth_is_exact():
-    import numpy as np
-    from nurb import Box, Cylinder, builder, compare
-
-    mesh = builder.to_mesh(Box(40, 40, 20) - Cylinder(10, 30), 0.2)
-    points = np.random.default_rng(0).uniform(-25, 25, (300, 3))
-    assert compare.depths(points, mesh) == pytest.approx(compare.nearest(points, mesh)[0], abs=1e-9)
+def test_a_case_round_a_board_of_many_bodies_is_checked_at_once():
+    """A maker's model of a board is a hundred bodies that share edges, so it isn't one closed shape. Each save of a case
+    round one took up to a minute."""
+    board = [trimesh.creation.box((60, 30, 2), trimesh.transformations.translation_matrix((0, 0, 1)))]
+    board += [trimesh.creation.box((3, 2, 2), trimesh.transformations.translation_matrix((x, y, 3))) for x in range(-27, 28, 3) for y in range(-12, 13, 4)]
+    scan = Scan("board", trimesh.util.concatenate(board))
+    scan.mesh.merge_vertices()
+    block = Box(70, 40, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    pocket = extrude(scan.outline(along="-Z", fit=0.5), amount=20)
+    began = time.process_time()
+    assert objects.interference(block - pocket, [scan]) == []
+    cut, = objects.interference(block - Pos(1.5, 0, 0) * pocket, [scan])
+    assert time.process_time() - began < 3
+    assert cut.severity == "fail" and cut.value == pytest.approx(1.0, abs=0.03) and cut.where[0] == pytest.approx(-30, abs=0.1)
 
 
 def test_a_part_that_cuts_into_its_object_fails_where_it_does(conn, tmp_path):

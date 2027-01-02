@@ -89,8 +89,8 @@ export async function readUpload(request) {
     if (!files[name]?.length && !(unprinted && PRINTS.includes(name))) return { error: `${name} is missing` };
   }
   // Format 3 has electronics, with the programs its boards run. They are only stored here. Format 5 has leather,
-  // and format 4 is only for published projects, never for a link.
-  if (![1, 2, 3, 5].includes(meta?.format) || typeof meta.name !== "string" || typeof meta.source !== "string") {
+  // 6 says how it goes together with others, 8 has words from nurb 1.62, and 4 and 7 are only for published projects, never for a link.
+  if (![1, 2, 3, 5, 6, 8].includes(meta?.format) || typeof meta.name !== "string" || typeof meta.source !== "string") {
     return { error: "part.json is not a nurb part" };
   }
   // The page renders these, so their shapes are checked here rather than trusted there.

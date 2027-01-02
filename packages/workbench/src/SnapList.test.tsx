@@ -39,6 +39,12 @@ describe("SnapList", () => {
     expect(screen.getByText(/pulls apart/)).toBeTruthy()
   })
 
+  it("shows an old clip's real percent without calling it a fault", () => {
+    render(<SnapList snaps={[{ ...arm, strain: 0.0088, old: true }]} />)
+    expect(screen.getByText("147%").className).not.toMatch(/warn|fail/)
+    expect(screen.queryByText(/Too much/)).toBeNull()
+  })
+
   it("says when a material has no published limit", () => {
     render(<SnapList snaps={[{ ...arm, material: "TPU", stand_in: true }]} />)
     expect(screen.getByText(/TPU has no published limit/)).toBeTruthy()

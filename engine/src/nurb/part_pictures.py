@@ -10,6 +10,7 @@ with its name on it is none. docs/makers/PARTS.md says where the sizes are from.
 import contextlib
 import functools
 import math
+import re
 
 from . import circuit, part_face
 from . import thing_names
@@ -431,16 +432,17 @@ def female_header(c, dark, p, many=12):
         c.fill(box(1.15 + 2.54 * n, 1.3, 0.7, 2.4), "#07090b")
 
 
-def jumper_wires(c, dark, p, many=4):
+def jumper_wires(c, dark, p, many=4, ends=("pin", "pin")):
     for n, color in enumerate(("red", "yellow", "green", "blue")[:many]):
         core, edge = part_face.wire_colors(color)
         y = 3 + n * 6.4
         path = [("m", (18, y)), ("c", (34, y - 5, 46, y + 6, 62, y))]
         c.line(path, edge, 2.4)
         c.line(path, core, 2.4 - 2.2 * p)
-        for x, way in ((18, -1), (62, 1)):
-            c.line(poly([(x + way * 12, y), (x + way * 18, y)], False), "#8a6420", 0.8 + p, flat=True)
-            c.line(poly([(x + way * 12, y), (x + way * 18, y)], False), "#dcb768", 0.8, flat=True)
+        for (x, way), end in zip(((18, -1), (62, 1)), ends):
+            if end == "pin":
+                c.line(poly([(x + way * 12, y), (x + way * 18, y)], False), "#8a6420", 0.8 + p, flat=True)
+                c.line(poly([(x + way * 12, y), (x + way * 18, y)], False), "#dcb768", 0.8, flat=True)
             dark_body(c, box(min(x, x + way * 13), y - 1.5, 13, 3, 0.3), p, dark)
 
 
@@ -1116,11 +1118,24 @@ def drawn(kind, name="", says=None):
     return Picture(extent, functools.partial(draw, **says), *mm, kind=kind)
 
 
-def named(name, many=None):
-    """The picture of what a name says it is, or None. `many` is how many of them a list counts: up to four are drawn."""
+PIN, SOCKET = r"(?:pins?|male|m)", r"(?:sockets?|female|f)"
+
+
+def _ends(text):
+    """What is at the two ends of a jumper wire, as its name or the line below it says."""
+    between = r"\b\s*(?:-|/|to|and)\s*\b"
+    if re.search(rf"\b{SOCKET}{between}{SOCKET}\b", text, re.I):
+        return "socket", "socket"
+    return ("pin", "socket") if re.search(rf"\b(?:{PIN}{between}{SOCKET}|{SOCKET}{between}{PIN})\b", text, re.I) else ("pin", "pin")
+
+
+def named(name, many=None, below=""):
+    """The picture of what a name says it is, or None. The line `below` never decides which thing it is, only how the same one is drawn. `many` is how many of them a list counts: up to four are drawn."""
     kind, says = thing_names.kind(name) or (None, {})
     if many and kind in ("screws", "jumper_wires"):
         says = {"many": many if many <= 4 else 1}
+    if kind == "jumper_wires":
+        says = {**says, "ends": _ends(f"{name}, {below}")}
     elif many and kind == "battery" and says["many"] == 1:
         says = {**says, "many": many if many <= 4 else 1}
     return drawn(kind, name, says)

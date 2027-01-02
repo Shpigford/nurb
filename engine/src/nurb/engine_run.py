@@ -489,6 +489,14 @@ def _build_in_process(
                         stats["held"] = names
                 except Exception as exc:
                     reports.report("helper_failed", helper="nurb.held", error=type(exc).__name__)
+                from . import battery_room
+
+                try:
+                    found.extend(battery_room.findings(shape))
+                except Exception as exc:
+                    # Here silence would read as a yes, so the design says that nobody looked.
+                    reports.report("helper_failed", helper="nurb.battery_room", error=type(exc).__name__)
+                    found.append(checks.Finding("battery_room", checks.FAIL, "nurb couldn't measure the place of the battery. Build again, or give it a simpler place"))
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -511,6 +519,8 @@ def _build_in_process(
                     from .motion import said
 
                     result["inspect"] += ["", *(line for track in tracks for line in said(track))]
+                if snaps and (old := snap_fits.said(shape, ctx.material)):
+                    result["inspect"] += ["", *old]
             except Exception as exc:  # a measuring failure must not hide the build
                 result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
         except Interrupted:

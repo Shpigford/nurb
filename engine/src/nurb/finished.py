@@ -77,6 +77,28 @@ def last_saved(part_ids):
     return max((on for one in said for on in (one.get("saved"), one.get("file", {}).get("on")) if on), default=None)
 
 
+def made(conn, part_id):
+    """Does nurb know that this part exists for real: printed, or built into something that is?"""
+    from . import shared
+
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    if part is None:
+        return False
+    rows = [row for row in db.parts_of(conn, part["project_id"]) if row["kind"] == "part"]
+    ids, owners, name = {row["name"]: row["id"] for row in rows}, shared.owners_of(rows), part["name"]
+    holds = {part_id}
+    while (name := owners.get(name)) in ids and ids[name] not in holds:
+        holds.add(ids[name])
+    return any(of(one) for one in holds) or conn.execute("SELECT 1 FROM printed_fits WHERE part_id = ? LIMIT 1", (part_id,)).fetchone() is not None
+
+
+def unprinted(conn, part_id, findings):
+    """The findings for the page. That an old clip will crack is no news to somebody who has it in their hand."""
+    if any(one.get("rule") == "snap_cracks" for one in findings) and made(conn, part_id):
+        return [one for one in findings if one.get("rule") != "snap_cracks"]
+    return findings
+
+
 def steps_done(part_id, count):
     _keep(part_id, steps={"count": count, "on": _now().isoformat()})
 

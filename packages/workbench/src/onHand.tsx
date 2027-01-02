@@ -4,6 +4,7 @@ import { Button } from "@nurb/ui"
 import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow, type OnHandSaid } from "./api"
 import { useLive } from "./live"
 import { AllThere, curly, heading, link, soft } from "./MakeParts"
+import { CountAndCost, hasCosts, onceEach, Sum } from "./costs"
 import { asText, type ToBuy } from "./shopping"
 
 /** One list: of a project, or of a design in it. */
@@ -74,7 +75,7 @@ export function usePlaces(rows: ToBuy[], of: string): Record<string, string> {
   return Object.fromEntries((said?.rows ?? []).filter((row) => row.group === "have" && row.says).map((row) => [row.name, curly(row.says!)]))
 }
 
-function Things({ title, rows, notes, action, onTick }: { title: string; rows: OnHandRow[]; notes: Record<string, string | undefined>; action?: ReactNode; onTick: (name: string, on: boolean) => void }) {
+function Things({ title, rows, notes, action, costs, looking, onTick }: { title: string; rows: OnHandRow[]; /** What these cost, where somebody buys them. */ costs?: ToBuy[]; looking?: boolean; notes: Record<string, string | undefined>; action?: ReactNode; onTick: (name: string, on: boolean) => void }) {
   if (!rows.length) return null
   return (
     <section aria-label={title} className="border-t border-line-soft px-4 py-[13px] first:border-t-0">
@@ -93,16 +94,17 @@ function Things({ title, rows, notes, action, onTick }: { title: string; rows: O
                 <button type="button" className={clsx(link, "chrome self-start")} aria-label={row.ticked ? `Undo: I have ${row.name}` : `I have ${row.name}`} onClick={() => onTick(row.name, !row.ticked)}>{row.ticked ? "Undo" : "I have it"}</button>
               ) : null}
             </span>
-            {row.count ? <span className="shrink-0 font-medium text-ink">×{row.count}</span> : null}
+            {costs ? <CountAndCost row={costs.find((one) => one.name === row.name)!} costs={hasCosts(costs, looking)} /> : row.count ? <span className="shrink-0 font-medium text-ink">×{row.count}</span> : null}
           </li>
         ))}
       </ul>
+      {costs ? <Sum rows={costs} looking={looking} /> : null}
     </section>
   )
 }
 
 /** What a design takes, by what somebody has of it: to buy, to check first, and there. For a connected list only. */
-export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Which list this is. */ of: string; onCopy?: (text: string) => Promise<unknown> | void }) {
+export function TheirParts({ rows, looking, of: list, onCopy }: { rows: ToBuy[]; looking?: boolean; /** Which list this is. */ of: string; onCopy?: (text: string) => Promise<unknown> | void }) {
   const { name, said, tick } = useAnswers(rows, list)
   const [copied, setCopied] = useState<string | null>(null)
   useEffect(() => {
@@ -120,6 +122,7 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
   const open = rows.filter((row) => !row.have && !answers.has(row.name)).map((row): OnHandRow => ({ name: row.name, group: "buy", count: row.count }))
   const of = (group: OnHandRow["group"]) => all.filter((row) => row.group === group)
   const notes = Object.fromEntries(rows.map((row) => [row.name, row.note]))
+  const priced = onceEach(of("buy").map((row): ToBuy => ({ name: row.name, count: row.count, have: false, price: rows.find((one) => one.name === row.name)?.price })))
   const copy = async () => {
     const text = asText([...of("buy"), ...of("check")].map((row) => ({ name: row.group === "check" ? `${row.name} (check first)` : row.name, count: row.count, have: false })))
     try {
@@ -137,7 +140,7 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
       {quiet ? <p role="status" className={clsx(soft, "px-4 py-[13px]")}>{curly(quiet)}</p> : null}
       {!quiet && all.length > 0 && all.every((row) => row.group === "have") ? <div className="px-4 pt-[13px]"><AllThere /></div> : null}
       <Things title="What it takes" rows={open} notes={notes} onTick={tick} />
-      <Things title="Buy" rows={of("buy")} notes={notes} action={action} onTick={tick} />
+      <Things title="Buy" rows={of("buy")} costs={priced} looking={looking} notes={notes} action={action} onTick={tick} />
       <Things title="Check first" rows={of("check")} notes={notes} action={of("buy").length ? undefined : action} onTick={tick} />
       <Things title="You have these" rows={of("have")} notes={notes} onTick={tick} />
       {said && here?.door ? <Held said={said} name={name} door={here.door} about={{ project: here.projectId, list }} /> : null}

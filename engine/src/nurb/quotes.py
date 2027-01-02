@@ -29,7 +29,7 @@ _RANGE = re.compile(r"\s*(?:-|~|/|,|\.\.\.?|…|to|and|or)\s*", re.I)
 FEWEST = 3  # words and numbers: "5 V" stands on every page
 MOST = 400  # letters
 
-FIELDS = {**dict.fromkeys(("volts", "low", "high", "reads"), ("V", 1)), **dict.fromkeys(("gives", "takes", "peak", "limit"), ("A", 1e-3)), "pulls_up": ("O", 1), "watts": ("W", 1)}
+FIELDS = {**dict.fromkeys(("volts", "low", "high", "reads", "empty"), ("V", 1)), **dict.fromkeys(("gives", "takes", "peak", "limit", "charges"), ("A", 1e-3)), "pulls_up": ("O", 1), "watts": ("W", 1)}
 
 
 def _pieces(text):

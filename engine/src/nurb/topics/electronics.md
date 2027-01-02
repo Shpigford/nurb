@@ -3,13 +3,13 @@ covers: things with a board, a motor, a sensor or lights in them: what to buy, h
 
 ## Electronics in a design
 
-The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`.
+The wires are part of the assembly's source. nurb checks them in every build, in `circuit`.
 
-A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
+A new wish starts with `read_guide(topic="electronics-start")`.
 
 **Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
-**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
+**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on.
 
 ```python
 # only for a part nurb doesn't know, in parts_used.py, a shared file
@@ -27,7 +27,7 @@ BOARD = component("Some board (1234)", pins={
 # in the assembly's own file, with the same import
 CLUE = known("clue")
     clue = device(CLUE, at * true_shape(CLUE), called="clue", front="-Y")      # which way its printed side looks
-    charger = device(CHARGER, called="charger")      # not drawn, still bought
+    charger = device(CHARGER, called="charger")      # not drawn
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
@@ -53,7 +53,7 @@ CLUE = known("clue")
 - A thing inside a smaller assembly is named through it: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they are `leg_1_knee` to `leg_4_knee`.
 - A pump: refuse a design where more water can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
 
-**The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
+**The case around it:** `read_guide(topic="electronics-case")`.
 
 ### The program on the board
 

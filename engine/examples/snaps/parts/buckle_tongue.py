@@ -2,7 +2,7 @@ from nurb import *
 
 
 @part
-def buckle_tongue(arm_length=24.0, arm_thickness=2.0, height=6.0):
+def buckle_tongue(arm_length=28.0, arm_thickness=2.0, height=6.0):
     """The tongue of a side-release buckle: two snap arms that click into buckle_socket.
 
     arm_length: of each snap arm, mm
@@ -18,6 +18,6 @@ def buckle_tongue(arm_length=24.0, arm_thickness=2.0, height=6.0):
     left = Plane((0, spread, 0), x_dir=(1, 0, 0), z_dir=(0, 0, 1))
     right = Plane((0, -spread, height), x_dir=(1, 0, 0), z_dir=(0, 0, -1))
     for at in (left, right):
-        arm, _ = snap_arm(arm_length, arm_thickness, width=height, at=at, often=True)
+        arm, _ = snap_arm(arm_length, arm_thickness, width=height, at=at, opens="press")
         tongue += arm
     return tongue

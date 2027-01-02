@@ -88,6 +88,7 @@ const ACTIVITY: [RegExp, string][] = [
   [/^sketch_part$/, "sketching the part"],
   [/^show_inside$/, "looking inside the case"],
   [/^show_things_needed$/, "laying out what it takes"],
+  [/^look_up_prices$/, "looking up what it costs"],
   [/^save_component$/, "checking what it found out"],
   [/^show$/, "pointing at the part"],
   [/^record_measurement$/, "noting the sizes"],

@@ -208,10 +208,26 @@ def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
     assert len(snap_frame(known("pico_on_batteries"))) == 3, "that one is a Pico"
 
 
-def test_what_springs_in_a_holder_stays_within_what_pla_takes_often():
+def test_what_springs_in_a_holder_stays_within_what_pla_takes():
+    """Now and then for an ordinary frame, cover or stopper, and again and again for one that says so."""
     from nurb import seats, snaps
 
-    assert max(seats.BOW_STRAIN, seats.ARM_STRAIN) < snaps.strain_limit("pla", often=True)[0] * 1.03
+    assert max(seats.BOW_STRAIN, seats.ARM_STRAIN) < snaps.strain_limit("pla")[0]
+    assert seats.bow_strain(*seats.OFTEN) < snaps.strain_limit("pla", often=True)[0]
+    # A bump with no length is the beam of the textbooks: 12 x depth x thickness / length².
+    assert seats.bow_strain(1, 0) == pytest.approx(12 * (seats.HOOK - seats.SLACK) / seats.BOW_LONG**2)
+
+
+def test_a_cover_opened_often_fits_the_same_opening():
+    from nurb import seats
+
+    plain, often = seats.snap_cover(40, 50), seats.snap_cover(40, 50, often=True)
+    room, _ = seats._snapped(41, 51, 3.0)
+    for cover in (plain, often):
+        assert len(cover.solids()) == 1 and (getattr(cover - room, "volume", 0) or 0) < 0.001
+        cover._nurb_seat_hooks = {("bow", 8.0), ("bow", 3.0)}
+    told = lambda one: [(row["long"], row["thick"]) for row in seats.springs(one)]  # noqa: E731
+    assert told(plain) == [(28.0, 1.0)] * 2 and told(often) == [(28.0, 0.9)] * 2
 
 
 def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
@@ -348,3 +364,22 @@ def box():
     found = engine_run._build_in_process(tmp_path, "box", {})
     assert found["error"] is None, found["traceback"]
     assert "hole_moved" not in {f["rule"] for f in found["findings"]}
+
+
+def test_a_battery_with_a_plug_in_its_name_is_held_like_any_other(monkeypatch):
+    """Plugs and cables are left alone by their names, and a loose battery once went with them."""
+    from nurb import battery_kinds
+
+    monkeypatch.setattr(battery_kinds, "OPEN", True)
+    space = {}
+    exec("""from nurb import *
+from nurb.electronics import *
+
+CELL = component("Lithium battery with a plug", pins={"red": supply(4.2, gives=500), "black": ground()}, sources=[("test", "test")], battery={"kind": "lithium", "charge": 500, "protected": True})
+
+@assembly
+def thing():
+    return device(CELL, Pos(0, 0, 2.5) * Box(29, 36, 5), called="cell"), Pos(0, 0, 3) * Box(40, 50, 10) - Pos(0, 0, 8) * Box(29.6, 36.6, 16)
+""", space)
+    [loose] = held.look(space["thing"]())
+    assert loose["open"] == ["up"]

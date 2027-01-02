@@ -201,6 +201,7 @@ def _pieces(shape, title=""):
         return out  # it holds nothing that nurb knows of
     if scene is not None:
         glued = _glued(shape)
+        batteries = {device.get("piece") for device in (getattr(scene, "circuit", None) or {"devices": {}})["devices"].values() if "battery" in device}
         for place, called, solid in builder.printed_parts(shape):
             mark = making.of(solid)
             name = mark.name if mark else (called or "").replace("_", " ")
@@ -210,6 +211,8 @@ def _pieces(shape, title=""):
                 kind = "stood"
             elif getattr(solid, "_nurb_called", None) is None and HOLDS.search(name) and not re.search(r"\b(board|holder|sensor)\b", name, re.I):
                 kind = "holds"
+            elif place in batteries:
+                kind = "thing"  # whatever its name says of a plug or a cable
             elif LIMP.search(_short(name)):
                 continue
             elif TURNS.search(name):

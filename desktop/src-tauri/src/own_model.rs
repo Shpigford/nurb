@@ -365,10 +365,19 @@ fn lm_studio() -> Option<Vec<Found>> {
     )
 }
 
+/// Why `get_json` got nothing: the key only when the other side says so, and not for a missing network.
+fn refused(error: String, place: &str, key: &str) -> String {
+    if error.starts_with("HTTP 401") || error.starts_with("HTTP 403") {
+        key.to_string()
+    } else {
+        format!("Could not reach {place}: {error}")
+    }
+}
+
 /// The models a server's OpenAI-style /models lists.
 fn server_models(url: &str, key: Option<&str>) -> Result<Vec<String>, String> {
     let list = get_json(&format!("{url}/models"), key)
-        .map_err(|error| format!("Could not reach {url}: {error}"))?;
+        .map_err(|error| refused(error, url, if key.is_some() { "That server didn't accept the key. Copy it again." } else { "That server needs a key." }))?;
     Ok(list["data"]
         .as_array()
         .map(|models| models.iter().filter_map(|model| model["id"].as_str().map(str::to_owned)).collect())
@@ -415,7 +424,7 @@ fn check(choice: &Choice) -> Result<(), String> {
         Source::Openrouter => {
             let key = choice.key.as_deref().ok_or("Paste your OpenRouter key.")?;
             get_json(&format!("{OPENROUTER}/key"), Some(key))
-                .map_err(|_| "OpenRouter didn't accept that key. Copy it again from openrouter.ai/keys.")?;
+                .map_err(|error| refused(error, "OpenRouter", "OpenRouter didn't accept that key. Copy it again from openrouter.ai/keys."))?;
             let catalog = get_json(&format!("{OPENROUTER}/models"), None).map_err(|error| format!("Could not reach OpenRouter: {error}"))?;
             let entry = catalog["data"].as_array().and_then(|list| list.iter().find(|entry| entry["id"] == model)).map(|entry| {
                 let tools = entry["supported_parameters"].as_array().map(|list| list.iter().any(|p| p == "tools"));
@@ -586,6 +595,26 @@ mod tests {
 
     fn choice(source: Source, model: &str) -> Choice {
         Choice { source, model: model.into(), url: None, key: None }
+    }
+
+    #[test]
+    fn only_a_refused_key_is_called_one() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for status in ["401 Unauthorized", "401 Unauthorized", "500 Internal Server Error"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 2048]).unwrap();
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            }
+        });
+        assert_eq!(server_models(&url, Some("wrong")).unwrap_err(), "That server didn't accept the key. Copy it again.");
+        assert_eq!(server_models(&url, None).unwrap_err(), "That server needs a key.");
+        assert!(server_models(&url, Some("right")).unwrap_err().starts_with(&format!("Could not reach {url}: HTTP 500")));
+        server.join().unwrap();
+        // Nobody listens there any more, as without a network.
+        assert!(server_models(&url, Some("right")).unwrap_err().starts_with(&format!("Could not reach {url}: ")));
     }
 
     #[test]
