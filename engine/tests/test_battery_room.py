@@ -15,13 +15,13 @@ def box(high):
     return Pos(0, 0, high / 2) * Box(40, 50, high + 4) - Pos(0, 0, high / 2) * Box(29.6, 36.6, high)
 """
 CASES = {
-    "with room": ("pack, box(6.2)", None),
+    "with room": ("pack, box(6.0)", None),
     "no room": ("pack, box(5.05)", "battery_room"),
-    "a screw at its edge": ("pack, box(6.2), made(Pos(15.9, 0, 9) * Cylinder(1, 14), 'bought', 'M2 x 14 mm screw')", "battery_screw"),
-    "a screw that points at it": ("pack, box(6.2), made(Pos(0, 0, 11) * Cylinder(1, 8), 'bought', 'M2 x 8 mm screw')", "battery_screw"),
-    "a screw well away": ("pack, box(6.2), made(Pos(19, 24, 9) * Cylinder(1, 8), 'bought', 'M2 x 8 mm screw')", None),
+    "a screw at its edge": ("pack, box(6.0), made(Pos(15.9, 0, 9) * Cylinder(1, 14), 'bought', 'M2 x 14 mm screw')", "battery_screw"),
+    "a screw that points at it": ("pack, box(6.0), made(Pos(0, 0, 11) * Cylinder(1, 8), 'bought', 'M2 x 8 mm screw')", "battery_screw"),
+    "a screw well away": ("pack, box(6.0), made(Pos(19, 24, 9) * Cylinder(1, 8), 'bought', 'M2 x 8 mm screw')", None),
     "a board on it": ("pack, box(8), device(BOARD, Pos(0, 0, 6.5) * Box(20, 20, 1.6), called='board')", "battery_room battery_sharp"),
-    "a wall between": ("pack, box(6.2), device(BOARD, Pos(0, 0, 9) * Box(20, 20, 1.6), called='board')", None),
+    "a wall between": ("pack, box(6.0), device(BOARD, Pos(0, 0, 9) * Box(20, 20, 1.6), called='board')", None),
 }
 
 

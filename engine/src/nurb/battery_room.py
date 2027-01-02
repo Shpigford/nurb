@@ -6,7 +6,7 @@ Only what sits in a soft bag needs this: a lithium battery that is flat. Cells i
 
 import numpy as np
 
-SWELLS = 0.2  # of its thickness, from new to old. No maker's number yet, so the larger of two that were proposed: docs/electronics/BATTERIES.md
+SWELLS = 0.15  # of its thickness, by a maker: docs/electronics/BATTERIES.md
 SCREW = 3.0  # mm that the next screw in the box may be longer
 SHARP = 1.0  # mm to a board, whose solder points and cut wires stand out
 OVER = 1.0  # mm3 that two of them share and that still is only rounding

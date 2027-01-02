@@ -17,12 +17,11 @@ import pathlib
 
 OPEN = False
 
-# Of one cell, in volts: just charged or new, in the middle of its use, and empty. Each is the worse number of what makers publish,
-# with its source in docs/electronics/BATTERIES.md. `charges` is at which voltage a charger for it stops, and None for what no gadget ever charges.
+# Of one cell, in volts: just charged or new, in the middle of its use, and empty. Where each is from stands in docs/electronics/BATTERIES.md. `charges` is at which voltage a charger for it stops, and None for what no gadget ever charges.
 KINDS = {
     "lithium": {"full": 4.2, "middle": 3.7, "empty": 3.0, "charges": 4.2, "says": "lithium battery"},
-    "alkaline": {"full": 1.6, "middle": 1.25, "empty": 0.9, "charges": None, "says": "ordinary batteries"},
-    "nimh": {"full": 1.45, "middle": 1.2, "empty": 1.0, "charges": None, "says": "rechargeable AA or AAA batteries"},
+    "alkaline": {"full": 1.6, "middle": 1.25, "empty": 0.8, "charges": None, "says": "ordinary batteries"},
+    "nimh": {"full": 1.4, "middle": 1.2, "empty": 1.0, "charges": None, "says": "rechargeable AA or AAA batteries"},
     "coin": {"full": 3.3, "middle": 2.9, "empty": 2.0, "charges": None, "says": "coin cell"},
 }
 MOST_MAH = 20000

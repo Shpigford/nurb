@@ -52,7 +52,7 @@ def test_each_wrong_charger_is_found(pack, runs, rule):
     assert rule in fails(cell(**pack), board(runs))
 
 
-@pytest.mark.parametrize("pack", [("alkaline", 4.8, 2.7, 3), ("nimh", 4.35, 3.0, 3), ("coin", 3.3, 2.0, 1)])
+@pytest.mark.parametrize("pack", [("alkaline", 4.8, 2.4, 3), ("nimh", 4.2, 3.0, 3), ("coin", 3.3, 2.0, 1)])
 def test_what_may_never_be_charged_meets_no_charger(pack):
     kind, full, empty, cells = pack
     pack = other(kind, full, empty, cells=cells)
@@ -68,7 +68,7 @@ def test_what_a_design_says_of_a_board_counts_for_nothing():
 
 
 def test_one_that_stops_half_full_is_said():
-    assert "stops_early" in fails(other("nimh", 4.35, 3.0, cells=3), component("Lamp", pins={"BAT": need(low=4.0, high=6.0, takes=20), "BAT GND": ground()}, sources=HERE))
+    assert "stops_early" in fails(other("nimh", 4.2, 3.0, cells=3), component("Lamp", pins={"BAT": need(low=4.0, high=6.0, takes=20), "BAT GND": ground()}, sources=HERE))
 
 
 def test_wires_held_in_the_hand_and_two_in_a_row():
