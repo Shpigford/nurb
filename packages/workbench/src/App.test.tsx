@@ -142,7 +142,7 @@ describe("workbench", () => {
     await screen.findByTestId("stage")
     fireEvent.change(await screen.findByLabelText("Project"), { target: { value: "p1" } })
     expect(await screen.findByRole("heading", { name: "Make this project" })).toBeVisible()
-    expect(location.search).toBe("?project=p1")
+    await waitFor(() => expect(location.search).toBe("?project=p1")) // it follows what is on the page
     unmount()
 
     render(<App />)

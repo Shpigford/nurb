@@ -222,7 +222,15 @@ def test_a_project_with_brackets_opens_and_counts_them(conn, tmp_path, tilted): 
     told = wholes.told(conn, project)["parts"]
     assert set(told) == {ids["bracket"], ids["holder"]} and told[ids["holder"]]["needs"] == {"bracket": 2}
     assert wholes.rest(conn, project) == {ids["bracket"]: 2, ids["holder"]: 1}
-    assert wholes.picture(conn, project)
+    # Sharper ones are the same whole, and one that is outdated doesn't stay on disk.
+    at = lambda density: Image.open(io.BytesIO(wholes.picture(conn, project, density=density))).size  # noqa: E731
+    assert at(2) == tuple(2 * long for long in at(1)) and wholes.where(conn, project, 2)["across"] == at(2)[0]
+    kept = lambda: sorted(file.name for file in (db.home() / "pictures").glob("whole-*"))  # noqa: E731
+    wholes.picture(conn, project, dark=True, density=2)
+    was = kept()
+    wholes.say_printed(conn, ids["bracket"], project, True)
+    at(2)
+    assert len(was) == len(kept()) == 3 and len(set(was) - set(kept())) == 1
 
 
 def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():
@@ -363,8 +371,8 @@ def test_a_tool_hangs_in_its_holder_and_covers_no_other():
     grays = lambda drawn: sum(name == "color-a8b2c0-0" for _, _, meshes in drawn for name, _ in meshes)  # noqa: E731
     everything, some = arrange.things(whole), arrange.things(whole, {"h0", "h1"})
     assert (grays(everything), grays(some)) == (6, 2) and arrange.shot(whole, {"h0", "h1"})[0].used == arrange.shot(whole)[0].used
-    seen, names, _ = arrange.where(whole)
-    fewer, _, _ = arrange.where(whole, {"h0"})
+    seen, names = arrange.where(whole)
+    fewer, _ = arrange.where(whole, {"h0"})
     at = names.index("h1") + 1
     assert (seen == at).sum() > 1.5 * (fewer == at).sum() > 0 and (seen == names.index("h0") + 1).sum() == pytest.approx((fewer == names.index("h0") + 1).sum(), rel=0.05)
 
@@ -465,13 +473,17 @@ def test_the_picture_is_cut_out_where_the_drawing_ends_and_asks_no_part_for_its_
         system, shapes = system_of(name)
         whole = arrange.arrange(system, make(5), shapes)
         # What is kept of the picture is all that is drawn of it, with at most the room of a line round it, and the map lies exactly on it.
-        size = arrange._size(1400)
+        size = arrange._size(1)
         full = raster.frame(arrange.shot(whole)[0], width=size[0], height=size[1], ghost=False, page=raster.PAGE[False])[..., 3] > 0
         kept = np.asarray(Image.open(io.BytesIO(arrange.picture(whole))).convert("RGBA"))[..., 3] > 0
         assert kept.sum() == full.sum(), kind
         assert all(4 >= at[0] and at[-1] >= long - 7 for axis, long in ((1, kept.shape[0]), (0, kept.shape[1])) for at in [kept.any(axis=axis).nonzero()[0]]), kind
-        part, _, _ = arrange.where(whole)
-        assert part.shape == (kept.shape[0] // 2, kept.shape[1] // 2) and kept[::2, ::2][part > 0].mean() > 0.999, kind
+        part, _ = arrange.where(whole)
+        assert part.shape == kept.shape and kept[part > 0].mean() > 0.999, kind
+        # For a screen with more pixels it is the same picture, as many times as large, and so is the map.
+        sharp, (finer, _) = np.asarray(Image.open(io.BytesIO(arrange.picture(whole, density=3))).convert("RGBA"))[..., 3] > 0, arrange.where(whole, density=3)
+        assert sharp.shape == finer.shape == (3 * part.shape[0], 3 * part.shape[1]) and sharp[finer > 0].mean() > 0.999, kind
+        assert (finer[1::3, 1::3] == part).mean() > 0.995, kind
 
 
 def test_a_hole_of_a_board_is_drawn_with_few_triangles():

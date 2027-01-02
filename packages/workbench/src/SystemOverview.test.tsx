@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import SystemOverview, { fitSaid, restSaid, stepSaid } from "./SystemOverview"
 import type { Part, SystemOf } from "./api"
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = url.replace(/^.*?\/api/, "")
     if (init?.method === "POST") sent.push({ path, body: JSON.parse(String(init.body)) })
-    if (path.endsWith("/whole/where")) return Response.json({ key: "k1", across: 4, parts: ["id-bracket", "id-calipers_holder", "id-pen_cup"], left: [], where: [0, 4, 3, 2, 2, 2] })
+    if (path.includes("/whole/where")) return Response.json({ key: "k1", across: 4, parts: ["id-bracket", "id-calipers_holder", "id-pen_cup"], left: [], where: [0, 4, 3, 2, 2, 2] })
     if (path.endsWith("/whole/rest") || path.endsWith("/whole/plate")) return Response.json({ parts: rest })
     return Response.json({})
   })
@@ -74,6 +74,24 @@ test("a click on the picture opens the part that is there", async () => {
   expect(onOpen).toHaveBeenLastCalledWith("pen_cup")
   fireEvent.click(picture, { clientX: 50, clientY: 20 })
   expect(onOpen).toHaveBeenCalledTimes(2)
+})
+
+test("the picture has the pixels of the screen, and a sharper one takes its place once it is loaded", async () => {
+  const loads: { src: string; onload?: () => void }[] = []
+  vi.stubGlobal("Image", class { src = ""; onload?: () => void; constructor() { loads.push(this) } })
+  const asked = new Set<() => void>()
+  vi.stubGlobal("matchMedia", () => ({ addEventListener: (_: string, heard: () => void) => asked.add(heard), removeEventListener: (_: string, heard: () => void) => asked.delete(heard) }))
+  vi.stubGlobal("devicePixelRatio", 1)
+  open()
+  const shown = () => screen.getByRole("img", { name: /^All of it together/ }).getAttribute("srcset")
+  expect(shown()).toMatch(/density=2 2x$/)
+  vi.stubGlobal("devicePixelRatio", 3)
+  act(() => [...asked].forEach((heard) => heard()))
+  expect(shown()).toMatch(/density=2 2x$/)
+  expect(loads.at(-1)!.src).toMatch(/density=3$/)
+  act(() => loads.at(-1)!.onload!())
+  expect(shown()).toMatch(/density=3 3x$/)
+  await screen.findByText("1 more part below")
 })
 
 test("what is left, in a sentence", () => {

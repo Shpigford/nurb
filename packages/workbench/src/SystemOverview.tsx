@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Button, Icon, PartCard, SegmentedControl, useIsDark, words, type HardwareItem } from "@nurb/ui"
+import { Button, Icon, PartCard, SegmentedControl, useDensity, useIsDark, usePicture, words, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import DeletePartDialog from "./DeletePartDialog"
 import MakeProject, { brokenOf } from "./MakeProject"
@@ -53,40 +53,46 @@ function Whole({ projectId, system, parts, seen, onOpen }: { projectId: string; 
   const [over, setOver] = useState(0)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const density = useDensity()
+  const picture = usePicture((density) => wholePicture(projectId, key, dark, density))
   useEffect(() => {
     let live = true
     setOver(0)
-    fetchWholeMap(projectId).then((found) => live && setMap(found), () => {})
+    fetchWholeMap(projectId, density).then((found) => live && setMap(found), () => {})
     return () => { live = false }
-  }, [projectId, key])
-  const cells = useMemo(() => {
-    if (!map) return null
-    const out = new Uint16Array(map.where.reduce((sum, n, i) => sum + (i % 2 ? n : 0), 0))
-    for (let i = 0, from = 0; i < map.where.length; i += 2) out.fill(map.where[i], from, (from += map.where[i + 1]))
-    return out
+  }, [projectId, key, density])
+  // Each part's pixels, as [the first, how many in a row, …].
+  const { tall, rows } = useMemo(() => {
+    const rows = new Map<number, number[]>()
+    let at = 0
+    for (let i = 0; map && i < map.where.length; i += 2) {
+      const [n, many] = [map.where[i], map.where[i + 1]]
+      if (n) rows.set(n, rows.get(n) ?? []).get(n)!.push(at, many)
+      at += many
+    }
+    return { tall: map ? at / map.across : 0, rows }
   }, [map])
-  const tall = cells && map ? cells.length / map.across : 0
   // What the pointer is on gets a tint, and what a filter leaves out steps back.
   useEffect(() => {
     const context = canvas.current?.getContext("2d")
-    if (!context || !cells || !map) return
-    const paint = context.createImageData(map.across, tall)
-    const ground = dark ? [0x0e, 0x12, 0x18] : [0xe5, 0xf0, 0xfb]
-    const away = map.parts.map((id) => !!seen && !seen.has(id))
-    for (let i = 0; i < cells.length; i++) {
-      const n = cells[i]
-      if (!n) continue
-      if (n === over) paint.data.set(dark ? [255, 255, 255, 56] : [16, 24, 40, 48], i * 4)
-      else if (away[n - 1]) paint.data.set([...ground, 200], i * 4)
+    if (!context || !map) return
+    context.clearRect(0, 0, map.across, tall)
+    for (const [n, runs] of rows) {
+      if (n !== over && (!seen || seen.has(map.parts[n - 1]))) continue
+      context.fillStyle = n !== over ? (dark ? "rgb(14 18 24 / .78)" : "rgb(229 240 251 / .78)") : dark ? "rgb(255 255 255 / .22)" : "rgb(16 24 40 / .19)"
+      // Nothing that is drawn reaches the sides, so none goes on in the next row.
+      for (let i = 0; i < runs.length; i += 2) context.fillRect(runs[i] % map.across, Math.floor(runs[i] / map.across), runs[i + 1], 1)
     }
-    context.putImageData(paint, 0, 0)
-  }, [cells, over, seen, dark])
+  }, [map, tall, rows, over, seen, dark])
   const under = (event: React.PointerEvent | React.MouseEvent) => {
-    if (!cells || !map) return 0
+    if (!map) return 0
     const box = event.currentTarget.getBoundingClientRect()
     const x = Math.floor(((event.clientX - box.left) / box.width) * map.across)
     const y = Math.floor(((event.clientY - box.top) / box.height) * tall)
-    return x < 0 || y < 0 || x >= map.across || y >= tall ? 0 : cells[y * map.across + x]
+    if (x < 0 || y < 0 || x >= map.across || y >= tall) return 0
+    let i = 0
+    for (let left = y * map.across + x; (left -= map.where[i + 1]) >= 0;) i += 2
+    return map.where[i]
   }
   const partOf = (n: number) => parts.find((part) => part.id === map?.parts[n - 1])
   const named = over ? partOf(over) : undefined
@@ -101,7 +107,7 @@ function Whole({ projectId, system, parts, seen, onOpen }: { projectId: string; 
           onPointerLeave={() => setOver(0)}
           onClick={(event) => { const part = partOf(under(event)); if (part) onOpen(part) }}
         >
-          <img src={wholePicture(projectId, key, dark)} alt={`All of it together: ${parts.filter((part) => system.parts[part.id]).map(spokenName).join(", ")}`} className="block max-h-[min(56vh,640px)] max-w-full" />
+          <img {...picture} alt={`All of it together: ${parts.filter((part) => system.parts[part.id]).map(spokenName).join(", ")}`} className="block max-h-[min(56vh,640px)] max-w-full" />
           <canvas ref={canvas} aria-hidden width={map?.across ?? 1} height={tall || 1} className="pointer-events-none absolute inset-0 size-full" />
           {named && at ? <span aria-hidden className="chrome text-caption pointer-events-none absolute z-10 rounded-[4px] bg-ink px-2 py-1 whitespace-nowrap text-ground" style={{ left: at.x + 14, top: at.y + 14 }}>{spokenName(named)}</span> : null}
         </div>

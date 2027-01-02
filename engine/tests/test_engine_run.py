@@ -202,13 +202,14 @@ def test_materialization_runs_inside_the_timed_worker(conn, monkeypatch, tmp_pat
     cube = db.create_part(conn, project_id, "cube", CUBE)
     captured = {}
 
-    def timed_worker(request, timeout):
+    def timed_worker(self, request, timeout):
         captured.update(request)
         captured["timeout"] = timeout
         return engine_run._empty_result("build exceeded the deadline", timed_out=True)
 
     engine_run._stop_all()  # so the worker in hand is this one, not a project left warm by another test
-    monkeypatch.setattr(engine_run._WORKER, "run", timed_worker)
+    # On the class. Put back on the worker, which later tests go on with, the method would stay on it, and what they set on the class would pass it by.
+    monkeypatch.setattr(engine_run._EngineWorker, "run", timed_worker)
     run_id, result = engine_run.run_build(conn, cube, timeout=1)
 
     assert run_row(conn, run_id)["status"] == "error"
