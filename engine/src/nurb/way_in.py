@@ -187,7 +187,7 @@ class Room:
         low, high = np.reshape(piece.bounding_box(), (2, 3))
         self.low, self.high, self.middle = low, high, (low + high) / 2
         corners = np.asarray(piece.hull().to_mesh().vert_properties)[:, :3] - self.middle
-        self.corners, self.reach = corners, float(np.linalg.norm(corners, axis=1).max())
+        self.corners, self.across, self.reach = corners, corners.T.copy(), float(np.linalg.norm(corners, axis=1).max())
         self.size = float(np.linalg.norm(high - low))
         every = [*self.stands, *(solid for solid, _ in self.springy)]
         boxes = np.array([solid.bounding_box() for solid in every]).reshape(-1, 2, 3)
@@ -251,8 +251,8 @@ class Room:
         return True
 
     def box(self, pose):
-        at = self.corners @ pose.turn.T + self.middle + pose.off
-        return at.min(axis=0), at.max(axis=0)
+        at, off = pose.turn @ self.across, self.middle + pose.off
+        return at.min(axis=1) + off, at.max(axis=1) + off
 
     def outside(self, pose, air=0.0):
         low, high = self.box(pose)
@@ -326,7 +326,8 @@ class Room:
         """From now on it turns about this point, and not about its middle."""
         corners = self.corners + self.middle
         self.middle = np.asarray(at, dtype=float)
-        self.corners, self.reach = corners - self.middle, float(np.linalg.norm(corners - self.middle, axis=1).max())
+        self.corners = corners - self.middle
+        self.across, self.reach = self.corners.T.copy(), float(np.linalg.norm(self.corners, axis=1).max())
 
     def _spend(self, looks):
         """The search ends after so much work and not after so many seconds, so every computer finds the same."""
