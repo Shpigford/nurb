@@ -714,7 +714,7 @@ def brief(said):
     elif "not_searched" in said:
         out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
     elif said.get("searched"):
-        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
+        out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works well enough. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges. The nearest sizes are better than the ones in the design, so put them in with that change, and also when you leave it at that."}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):
         out["next"] = "It doesn't work as it is, and no size was free to vary. Read why and where, and change the shape or give job() sizes to vary."
     elif any("judged" in job for job in said["jobs"]) and all(job.get("holds") == "yes" for job in jobs):
