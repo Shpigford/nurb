@@ -30,4 +30,6 @@ export interface AddPrinterDialogProps {
     onClose: () => void;
 }
 export declare const bedLine: (bed: number[] | null | undefined) => string;
+/** The printers a search finds: every word has to be in the name or the brand, or be a side or all of the bed. */
+export declare function findPrinters(catalogue: PrinterCatalogueEntry[], query: string): PrinterCatalogueEntry[];
 export default function AddPrinterDialog({ catalogue, slicers, busy, error, onAdd, onCreateCustom, onClose, }: AddPrinterDialogProps): import('react').ReactPortal;

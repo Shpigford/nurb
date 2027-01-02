@@ -18,7 +18,14 @@ import math
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by", "touch", "push", "knocked", "water", "drains", "keeps", "runs_through", "slides"]
+__all__ = [
+    "job",
+    *("play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by"),
+    *("touch", "push", "knocked"),
+    *("water", "drains", "keeps", "runs_through"),
+    *("hides_bulb",),
+    *("slides",),
+]
 
 MOST_JOBS = 4  # on one design
 
@@ -361,6 +368,21 @@ def water(must, ml=None, soapy=False):
     if not isinstance(must, dict) or must.get("must") not in ("drains", "keeps", "runs_through"):
         raise ValueError("water(must=...) is drains(), keeps(ml) or runs_through()")
     return Plan("watering", {"ml": None if ml is None else _number(ml, "ml", 1, 50000), **must, "soapy": bool(soapy)})
+
+
+# ---------------------------------------------------------------- light
+
+
+def hides_bulb(over="table", high=0.0, people=("sitting",), upside_down=False):
+    """Nobody may look into the bulb of this lamp. The lowest point of the design is `high` mm over a "table" or the "floor": 0 for one that
+    stands there. `people` are "sitting", "standing" or both. Its bulb is the one from lamp_bulb() or
+    lamp_socket(). `upside_down` is for a shade that is drawn the way it prints, with its lower edge on top."""
+    people = [people] if isinstance(people, str) else list(people)
+    if over not in ("table", "floor"):
+        raise ValueError('hides_bulb(over=...) is "table" or "floor"')
+    if not people or any(one not in ("sitting", "standing") for one in people):
+        raise ValueError('hides_bulb(people=...) is "sitting", "standing" or both of them')
+    return Plan("shading", {"over": over, "high": _number(high, "high", 0, 5000), "people": list(dict.fromkeys(people)), "upside_down": bool(upside_down)})
 
 
 # ---------------------------------------------------------------- what slides in a guide

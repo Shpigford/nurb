@@ -26,6 +26,8 @@ export type PlayedRun = {
     trail?: boolean;
     /** Where it jams once it is over. */
     marks?: Spot[];
+    /** Its seconds aren't real ones, like those of light on its way. */
+    timeless?: boolean;
     /** Water that stays somewhere. It rises to there. */
     water?: StandingWater;
     /** The design, bent by what hangs on it. */
@@ -44,6 +46,7 @@ type Said = {
     rows: string;
     trail?: boolean;
     marks?: Spot[];
+    timeless?: boolean;
     water?: Parameters<typeof standingWater>[0];
     bent?: Parameters<typeof bentShape>[0];
 };

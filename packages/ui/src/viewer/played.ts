@@ -26,6 +26,8 @@ export type PlayedRun = {
   trail?: boolean
   /** Where it jams once it is over. */
   marks?: Spot[]
+  /** Its seconds aren't real ones, like those of light on its way. */
+  timeless?: boolean
   /** Water that stays somewhere. It rises to there. */
   water?: StandingWater
   /** The design, bent by what hangs on it. */
@@ -34,7 +36,7 @@ export type PlayedRun = {
 
 type Said = {
   job: string; goal: string; which: string; count?: number | null; average?: string; a_second: number; frames: number; things: PlayedRun["things"]; pieces: number[]; rows: string
-  trail?: boolean; marks?: Spot[]; water?: Parameters<typeof standingWater>[0]; bent?: Parameters<typeof bentShape>[0]
+  trail?: boolean; marks?: Spot[]; timeless?: boolean; water?: Parameters<typeof standingWater>[0]; bent?: Parameters<typeof bentShape>[0]
 }
 
 /** A recorded run as something to move through, with seconds for its positions. Water and a bend have no time of their own: they
@@ -52,10 +54,10 @@ export function playedTrack(said: Said): MotionTrack {
   }))
   const positions = Array.from({ length: frames }, (_, frame) => frame / said.a_second)
   return {
-    name: said.job, at: bent || said.water ? positions[frames - 1] : 0, pieces: said.pieces, matrices, positions,
+    name: said.job, at: bent || said.water || said.timeless ? positions[frames - 1] : 0, pieces: said.pieces, matrices, positions,
     states: positions.map(() => "clear" as const),
     run: {
-      job: said.job, goal: said.goal, which: said.which, count: said.count ?? undefined, average: said.average, things: said.things, rows, trail: said.trail, marks: said.marks,
+      job: said.job, goal: said.goal, which: said.which, count: said.count ?? undefined, average: said.average, things: said.things, rows, trail: said.trail, marks: said.marks, timeless: said.timeless,
       ...(said.water ? { water: standingWater(said.water) } : null), ...(bent ? { bent } : null),
     },
   }
@@ -69,7 +71,7 @@ export function playedTracks(said: Said[]): MotionTrack[] {
 }
 
 /** Whether its seconds are real ones. */
-export const timed = (track: MotionTrack) => !!track.run && !track.run.water && !track.run.bent
+export const timed = (track: MotionTrack) => !!track.run && !track.run.timeless && !track.run.water && !track.run.bent
 
 const many = (track: MotionTrack) => track.run!.things.length + track.pieces.length
 

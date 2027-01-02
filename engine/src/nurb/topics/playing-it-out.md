@@ -38,6 +38,8 @@ def lands(p):
 
 **What turns.** A piece on a `hinge()` swings by itself. `hand_turns=("crank", 360, 2)` has a hand turn it, in degrees and seconds, and `motor=turned_by("servo", "arm", 90)` a motor that stops where it can't push on. nurb knows the "servo" and the "gear_motor".
 
+**A lamp** has a job of its own, and nothing goes in: `return hides_bulb(over="table", high=600, people="sitting")`, in the function under `@job(shade, vary=dict(height=(110, 220)))`. nurb looks at the lamp from where the eyes of short and tall people are, all round it, and says whether anybody sees the bulb. `high` is how far the lowest point of the design hangs over the table or the floor, 0 for a lamp that stands there, and `people` is `"sitting"`, `"standing"` or both. The bulb is the one drawn with `lamp_bulb()` or `lamp_socket()`. Say `upside_down=True` when the shade is drawn with its lower edge on top, the way it prints. Not for a shade with holes that are meant to sparkle, or a night light without a bulb. Say who would have seen the bulb and what you changed. How bright the shade glows isn't known.
+
 **What may change.** `vary` is for sizes you chose, never for one that the person gave or that is a fact: the gap they want jumped, the marble they have. One to three sizes, with ranges that still look right. An assembly reaches into its parts with `"ramp.tilt"` and into a shared file with `"system.SLOT"`.
 
 **What nurb owns.** Friction, bounce, how level the table is and how often it tries are not yours to set, and there is no word for them. Without `table=False` the design stands on a table at its lowest point. What an assembly only shows, an `obstacle()`, isn't in the way.
