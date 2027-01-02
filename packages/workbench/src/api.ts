@@ -2032,6 +2032,8 @@ export interface SnapRow {
   stand_in: boolean
   often: boolean
   release: boolean
+  /** Drawn by the rule from before nurb 1.62. Its percent is right, and only a finding calls it wrong. */
+  old?: boolean
 }
 
 /** One cable channel piece on the part: its inside, how it mounts, and how many cables of a few sizes fit. */

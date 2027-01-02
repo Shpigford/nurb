@@ -42,8 +42,12 @@ FITTED = 6
 # The page of a whole project with many designs (`many_designs.py`). None of them is in it, each has a page of its own, so a nurb that
 # would open only this file has to say that it needs an update.
 MANY = 7
-NEWEST = MANY
-WITH_MESHES = (LARGE, LEATHER, FITTED)  # what can have files beside it
+# One with words that nurb's functions have since 1.62, whatever else is in it: a nurb from before fails on them in every build.
+# A published one can have meshes beside it too. A word that comes later needs a number of its own.
+WORDS_62 = 8
+NEW_WORDS = {"snap_arm": "opens", "snap_cover": "often", "snap_frame": "often"}
+NEWEST = WORDS_62
+WITH_MESHES = (LARGE, LEATHER, FITTED, WORDS_62)  # what can have files beside it
 LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
@@ -141,7 +145,7 @@ def bundle(conn, part, run, values):
     # Only what this design runs on its boards. wiring.py stays: it is written again from the wires.
     carried = list(dict.fromkeys(name for one in sources for name in programs.needed(one, code)))
     return {
-        "format": FITTED if any(map(systems.used_in, sources)) else LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
+        "format": WORDS_62 if any(map(_has_new_words, sources)) else FITTED if any(map(systems.used_in, sources)) else LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
         **({"making": ways} if ways else {}),
@@ -189,12 +193,22 @@ def wired(shared):
 
 def _has_leather(source):
     """Does this source call nurb's own words for leather? Not a function of its own by such a name."""
-    if "leather" not in source:
-        return False
+    return "leather" in source and any(call.func.id in LEATHER_WORDS for call in _calls(source))
+
+
+def _has_new_words(source):
+    """Does this source say a word to one of nurb's functions that a nurb before 1.62 doesn't take, or carry a job?"""
+    if "nurb.jobs" in source and any(isinstance(n, ast.ImportFrom) and n.module == "nurb.jobs" or isinstance(n, ast.Import) and any(a.name == "nurb.jobs" for a in n.names) for n in ast.walk(ast.parse(source))):
+        return True
+    return any(word in source for word in NEW_WORDS) and any(said.arg == NEW_WORDS.get(call.func.id) for call in _calls(source) for said in call.keywords if said.arg)
+
+
+def _calls(source):
+    """The calls by a plain name that isn't a function of the design's own, so it is nurb's or the kernel's."""
     tree = list(ast.walk(ast.parse(source)))
     own = {n.name for n in tree if isinstance(n, ast.FunctionDef)}
-    own |= {a.asname or a.name for n in tree if isinstance(n, ast.ImportFrom) and n.module != "nurb" for a in n.names}
-    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in LEATHER_WORDS - own for n in tree)
+    own |= {a.asname or a.name for n in tree if isinstance(n, ast.ImportFrom) and not (n.module or "").startswith("nurb") for a in n.names}
+    return [n for n in tree if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id not in own]
 
 
 def picture(glb):
@@ -309,7 +323,7 @@ def peek(link, projects=False):
     beside = any(isinstance(one, dict) and "file" in one for one in shared.get("files") or ())
     if shared.get("format") == LARGE or shared.get("format") in WITH_MESHES and beside:
         raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
-    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER, FITTED):
+    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER, FITTED, WORDS_62):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
@@ -327,7 +341,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, MANY):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, MANY, WORDS_62):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):

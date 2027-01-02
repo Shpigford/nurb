@@ -512,7 +512,7 @@ def _build_event(conn, run, project_id, part_name, summary):
     """One build as the transcript draws it, from the stored row."""
     from . import requirements
 
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, conn.execute("SELECT part_id FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()["part_id"], json.loads(run["findings"]))
     stats = json.loads(run["stats"])
     # Transcript cards describe this historical run, never the current target.
     findings.extend(requirements.notices(stats.get("_request", {}).get("results", [])))
@@ -1144,7 +1144,7 @@ def _part_build(conn, project_id, part, run):
 
     if run is None:
         return None
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
     ok = run["status"] == "ok"
     shown = _shown(conn, part, run)
     stats = json.loads(run["stats"])
@@ -1224,7 +1224,7 @@ def _revision_view(conn, project_id, part, revision):
     build, params = None, []
     if run is not None:
         overrides = json.loads(run["overrides"])
-        findings = json.loads(run["findings"])
+        findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
         build = {
             "id": run["id"],
             "status": "ok",
