@@ -16,6 +16,7 @@ mod inside;
 mod lines;
 mod locked;
 mod moves;
+mod near;
 mod order;
 mod picture;
 mod push;
@@ -38,7 +39,9 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{apart, blend, border, depth, front, lines, locked, moves, picture, push, scene, shadows, shared, skin, solid, words};
+    use crate::{
+        apart, blend, border, depth, front, lines, locked, moves, near, picture, push, scene, shadows, shared, skin, solid, words,
+    };
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -626,6 +629,57 @@ mod _native {
             });
         }
         border::bytes(py, all.len(), |out| shadows::blocked(&all, shadows::Rules { covers, first, finer, enough }, out))
+    }
+
+    /// Each pair of (box, box of the others) that reach into each other, int64 in bytes, by the first and then the second. `low` and `high` are (n, 3), and
+    /// a side may have no end.
+    #[pyfunction]
+    fn reaching<'py>(
+        py: Python<'py>,
+        low: PyBuffer<f64>,
+        high: PyBuffer<f64>,
+        others_low: PyBuffer<f64>,
+        others_high: PyBuffer<f64>,
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let (these, others) = (boxes::<3>(py, &low, &high)?, boxes::<3>(py, &others_low, &others_high)?);
+        Ok(border::give(py, py.detach(|| near::pairs(&these, &others)).as_flattened()))
+    }
+
+    /// The turns from `low` to `high` degrees at which something could meet, and which triangles of both that are, one byte each. Each of the two has
+    /// what its triangles reach in eight directions, from (n, 8) and to (n, 8), and from which angle to which, (n, 2).
+    #[pyfunction]
+    #[allow(clippy::type_complexity)]
+    fn turns<'py>(
+        py: Python<'py>,
+        moving: (PyBuffer<f64>, PyBuffer<f64>, PyBuffer<f64>),
+        still: (PyBuffer<f64>, PyBuffer<f64>, PyBuffer<f64>),
+        low: f64,
+        high: f64,
+    ) -> PyResult<(Vec<(f64, f64)>, Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)> {
+        places(&[low, high], "a turn")?;
+        let round = |(from, to, angles): &(PyBuffer<f64>, PyBuffer<f64>, PyBuffer<f64>)| {
+            let (low, high) = boxes::<8>(py, from, to)?;
+            border::shape(angles, "angles", [Some(low.len()), Some(2)])?;
+            let angles = border::rows::<f64, 2>(py, angles, "angles")?;
+            places(angles.as_flattened(), "angles")?;
+            Ok::<_, PyErr>(near::Round { low, high, angles })
+        };
+        let (moving, still) = (round(&moving)?, round(&still)?);
+        let (stretches, one, other) = py.detach(|| near::turns(&moving, &still, low, high));
+        let bytes = |some: Vec<bool>| border::give(py, &some.into_iter().map(u8::from).collect::<Vec<u8>>());
+        Ok((stretches, bytes(one), bytes(other)))
+    }
+
+    /// Boxes from `low` to `high`, as many of the one as of the other.
+    fn boxes<const D: usize>(py: Python<'_>, low: &PyBuffer<f64>, high: &PyBuffer<f64>) -> PyResult<near::Many<D>> {
+        let (low, high) = (border::rows::<f64, D>(py, low, "low")?, border::rows::<f64, D>(py, high, "high")?);
+        if low.len() != high.len() || low.as_flattened().iter().chain(high.as_flattened()).any(|x| x.is_nan()) {
+            return Err(PyValueError::new_err("boxes need a low and a high corner each, and no side that is no number"));
+        }
+        if u32::try_from(low.len()).is_err() {
+            return Err(PyValueError::new_err(format!("{} boxes are too many", low.len())));
+        }
+        Ok((low, high))
     }
 
     /// The corners of a shape and which of them each triangle has.

@@ -377,3 +377,47 @@ def test_what_blocks_that_line_up_share_is_the_cells_they_share():
             shared = np.frombuffer(shadows.native(a).shares([shadows.native(b)], np.eye(4)[None, :3]))[0]
             assert shared == pytest.approx((its & others).sum(), abs=1e-3)
     assert looked > 500
+
+
+def test_the_boxes_that_reach_into_each_other_are_all_found_in_order():
+    random = np.random.default_rng(5)
+    for many, few in ((400, 30), (30, 400), (1, 1), (0, 5), (5, 0), (300, 300)):
+        # Whole numbers, so that many of them only touch.
+        (low, size), (others, its) = ((random.integers(0, 20, (n, 3)).astype(float), random.integers(0, 6, (n, 3))) for n in (many, few))
+        others[: few // 3, 2] = -np.inf
+        found = np.frombuffer(_native.reaching(low, low + size, others, others + its), np.int64).reshape(-1, 2)
+        there = ((low[:, None] < others + its) & (low[:, None] + size[:, None] > others)).all(axis=2)
+        assert found.tolist() == np.argwhere(there).tolist()
+    good = np.zeros((4, 3))
+    for wrong in (np.zeros((4, 2)), np.zeros((3, 3)), np.full((4, 3), np.nan), np.zeros((4, 3), np.float32), np.zeros(12)):
+        for asked in ((good, wrong, good, good), (good, good, wrong, good)):
+            with pytest.raises((ValueError, BufferError)):
+                _native.reaching(*asked)
+
+
+def test_the_turns_at_which_two_could_meet_are_those_of_every_pair():
+    random = np.random.default_rng(6)
+
+    def some(n):
+        low, first = random.integers(0, 12, (n, 8)).astype(float), random.uniform(-400, 400, n)
+        return low, low + random.integers(0, 9, (n, 8)), np.stack([first, first + random.uniform(0, 30, n)], axis=1)
+
+    for many in (0, 1, 40, 300):
+        a, b = some(many), some(80)
+        stretches, one, other = _native.turns(a, b, -90.0, 100.0)
+        hits = [(i, j, begin, end) for i, j in np.argwhere(((a[0][:, None] < b[1]) & (a[1][:, None] > b[0])).all(axis=2)) for turn in range(-2, 3)
+                if (end := b[2][j, 1] - a[2][i, 0] + 360 * turn) >= -90 and (begin := b[2][j, 0] - a[2][i, 1] + 360 * turn) <= 100]
+        wanted = []
+        for _, _, begin, end in sorted(hits, key=lambda hit: hit[2]):
+            if wanted and begin <= wanted[-1][1]:
+                wanted[-1][1] = max(wanted[-1][1], end)
+            else:
+                wanted.append([begin, end])
+        assert [list(stretch) for stretch in stretches] == wanted
+        assert np.flatnonzero(np.frombuffer(one, bool)).tolist() == sorted({i for i, *_ in hits}) and np.flatnonzero(np.frombuffer(other, bool)).tolist() == sorted({j for _, j, *_ in hits})
+    low, high, angles = some(4)
+    for wrong in ((low[:, :7], high, angles), (low, high[:3], angles), (low, high, angles[:3]), (low, high, np.full((4, 2), np.nan))):
+        with pytest.raises(ValueError):
+            _native.turns(wrong, some(3), 0.0, 90.0)
+    with pytest.raises(ValueError):
+        _native.turns(some(3), some(3), float("nan"), 90.0)
