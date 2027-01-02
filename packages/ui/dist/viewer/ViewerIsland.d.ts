@@ -3,6 +3,7 @@ import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Playback } from './assemblyMotion';
 import { HandSpot } from './handEdit';
 import { Feature, Measurement } from './measure';
+import { TakePicture } from './picture';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl } from '../types';
@@ -129,6 +130,10 @@ export interface ViewerIslandProps {
     covers?: RefObject<HTMLElement | null>[];
     /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
     explode?: number;
+    /** Says what the design a piece is made from is called. With it, each piece has its name beside it while they are pulled apart. */
+    names?: ((part: string) => string) | null;
+    /** Gets what draws the stage as a picture of its own, larger than the screen and with the same names. */
+    picture?: RefObject<TakePicture | null>;
     playback?: Playback;
     /** Draw the path what moves takes, before it has moved. */
     trail?: boolean;

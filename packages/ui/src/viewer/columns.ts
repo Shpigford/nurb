@@ -23,9 +23,14 @@ export const BESIDE = 6
 /** From the thing to where the lines of a column begin. */
 export const AWAY = 30
 
-const crosses = (a: number[], b: number[]) => {
-  const side = (p: number[], x: number, y: number) => (p[2] - p[0]) * (y - p[1]) - (p[3] - p[1]) * (x - p[0])
-  return side(a, b[0], b[1]) * side(a, b[2], b[3]) < 0 && side(b, a[0], a[1]) * side(b, a[2], a[3]) < 0
+/** Whether two lines cross. Two that only meet, like those to the same spot, don't. */
+export const crosses = (a: number[], b: number[]) => {
+  const off = (p: number[], x: number, y: number) => ((p[2] - p[0]) * (y - p[1]) - (p[3] - p[1]) * (x - p[0])) / (Math.hypot(p[2] - p[0], p[3] - p[1]) || 1)
+  const apart = (p: number[], q: number[]) => {
+    const [one, other] = [off(p, q[0], q[1]), off(p, q[2], q[3])]
+    return one * other < 0 && Math.min(Math.abs(one), Math.abs(other)) > 0.01
+  }
+  return apart(a, b) && apart(b, a)
 }
 
 /** The tops of things in a column: each as near as it can to where it wants to be, in their order and without touching. */

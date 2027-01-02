@@ -41,6 +41,12 @@ it("crosses no lines and lets no names touch, with forty of them and all the way
   }
 })
 
+it("comes to an end where several lines go to one spot", () => {
+  const rows = new Map(Array.from({ length: 12 }, (_, n) => [n, row(450 + (n % 2) * 1e-9, 300 + (n % 3) * 1e-9)]))
+  const placed = columns(rows, { [-1]: [7, 3, 11, 0, 5, 1, 9, 2, 10, 4, 8, 6], 1: [] }, ROOM, 400, 600)
+  expect(placed.traded.size).toBe(0)
+})
+
 it("leaves everybody in place while nothing would cross", () => {
   const rows = new Map([[1, row(450, 200)], [2, row(460, 300)], [3, row(560, 250)]])
   const before = columns(rows, none(), ROOM, 400, 600)

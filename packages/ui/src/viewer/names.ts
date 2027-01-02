@@ -1,5 +1,5 @@
 import { Box3, Color, Mesh, MeshBasicMaterial, NearestFilter, Raycaster, Scene, Vector2, Vector3, WebGLRenderTarget, type Group, type PerspectiveCamera, type WebGLRenderer } from "three"
-import { BESIDE, columns, type Order, type Room, type Row, type Side } from "./columns"
+import { BESIDE, columns, crosses, type Order, type Room, type Row, type Side } from "./columns"
 import { meshesOf, piecesOf } from "./scene"
 
 /** The type of every label on the 3D view. */
@@ -30,8 +30,8 @@ interface Kind {
   came: number
   /** Its line has just got another spot. */
   jumped: boolean
-  /** The way from there to the spot before, and since when. */
-  left: { x: number; y: number; since: number } | null
+  /** When the line got the spot it has. */
+  lined: number
 }
 /** One name where it stands: its line begins at `x` and ends at `at`. */
 export interface Placed {
@@ -42,6 +42,8 @@ export interface Placed {
   y: number
   at: [number, number]
   alpha: number
+  /** The line alone, which fades over to another spot, because on the way there it would sweep across others. */
+  line: number
 }
 
 /** What a bought thing is called beside the design. Maker, model and number are for the shopping list. */
@@ -87,8 +89,8 @@ export class PieceNames {
   private order: Order<Kind> = { [-1]: [], 1: [] }
   /** How far each name still is from its place, for a column that makes room. */
   private slide = { [-1]: { since: -Infinity, off: new Map<Kind, number>() }, 1: { since: -Infinity, off: new Map<Kind, number>() } }
-  /** Where each name was in the last frame, and the end of its line. */
-  private shown = new Map<Kind, { y: number; at: [number, number] }>()
+  /** Where each name was in the last frame. */
+  private shown = new Map<Kind, number>()
   private middle = new Vector3()
   /** How far the pieces reach from the upright line through their middle. */
   reach = 0
@@ -102,7 +104,7 @@ export class PieceNames {
   constructor(part: Group, called: (part: string) => string, private still = false, private calm = still) {
     this.kinds = [...namesOf(part, called)].map(([name, pieces]) => {
       const lines = broken(pieces.length > 1 ? `${name} × ${pieces.length}` : name)
-      return { lines, wide: Math.max(...lines.map(wideOf)), pieces, spot: null, seen: 0, came: -Infinity, jumped: false, left: null }
+      return { lines, wide: Math.max(...lines.map(wideOf)), pieces, spot: null, seen: 0, came: -Infinity, jumped: false, lined: -Infinity }
     })
     this.meshes = piecesOf(part).flatMap(({ index }) => meshesOf(part, index))
     for (const mesh of this.meshes) {
@@ -270,15 +272,13 @@ export class PieceNames {
     const was = this.order
     const { order, tops, ends, traded } = columns(rows, was, room, from, to)
     this.order = order
-    const out: Placed[] = []
-    const shown: typeof this.shown = new Map()
+    const out: (Placed & { kind: Kind })[] = []
+    const shown = new Map<Kind, number>()
     for (const side of [-1, 1] as const) {
       const slide = this.slide[side]
       let jumped = false
       for (const kind of order[side]) {
-        const before = this.shown.get(kind)
-        const at = rows.get(kind)!.at
-        if (kind.jumped && before) (jumped = true), (kind.left = { x: before.at[0] - at[0], y: before.at[1] - at[1], since: now })
+        if (kind.jumped) (jumped = true), (kind.lined = now)
         kind.jumped = false
       }
       // Somebody came, went or traded places here. The rest make room, all in the same time, so that none runs into another.
@@ -287,29 +287,35 @@ export class PieceNames {
         slide.off = new Map()
         for (const kind of order[side]) {
           const before = this.shown.get(kind)
-          if (!before || kind.side !== side || traded.has(kind)) kind.came = now
-          else slide.off.set(kind, before.y - tops.get(kind)!)
+          if (before === undefined || kind.side !== side || traded.has(kind)) kind.came = now
+          else slide.off.set(kind, before - tops.get(kind)!)
         }
       }
       const left = this.calm ? 0 : eased(slide.since, now)
       for (const kind of order[side]) {
         kind.side = side
         const y = tops.get(kind)! + (slide.off.get(kind) ?? 0) * left
-        const [ex, ey] = rows.get(kind)!.at
-        const back = kind.left && !this.calm ? eased(kind.left.since, now) : 0
-        const at: [number, number] = [ex + (kind.left?.x ?? 0) * back, ey + (kind.left?.y ?? 0) * back]
-        shown.set(kind, { y, at })
+        shown.set(kind, y)
         // Zoomed in, the pieces reach under the columns. A name goes before it covers any of them.
         if (!this.still && this.covers(ends[side], side, kind, y)) {
           kind.came = now
           continue
         }
         // A new one waits until the others have made room.
-        const alpha = this.calm ? 1 : Math.min(1, Math.max(0, ((now - kind.came) / EASE) * 2 - 1))
-        out.push({ lines: kind.lines, wide: kind.wide, side, x: ends[side], y: y + GAP / 2, at, alpha })
+        const coming = (since: number) => (this.calm ? 1 : Math.min(1, Math.max(0, ((now - since) / EASE) * 2 - 1)))
+        out.push({ kind, lines: kind.lines, wide: kind.wide, side, x: ends[side], y: y + GAP / 2, at: rows.get(kind)!.at, alpha: coming(kind.came), line: coming(kind.lined) })
       }
     }
     this.shown = shown
+    // While a column makes room, two lines can cross that won't in their places. One of them waits until that is over.
+    if (!this.calm && [-1, 1].some((side) => now - this.slide[side as Side].since < EASE)) {
+      const line = (one: Placed) => [one.x, lineAt(one), ...one.at]
+      out.forEach((one, i) => {
+        if (!out.slice(0, i).some((other) => other.line && crosses(line(one), line(other)))) return
+        one.kind.lined = now
+        one.line = 0
+      })
+    }
     return out
   }
 
@@ -320,7 +326,7 @@ export class PieceNames {
 
   /** Whether something still fades in or makes room. */
   moving(now: number): boolean {
-    return [-1, 1].some((side) => now - this.slide[side as Side].since < EASE || this.order[side as Side].some((kind) => now - kind.came < EASE))
+    return [-1, 1].some((side) => now - this.slide[side as Side].since < EASE || this.order[side as Side].some((kind) => now - Math.max(kind.came, kind.lined) < EASE))
   }
 
   dispose(): void {
@@ -347,7 +353,7 @@ const set = (el: Element, is: Record<string, number>) => {
 /** The names over the canvas. Each line has the ground's color beside it, so it can be seen on a dark piece too. */
 export class NamesOnPage {
   private svg = made("svg", { class: "chrome pointer-events-none absolute inset-0 z-10 size-full text-ink", "data-piece-names": "" })
-  private rows = new Map<string, { all: SVGGElement; lines: SVGLineElement[]; dot: SVGCircleElement; text: SVGTextElement }>()
+  private rows = new Map<string, { all: SVGGElement; way: SVGGElement; lines: SVGLineElement[]; dot: SVGCircleElement; text: SVGTextElement }>()
 
   constructor(host: HTMLElement) {
     this.svg.style.font = FONT
@@ -368,15 +374,18 @@ export class NamesOnPage {
         lines.forEach((words, i) => text.append(Object.assign(made("tspan", { x: "0", y: String(BASE + i * LINE) }), { textContent: words })))
         row = {
           all: made("g", {}),
+          way: made("g", {}),
           lines: [made("line", { class: "stroke-stage", "stroke-width": "2.75" }), made("line", { stroke: "currentColor" })],
           dot: made("circle", { class: "stroke-stage", r: "3", fill: "currentColor" }),
           text,
         }
-        row.all.append(...row.lines, row.dot, text)
+        row.way.append(...row.lines, row.dot)
+        row.all.append(row.way, text)
         this.svg.append(row.all)
         this.rows.set(key, row)
       }
       row.all.style.opacity = String(one.alpha)
+      row.way.style.opacity = String(one.line)
       row.text.setAttribute("text-anchor", side < 0 ? "end" : "start")
       row.text.setAttribute("transform", `translate(${(x + side * BESIDE).toFixed(2)} ${y.toFixed(2)})`)
       for (const line of row.lines) set(line, { x1: x, y1: lineAt(one), x2: at[0], y2: at[1] })

@@ -20,5 +20,7 @@ export declare class Studio {
     cast(renderer: WebGLRenderer, box: Box3, floor?: boolean): void;
     /** The bed is almost black in the dark theme, so a shadow has to be stronger there to be seen at all. */
     tint(): void;
+    /** The floor and its shadow as a large picture needs them, on that ground. What comes back puts them as they were. */
+    forPicture(ground: "light" | "dark" | "none"): () => void;
     dispose(): void;
 }

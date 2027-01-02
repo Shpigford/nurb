@@ -138,6 +138,8 @@ export default function StageTools({
   }
 
   const on = TOOLS.find((t) => t.tool === tool)
+  // These two have the most in the bar.
+  const full = tool === "section" || (tool === "apart" && !!picture)
   const said = tool === "move" && !shown && !!caption
   const say = (text: string) => <span role="status" className="text-label min-w-0 font-normal wrap-anywhere text-ink-soft">{text}</span>
   const controls = {
@@ -180,7 +182,7 @@ export default function StageTools({
         role="group"
         aria-label={shown ? shown.title : on ? on.label : "Part tools"}
         onKeyDown={onKeyDown}
-        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? `gap-3.5 pr-[11px] pl-4 ${said ? "@max-[700px]:gap-2" : ""}` : "p-1"} ${tool === "section" && !shown ? "@max-[940px]:gap-2" : ""} ${said ? "relative mt-9" : ""}`}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? `gap-3.5 pr-[11px] pl-4 ${said ? "@max-[700px]:gap-2" : ""}` : "p-1"} ${full && !shown ? "@max-[940px]:gap-2" : ""} ${said ? "relative mt-9" : ""}`}
       >
         {said ? <div className="panel absolute inset-x-0 bottom-full mb-1.5 py-2 pr-[11px] pl-4">{caption}</div> : null}
         {shown ? (
@@ -195,7 +197,7 @@ export default function StageTools({
         ) : on ? (
           <>
             <Icon name={on.icon} className={`size-4! text-ink ${on.tool === "section" ? "@max-[800px]:hidden" : said ? "@max-[700px]:hidden" : ""}`} />
-            {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "@max-[940px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
+            {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${full ? "@max-[940px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
             {controls[on.tool]()}
             {onMeasuring && !said && (on.tool === "section" || on.tool === "apart" || on.tool === "move") ? (
               <button
@@ -232,7 +234,7 @@ export default function StageTools({
                 />
               </span>
             ) : null}
-            <Button variant="ink" className={`${tool === "section" ? "@max-[940px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
+            <Button variant="ink" className={`${full ? "@max-[940px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
               Done
             </Button>
           </>

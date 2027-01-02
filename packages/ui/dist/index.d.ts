@@ -35,6 +35,7 @@ export { Thing } from './viewer/steps/thing';
 export { handOn } from './viewer/steps/hand';
 export { canMakeVideo, makeVideo, videoOf, type VideoShape, type VideoSize, type VideoWish } from './viewer/video/video';
 export type { Told } from './viewer/steps/way';
+export type { PictureWish, TakePicture } from './viewer/picture';
 export type { Flow } from './viewer/flow';
 export type { Dot, Screen } from './viewer/screen';
 export { steer, step, type Cap, type Step } from './viewer/spaceMouse';
