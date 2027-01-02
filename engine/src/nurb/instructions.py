@@ -1776,7 +1776,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         from . import needed
 
         seen = {row["name"]: shot for row, (shot, _, _) in zip(buy, [shot for step in plan if step["heading"] == WAYS["bought"] for shot in step["pictures"]])}
-        plan[0]["things"] = [(seen.get(row["name"]) or needed.Named(row["name"], row["count"]), row["count"], row["name"]) for row in needs["things"]]
+        pictured = {row["name"]: needed.Named(row["name"], row["count"]) for row in needs["things"]}
+        plan[0]["things"] = [(one if (one := pictured[row["name"]]).rather else seen.get(row["name"]) or one, row["count"], row["name"]) for row in needs["things"]]
     if wired:  # the screw in somebody's hand and the tool beside it say the same
         spelled = step_tools.spelled
         for row in needs["things"]:

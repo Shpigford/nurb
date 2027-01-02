@@ -26,7 +26,7 @@ export interface SiteProject {
   same_as?: { id: string; address: string; title: string; by: { name: string; shown: string } }
   /** The day it first became public. */
   on?: string | null
-  list?: { /** The system whose page it stands on. */ for?: { system: string }; /** It is a system itself. */ system?: { wishes?: { name: string; say?: string }[] }; from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
+  list?: { /** The system whose page it stands on. */ for?: { system: string }; /** It is a system itself. */ system?: { whole?: string; wishes?: { name: string; say?: string }[] }; tools?: string[]; from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
   versions?: { version: number; news?: string | null; on: string }[]
 }
 /** What nurb knows of a design on nurb.app. */

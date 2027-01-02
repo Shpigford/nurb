@@ -46,6 +46,9 @@ const paused = (e: unknown) => {
 /** For one video. After that the question says that it doesn't go along. */
 const LONGEST = 180_000;
 const NEXT_LOOK = 5_000;
+/** Right after all of it is there, because the site's check is mostly through within seconds. */
+const SOON = 1_000;
+const SOON_TIMES = 6;
 const FIRST = "Look at its page once before it goes up.";
 const AGAIN = 30_000;
 
@@ -103,6 +106,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
     if (drives.current) return;
     drives.current = true;
     const stopped = new Set<string>();
+    let looks = 0;
     try {
       for (;;) {
         const those = [...waits.current].filter((id) => !stopped.has(id));
@@ -125,7 +129,8 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
             setTrouble({ project: id, says: paused(e) });
           }
         }
-        if (!moved) await new Promise((done) => setTimeout(done, NEXT_LOOK));
+        looks = moved ? 0 : looks + 1;
+        if (!moved) await new Promise((done) => setTimeout(done, looks > SOON_TIMES ? NEXT_LOOK : SOON));
       }
     } finally {
       drives.current = false;
@@ -237,6 +242,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
       // On somebody else's system there is nothing to say before one of their own parts is there.
       button: (design) => (design.theirs && here !== design.projectId && !known(design)?.going && systemStanding(known(design)) === "none" ? null : (
         <SystemButton
+          one={design.many ? "design" : "part"}
           publication={signedIn ? shown : known(design)}
           title={design.title}
           here={here === design.projectId}

@@ -15,6 +15,7 @@ import contextvars
 import numpy as np
 
 from . import part_face
+from .registry import reject
 
 # The flat tops of the hooks that a part file has drawn from here, as (kind, long side): what `springs` finds them by again.
 HOOKS = contextvars.ContextVar("nurb_seat_hooks", default=None)
@@ -145,10 +146,23 @@ def springs(leaf):
     return out
 
 
-def _flat(w, h, r, low, high):
-    from build123d import Pos, RectangleRounded, extrude
+def _outline(w, h, r):
+    """A rectangle with round corners. The kernel has no arc of radius 0, so square ones are a plain rectangle."""
+    from build123d import Rectangle, RectangleRounded
 
-    return Pos(0, 0, low) * extrude(RectangleRounded(w, h, max(0.1, min(r, min(w, h) / 2 - 0.1))), high - low)
+    return RectangleRounded(w, h, r) if r > 0.001 else Rectangle(w, h)
+
+
+def _flat(w, h, r, low, high):
+    from build123d import Pos, extrude
+
+    return Pos(0, 0, low) * extrude(_outline(w, h, min(r, min(w, h) / 2 - 0.1)), high - low)
+
+
+def _corner(corner, width, height):
+    """A radius that an opening of this size can have."""
+    if not 0 <= corner < min(width, height) / 2:
+        reject(f"corner goes from 0, for square corners, to under {min(width, height) / 2:g}mm in an opening of {width:g} x {height:g}mm, not {corner:g}mm", param="corner")
 
 
 def _snapped(w, h, r, busy=(), lift=-1, often=False):
@@ -255,6 +269,7 @@ def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
         body prints with its other end down. Neither needs supports."""
     from build123d import Box, Face, Part, Plane, Pos, RectangleRounded, extrude, loft, section
 
+    _corner(corner, width, height)
     x = _cable_at(cable, at)
     room, _ = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else (), 0 if x is not None else -1)
     local, edge = at.inverse() * body, BORDER - GAP + 0.5 + LOOSE  # from the opening to the outside of what goes in
@@ -294,14 +309,14 @@ def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
     frame = Pos(0, 0, ledge) * extrude(least, -ledge) - _flat(width, height, corner, ledge - 1, 1)
     if down:
         # The skirt ends on a slope, because a ledge would hang in the air there.
-        frame -= loft([Pos(0, 0, low - edge) * RectangleRounded(width, height, corner), Pos(0, 0, low) * RectangleRounded(width + 2 * edge, height + 2 * edge, wide)])
+        frame -= loft([Pos(0, 0, low - edge) * _outline(width, height, corner), Pos(0, 0, low) * RectangleRounded(width + 2 * edge, height + 2 * edge, wide)])
     else:
         # It grows out of the walls at 45 degrees, from as deep as they are away.
         round_ = min(corner, min(width, height) / 2 - 0.1)
         away = lambda p: np.hypot(max(abs(p.X) - width / 2 + round_, 0), max(abs(p.Y) - height / 2 + round_, 0)) - round_  # noqa: E731
         far = max(away(edge_ @ t) for edge_ in least.edges() for t in np.linspace(0, 1, 9)) + 0.1
         deep = filled(ledge - far) or least
-        cone = loft([Pos(0, 0, ledge - far) * RectangleRounded(width + 2 * far, height + 2 * far, corner + far), Pos(0, 0, ledge) * RectangleRounded(width, height, corner)])
+        cone = loft([Pos(0, 0, ledge - far) * RectangleRounded(width + 2 * far, height + 2 * far, corner + far), Pos(0, 0, ledge) * RectangleRounded(width, height, max(corner, 0.05))])  # from a plain rectangle the slope would bulge
         slope = Pos(0, 0, ledge - far) * extrude(least & deep, far) - cone
         frame += slope
     if x is not None:
@@ -323,6 +338,7 @@ def snap_cover(width, height, corner=3.0, cable=None, at=None, often=False):
     hold_board(cover, ..., closes=True) puts posts on it that keep a board in its seat."""
     from build123d import Box, Pos
 
+    _corner(corner, width, height)
     x = _cable_at(cable, at)
     _, cover = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else (), often=often)
     if x is None:

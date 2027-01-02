@@ -230,6 +230,29 @@ def test_a_cover_opened_often_fits_the_same_opening():
     assert told(plain) == [(28.0, 1.0)] * 2 and told(often) == [(28.0, 0.9)] * 2
 
 
+@pytest.mark.parametrize("down", [False, True])
+def test_an_opening_with_square_corners_takes_its_cover(down):
+    from nurb import seats
+
+    body = Pos(0, 0, -17) * Box(90, 110, 34) - Pos(0, 0, -17) * Box(85, 105, 28)
+    hair, square = (seats.snap_opening(body, 56, 76, Pos(0, 0, 0), corner=corner, down=down) for corner in (0.05, 0))
+    assert square.is_valid and len(square.solids()) == 1 and square.volume == pytest.approx(hair.volume, abs=30)
+    if not down:
+        assert not square.is_inside((27.95, 37.95, -9.5)), "the corner itself is open"
+    assert (getattr(square & seats.snap_cover(56, 76, corner=0), "volume", 0) or 0) < 0.001
+
+
+@pytest.mark.parametrize("corner", [-1, 28])
+def test_a_corner_that_cant_be_is_refused(corner):
+    from nurb import seats
+    from nurb.registry import Rejected
+
+    for make in (lambda: seats.snap_opening(Box(90, 110, 34), 56, 76, Pos(0, 0, 17), corner=corner), lambda: seats.snap_cover(56, 76, corner=corner)):
+        with pytest.raises(Rejected, match="0, for square corners") as refused:
+            make()
+        assert refused.value.param == "corner"
+
+
 def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
     """The figure with a CLUE on its head: it prints, holds its board, and its cable gets in and out low at the back."""
     import json
