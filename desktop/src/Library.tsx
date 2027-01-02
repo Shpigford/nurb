@@ -535,6 +535,8 @@ export default function Library({
               onBlur={() => endRename(summary, true)}
               onKeyDown={(e) => {
                 e.stopPropagation();
+                // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+                if (e.keyCode === 229) return;
                 if (e.key === "Enter") endRename(summary, true);
                 else if (e.key === "Escape") endRename(summary, false);
               }}
@@ -641,6 +643,8 @@ export default function Library({
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={() => endCreate(false)}
                 onKeyDown={(e) => {
+                  // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+                  if (e.keyCode === 229) return;
                   if (e.key === "Enter") endCreate(true);
                   else if (e.key === "Escape") endCreate(false);
                 }}
