@@ -465,7 +465,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `on` | the day the project first became public. An update doesn't move it |
 | `system` | only for a system: `{"parts": 9}`, by everybody, and `invented` as it was sent. Its parts aren't in this list by themselves |
 
-"Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
+"Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for in the app. On `/projects` the visitor's browser does the search. Only a link with words in its address, a reload or a visit without JavaScript sends them. The tools somebody ticks there are sent.
 
 `GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it. A system has `"system": {"parts": 220, "new": 5}`. `new` counts the parts by others since its owner last looked at the page. No email says so.
 
