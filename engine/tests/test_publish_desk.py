@@ -247,7 +247,7 @@ def test_their_page_has_what_is_public_or_on_its_way_and_what_others_made(conn, 
     app.press(app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)))
     project = db.publication_of(conn, part, HOST)
     (waits,) = app.now("page")["said"]["projects"]
-    assert waits["part"] == part and waits["project"]["waiting"]["state"] == "checking" and waits["title"] is None
+    assert waits["part"] == part and waits["project"]["waiting"]["state"] == "checking" and waits["title"] == "Coat hook" and waits["own"].startswith("data:image/png;base64,")
     app.site.look(project, 1, "fine")
     (shown,) = app.now("page")["said"]["projects"]
     assert shown["project"]["shown"] and shown["title"] == "Coat hook" and not shown["changed"]

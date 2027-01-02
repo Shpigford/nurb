@@ -20,6 +20,8 @@ export type OwnProject = Publication & {
   designs?: number | null
   /** Those on its page, for its card: whose picture, and its name there. */
   pictures?: { of: string; name: string }[]
+  /** The picture itself, of something that nobody else can see yet. */
+  own?: string | null
   /** The project in this library that all of it is. */
   here?: string | null
 }
