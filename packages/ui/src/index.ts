@@ -1,6 +1,7 @@
 // sound and motion tokens
 export { cue, readSoundPrefs, setSoundEnabled, setSoundVolume } from "./sound"
 export type { Cue, SoundPrefs } from "./sound"
+export { useDensity, usePicture } from "./density"
 export { isDark, readThemeChoice, setThemeChoice, startTheme, useIsDark } from "./theme"
 export type { ThemeChoice } from "./theme"
 export { onSelection, startSelecting } from "./selecting"

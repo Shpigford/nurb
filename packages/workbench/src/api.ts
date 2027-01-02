@@ -1815,9 +1815,10 @@ export function setPlate(
   return post(projectUrl(projectId, "plate"), change)
 }
 
-/** The picture of a whole system. `key` is what it goes by, so an address never shows an older one. */
-export const wholePicture = (projectId: string, key: string, dark = false) => absolute(projectUrl(projectId, `whole.png?v=${key}${dark ? "&theme=dark" : ""}`))
-export const fetchWholeMap = (projectId: string) => get<WholeMap>(projectUrl(projectId, "whole/where"))
+/** The picture of a whole system with so many pixels to a point. `key` is what it goes by, so an address never shows an older one. */
+export const wholePicture = (projectId: string, key: string, dark = false, density = 1) => absolute(projectUrl(projectId, `whole.png?v=${key}${dark ? "&theme=dark" : ""}${density > 1 ? `&density=${density}` : ""}`))
+/** The map that has a number for each of its pixels. */
+export const fetchWholeMap = (projectId: string, density: number) => get<WholeMap>(projectUrl(projectId, `whole/where?density=${density}`))
 /** How many of which part are left to print, by id, with what those parts hang on. */
 export const fetchRest = (projectId: string) => get<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/rest"))
 /** Puts exactly that on the print plate. */
