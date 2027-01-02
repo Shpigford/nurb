@@ -99,7 +99,7 @@ it("credits who made it, also when there is nothing else to know", () => {
 
 it("publishing hears which design is open, also when nurb.app answers after it", () => {
   const of = rack()
-  const publish = { onPart: vi.fn(), look: vi.fn(), open: false, leave: () => {}, button: () => null, screen: () => null, question: () => null }
+  const publish = { onPart: vi.fn(), look: vi.fn(), open: false, leave: () => {}, button: () => null, screen: () => null, question: () => null, address: () => null }
   const view = (given?: typeof publish) => <PartView project={project("p", "Rack", [of])} partName={of.name} onSelectPart={() => {}} onPointAt={() => {}} publish={given} />
   const { rerender } = render(view())
   rerender(view(publish))

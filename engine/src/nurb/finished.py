@@ -1,6 +1,9 @@
 """What somebody made for real: all steps of putting it together done, or its print finished. And whether nurb has asked
 about it, "Publish it?" or how it went, which it does once for a project.
 
+Most things are made without nurb seeing it. So it also keeps when a file to print or cut was last saved, and the page asks
+"Did you make it?" a day later. A saved file alone never counts as made.
+
 It stands beside the words for publishing, on this computer alone. A printer says only what a file is called, so a print
 counts for a design only when nurb handed out a file of that name lately, for one design and no other. Where that isn't clear,
 nothing is remembered: "Your fruit bowl is printed" would be believed."""
@@ -60,6 +63,18 @@ def ask_no_more(part_id=None):
         return _keep(part_id, asked=True)
     _folder().mkdir(parents=True, exist_ok=True, mode=0o700)
     (_folder() / "never").touch()
+
+
+def saved(part_ids):
+    """A file to print or cut was saved, of each of these."""
+    for part_id in part_ids:
+        _keep(part_id, saved=_now().isoformat())
+
+
+def last_saved(part_ids):
+    """When that was last, for any of these, which are a design and its pieces. None when it never was."""
+    said = [publish_desk._read(part_id, FILE) for part_id in part_ids]
+    return max((on for one in said for on in (one.get("saved"), one.get("file", {}).get("on")) if on), default=None)
 
 
 def steps_done(part_id, count):

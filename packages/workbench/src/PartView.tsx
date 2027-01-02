@@ -109,6 +109,7 @@ import {
   type SliceResult,
   wholePicture,
   type SystemOf,
+  sayFinished,
 } from "./api"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
@@ -117,7 +118,7 @@ import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
 import { comesOver, useComingOver } from "./place"
-import type { Mark } from "./mine"
+import { makesIt, type Mark } from "./mine"
 import { doingOf, progressLine, useProgress, type Doing } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
@@ -249,8 +250,10 @@ export interface PublishView {
   leave: () => void
   button: (design: PublishDesign) => ReactNode
   screen: (design: PublishDesign) => ReactNode
-  /** What nurb asks once, after they put it together or its print finished. */
-  question: (design: PublishDesign, made: { part: Part; after: "steps" | "print"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
+  /** What nurb asks once, after they put it together, its print finished, or a day after they saved a file to make it from. */
+  question: (design: PublishDesign, made: { part: Part; after: "steps" | "print" | "saved"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
+  /** Its address, once, after they published it for the first time. */
+  address: (design: PublishDesign) => ReactNode
 }
 
 /** A project that is a system, and publishing all of it. */
@@ -599,7 +602,8 @@ export default function PartView({
   const free = useRef<HTMLDivElement>(null)
   const printCard = useRef<HTMLElement>(null)
   const handCard = useRef<HTMLElement>(null)
-  const covers = useMemo(() => [printCard, handCard], [])
+  const besideCard = useRef<HTMLDivElement>(null)
+  const covers = useMemo(() => [printCard, handCard, besideCard], [])
   const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateAsked, setPlateOpen] = useState(false)
@@ -993,9 +997,18 @@ export default function PartView({
     [part?.id, part?.revision_id, cancelBuild, setBuilding, setBuildError]
   )
 
-  const save = useCallback(
+  const keep = useCallback(
     async (filename: string, blob: Blob) => (onSaveFile ? onSaveFile(filename, blob) : browserDownload(filename, blob)),
     [onSaveFile]
+  )
+  /** The same for a file of the part that is open, which may be one to make it from. */
+  const save = useCallback(
+    async (filename: string, blob: Blob) => {
+      const where = await keep(filename, blob)
+      if (makesIt(filename)) sayMade({ saved: true })
+      return where
+    },
+    [keep, sayMade]
   )
 
   /** What a file of what is on the page is called: a saved size says which. */
@@ -1034,14 +1047,14 @@ export default function PartView({
       try {
         // The sliders hold the assembly's values only while the assembly is on screen.
         const { blob, filename } = await exportInstructions(target.id, target.id === part?.id ? values : {})
-        const where = await save(filename, blob)
+        const where = await keep(filename, blob)
         activity({ id, title, detail: where ? `Saved to ${where}` : `Saved ${filename}`, tone: "done" })
       } catch (failure) {
         activity({ id, title, detail: failure instanceof Error ? failure.message : "The instructions did not finish.", tone: "fail" })
         throw failure
       }
     },
-    [parts, part?.id, values, save]
+    [parts, part?.id, values, keep]
   )
 
   // What the bar is doing to the part. A build takes a moment, and so does a part's own state
@@ -1351,6 +1364,7 @@ export default function PartView({
     try {
       const { blob, note } = await exportPart(part.id, "3mf", values)
       await onOpenInSlicer(filename, blob, slicer.app)
+      sayMade({ saved: true })
       const detail = note ? `Saved to Downloads. ${note}` : "Saved to Downloads"
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "done" })
     } catch (failure) {
@@ -1358,7 +1372,7 @@ export default function PartView({
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "fail" })
       throw failure
     }
-  }, [part?.id, values, slicer, onOpenInSlicer])
+  }, [part?.id, values, slicer, onOpenInSlicer, sayMade])
 
   const onCamera = useCallback(
     (state: CameraState) => {
@@ -2050,7 +2064,7 @@ export default function PartView({
         onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
       }
     : null
-  const question = (after: "steps" | "print") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
+  const question = (after: "steps" | "print" | "saved") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
   const systemDesign: SystemDesign | null = publishSystem && project?.system && !libraryOpen
     ? {
         projectId: project.id,
@@ -2244,7 +2258,7 @@ export default function PartView({
     marks: marks,
     exportProps: {
                   dragRegion,
-                  suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
+                  suggest: onSuggestExportSettings, choose: onChooseExportFolder, save: keep, onMade: (ids) => ids.forEach((id) => void sayFinished(id, { saved: true }).catch(() => {})), manage: onManagePrinters,
                   plate: () => showFolderView({ kind: "plate" }),
                 },
     projectId: project.id,
@@ -2317,7 +2331,7 @@ export default function PartView({
             parts={activeParts.filter((p) => !p.assembly)}
             buildKey={JSON.stringify([buildKey, project.printer])}
             settingsKey={JSON.stringify(project.plate ?? null)}
-            save={save}
+            save={keep}
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
             onLayout={setPlateLaid}
@@ -2394,7 +2408,7 @@ export default function PartView({
             if (!wires) setOpen("design")
           }}
           onAsk={part.archived ? undefined : ask}
-          onKeepFile={onKeepFile ?? save}
+          onKeepFile={onKeepFile ?? keep}
           onOpenLink={onOpenLink}
           onMake={() => openPrint()}
           onShopping={project?.folder ? () => showFolderView({ kind: "overview" }) : undefined}
@@ -2495,6 +2509,7 @@ export default function PartView({
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer && (async (...file) => {
             await onOpenInSlicer(...file)
+            sayMade({ saved: true })
             printed()
           })}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
@@ -2901,6 +2916,9 @@ export default function PartView({
               </div>
             </>
           }
+          // A system has a button and a page of its own, and a piece is asked about with what it is part of. Behind the library nobody would see it.
+          beside={publish && publishable && !libraryOpen && !project?.system && !byHand.edit ? <>{part.assembly ? null : question("saved")}{publish.address(publishable)}</> : undefined}
+          besideRef={besideCard}
           after={joined?.shows}
           // Nothing to press before there is a part to make.
           actions={viewing || canPrint ? (

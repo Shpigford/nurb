@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Finished, Part } from "@nurb/workbench/api";
 import AskOnce from "@nurb/workbench/AskOnce";
 import { sayHowItWent } from "./others";
-import { goesOnPage, justPrinted, printedLately } from "@nurb/workbench/mine";
+import { goesOnPage, justPrinted, midSentence, printedLately, savedBefore } from "@nurb/workbench/mine";
+import { possessive } from "@nurb/workbench/systemPublishing";
+import { readMade } from "./useMine";
 
-/** After somebody made it for real, once for a project: would they publish it, or tell whoever designed it how it went? */
+/** After somebody made it for real, once for a project: would they publish it, or tell whoever designed it how it went? A day after
+ *  they saved a file to make it from, nurb doesn't know that they did, and asks that first. */
 export default function AfterMade({ part, title, after, finished, busy, say, ownName, free, onPreview }: {
   part: Part;
   title: string;
-  after: "steps" | "print";
+  after: "steps" | "print" | "saved";
   finished: Finished;
   /** Something is being worked on, and then nobody is asked. */
   busy: boolean;
@@ -19,40 +22,60 @@ export default function AfterMade({ part, title, after, finished, busy, say, own
   ownName: string | null;
   /** Nothing of it is on nurb.app, as far as the site says. False while nobody knows. */
   free: boolean;
-  onPreview: () => void;
+  /** With true they have said that they built it. */
+  onPreview: (built?: true) => void;
 }) {
   const from = part.origin;
   // One that came by a link was never published, so there is no page to write on, and it isn't theirs to publish.
   const [page, setPage] = useState<string | null>(null);
   const theirs = from?.version != null ? from : null;
+  // For a saved file that is the moment the design was opened, so nobody is asked in the middle of their work.
+  const [later] = useState(() => savedBefore(finished.saved));
+  const made = after === "steps" ? Boolean(finished.steps) : after === "print" ? printedLately(finished.printed) : later;
   useEffect(() => {
     setPage(null);
-    if (!theirs || finished.asked) return;
+    if (!theirs || finished.asked || !made) return;
     let live = true;
-    invoke<{ address: string }>("people_now", { kind: "where", about: { id: theirs.id } }).then(({ address }) => { if (live) setPage(address); }, () => {});
+    // Whoever has told already isn't asked, and neither is anybody while the site can't say.
+    const told = ownName ? readMade().then((builds) => builds.some((one) => one.project.id === theirs.id)) : Promise.resolve(false);
+    Promise.all([invoke<{ address: string }>("people_now", { kind: "where", about: { id: theirs.id } }), told]).then(([{ address }, told]) => { if (live && !told) setPage(address); }, () => {});
     return () => { live = false; };
-  }, [theirs?.id]);
+  }, [theirs?.id, made, ownName]);
   const tell = page && !(ownName && page.includes(`/@${ownName}/`)) ? page : null;
-  const due = !finished.asked && (after === "steps" ? Boolean(finished.steps) : printedLately(finished.printed)) && (from ? tell !== null : free);
+  const may = from ? tell !== null : free;
+  const due = !finished.asked && made && may && !busy;
 
-  // Once asked, it stays until somebody answers or leaves, and leaving is an answer too.
-  const [answered, setAnswered] = useState(false);
-  const shown = useRef(false);
-  if (due && !busy) shown.current = true;
-  const tells = useRef(say);
-  tells.current = say;
-  useEffect(() => () => { if (shown.current) tells.current({ asked: true }); }, []);
+  // It counts as asked as soon as it is there, so closing nurb doesn't bring it back. It stays until somebody answers or leaves.
+  const [shown, setShown] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!due || shown !== null) return;
+    setShown(true);
+    say({ asked: true });
+  }, [due, shown]);
   const answer = (never = false) => {
-    shown.current = false;
-    setAnswered(true);
-    say(never ? { never: true } : { asked: true });
+    setShown(false);
+    if (never) say({ never: true });
   };
-  const asks = !due || busy || answered ? null : from ? (
+  const maker = (from?.name ?? "").split(" ")[0];
+  const tellThem = () => { answer(); void sayHowItWent(theirs!.id).catch(() => void openUrl(`${tell}/made`).catch(() => {})); };
+  const asks = !shown || !may || busy ? null : after === "saved" ? (
     <AskOnce
-      title={`Tell ${(from.name ?? "").split(" ")[0] || "them"} how it went?`}
-      yes={`Tell ${(from.name ?? "").split(" ")[0] || "them"}`}
+      card
+      title={`Did you make ${from ? (maker ? possessive(maker) : "this") : "your"} ${midSentence(title)}?`}
+      yes={from ? `Yes, tell ${maker || "them"}` : "Yes, publish it…"}
+      no="No"
+      onYes={from ? tellThem : () => { answer(); onPreview(true); }}
+      onNo={() => answer()}
+      onNever={() => answer(true)}
+    >
+      {from ? "Your words go on its public page and help the next person. A photo is nice, not needed." : "Others could make one too. It gets a page with your name. You see all of it before anybody else does."}
+    </AskOnce>
+  ) : from ? (
+    <AskOnce
+      title={`Tell ${maker || "them"} how it went?`}
+      yes={`Tell ${maker || "them"}`}
       accent
-      onYes={() => { answer(); void sayHowItWent(theirs!.id).catch(() => void openUrl(`${tell}/made`).catch(() => {})); }}
+      onYes={tellThem}
       onNo={() => answer()}
       onNever={() => answer(true)}
     >
@@ -63,7 +86,7 @@ export default function AfterMade({ part, title, after, finished, busy, say, own
       {after === "steps" ? `Others could build your ${title} too. ` : ""}It gets a page with your name{goesOnPage(part, after)}. You see all of it before anybody else does.
     </AskOnce>
   );
-  if (after === "steps" || !asks) return asks;
+  if (after !== "print" || !asks) return asks;
   return (
     <div className="flex flex-col gap-3 border-b border-line-soft p-3">
       <div className="px-1 pt-1">

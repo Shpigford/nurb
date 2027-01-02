@@ -103,6 +103,9 @@ export const noSlicer = (where: string) => (failure: unknown): never => {
   throw failure
 }
 
+/** The designs these files are for, by what each keeps for the next time. */
+export const designsIn = (saved: Iterable<string>) => [...new Set([...saved].map((key) => (JSON.parse(key) as [string])[0]))]
+
 /** One file to save. The name is what it's called while it is worked on, and the file brings its own. */
 export type Work = {
   name: string

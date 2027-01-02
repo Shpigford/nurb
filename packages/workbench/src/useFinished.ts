@@ -6,6 +6,8 @@ import { subscribe } from "./live"
 export function useFinished(partId: string | null): { finished: Finished | null; say: (said: Parameters<typeof sayFinished>[1]) => void } {
   const [known, setKnown] = useState<{ part: string; finished: Finished } | null>(null)
   useEffect(() => {
+    // What was true the last time it was open may not be any more.
+    setKnown(null)
     if (!partId) return
     let live = true
     const look = () => void fetchFinished(partId).then((finished) => { if (live) setKnown({ part: partId, finished }) }, () => {})

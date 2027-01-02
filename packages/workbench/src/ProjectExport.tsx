@@ -12,6 +12,8 @@ export interface ExportActions {
   suggest?: (input: unknown) => Promise<unknown>
   choose?: ChooseDestination
   save: (name: string, blob: Blob) => Promise<unknown>
+  /** Files to print or cut were saved for these designs. */
+  onMade?: (partIds: string[]) => void
   manage?: () => void
   plate: () => void
 }
@@ -58,7 +60,7 @@ function PrintExport(props: ExportProps) {
 export type PrintSetup = ReturnType<typeof usePrintSetup>
 
 /** What is picked to export and how it prints. `mixed` is a project with more than prints, whose list is for every kind of file. */
-export function usePrintSetup({ id, folder, parts, includePieces, options, choose, save, busy, setBusy }: Editing, mixed = false) {
+export function usePrintSetup({ id, folder, parts, includePieces, options, choose, save, onMade, busy, setBusy }: Editing, mixed = false) {
   // The engine has no print file for a design with nothing to print.
   const noPrints = !mixed && nothingPrints(parts)
   const [format, setFormat] = useState<ProjectFile["format"]>(noPrints ? "step" : "3mf")
@@ -184,6 +186,7 @@ export function usePrintSetup({ id, folder, parts, includePieces, options, choos
         remember(saved)
         savedFiles += combined ? 1 : Object.keys(saved).length
       }, !!choose))
+      if (savedFiles && format !== "step") onMade?.([...new Set(jobs.flatMap((job) => job.file.parts.map((part) => part.id)))])
       if (savedFiles === jobs.length) keepSetup()
     } catch (e) {
       setStatus(abort.signal.aborted ? "Stopped." : String(e))

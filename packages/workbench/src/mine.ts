@@ -97,6 +97,11 @@ const since = (on: string | undefined, now: number) => (on ? now - Date.parse(on
 export const printedLately = (on: string | undefined, now = Date.now()) => since(on, now) < 7 * 24 * HOUR
 export const justPrinted = (on: string | undefined, now = Date.now()) => since(on, now) < HOUR
 
+/** A file was saved long enough ago that the thing may be there by now. */
+export const savedBefore = (on: string | undefined, now = Date.now()) => on !== undefined && since(on, now) >= 24 * HOUR
+/** A file somebody makes the thing from: to print, to cut or to order, and the paper to cut by. Not the 3D file, and not a fit test. */
+export const makesIt = (filename: string) => /\.(3mf|stl|svg|dxf|pdf|zip)$/i.test(filename) && !/^fit test\b/i.test(filename)
+
 /** The rest of "It gets a page with your name": what else would be on it. */
 export function goesOnPage(part: Pick<Part, "build">, after: "steps" | "print"): string {
   if (after === "print") return " and the print file"

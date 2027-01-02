@@ -8,7 +8,7 @@ import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { printsSaid } from "./MakeProject"
 import { FileSettings, Suggest, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
-import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
+import { browserDestination, designsIn, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
 type Kind = Way | "print" | "board" | "steps" | "solid"
@@ -112,7 +112,7 @@ function whyNot({ part, state, why }: Plan, file: string): string[] {
 
 function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) => void }) {
   const dark = useIsDark()
-  const { id, folder, parts, options, choose, save, busy, setBusy } = props
+  const { id, folder, parts, options, choose, save, onMade, busy, setBusy } = props
   const x = usePrintSetup(props, true)
   const plans = useMade(parts)
   const [owned, setOwned] = useState<Owned>()
@@ -259,11 +259,17 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       const destination = choose ? await choose(fileStem(folder)) : browserDestination(folder, save)
       if (!destination) return
       const done = new Set<string>()
+      let prints = false
       const printing = on.find((row) => row.kind === "print")?.works ?? []
       x.setStatus(await runWork(works, destination, abort.signal, x.setStatus, (saved) => {
         Object.keys(saved).forEach((key) => done.add(key))
+        // One file for all of them keeps nothing of its own.
+        if (!Object.keys(saved).length) prints = true
         x.remember(saved)
       }, !!choose, "Not saved:"))
+      const toMake = on.filter(({ kind }) => !["board", "steps", "solid"].includes(kind)).flatMap((row) => row.works.flatMap(({ history }) => Object.keys(history))).filter((key) => done.has(key))
+      const ids = [...designsIn(toMake), ...(prints && x.combined ? x.jobs.flatMap((job) => job.file.parts.map((part) => part.id)) : [])]
+      if (ids.length) onMade?.([...new Set(ids)])
       if (printing.length && !x.combined && printing.every(({ history }) => Object.keys(history).every((key) => done.has(key)))) x.keepSetup()
     } catch (failure) {
       x.setStatus(abort.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : String(failure))
