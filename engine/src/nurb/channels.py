@@ -11,9 +11,9 @@ free from the lid's skirt by a slit at its tip and a slot through the roof besid
 a cantilever lying along the channel. Its hook faces in with its lead facing down, so
 pressing the lid on pushes the finger out until the hook drops into a pocket in the
 outside of the base's wall. The lid prints roof down, so every finger lies on the bed
-and bends sideways, which lets its hook stand 0.7mm proud and give 0.5mm: 0.35% of
-stretch on a 24mm finger and about 0.7% on the shortest, 20mm, where PLA takes 0.6%
-again and again; a skirt that flexes across its layers gets
+and bends sideways, which lets its hook stand 0.7mm proud and give 0.5mm: 0.6% of
+strain on a 24mm finger and 1.0% on the shortest, 20mm, where PLA takes 0.6% again
+and again and 1% once; a skirt that flexes across its layers gets
 about 0.3. Each finger is recorded as a snap arm, so the strain and layer checks judge
 it in the project's material.
 """
@@ -226,6 +226,9 @@ def cable_channel(piece="straight", length=100.0, width=22.0, height=15.0, angle
                     "length": long,
                     "thickness": SKIRT,
                     "depth": DEPTH,
+                    # A hook this long touches with its inner end first, and the gap to the wall is free.
+                    "touch": long - HOOK,
+                    "gives": DEPTH - FIT,
                     "taper": False,
                     "often": True,
                     "release": True,

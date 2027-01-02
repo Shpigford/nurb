@@ -21,6 +21,7 @@ from .registry import reject
 STRAIN = {"pla": 0.01, "abs": 0.015, "asa": 0.015, "petg": 0.025}
 OFTEN = 0.6  # the share of the limit a catch that opens again and again may use
 LEAD = 30.0  # degrees from the way the parts push together
+CRACKS = 2.0  # times what the plastic takes once, and hardly any clip will have held
 CLEAR = 0.5  # room around an engaged hook, so holding on costs the arm nothing
 LAND = 0.5  # the flat top of a hook or bead
 EMBED = 0.5  # how far an arm's root runs into the body it grows from
@@ -274,10 +275,23 @@ def strain(spec):
     """The root strain a snap takes as it goes on."""
     if spec["kind"] == "ring":
         return spec["depth"] / spec["diameter"]
-    if spec.get("opens"):
-        return _bent(spec["length"], spec["thickness"], spec["depth"], spec["taper"])[0]
-    # The rule from before nurb 1.62, which takes the arm for longer than it is. What was drawn by it is judged by it: a clip
-    # that holds doesn't turn into a fault because nurb was updated. `said` tells the agent what it comes to.
+    if "touch" in spec:
+        # An even arm that touches, and gives way, elsewhere than an arm with its hook at the tip.
+        return 1.5 * spec["gives"] * spec["thickness"] / spec["touch"] ** 2
+    return _bent(spec["length"], spec["thickness"], spec["depth"], spec["taper"])[0]
+
+
+def _old(spec):
+    """Is it an arm from before nurb 1.62, or one that is still drawn like that?"""
+    return spec["kind"] == "arm" and not spec.get("opens")
+
+
+def _judged(spec):
+    """The strain a snap is judged by. An old arm is judged by the rule that drew it, which takes the arm for longer than it
+    is: a clip that holds doesn't turn into a fault because nurb was updated. `said` tells the agent what it comes to, and
+    `findings` the person where it is so much that it will hardly have held."""
+    if not _old(spec):
+        return strain(spec)
     k = 1.09 if spec["taper"] else 0.67
     return spec["depth"] * spec["thickness"] / (k * spec["length"] ** 2)
 
@@ -286,9 +300,8 @@ def said(shape, material):
     """Lines for the agent about arms from before nurb 1.62, whose strain their own rule puts too low. Not for the person."""
     old = []
     for spec, _ in placed_snaps(shape):
-        # The lid of a cable channel brings its own hooks, which touch in another place.
-        if spec["kind"] == "arm" and "opens" in spec and not spec["opens"]:
-            old.append((_bent(spec["length"], spec["thickness"], spec["depth"], spec["taper"])[0], strain_limit(material, spec["often"])[0]))
+        if _old(spec) and "touch" not in spec:  # the lid of a cable channel brings its own arms
+            old.append((strain(spec), strain_limit(material, spec["often"])[0]))
     if not old:
         return []
     took, limit = max(old, key=lambda one: one[0] / one[1])
@@ -341,6 +354,7 @@ def rows(shape, material):
                 "stand_in": stand_in,
                 "often": spec["often"],
                 "release": spec["release"],
+                **({"old": True} if _old(spec) else {}),
             }
         )
     return out
@@ -357,7 +371,7 @@ def findings(shape, ctx):
         frame = Plane(at)
         once, stand_in = strain_limit(ctx.material, False)
         limit = once * (OFTEN if spec["often"] else 1.0)
-        took = strain(spec)
+        took = _judged(spec)
         name = "snap arm" if spec["kind"] == "arm" else "snap ring"
         where = tuple(round(c, 2) for c in frame.from_local_coords(Vector(*spec["mark"])))
         if took > limit + 1e-9:
@@ -380,6 +394,18 @@ def findings(shape, ctx):
                     f"{name} strains {took:.2%} going on, past {limit:.2%} ({whose}{use}): {fix}",
                     plain=f"this snap bends further than {material} stretches and will crack. {fix[0].upper()}{fix[1:]}",
                     value=round(took, 4),
+                    where=where,
+                )
+            )
+        elif _old(spec) and "touch" not in spec and not stand_in and (really := strain(spec)) > CRACKS * once:
+            found.append(
+                Finding(
+                    "snap_cracks",
+                    WARN,
+                    f"{name} really strains {really:.2%} going on, more than {CRACKS:g} times the {once:.1%} {material} takes once, so it will probably crack. The rule from before nurb 1.62 that drew it says {took:.2%}. "
+                    "Draw it anew with opens= in both halves, with a longer arm where the hook has to stay this deep. Ask first whether one half is printed already: then both are printed again",
+                    plain="This clip will probably crack when it bends. Ask for a longer or thinner one.",
+                    value=round(really, 4),
                     where=where,
                 )
             )

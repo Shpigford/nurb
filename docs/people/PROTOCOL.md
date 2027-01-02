@@ -151,7 +151,7 @@ The site hands a video out as it came, or makes it anew, as it does with photos.
 
 ### Inside `design.json`
 
-It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather and format 6 for one that says how it goes together with others, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), format 4 for a large design, format 5 for one with leather format 6 for one that says how it goes together with others and format 7 for one with words from nurb 1.62, without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
 - `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it. A design that is plain can open without a question, see Plain designs.
 - `programs[].source`: code for boards.
@@ -167,6 +167,8 @@ A `fixed` design is its shape and what loads it: the source of `share.fixed_sour
 **Leather.** A design that makes a piece of leather has format 5, because a nurb from before can't build it and has to say "Update nurb, then open it again". When it is also a large one, its meshes lie beside it as in format 4, and it stays format 5. In the list its pieces have `leather` as their `how`. `plan.json` has no cuts for them: the page shows them from the list, and the pattern is a file of the kind `true-size`.
 
 **Parts of a system.** A design whose code takes the words of `nurb.systems` says where it goes on, and has format 6, because a nurb from before doesn't have them and has to say "Update nurb, then open it again". Format 6 goes before the others: with leather in it, or with its meshes beside it as in format 4, it stays format 6. It has no other fields than those below. What fits what stands in its code, in the constant `SYSTEM` of a shared file, and the site doesn't have to read it.
+
+**Words from 1.62.** A design that says a word to one of nurb's functions which an older one doesn't take (`opens` for a clip, `often` for a cover that snaps in), or that carries a job (`nurb.jobs`), has format 7, because a nurb from before fails on it in every build and has to say "Update nurb, then open it again". Format 7 goes before all others, also with meshes beside it as in format 4. It has no other fields than those below.
 
 **The fields it can have,** and no other one, because nobody would see what is in it:
 

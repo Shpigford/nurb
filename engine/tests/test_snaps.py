@@ -9,7 +9,7 @@ from build123d import Align, Box, Cylinder, Plane, Pos
 
 from nurb import builder, checks, snap_arm, snap_ring
 from nurb.registry import Rejected
-from nurb.snaps import LEAD, SNAPS, _back, _bent, rows, said, strain
+from nurb.snaps import LEAD, SNAPS, _back, _bent, _judged, rows, said, strain
 
 PARTS = pathlib.Path(__file__).parents[1] / "examples" / "snaps" / "parts"
 BASE = (Align.MAX, Align.CENTER, Align.MIN)
@@ -109,7 +109,7 @@ def test_an_arm_says_how_it_opens_in_one_way(recorded):
 
 @pytest.mark.parametrize(
     "said_so, depth, volume",
-    [(dict(), 4.9, 430.035), (dict(often=True), 2.9, 342.975), (dict(often=True, release=True), 2.9, 386.675), (dict(depth=2.0, taper=False, release=True), 2.0, 422.144)],
+    [(dict(depth=4.0), 4.0, 385.714), (dict(often=True), 2.9, 342.975), (dict(often=True, release=True), 2.9, 386.675), (dict(depth=2.0, taper=False, release=True), 2.0, 422.144)],
 )
 def test_an_arm_from_before_1_62_is_drawn_and_judged_as_it_was(recorded, said_so, depth, volume):
     """Somebody may have printed one half of it. The numbers are 1.61's own."""
@@ -134,7 +134,7 @@ def test_the_agent_hears_what_an_old_arm_really_strains_and_the_person_does_not(
 def test_the_depth_left_out_is_the_deepest_the_strain_allows(recorded, material, often, limit, taper):
     snap_arm(60, thickness=6.0, material=material, often=often, taper=taper)
     spec = recorded[-1][0]
-    assert limit - 0.0005 < strain(spec) <= limit
+    assert limit - 0.0005 < _judged(spec) <= limit
     snap_ring(60, material=material, often=often)
     assert limit - 0.001 < strain(recorded[-1][0]) <= limit
 
@@ -148,7 +148,7 @@ def test_a_hook_too_long_for_its_arm_is_held_to_the_half_it_may_take(recorded):
 def test_a_tapered_arm_takes_the_same_catch_for_less_strain(recorded):
     snap_arm(30, depth=2.0)
     snap_arm(30, depth=2.0, taper=False)
-    tapered, straight = (strain(spec) for spec, _ in recorded)
+    tapered, straight = (_judged(spec) for spec, _ in recorded)
     assert tapered == pytest.approx(straight * 0.67 / 1.09)
 
 
@@ -162,8 +162,20 @@ def test_the_arm_is_one_piece_and_its_hook_sits_inside_the_catch_with_room(recor
     assert catch.bounding_box().min.X < hook.bounding_box().min.X - 0.49
 
 
+def test_an_old_clip_that_will_hardly_hold_says_so_to_a_person(recorded):
+    """More than twice what the plastic takes once. Below that only the agent hears of it, and of a plastic nurb doesn't know too."""
+    part, _ = clip()  # 2.37 % in PLA
+    [cracks] = found(part)
+    assert (cracks.rule, cracks.severity) == ("snap_cracks", checks.WARN)
+    assert cracks.said == "This clip will probably crack when it bends. Ask for a longer or thinner one."
+    assert "2.37%" in cracks.message and "opens=" in cracks.message
+    assert found(part, material="petg") == [] and found(part, material="tpu") == []
+    [row] = rows(part, "pla")
+    assert row["strain"] == pytest.approx(0.0237, abs=1e-4) and row["old"]
+
+
 def test_an_arm_within_its_limit_is_clean_and_one_past_it_fails(recorded):
-    part, _ = clip()
+    part, _ = clip(opens="never")
     assert found(part) == []
     SNAPS.get().clear()
     part, _ = clip(depth=6.0)
@@ -179,7 +191,7 @@ def test_a_catch_that_opens_often_warns_between_its_limit_and_the_one_time_limit
 
 
 def test_the_strain_is_judged_in_the_project_material_not_the_one_asked_for(recorded):
-    part, _ = clip(material="petg")
+    part, _ = clip(material="petg", opens="never")
     assert found(part, material="petg") == []
     assert [f.severity for f in found(part, material="pla", rule="snap_strain")] == [checks.FAIL]
 
@@ -283,7 +295,7 @@ def test_a_part_that_turns_itself_is_judged_once_turned(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "upright.py").write_text(
         "from nurb import *\n\n\n@part\ndef upright():\n"
-        "    arm, _ = snap_arm(30)\n"
+        "    arm, _ = snap_arm(30, opens=\"never\")\n"
         "    return Rot(0, -90, 0) * (Box(10, 20, 6, align=(Align.MAX, Align.CENTER, Align.MIN)) + arm)\n"
     )
     result = engine_run._build_in_process(tmp_path, "upright")

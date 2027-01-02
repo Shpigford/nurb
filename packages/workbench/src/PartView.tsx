@@ -781,10 +781,11 @@ export default function PartView({
   const verdict = verdictOf(shownBuild)
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
-  // What a person sees of the checks: the failures. A warning is the agent's to act on.
+  // What a person sees of the checks: the failures. A warning is the agent's to act on, but for an old clip that will crack:
+  // nothing of its design changed, so no agent is at work on it, and as a failure it would keep them from every other change.
   // Electronics grow wire by wire, so while an agent works on them nothing is wrong yet.
   const wiring = !elsewhere && !!who
-  const problems = useMemo(() => findings.filter((f) => f.severity === "fail" && !(wiring && (f.label === "wiring" || f.rule === "plug_blocked"))), [findings, wiring])
+  const problems = useMemo(() => findings.filter((f) => (f.severity === "fail" || f.rule === "snap_cracks") && !(wiring && (f.label === "wiring" || f.rule === "plug_blocked"))), [findings, wiring])
   // A picked problem is a place in one build's list, so another build lets it go.
   useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
