@@ -996,3 +996,15 @@ def test_a_thin_web_in_a_grille_still_fails():
     found = only(panel, "min_wall", Context(min_wall=1.0))
     assert len(found) == 1
     assert found[0].value == pytest.approx(0.8, abs=0.01)
+
+
+def test_a_flat_side_of_a_loft_says_its_normal_once():
+    from build123d import Rectangle, loft
+    from nurb import checks
+
+    frustum = loft([Rectangle(20, 20), Plane.XY.offset(10) * Rectangle(8, 12)])
+    sides = [f for f in frustum.faces() if abs(f.normal_at().Z) < 0.99]
+    assert len(sides) == 4
+    for side in sides:
+        normal, = checks._sample_normals(side)
+        assert (normal - side.normal_at()).length < 1e-9
