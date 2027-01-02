@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from nurb import builder, checks, gaps, recall
+from nurb.inplace import MOVING
 
 assembly = importlib.import_module("nurb.assembly")
 
@@ -210,18 +211,19 @@ def test_the_quick_answers_are_the_ones_a_measurement_gives():
     solids = [gear(12, 1.5, 6.0, helix=20, herringbone=True), Box(20, 12, 8) - Pos(0, 0, 2) * Box(16, 8, 8), Rot(20, 0, 0) * Cylinder(4, 20)]
     bodies = [meshes.pieces(s)[0][0] for s in solids]
     near = 0
+    bodies += [gaps.Body(manifold3d.Manifold.sphere(7, 64))]
     for a in bodies:
         for b in bodies:
             for place in places(rng, 25, 16):
                 exact = a.mesh.min_gap(b.mesh.transform(place), 3)
                 share = (a.mesh ^ b.mesh.transform(place)).volume()
                 assert exact == 3 or gaps.box_gap(a, b, place) <= exact + 1e-6
-                if gaps.clear_by(a, b, place, 0.01):
-                    assert exact >= 0.01 and share == 0
-                    assert gaps.close(a, b, place) == (exact < gaps.MOVING)
-                    near += exact < gaps.MOVING
+                assert gaps.measured(a, b, place, 3) == pytest.approx(exact, abs=1e-4)
+                [quick] = gaps.distances([(a, b, place)], 3, close=MOVING, touch=0.01)
+                assert quick == (0.01 if 0.01 < exact < MOVING else pytest.approx(exact, abs=1e-4))
+                near += 0 < exact < MOVING
                 assert (share > 1e-6) <= (exact == 0)
-    assert near > 3
+    assert near > 5
 
 
 def test_one_wholly_inside_another_is_not_taken_for_clear():
@@ -229,7 +231,7 @@ def test_one_wholly_inside_another_is_not_taken_for_clear():
     at = np.eye(4)[:3]
     assert gaps.measured(big, small, at, 5) == 0 and gaps.shared(big, small, at) == pytest.approx(8)
     hollow = gaps.Body(big.mesh - manifold3d.Manifold.cube((10, 10, 10), True))
-    assert gaps.measured(hollow, small, at, 5) == pytest.approx(4) and not gaps.clear_by(big, small, at, 0.01)
+    assert gaps.measured(hollow, small, at, 5) == pytest.approx(4)
 
 
 def test_the_way_between_two_places_is_the_turn_that_leads_there():

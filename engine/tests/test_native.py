@@ -280,3 +280,16 @@ def test_a_question_about_a_piece_that_is_not_there_is_refused():
     for one in wrong:
         with pytest.raises((ValueError, IndexError, TypeError)):
             _native.blocked(**{**right, **one})
+
+
+def test_a_distance_of_a_piece_that_is_not_there_or_nowhere_is_refused():
+    solid, here = _native.Solid(*CUBE), np.eye(4)[None, :3]
+    away = here + [[0, 0, 0, 12.0], [0, 0, 0, 0], [0, 0, 0, 0]]
+    far = lambda solids=(solid, solid), asks=((0, 1),), at=away, within=5.0, **more: np.frombuffer(_native.distances(list(solids), np.array(asks), at, within, more.get("close", 0.0), more.get("touch", 0.0)))  # noqa: E731
+    assert far().tolist() == [3.0] and far(within=2.0).tolist() == [2.0] and far(at=here).tolist() == [0.0] and far(asks=np.zeros((0, 2), np.int64), at=np.zeros((0, 3, 4))).tolist() == []
+    assert far(close=4.0, touch=0.1).tolist() == [0.1]
+    nothing = _native.Solid(np.zeros((0, 3)), np.zeros((0, 3), np.uint32))
+    assert far(solids=(solid, nothing)).tolist() == [5.0]
+    for wrong in (dict(asks=[(0, 2)]), dict(asks=[(-1, 0)]), dict(asks=[(0, 1), (0, 1)]), dict(at=np.eye(4)[None]), dict(at=away * np.nan), dict(within=np.nan), dict(solids=[])):
+        with pytest.raises((ValueError, IndexError, TypeError)):
+            far(**wrong)

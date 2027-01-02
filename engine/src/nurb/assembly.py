@@ -1042,7 +1042,7 @@ class _Travel:
     def __init__(self, rest, at, solids, meshes, apart):
         self.rest, self.start, self.solids, self.meshes = rest, at, solids, meshes
         self.apart = apart  # mm that is known to be between two before their exact solids are left out
-        self._pieces, self._moves, self._known, self._last, self._rays = {at: [meshes.pieces(s) for s in rest]}, {}, {}, {}, {}
+        self._pieces, self._moves, self._known, self._last = {at: [meshes.pieces(s) for s in rest]}, {}, {}, {}
 
     def _put(self, value):
         """[(its body, 4 x 4)] for each solid."""
@@ -1113,15 +1113,26 @@ class _Travel:
         if far >= MOVING:
             self._known[key] = far, 0.0
             return self._known[key]
-        found = None
-        if 0 < had <= MOVING and gaps.clear_by(a, b, place, self.apart) and gaps.close(a, b, place, self._rays.setdefault(two, [])):
-            found = MOVING / 2, 0.0
-        if found is None:
-            far = gaps.measured(a, b, place, WIDE)
-            found = far, gaps.shared(a, b, place) if far <= self.apart else 0.0
+        [far] = self._far([(a, b, place)])
+        found = far, gaps.shared(a, b, place) if far <= self.apart else 0.0
         self._last[two] = place, found[0]
         self._known[key] = found
         return found
+
+    def _far(self, rows):
+        # Who is close is only asked whether it is nearer than these.
+        return gaps.distances(rows, WIDE, close=MOVING, touch=max(self.apart, _MESH_TOLERANCE) + 1e-6).tolist()
+
+    def ahead(self, values, pairs):
+        """Measure what will be asked for at these values, all at once. What meets there is left for when somebody comes by."""
+        rows = {}
+        for value in values:
+            for pair in pairs:
+                for a, b, place in self._near(value, pair):
+                    key = id(a), id(b), (place.round(7) + 0.0).tobytes()
+                    if key not in self._known:
+                        rows[key] = a, b, place
+        self._known.update((key, (far, 0.0)) for key, far in zip(rows, self._far(list(rows.values()))) if far > self.apart)
 
     def nears(self, value, pairs):
         """The `pairs` closer than the moving gap, as {pair: gap}. A gap is 0 when they touch and else only says that they are close:
@@ -1178,6 +1189,7 @@ class _Travel:
         return None
 
 
+AHEAD = 32  # steps that are measured together. A walk that ends before has asked for a few too many
 WIDE = 1.0  # mm: two that are further apart are measured up to here, which settles the next positions too
 
 
@@ -1351,6 +1363,8 @@ def _stepped(travel, near, start, values, stop):
     for i, value in enumerate(values, 1):
         if stop and stop():
             raise Interrupted
+        if i % AHEAD == 1:
+            travel.ahead([before, *values[i - 1 : i - 1 + AHEAD]], pairs)
         met = {**near(before), **near(value)}
         hidden = travel.between(before, value, [pair for pair in pairs if pair not in met])
         if hidden is not None:

@@ -39,12 +39,23 @@ pub struct Node {
     pub many: u32,
 }
 
+#[derive(Clone, Copy)]
+pub struct Slab {
+    pub way: V,
+    pub low: f64,
+    pub high: f64,
+}
+
 pub struct Solid {
     /// The corners of each triangle, in the order of the tree.
     pub triangles: Vec<[V; 3]>,
     pub nodes: Vec<Node>,
     /// Of each of them, whether it is on the wall of a hollow: a surface that closes round nothing, with the shape all round it.
     hollow: Vec<bool>,
+    /// Of each of them, two planes that its triangles lie between, square to the way most of them look: a box round something flat that leans is mostly empty.
+    pub slabs: Vec<Slab>,
+    /// One corner of each surface that closes by itself.
+    pub parts: Vec<V>,
 }
 
 const LEAF: usize = 4;
@@ -70,18 +81,16 @@ impl Solid {
     /// `corners` are finite. Triangles without an area stay: they close the shape.
     pub fn new(points: &[V], faces: &[[u32; 3]]) -> Solid {
         let corners: Vec<[V; 3]> = faces.iter().map(|f| f.map(|n| points[n as usize])).collect();
-        let hollow = hollows(points, faces, &corners);
+        let (hollow, parts) = hollows(points, faces, &corners);
         let boxes: Vec<(V, V)> = corners.iter().map(|t| t.iter().fold(NOTHING, |b, p| join(b, *p, *p))).collect();
         let mut order: Vec<u32> = (0..corners.len() as u32).collect();
         let mut nodes = Vec::with_capacity(corners.len());
         if !corners.is_empty() {
             grow(&boxes, &mut order, 0, &mut nodes, 0);
         }
-        Solid {
-            triangles: order.iter().map(|n| corners[*n as usize]).collect(),
-            hollow: order.iter().map(|n| hollow[*n as usize]).collect(),
-            nodes,
-        }
+        let triangles: Vec<[V; 3]> = order.iter().map(|n| corners[*n as usize]).collect();
+        let slabs = slabs(&nodes, &triangles);
+        Solid { triangles, hollow: order.iter().map(|n| hollow[*n as usize]).collect(), nodes, slabs, parts }
     }
 
     pub fn ends(&self) -> (V, V) {
@@ -199,7 +208,7 @@ impl Solid {
 }
 
 /// Of each triangle, whether its surface is the inside of a hollow: a closed one that looks inward has a volume below zero.
-fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
+fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> (Vec<bool>, Vec<V>) {
     // Corners in one place are one corner.
     let mut same = std::collections::HashMap::new();
     let mut parent: Vec<u32> =
@@ -224,7 +233,44 @@ fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
         let from = points[*of];
         volume[*of] += dot(sub(t[0], from), cross(sub(t[1], from), sub(t[2], from)));
     }
-    whose.iter().map(|of| volume[*of] < 0.0).collect()
+    let mut roots = whose.clone();
+    roots.sort_unstable();
+    roots.dedup();
+    (whose.iter().map(|of| volume[*of] < 0.0).collect(), roots.into_iter().map(|of| points[of]).collect())
+}
+
+fn slabs(nodes: &[Node], triangles: &[[V; 3]]) -> Vec<Slab> {
+    // The triangles of a node are those from its first leaf on to its last.
+    let ends = |from: usize, down: fn(&Node, usize) -> usize| {
+        let mut at = from;
+        while nodes[at].many == 0 {
+            at = down(&nodes[at], at);
+        }
+        &nodes[at]
+    };
+    (0..nodes.len())
+        .map(|n| {
+            let (first, last) = (ends(n, |_, at| at + 1), ends(n, |node, _| node.right as usize));
+            let some = &triangles[first.right as usize..(last.right + last.many) as usize];
+            let none = Slab { way: [0.0; 3], low: 0.0, high: 0.0 };
+            // Of many triangles the box alone is as good.
+            if some.len() > 64 {
+                return none;
+            }
+            let sum = some.iter().fold([0.0; 3], |sum, t| add(sum, cross(sub(t[1], t[0]), sub(t[2], t[0]))));
+            let size = long(sum);
+            if size < 1e-12 {
+                return none;
+            }
+            let way = by(sum, 1.0 / size);
+            let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+            for p in some.iter().flatten() {
+                let at = dot(way, *p);
+                (low, high) = (low.min(at), high.max(at));
+            }
+            Slab { way, low, high }
+        })
+        .collect()
 }
 
 fn grow(boxes: &[(V, V)], order: &mut [u32], first: usize, nodes: &mut Vec<Node>, level: usize) {

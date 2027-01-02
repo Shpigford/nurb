@@ -4,6 +4,7 @@
 //! Python hands over, run it without the GIL and give the answer back. Its tests are in Python, like all others, and
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
+mod apart;
 mod blend;
 mod border;
 mod boxes;
@@ -34,7 +35,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
+    use crate::{apart, blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -416,6 +417,36 @@ mod _native {
             let stands = &*stands;
             py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
         }
+    }
+
+    /// For each of `asks`, rows of two numbers of `solids`: how far the second is from the first when it stands at its one of `at`, (n, 3, 4),
+    /// or `within` when it is more, and 0 when they meet. Between `touch` and `close` it is `touch`. float64 in bytes.
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn distances<'py>(
+        py: Python<'py>,
+        solids: Vec<Py<Solid>>,
+        asks: PyBuffer<i64>,
+        at: PyBuffer<f64>,
+        within: f64,
+        close: f64,
+        touch: f64,
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let asks = border::rows::<i64, 2>(py, &asks, "asks")?;
+        border::shape(&at, "at", [Some(asks.len()), Some(3), Some(4)])?;
+        let at = at.to_vec(py)?;
+        places(&at, "at")?;
+        places(&[within, close, touch], "a distance")?;
+        let solid = |n: i64| usize::try_from(n).ok().and_then(|n| solids.get(n)).map(|one| &one.get().solid);
+        let mut all = Vec::with_capacity(asks.len());
+        for (row, (ask, at)) in asks.iter().zip(at.as_chunks::<12>().0).enumerate() {
+            let (Some(a), Some(b)) = (solid(ask[0]), solid(ask[1])) else {
+                return Err(PyIndexError::new_err(format!("row {row} of asks names a solid that isn't there")));
+            };
+            let turn = [0, 1, 2].map(|k| [at[k * 4], at[k * 4 + 1], at[k * 4 + 2]]);
+            all.push((a, b, apart::Place { turn, off: [at[3], at[7], at[11]] }));
+        }
+        border::bytes(py, all.len() * 8, |out| apart::all(&all, within.max(0.0), close, touch, out))
     }
 
     /// For each of `asks`, rows of (piece, other, the shape of the other, way): is the other one in the way of the piece, when that goes out to the
