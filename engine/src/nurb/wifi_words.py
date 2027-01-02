@@ -29,11 +29,11 @@ def called(title):
 
 def pictured(device):
     """The board as a picture for the modal, or None for one that nurb can't draw as it looks."""
-    from . import needed
+    from . import part_pictures, raster
 
     if "face" not in device:
         return None
-    return "data:image/png;base64," + base64.b64encode(needed.picture({"name": device["name"], "face": device["face"]})).decode()
+    return "data:image/png;base64," + base64.b64encode(raster.encode_png(part_pictures.board(device["face"], device["name"]).pixels(240, 156))).decode()
 
 
 def _line(*parts):

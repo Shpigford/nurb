@@ -291,7 +291,7 @@ export default function AssemblySteps({ steps, plan = null, onFilm, onWatching, 
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url, src, fits } of [...step.pictures.flatMap(({ url, fits }) => [picture(url), ...(fits ? [] : sharp(step, url))].map((src) => ({ url, src, fits }))), ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, src: picture(url), fits: false }))]) {
+        for (const { url, src, fits } of [...step.pictures.flatMap(({ url, fits }) => [picture(url), ...(fits ? [] : sharp(step, url))].map((src) => ({ url, src, fits }))), ...[...step.hardware, ...(step.things ?? [])].flatMap(({ url }) => (url ? [{ url, src: picture(url), fits: false }] : []))]) {
           if (!live) return
           if (fits && !room.current) continue
           const ahead = load(fits ? sized(src, room.current!) : src)
@@ -411,11 +411,13 @@ export default function AssemblySteps({ steps, plan = null, onFilm, onWatching, 
               <li key={title} className="flex flex-col gap-3 py-4">
                 <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
                 <ul aria-label={title} className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5">
-                  {step.things.map(({ url, count, name }) => (
+                  {[...step.things].sort((a, b) => Number(!a.url) - Number(!b.url)).map(({ url, count, name }) => (
                     <li key={name} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-                      <div className="relative h-[84px] w-full">
-                        <Picture key={`${version.current.n}:${url}`} src={picture(url)} alt="" failed={failed} onError={onLost} />
-                      </div>
+                      {url ? (
+                        <div className="relative h-[84px] w-full">
+                          <Picture key={`${version.current.n}:${url}`} src={picture(url)} alt="" failed={failed} onError={onLost} />
+                        </div>
+                      ) : null}
                       <p className="text-[13px] leading-[18px] text-pretty text-ink">{count > 1 ? `${count} × ` : ""}{name}</p>
                     </li>
                   ))}

@@ -12,8 +12,8 @@ import re
 
 import numpy as np
 
-from . import __version__, board_book, circuit, electronics, learned, own_board, part_face, raster, step_tools, thing_names
-from .canvas import Canvas, bend, box, mix, poly, ring
+from . import __version__, board_book, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
+from .canvas import Canvas
 
 TOOL = "show_things_needed"
 MOST = 16
@@ -23,8 +23,6 @@ COUNTS = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "N
 MAINS = re.compile(r"\b(mains|live wire|(1[012]0|2[2-4]0)\s?-?v(olts?|ac)?)\b", re.I)
 FINISHED = re.compile(r"\b(charger|adapter|power supply|power bank|smart plug|plug pack)\b", re.I)
 PHOTO = re.compile(r"\.(jpe?g|png|heic|heif|webp)$", re.I)
-SCALE, WIDEST, TALLEST, LEAST = 3.6, 236.0, 152.0, 84.0  # px to a mm, and the room one picture gets, in px
-BESIDE = 108.0  # how high one of nurb's own drawings gets, so a glass is no bigger than the boards
 
 
 class Refused(ValueError):
@@ -66,7 +64,8 @@ def checked(things, said, photos, saved):
                 raise Refused(f"{name}: {why}") from None
             if thing.get("looked_up"):
                 row["looked_up"] = True
-            wrong += [f"{name}: {one}" for one in _face(row).wrong] if _drawing(row) is None else []
+            if "known" not in row and (row.get("looked_up") or not part_pictures.named(name)):
+                wrong += [f"{name}: {one}" for one in part_face.of({"name": name, "pins": {}, "face": row["face"]}).wrong]
         elif "drawing" in thing:
             row["drawing"] = _drawn_as(thing["drawing"], name)
         if where == GET and SCREWS.match(name):
@@ -348,15 +347,34 @@ def _version(thing):
     return hashlib.sha256(json.dumps([__version__, thing], sort_keys=True).encode()).hexdigest()[:12]
 
 
+def _product(thing):
+    """(the names a page may have for it, its pages) of a certain product, whose photo says more than a drawing. None for what nurb draws by its name."""
+    links, part = thing.get("pages"), thing.get("known")
+    if not links or (part in part_pictures.KNOWN or "face" not in thing if part else thing_names.kind(thing["name"]) and not thing.get("looked_up")):
+        return None
+    return [thing["name"], *([electronics.known(part).record["name"]] if part else [])], links
+
+
+def _photo(thing):
+    """{"photo": where the page gets the photo of this very product, None while it may still come}, and nothing for a thing without one.
+    The photo is somebody else's and only for the screen of this computer, so no other picture of a thing is ever made from it."""
+    if not (product := _product(thing)):
+        return {}
+    if found := product_photos.of(*product):
+        return {"photo": {"url": product_photos.address(found), "width": found["photo"]["width"], "height": found["photo"]["height"]}}
+    return {"photo": None} if any(map(product_photos.coming, product_photos.hoped(*product))) else {}
+
+
 def of(conn, part):
     """What the page draws for this part, or None."""
     found = latest(conn, part)
     if found is None:
         return None
     message, things = found
+    product_photos.look([link for one in things if (product := _product(one)) for link in product_photos.hoped(*product)], lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {"id": message, "words": words(things), "groups": [
         {"title": group["title"], "things": [
-            {"name": one["name"], "note": one["note"], "url": f"/api/needed/{message}/{n}.png?v={_version(one)}", **dict(zip(("width", "height"), size(one)))} for n, one in group["things"]
+            {"name": one["name"], "note": one["note"], **({"url": f"/api/needed/{message}/{n}.png?v={_version(one)}", "width": found.size[0], "height": found.size[1]} if (found := shown(one)) else {}), **_photo(one)} for n, one in group["things"]
         ]} for group in groups(things)
     ]}
 
@@ -364,495 +382,38 @@ def of(conn, part):
 # ---------------------------------------------------------------- the pictures
 
 
-def _face(thing):
-    if "face" in thing:
-        return part_face.of({"name": thing["name"], "pins": {}, "face": thing["face"]})
-    word = part_face.short(thing["name"]) or thing["name"]
-    word = word if len(word) <= 18 else word[:17].rstrip() + "…"
-    return part_face.of({"name": word, "pins": {}, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "thick": 8, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})})
-
-
-def _drawing(thing):
-    """nurb's own drawing of a thing, (its extent, how it is drawn), or None for one with a face. What a thing is called
-    decides, the same as in the list of Assemble. What the agent picked from the few drawings it can name counts only for a
-    name that tells nurb nothing: it said "wires" of solder, because solder wasn't among them."""
-    if thing.get("looked_up"):
-        return None
-    if thing.get("known"):
-        return None if "face" in thing else _by_name(electronics.known(thing["known"]).record["name"]) or _by_name(thing["name"])
-    if found := _by_name(thing["name"]):
+def shown(thing):
+    """The picture of a thing, or None for one that nobody has a picture of, which then stands there with its name alone. What it
+    is called decides, the same as in the list of Assemble. What the agent wrote of its looks comes after that, and only when
+    somebody would know the thing by it. What the agent picked among nurb's drawings counts only for a name that tells nurb
+    nothing: it said "wires" of solder, because solder wasn't among them."""
+    if part := thing.get("known"):
+        return part_pictures.known(part) or (part_pictures.board(thing["face"], thing["name"]) if "face" in thing else part_pictures.named(electronics.known(part).record["name"]))
+    face = thing.get("face")
+    told = face and part_pictures.tells(face)
+    if thing.get("looked_up") and told:
+        return part_pictures.board(face, thing["name"])
+    if found := part_pictures.named(thing["name"]):
         return found
-    return None if "face" in thing or thing_names.kind(thing["name"]) else DRAWINGS.get(thing.get("drawing"))
-
-
-def _extent(thing):
-    """(x, y, w, h of what is drawn, whether it lies on its side), in mm."""
-    if drawing := _drawing(thing):
-        return (*drawing[0], False)
-    pts = [p for item in _face(thing).items for p in item.points]
-    x, y = min(p[0] for p in pts), min(p[1] for p in pts)
-    w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
-    return x, y, w, h, h > 1.6 * w
-
-
-def _scale(thing, w, h):
-    high = BESIDE if _drawing(thing) else TALLEST
-    return min(max(min(SCALE, WIDEST / w, high / h), LEAST / max(w, h)), WIDEST / w, high / h)
-
-
-def size(thing):
-    """How big its picture is on the page, in px."""
-    *_, w, h, side = _extent(thing)
-    w, h = (h, w) if side else (w, h)
-    k = _scale(thing, w, h)
-    return round(w * k) + 4, round(h * k) + 4
+    if told:
+        return part_pictures.board(face, thing["name"])
+    return None if thing_names.kind(thing["name"]) else part_pictures.drawn(thing.get("drawing"), thing["name"])
 
 
 def picture(thing, dark=False, scale=2.0):
-    """PNG bytes on nothing."""
-    x, y, w, h, side = _extent(thing)
-    k = _scale(thing, *((h, w) if side else (w, h)))
-    canvas = Canvas(*size(thing))
-    with canvas.moved(*((0, -k, k, 0, 2 - y * k, 2 + (w + x) * k) if side else (k, 0, 0, k, 2 - x * k, 2 - y * k))):
-        if drawing := _drawing(thing):
-            drawing[1](canvas, dark)
-        else:
-            face = _face(thing)
-            for item in face.items:
-                item.paint(canvas)
-            if dark and not face.light:
-                canvas.line(face.outline, "#56616f", 0.45)
-    return raster.encode_png(np.asarray(canvas.pixels(scale)))
-
-
-def _oval(x, y, rx, ry):
-    return [(what, tuple(v * (rx if i % 2 == 0 else ry) + (x if i % 2 == 0 else y) for i, v in enumerate(at))) for what, at in ring(0, 0, 1)]
-
-
-METAL, METAL_EDGE, GLASS_EDGE = "#c3c9d0", "#7d868f", "#8fa3b5"
-
-
-def _cable(dark):
-    return "#59626d" if dark else "#16191d"
-
-
-def _tube(c, dark):
-    end = [("m", (4, 17)), ("c", (-2, 30, 14, 34, 30, 33))]
-    for i in range(3):
-        for color, width in ((GLASS_EDGE, 5.4), ("#e4edf4", 4.4)):
-            c.line(_oval(24, 20 - i * 3.2, 21, 9), color, width)
-    for color, width in ((GLASS_EDGE, 5.4), ("#e4edf4", 4.4)):
-        c.line(end, color, width)
-
-
-def _screws(c, dark, many=4):
-    for n in range(many):
-        with c.moved(1, 0, 0, 1, 5 + 13 * n, 1):
-            c.fill(box(-1.7, 3.4, 3.4, 13, 0.3), "#aab1b9")
-            c.line(box(-1.7, 3.4, 3.4, 13, 0.3), METAL_EDGE, 0.2)
-            for k in range(7):
-                c.line(poly([(-1.7, 5 + k * 1.5), (1.7, 5.7 + k * 1.5)], False), METAL_EDGE, 0.35)
-            c.fill(box(-3.2, 0, 6.4, 3.4, 0.8), METAL)
-            c.line(box(-3.2, 0, 6.4, 3.4, 0.8), METAL_EDGE, 0.25)
-
-
-def _usb_cable(c, dark):
-    ink = _cable(dark)
-    c.line([("m", (20, 8)), ("c", (40, 8, 34, 26, 52, 26)), ("c", (70, 26, 66, 8, 84, 8))], ink, 2.6)
-    c.line(poly([(1, 8), (8, 8)], False), METAL, 5, flat=True)
-    c.line(poly([(10, 8), (20, 8)], False), ink, 7)
-    c.line(poly([(99, 8), (109, 8)], False), METAL, 7.4, flat=True)
-    c.line(poly([(86, 8), (96, 8)], False), ink, 9)
-
-
-def _glass(c, dark):
-    c.fill(poly([(4.2, 14), (37.8, 14), (35.6, 50), (6.4, 50)]), "#7cc4f2", 0.95)
-    body = bend([(3.4, 4), (5.8, 52), (36.2, 52), (38.6, 4)], 3) + [("h", ())]
-    c.fill(body, "#dfeaf3", 0.3)
-    c.line(body, GLASS_EDGE, 1)
-
-
-def _dish(c, dark):
-    body = [("m", (2, 2)), ("l", (74, 2)), ("l", (69, 17)), ("c", (68.6, 18.2, 67.4, 19, 66, 19)), ("l", (10, 19)), ("c", (8.6, 19, 7.4, 18.2, 7, 17)), ("h", ())]
-    c.fill(body, "#a9b7a2")
-    c.fill(poly([(2, 2), (74, 2), (73, 5.2), (3, 5.2)]), "#bcc8b6")
-    c.line(body, "#7f8e78", 0.8)
-
-
-def _charger(c, dark):
-    for x in (8, 17.6):
-        c.fill(box(x, 26, 2.4, 9, 0.4), "#aab4be")
-    c.fill(box(1, 1, 26, 28, 4), "#eef1f4")
-    c.line(box(1, 1, 26, 28, 4), "#a4adb6", 0.5)
-    c.fill(box(8.5, 7.5, 11, 4.4, 0.6), "#59616a")
-
-
-def _battery_box(c, dark):
-    c.fill(box(1, 1, 60, 34, 3), "#2b3036")
-    c.line(box(1, 1, 60, 34, 3), "#59616a", 0.6)
-    for y in (4, 19):
-        c.fill(box(5, y, 50, 13, 2), "#c9a45c")
-        c.fill(box(5, y, 38, 13, 2), "#3a424c")
-        c.fill(box(5, y, 50, 3.6, 1.5), "#ffffff", 0.14)
-        c.fill(box(55, y + 4, 2, 5, 0.6), METAL)
-    for y, color in ((13, "#e0382b"), (22, _cable(dark))):
-        c.line([("m", (61, y)), ("c", (70, y, 68, y + 9, 78, y + 9))], color, 1.7)
-
-
-def _cell(c, dark):
-    """One AA battery, lying."""
-    c.fill(box(56, 6.4, 2.6, 6.2, 0.8), METAL)
-    c.fill(box(1, 1, 55, 17, 2.4), "#3a9a4a")
-    c.fill(box(45, 1, 11, 17, 2.4), "#c9a45c")
-    c.fill(box(1.6, 3, 53.6, 3, 1.4), "#ffffff", 0.22)
-    c.text(38, 13.4, "+", 11, "#ffffff")
-
-
-def _power_bank(c, dark):
-    c.fill(box(1, 1, 64, 34, 6), "#dfe4ea")
-    c.line(box(1, 1, 64, 34, 6), "#a4adb6", 0.6)
-    c.fill(box(58, 12, 3.4, 12, 0.7), "#59616a")
-    for n in range(4):
-        c.fill(ring(9 + n * 4, 28, 0.9), "#35b56a" if n < 3 else "#a4adb6")
-
-
-def _wires(c, dark):
-    for n, color in enumerate(("red", "black", "yellow", "green")):
-        core, edge = part_face.wire_colors(color)
-        if dark and color == "black":
-            edge = "#97a3b1"
-        y = 5 + n * 7
-        path = [("m", (8, y)), ("c", (26, y - 6, 40, y + 7, 58, y))]
-        c.line(poly([(2, y), (8, y)], False), "#d9975a", 1.4, flat=True)
-        c.line(poly([(58, y), (64, y)], False), "#d9975a", 1.4, flat=True)
-        c.line(path, edge, 3)
-        c.line(path, core, 2.4)
-
-
-def _strands(c, dark, colors, left, right):
-    """Wires between two ends, each drawn by its own function at the height of its wire."""
-    for n, color in enumerate(colors):
-        core, edge = part_face.wire_colors(color)
-        if dark and color == "black":
-            edge = "#97a3b1"
-        y = 5 + n * 7
-        close = 12 + (n - 1) * 3.4 if left == "box" else 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
-        ends = [close if end in ("plug", "box") else y for end in (left, right)]
-        path = [("m", (12, ends[0])), ("c", (28, ends[0] - 4, 44, ends[1] + 4, 60, ends[1]))]
-        c.line(path, edge, 2.6)
-        c.line(path, core, 2)
-        for end, x, out, at in ((left, 12, -1, ends[0]), (right, 60, 1, ends[1])):
-            if end not in ("plug", "box"):
-                c.fill(box(min(x, x + out * 10), at - 1.9, 10, 3.8, 0.4), "#2b3036" if not dark else "#59626d")
-            if end == "pin":
-                c.line(poly([(x + out * 10, at), (x + out * 15, at)], False), "#c9a45c", 1.1, flat=True)
-    tall = len(colors) * 3 + 3
-    if left == "box":
-        c.fill(box(-3, 5.4, 15, 13.2, 0.6), "#2b3036" if not dark else "#59626d")
-        for y in (8.6, 12, 15.4):
-            c.fill(box(-3, y - 1.2, 9, 2.4, 0.2), "#0f1215")
-            c.line(poly([(-1.6, y), (6, y)], False), "#c9a45c", 0.9, flat=True)
-    for end, x in ((left, 3), (right, 60)):
-        if end == "plug":
-            c.fill(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#f4f1e8")
-            c.line(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#a4adb6", 0.4)
-
-
-def _plug_to_sockets(c, dark):
-    _strands(c, dark, ("black", "red", "white"), "plug", "socket")
-
-
-def _plug_to_plug(c, dark):
-    _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "plug")
-
-
-def _plug_to_pins(c, dark):
-    _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "pin")
-
-
-def _servo_adapter(c, dark):
-    """A black box with three pins in it, for the plug of a servo, and three single pins."""
-    _strands(c, dark, ("black", "red", "white"), "box", "pin")
-
-
-def _jumper_wires(c, dark, many=3):
-    _strands(c, dark, ("red", "black", "blue", "yellow")[:many], "pin", "socket")
-
-
-def _servo_arms(c, dark, many=3):
-    """The three from the bag of a servo, black as in the steps: with one side, with two, and like a cross."""
-    body, edge, hole = ("#59626d", "#97a3b1", "#23282e") if dark else ("#34393f", "#16191d", "#c3c9d0")
-    for n, ends in enumerate(([(0, -19)], [(0, -15), (0, 15)], [(0, -15), (0, 15), (-9, 0), (9, 0)])[:many]):
-        with c.moved(1, 0, 0, 1, (5, 18, 36)[n], 22):
-            for color, more in ((edge, 0.5), (body, 0)):
-                for x, y in ends:
-                    c.line(poly([(0, 0), (x, y)], False), color, 4.2 + more)
-                c.fill(ring(0, 0, 3.6 + more / 2), color)
-            for x, y in ends:
-                for k in (0.45, 0.65, 0.85):
-                    c.fill(ring(x * k, y * k, 0.6), hole)
-            c.fill(ring(0, 0, 1.3), hole)
-
-
-def _light_strip(c, dark):
-    c.fill(box(1, 1, 100, 13, 1), "#f1f2f0")
-    c.line(box(1, 1, 100, 13, 1), "#a4adb6", 0.4)
-    for n in range(6):
-        x = 6 + n * 16.4
-        c.fill(box(x, 4, 7, 7, 0.8), "#d5dade")
-        c.fill(ring(x + 3.5, 7.5, 2.5), "#f3d68a")
-        c.fill(box(x + 10.4, 3.4, 2.6, 2.4), "#c9a45c")
-        c.fill(box(x + 10.4, 9.2, 2.6, 2.4), "#c9a45c")
-
-
-def _led(c, dark):
-    for x, long in ((7, 30), (13, 25)):
-        c.line(poly([(x, 17), (x, long)], False), METAL_EDGE, 1.3, flat=True)
-    dome = [("m", (4, 16)), ("l", (4, 8)), ("c", (4, 0, 16, 0, 16, 8)), ("l", (16, 16)), ("h", ())]
-    c.fill(dome, "#e0382b", 0.85)
-    c.fill(box(6, 5, 2, 8, 1), "#ffffff", 0.4)
-    c.fill(box(2.6, 15, 14.8, 3.2, 0.7), "#c42d22")
-
-
-STRIPES = ("#1b1b1b", "#7a4a21", "#d23a2a", "#ee8a1d", "#f0cf2f", "#3c9a4e", "#2f6fd0", "#8a4fb5", "#8d949c", "#f4f4f0")  # 0 to 9, black to white
-def stripes(name):
-    """The three colors that say how many ohms a resistor has, 330 as orange, orange, brown, or none when its name doesn't tell."""
-    return tuple(STRIPES[n] for n in circuit.stripes(name))
-
-
-def _resistor(c, dark, colors=()):
-    """With its stripes, which are how somebody finds the right one in a drawer: a gold one at the end stands a little apart."""
-    c.line(poly([(0, 10), (60, 10)], False), METAL_EDGE, 1.3, flat=True)
-    c.fill(box(16, 5, 28, 10, 4.4), "#dcc59a")
-    c.line(box(16, 5, 28, 10, 4.4), "#a88f5f", 0.4)
-    for x, color in zip((21, 25.5, 30), colors):
-        c.fill(box(x, 5.3, 2.4, 9.4), color)
-    if colors:
-        c.fill(box(37, 5.3, 2.4, 9.4), "#c39a3a")
-
-
-def _button(c, dark):
-    for x in (2, 17):
-        for y in (4.4, 15.6):
-            c.fill(box(x - 1.5, y, 7, 2.4, 0.3), METAL)
-    c.fill(box(3, 3, 17, 17, 1.6), "#2b3036")
-    c.line(box(3, 3, 17, 17, 1.6), "#59616a", 0.4)
-    c.fill(ring(11.5, 11.5, 5.4), "#8f98a3")
-    c.fill(ring(11.5, 11.5, 4.5), "#aab1b9")
-
-
-def _speaker(c, dark):
-    for r, color in ((19, "#59616a"), (17, "#23282e"), (12.5, "#30363d"), (6, "#4a5057")):
-        c.fill(ring(20, 20, r), color)
-    c.line(ring(20, 20, 14.8), "#4a5057", 0.8)
-
-
-def _magnets(c, dark):
-    for x in (12, 36):
-        c.fill([("m", (x - 10, 8)), ("l", (x - 10, 13)), ("c", (x - 10, 19, x + 10, 19, x + 10, 13)), ("l", (x + 10, 8)), ("h", ())], "#a5adb6")
-        c.fill(_oval(x, 8, 10, 4.6), "#d3d8dd")
-        c.line(_oval(x, 8, 10, 4.6), METAL_EDGE, 0.4)
-
-
-def _jar(c, dark):
-    c.fill(box(3, 9, 36, 44, 5), "#dfeaf3", 0.35)
-    c.line(box(3, 9, 36, 44, 5), GLASS_EDGE, 1)
-    c.fill(box(5, 2, 32, 8, 1.5), "#b9c0c8")
-    c.line(box(5, 2, 32, 8, 1.5), METAL_EDGE, 0.5)
-
-
-def _tape(c, dark):
-    c.fill(ring(20, 20, 18), "#d8c9a6")
-    c.line(ring(20, 20, 18), "#a89568", 0.6)
-    c.line(ring(20, 20, 14.5), mix("#d8c9a6", "#a89568", 0.5), 0.4)
-    c.fill(ring(20, 20, 10.5), "#a89568")
-    c.fill(ring(20, 20, 9.4), "#1c222b" if dark else "#e5f0fb")
-
-
-DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.json lists the same names
-    "tube": ((-1, 0.5, 50, 36), _tube), "screws": ((1, 0.5, 47, 17.5), _screws), "usb_cable": ((0.5, 3, 109, 25), _usb_cable),
-    "glass": ((2.5, 3, 37, 50), _glass), "saucer": ((1, 1, 74, 19), _dish), "charger": ((0.5, 0.5, 27, 35), _charger),
-    "battery_box": ((0.5, 0.5, 78, 35), _battery_box), "power_bank": ((0.5, 0.5, 65, 35), _power_bank), "wires": ((1.5, 1.5, 63, 28), _wires),
-    "plug_to_sockets": ((2, 2, 69, 20), _plug_to_sockets), "plug_to_plug": ((2, 5, 68, 19), _plug_to_plug), "jumper_wires": ((-4, 2, 75, 20), _jumper_wires),
-    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "resistor": ((0, 2, 60, 16), _resistor), "button": ((0, 2, 23, 19), _button),
-    "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
-}
-
-
-def _coin(c, dark):
-    c.fill(ring(15, 15, 14), METAL)
-    c.line(ring(15, 15, 14), METAL_EDGE, 0.5)
-    c.line(ring(15, 15, 11.6), METAL_EDGE, 0.3)
-    c.fill(box(9.5, 14, 11, 2, 0.3), METAL_EDGE)
-    c.fill(box(14, 9.5, 2, 11, 0.3), METAL_EDGE)
-
-
-def _screwdriver(c, dark):
-    c.fill(box(26, 9, 30, 2.4), METAL)
-    c.line(box(26, 9, 30, 2.4), METAL_EDGE, 0.3)
-    c.fill(poly([(56, 9), (61, 9.6), (61, 10.8), (56, 11.4)]), METAL_EDGE)
-    c.fill(box(1, 4.6, 26, 11.2, 4), "#e0482b")
-    for y in (7.4, 10.2, 13):
-        c.line(poly([(5, y), (21, y)], False), "#a8311a", 0.9)
-
-
-def _hex_key(c, dark):
-    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL_EDGE, 4.4, flat=True)
-    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL, 3.2, flat=True)
-    c.line([("m", (9, 3.4)), ("l", (58, 3.4))], "#eef1f4", 0.7, flat=True)
-
-
-def _drill_bit(c, dark):
-    c.fill(box(2, 6, 20, 4), METAL)
-    c.fill(poly([(22, 5.4), (58, 5.4), (63, 8), (58, 10.6), (22, 10.6)]), METAL_EDGE)
-    for x in range(24, 56, 7):
-        c.line(poly([(x, 10.2), (x + 5, 5.8)], False), "#eef1f4", 1.2)
-
-
-def _wrench(c, dark):
-    c.fill(box(9, 6.6, 42, 5.8, 1), METAL)
-    for x in (9, 51):
-        c.fill(ring(x, 9.5, 8), METAL)
-        c.line(ring(x, 9.5, 8), METAL_EDGE, 0.4)
-        c.fill(ring(x, 9.5, 3.8), METAL_EDGE)
-
-
-def _hookup(c, dark, color="red"):
-    """A coil of wire from the roll, in its color, with a bare end."""
-    core, edge = part_face.wire_colors(color)
-    edge = "#97a3b1" if dark and color == "black" else edge
-    end = [("m", (45, 17)), ("c", (46, 28, 52, 30, 60, 30))]
-    c.line(poly([(60, 30), (66, 30)], False), "#d9975a", 1.6, flat=True)
-    for i in range(3):
-        for ink, width in ((edge, 3.2), (core, 2.5)):
-            c.line(_oval(25, 20 - i * 2.8, 20, 10), ink, width)
-    for ink, width in ((edge, 3.2), (core, 2.5)):
-        c.line(end, ink, width)
-
-
-def _solder(c, dark):
-    """A small roll of solder with its end hanging out."""
-    c.fill(_oval(20, 32, 18, 6), "#59616a")
-    c.fill(box(6, 9, 28, 22, 1), METAL)
-    for y in range(11, 31, 3):
-        c.line([("m", (6, y)), ("c", (12, y + 3, 28, y + 3, 34, y))], METAL_EDGE, 0.5)
-    c.fill(_oval(20, 8, 18, 6), "#8f98a3")
-    c.line(_oval(20, 8, 18, 6), "#59616a", 0.6)
-    c.fill(_oval(20, 8, 6, 2), "#2b3036")
-    c.line([("m", (34, 24)), ("c", (44, 24, 42, 34, 52, 33))], METAL_EDGE, 1.9)
-    c.line([("m", (34, 24)), ("c", (44, 24, 42, 34, 52, 33))], METAL, 1.3)
-
-
-def _shrink(c, dark):
-    """Three pieces of heat-shrink tube."""
-    for n in range(3):
-        y = 5 + n * 9
-        c.fill(box(2, y - 3, 46, 6, 1), _cable(dark))
-        c.fill(box(4, y - 2, 42, 1.3, 0.6), "#ffffff", 0.22)
-        c.fill(_oval(48, y, 1.6, 3), "#97a3b1" if dark else "#59626d")
-        c.fill(_oval(48, y, 0.9, 2.1), "#0b0d10")
-
-
-def _iron(c, dark):
-    c.line([("m", (3, 10)), ("c", (-6, 10, -4, 22, 6, 22))], _cable(dark), 2)
-    c.fill(box(2, 5, 27, 10, 4), "#434f60" if not dark else "#627187")
-    c.fill(box(6, 6.4, 19, 2, 1), "#ffffff", 0.2)
-    c.fill(box(28, 6.4, 5, 7.2, 1), "#8292a6")
-    c.fill(box(33, 8, 20, 4, 0.5), METAL)
-    c.line(box(33, 8, 20, 4, 0.5), METAL_EDGE, 0.3)
-    c.fill(poly([(53, 8.2), (62, 9.6), (62, 10.4), (53, 11.8)]), METAL_EDGE)
-
-
-def _stripper(c, dark):
-    for y, way in ((8, 1), (16, -1)):
-        c.line([("m", (30, 12)), ("c", (22, y + way, 14, y - 3 * way, 3, y - 4 * way))], "#e0482b", 5)
-        c.fill(poly([(29, 12 - 3.4 * way), (55, 12 - 2.6 * way), (57, 12 - 0.4 * way), (29, 12 - 0.2 * way)]), METAL)
-        c.line(poly([(29, 12 - 3.4 * way), (55, 12 - 2.6 * way), (57, 12 - 0.4 * way), (29, 12 - 0.2 * way)]), METAL_EDGE, 0.3)
-    for x in (38, 43, 48):
-        c.fill(ring(x, 12, 1.1), "#2b3036")
-    c.fill(ring(30, 12, 2.4), METAL_EDGE)
-
-
-def _cutter(c, dark):
-    """Short jaws that meet in a flat edge, and no holes in them."""
-    for way in (1, -1):
-        c.line([("m", (30, 12)), ("c", (22, 12 + 5 * way, 14, 12 + 1 * way, 3, 12 + 9 * way))], "#434f60" if not dark else "#627187", 5)
-        jaw = poly([(29, 12 - 5 * way), (37, 12 - 5 * way), (46, 12 - 0.3 * way), (29, 12 - 0.3 * way)])
-        c.fill(jaw, METAL)
-        c.line(jaw, METAL_EDGE, 0.5)
-    c.fill(ring(30, 12, 2.4), METAL_EDGE)
-
-
-def _own_board(c, dark):
-    c.fill(box(0.5, 0.5, 60, 46, 2), "#2b8a58")
-    c.line(box(0.5, 0.5, 60, 46, 2), "#1b5a39", 0.4)
-    c.line(box(1.5, 18.5, 51, 21, 1), "#ffffff", 0.3)
-    for x, y in ((3.4, 3.4), (57.6, 3.4), (3.4, 43.6), (57.6, 43.6)):
-        c.fill(ring(x, y, 2.05), "#d9a441")
-        c.fill(ring(x, y, 1.35), "#161b22" if dark else "#e8f0fa")
-    for x, y in [(2.9 + 2.54 * n, y) for y in (20.1, 37.9) for n in range(20)] + [(x + 2.54 * n, 7.4) for x in (15, 26.4) for n in range(3)]:
-        c.fill(ring(x, y, 0.8), "#d9a441")
-        c.fill(ring(x, y, 0.45), "#0b0d10")
-    for x in (13, 24.4):
-        c.line(box(x, 1.8, 9.2, 14, 1), "#ffffff", 0.3)
-
-
-def _sockets(c, dark):
-    c.fill(box(0.5, 0.5, 51, 8.5, 0.6), "#20252c")
-    c.line(box(0.5, 0.5, 51, 8.5, 0.6), "#7c8798" if dark else "#000000", 0.3)
-    for n in range(20):
-        x = 1.8 + 2.54 * n
-        c.line(poly([(x - 0.6, 2), (x + 0.6, 2)], False), "#8b97a6", 0.7)
-        c.line(poly([(x, 9), (x, 12.2)], False), "#c39a3a", 0.7)
-
-
-def _strip(c, dark):
-    for n in range(40):
-        x = 1.8 + 2.54 * n
-        c.line(poly([(x, 0.5), (x, 12)], False), "#c39a3a", 0.75)
-    c.fill(box(0.5, 6.4, 101.6, 2.6, 0.3), "#20252c")
-    c.line(box(0.5, 6.4, 101.6, 2.6, 0.3), "#7c8798" if dark else "#000000", 0.3)
-
-
-_four = ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))
-# {what `thing_names.kind` calls it: its drawing}. A kind that isn't here has none yet.
-OF_KIND = {
-    **{kind: DRAWINGS[kind] for kind in ("tube", "screws", "usb_cable", "glass", "saucer", "charger", "battery_box", "power_bank", "plug_to_sockets", "plug_to_plug", "jumper_wires", "light_strip", "button", "speaker", "magnets", "jar", "tape")},
-    "hookup_wire": DRAWINGS["wires"], "plug_to_sockets_4": _four, "plug_to_pins": ((2, 1, 75, 28), _plug_to_pins), "servo_cable": ((-4, 2, 81, 20), _servo_adapter), "sockets": ((0, 0, 52, 12.8), _sockets), "pin_header": ((0, 0, 102.6, 12.5), _strip), "own_board": ((0, 0, 61, 47), _own_board),
-    "soldering_iron": ((-5, 3, 69, 21), _iron), "wire_stripper": ((0, 1, 59, 22), _stripper), "wire_cutter": ((0, 1, 48, 22), _cutter), "heat_shrink": ((1, 1, 50, 26), _shrink), "solder": ((1, 1, 53, 38), _solder), "screwdriver": ((0, 3, 62, 14), _screwdriver),
-    "hex_key": ((0, 0, 60, 26), _hex_key), "drill_bit": ((0, 3, 65, 10), _drill_bit), "wrench": ((0, 0, 60, 19), _wrench), "servo_arms": ((0.5, 1.5, 47, 38.5), _servo_arms), "battery": ((0.5, 0.5, 58.6, 18), _cell), "coin_cell": ((0.5, 0.5, 29, 29), _coin),
-}
-
-
-def _by_name(name):
-    what, says = thing_names.kind(name) or (None, {})
-    if what == "resistor":
-        return (0, 2, 60, 16), lambda c, dark: _resistor(c, dark, stripes(name))
-    if what == "hookup_wire" and says:
-        return (3, 2, 65, 31), lambda c, dark: _hookup(c, dark, says["color"])
-    if what == "led":
-        return DRAWINGS["led"] if says["color"] == "red" else None
-    return OF_KIND.get(what)
-
-
-# What the list counts beside its picture is drawn as often as it says, up to four, and any more of it once.
-WIDE = {_screws: lambda many: (1, 0.5, 13 * many - 5, 17.5), _jumper_wires: lambda many: (-4, 2, 75, 7 * many - 1)}
+    """PNG bytes on nothing, or None."""
+    found = shown(thing)
+    return found and raster.encode_png(np.asarray(found.pixels(*found.size, dark, scale)))
 
 
 class Named:
-    """nurb's own drawing of a thing by its name, at whatever size it is asked for."""
+    """nurb's own drawing of a thing by its name, at whatever size it is asked for, and nothing for one without."""
 
     def __init__(self, name, many=1):
-        self.what = _by_name(name)
-        if self.what and self.what[1] in WIDE:
-            draw, many = self.what[1], many if many <= 4 else 1
-            self.what = WIDE[draw](many), lambda c, dark: draw(c, dark, many)
+        from . import known_parts
+
+        self.what = part_pictures.known(known_parts.numbered(name), name) or part_pictures.named(name, many)
+        self.rather = self.what is not None and self.what.kind in part_pictures.RATHER
 
     def pixels(self, width, height, dark=False, scale=2.0):
-        canvas = Canvas(width, height)
-        if self.what:
-            (x, y, w, h), draw = self.what
-            k = min((width - 4) / w, (height - 4) / h)
-            with canvas.moved(k, 0, 0, k, width / 2 - (x + w / 2) * k, height / 2 - (y + h / 2) * k):
-                draw(canvas, dark)
-        return canvas.pixels(scale)
+        return self.what.pixels(width, height, dark, scale, among=True) if self.what else Canvas(width, height).pixels(scale)

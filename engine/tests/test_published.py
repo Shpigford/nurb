@@ -11,7 +11,7 @@ import zipfile
 import people_site
 import pytest
 
-from nurb import db, published, published_plan, share
+from nurb import db, published, published_plan, published_system, share
 
 DOCS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "people"
 FIXTURES = DOCS / "fixtures"
@@ -91,6 +91,10 @@ def test_a_test_project_is_taken_and_opens(name, conn):
     said = {key: value for key, value in read.said.items() if key not in ("nurb", "files")}
     again = published.write(said, [({key: value for key, value in one.items() if key not in ("bytes", "sha256")}, files[one["path"]]) for one in read.said["files"]])
     assert published.read(again).said == read.said
+    if (read.said.get("system") or {}).get("whole") == published_system.SET:  # its designs are projects of their own, see test_many_designs
+        with pytest.raises(share.ShareError, match="many designs"):
+            share.land(conn, published.whole(files))
+        return
     project_id, part = share.land(conn, published.whole(files))
     assert part in {row["name"] for row in db.parts_of(conn, project_id)}
 

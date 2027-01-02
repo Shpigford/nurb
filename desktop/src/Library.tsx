@@ -783,7 +783,7 @@ export default function Library({
                                 printed: item.summary.system.printed,
                                 picture: !item.summary.system.picture ? null : ((dark) => wholePicture(item.summary.id, item.summary.system!.picture!, dark)),
                               },
-                              mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks),
+                              mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks, marks[item.summary.id]),
                             }}
                             menu={projectMenu(item.summary)}
                             onOpen={() => onOpenPart(item.summary.id, null)}
