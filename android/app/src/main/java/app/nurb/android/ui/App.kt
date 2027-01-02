@@ -83,7 +83,7 @@ fun App(ui: Ui) {
         when {
             ui.things != null -> ThingsScreen(ui)
             model.bench.shown != null -> StepScreen(ui, model.bench.shown!!)
-            model.chat != null -> key(model.chat, model.surfaceRevision, model.demo) { PartScreen(ui) }
+            model.chat != null -> key(model.opening, model.surfaceRevision, model.demo) { PartScreen(ui) }
             model.demo || model.paired -> LibraryScreen(ui)
             else -> WelcomeScreen(ui)
         }

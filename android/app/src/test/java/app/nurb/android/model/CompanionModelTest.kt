@@ -37,13 +37,13 @@ class CompanionModelTest {
         val restored = Outbox(JSONObject(first.saved().toString()))
         assertEquals(first.messages.single().request().toString(), restored.messages.single().request().toString())
         assertEquals("waiting", restored.messages.single().state)
-        assertEquals(0, restored.acknowledged("2".repeat(32)).length())
+        assertEquals(0, restored.acknowledged(Talk("2".repeat(32))).length())
     }
     @Test fun acknowledgementRetainsTheDurableCopyUntilTranscriptConfirms() {
         val box = Outbox().apply { messages.add(pending("accepted")) }
         box.reconcile("2".repeat(32), json("rows" to JSONArray(), "lost" to JSONArray()))
         assertEquals(1, box.messages.size)
-        assertEquals("1".repeat(32), box.acknowledged("2".repeat(32)).getString(0))
+        assertEquals("1".repeat(32), box.acknowledged(Talk("2".repeat(32))).getString(0))
         box.reconcile("2".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))
         assertTrue(box.messages.isEmpty())
     }
@@ -51,7 +51,7 @@ class CompanionModelTest {
         val box = Outbox().apply { messages.add(pending("accepted")) }
         box.reconcile("2".repeat(32), json("rows" to JSONArray(), "lost" to JSONArray().put("1".repeat(32))))
         assertEquals("returned", box.messages.single().state)
-        assertEquals(0, box.acknowledged("2".repeat(32)).length())
+        assertEquals(0, box.acknowledged(Talk("2".repeat(32))).length())
     }
     @Test fun waitingMessagesGoInOrderAndOneThatCameBackStays() {
         val box = Outbox().apply {

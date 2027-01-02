@@ -27,16 +27,66 @@ The way to them is always in one place and always called "Assemble": first under
 
 The same as on the iPhone (`docs/ios-app/PROGRESS.md`): a project's card shows its main thing and a system's card all of it in place (`Face` in `model/Part.kt`), a part stands the way it is used with what it holds (`standing` in `viewer/Geometry.kt`), and a part of a system says what it can't be used without. All of it needs the nurb after 1.59.0 on the computer. With an older one the cards and the parts are as before.
 
-### Not begun: a part inside a project
+### What both phone apps do
 
-On the iPhone somebody starts a part inside a project or a system, each part shows only its own conversation, and the project has one of its own (`docs/ios-app/PROGRESS.md`). `relay/PROTOCOL.md`, Conversations, has what the two say to each other. It needs nurb 1.62 on the computer. The released app goes on as before and asks for none of it. What Android needs:
+One row for each thing the iPhone app does. Keep it right with every change to either app: a pull request that changes `ios/` or `android/` changes its row. A number is the version that has it, or the draft that brings it, and "main" means built and in no released app yet.
 
-- **The bar.** `NewPartBar` also stands under a project's grid and says "Make a part for" and its name, or "Make a part for this project" when the name has more than 16 letters. It opens the new part's screen, as in the library. Where `projects[].new` is `trust`, or missing with the computer in reach, one sentence stands in its place. The words are in `ProjectScreen` on iOS.
-- **Starting it.** `chat.send` with `new`, the project in `chat` and an id of its own in `part`. `PendingMessage` keeps both, so `openConversation(message.chat, message.newPart ...)` can't tell such a part by its project alone any more.
-- **Cards for what waits.** A project shows nothing of the outbox today. It needs a card for each part that is asked for: "Sending", "Waiting to send", "Starting", "Starts after" and the other part's name, or "Not sent". `working[].part` says which part is being made, and that one's card says "nurb is working".
-- **One part's conversation.** `part` in `chat.history` and `own` in `chat.open`, only for a project with `new`. What is saved under `chat:<project>` needs the part in its name, and so do the filters over the outbox. Pieces of an assembly share the assembly's.
-- **The project's own chat.** As soon as parts show only their own, a row "Project chat" above the grid has to lead to it, by the project's id in `part`. An alert whose `ref` is the project's opens it.
-- **Not there:** scanning an object, as in the rest of the app.
+|  | iPhone | Android 1.0.0 | Android next | Note |
+|---|---|---|---|---|
+| **Connecting** |  |  |  |  |
+| Scan the code, or type the six letters; the demo | Yes | Yes | Yes |  |
+| Keep saved parts when a connection drops; a new code at once after removal | Yes (1.9.0) | No | Yes (main) |  |
+| The way to the privacy page on the first screen and with the computer | Yes | No | No |  |
+| Connect a different computer without disconnecting first | Yes | No | No |  |
+| **Library** |  |  |  |  |
+| Parts and projects, also offline; printers with live status | Yes | Yes | Yes |  |
+| A system in place on its card, a project's main thing | Yes (1.11.0) | No | Yes ([#1652](https://github.com/Shpigford/nurb/pull/1652)) |  |
+| A card says “Needs a fix” or “Did not build” | Yes | No | No |  |
+| A card says “nurb is working” | Yes | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| A card for a new part until the computer has made it | Yes | Partly | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| Last time the computer was there; pull to read again | Yes | No | No |  |
+| Start a part from a photo in another app (share) | Yes (1.2.0) | No | No | Visual Intelligence itself is Apple's only |
+| **A part** |  |  |  |  |
+| Turn it in 3D, rough sketch, save the 3MF, public link, open in the slicer | Yes | Yes | Yes | In the menu on Android, a button on iPhone |
+| Stands the way it's used; “Needs 2 pins …” | Yes (1.11.0) | No | Yes ([#1652](https://github.com/Shpigford/nurb/pull/1652)) |  |
+| Open the pieces of an assembly | Yes | No | No | On Android nothing leads to them |
+| Slicer settings, “Nothing to fix”, when it was built | Yes (1.3.0) | No | No |  |
+| “nurb needs a size”, “nurb is designing this” at the top of a part | Yes | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| How far a new part is, before it has a shape | Yes | No | No |  |
+| Point at a spot | Yes | No | No |  |
+| **Conversation** |  |  |  |  |
+| Send, wait offline, edit, stop, files, next steps, changes by hand | Yes | Yes | Yes |  |
+| Take a photo in the app | Yes | No | No | Android only picks one that exists |
+| See the photos themselves, not the word “Photo” | Yes | No | No |  |
+| The plan with its sizes and “Done when” | Yes | Partly | Partly | Android shows only the summary |
+| What waits in line on the computer, and cards of other parts | Yes | No | No |  |
+| Answer a size in mm or inches, don't know, skip | Yes | Yes | Yes |  |
+| The size card's picture, count, the guess itself, “Send a photo”, measured with | Yes | No | No |  |
+| Measure with the camera | Yes | No | No |  |
+| Scan an object | Yes (1.1.0) | No | No |  |
+| Report a reply | – | Yes | Yes | Google asks for it |
+| **Inside a project** |  |  |  |  |
+| Start a part there | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) | Needs nurb 1.62 on the computer |
+| Each part its own conversation | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| The project's own chat | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| **Building steps** |  |  |  |  |
+| Follow the steps, kept on the phone, same place as the computer | Yes (1.9.0) | No | Yes (main) |  |
+| One “Assemble” button, always there | Yes (1.11.0) | No | Yes ([#1325](https://github.com/Shpigford/nurb/pull/1325)) |  |
+| **Alerts and the relay** |  |  |  |  |
+| Part ready, question, reply, print finished or stopped | Yes | No | Yes (main) | Google's key and the relay's side are in place; the computer since 1.48.0 |
+| Messages from things, also with the computer off | Yes (1.10.0) | No | Yes (main) | A row in Parts: [#1325](https://github.com/Shpigford/nurb/pull/1325) |
+| An alert opens the new part in a project, or the project's chat | Yes (main) | No | Yes ([#1771](https://github.com/Shpigford/nurb/pull/1771)) |  |
+| Requests in PROTOCOL.md a phone may make | Yes (all 32) | Partly (25 of 32) | Partly (30 of 32) | Left on Android: `scan.begin` and `scan.put` |
+| Fields of those requests | Yes | Partly | Partly | Left on Android: `how` in `chat.size` |
+
+### A part inside a project
+
+The same as on the iPhone (`docs/ios-app/PROGRESS.md`), with its words. It needs nurb 1.62 on the computer. With an older one every part shows the whole project, as before, and a sentence in the place of the bar says to update.
+
+- `model/Talk.kt` says which conversation is which: a part's own, an assembly's for its pieces, and the project's own by the project's id. What is saved, what waits and what an alert is about all go by it.
+- A part that is asked for gets its id here (`begun` in `NurbModel`), so its card, its conversation and an alert find it before the computer has it. `PendingMessage.begins` is the message that starts it.
+- Which conversation is open can turn out while it is open: a system gets its name, or the part goes into an assembly. Then `turnTo` shows the other one, and what somebody is writing stays.
+- Two things differ from the iPhone. Somebody writes the first words on the new part's own screen, as from the library, and not in a box under the grid. And the library still lists what waits for parts that are already there.
 
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
@@ -69,7 +119,7 @@ On the iPhone somebody starts a part inside a project or a system, each part sho
 
 Done: editing and deleting a waiting message, messages that wait for the computer, the six-letter code, and a tablet layout with the conversation beside the model.
 
-Alerts are built and wait for their release, see Phase 4. Left, for after the public version: pointing at a spot on the part, scanning an object and measuring with the camera.
+Alerts are built and wait for their release, see Phase 4. What is left is in the table above.
 
 ### Phase 4: Alerts
 **Status:** Built and tried through Google itself, not released. It waits for the versions of the computer and the relay that go with it, the privacy page and Google's answer to the application
