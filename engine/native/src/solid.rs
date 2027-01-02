@@ -408,7 +408,7 @@ pub fn point_on(p: V, t: &[V; 3]) -> V {
 }
 
 /// 1 when this triangle is over `p` and looks up, -1 when it looks down, else 0.
-fn above(p: V, t: &[V; 3]) -> i32 {
+pub fn above(p: V, t: &[V; 3]) -> i32 {
     // Where the line y = p.y goes through the sides, seen from above, and what is to the right of `p` there.
     let (mut turns, mut hits) = (0, 0);
     for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
