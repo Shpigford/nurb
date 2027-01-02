@@ -27,7 +27,7 @@ import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, costs, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, trying, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, costs, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, read_page, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, trying, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -4456,6 +4456,7 @@ HANDLERS = {
     "parts_on_hand": parts_on_hand,
     "save_hardware": save_hardware,
     "ask_found": found.ask,
+    "read_page": read_page.ask,
     **around.HANDLERS,
     "ask_tools": ask_tools,
     "save_tools": save_tools,

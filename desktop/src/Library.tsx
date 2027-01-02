@@ -206,7 +206,6 @@ export default function Library({
   useEffect(() => { wasHidden.current = hidden; }, [hidden]);
   // Enter and Escape both take the input away, and its blur would ask a second time.
   const settled = useRef(false);
-  const listRef = useRef<HTMLUListElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   // The screen is unhidden in the same commit, so the input can take focus now.
   useEffect(() => {
@@ -315,9 +314,9 @@ export default function Library({
   const beside = rail.reduce((sum, { parts, system }) => sum + (system ? Math.max(0, parts - system.parts) : 0), 0);
   const systemCount = rail.filter((summary) => summary.system).length;
 
-  // One tab stop for the whole list; the arrows walk it from there.
+  // One tab stop for each list, Systems and Projects; the arrows walk it from there.
   const move = (from: HTMLElement, delta: number) => {
-    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []);
+    const rows = Array.from(from.closest("ul")?.querySelectorAll<HTMLElement>("[data-row]") ?? []);
     rows[rows.indexOf(from) + delta]?.focus();
   };
 
@@ -325,6 +324,7 @@ export default function Library({
   // panel names the new folder, the engine writes the 0.x layout there, and Finder
   // shows the result.
   const exportFolder = async (summary: ProjectSummary) => {
+    setFailure(null);
     try {
       const target = await saveDialog({ title: "Export as folder", defaultPath: summary.name, canCreateDirectories: true });
       if (!target) return;
@@ -339,6 +339,7 @@ export default function Library({
   const endPartRename = (part: LibraryPart, name: string | null) => {
     setRenamingPart(null);
     if (!name) return;
+    setFailure(null);
     renamePart(part.id, name)
       .then((renamed) => onPartRenamed(part.project_id, renamed.was, renamed.name))
       .catch((e) => setFailure(e instanceof Error ? e.message : String(e)));
@@ -360,6 +361,7 @@ export default function Library({
     setCreating(false);
     const name = draft.trim();
     if (!save || !name) return;
+    setFailure(null);
     const existing = folderNamed(projects, name);
     if (existing) selectProject(existing.id);
     else onCreateProject(name).catch((e) => setFailure(e instanceof Error ? e.message : String(e)));
@@ -379,6 +381,7 @@ export default function Library({
     const name = draft.trim();
     setRenaming(null);
     if (!save || !name || name === summary.name) return;
+    setFailure(null);
     renameProject(summary.id, name).catch((e) => {
       setFailure(e instanceof Error ? e.message : String(e));
     });
@@ -416,6 +419,7 @@ export default function Library({
   // answer says whether a project went too.
   const remove = async (removal: Removal) => {
     setConfirm(null);
+    setFailure(null);
     try {
       if ("project" in removal) {
         await deleteProject(removal.project.id);
@@ -623,7 +627,7 @@ export default function Library({
         {rail.length > systemCount || creating ? <PanelStrip label="Projects" inset={14} /> : null}
         {/* The new-project row trails the list, so a new folder is named where it will appear. */}
         <div data-rail-list className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          <ul ref={listRef} role="tree" aria-label="Projects">
+          <ul role="tree" aria-label="Projects">
             {railRows(rail.filter((summary) => !summary.system))}
           </ul>
           {creating ? (

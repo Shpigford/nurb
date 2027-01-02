@@ -160,6 +160,8 @@ export interface Making {
 
 export interface PartBuild {
   motion?: MotionTrack[]
+  /** The runs of its job that can be watched, each at its own address. */
+  played?: { job: string; which: string; url: string }[]
   id: string
   status: "ok" | "error"
   passed: boolean

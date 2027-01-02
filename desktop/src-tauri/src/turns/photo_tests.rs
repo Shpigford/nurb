@@ -313,7 +313,7 @@ fn pdf_file() -> String {
 }
 
 fn opened(sheet: bool) -> Value {
-    json!({"pages":6, "sheet":sheet, "text":"Page 4:\nModule size 50.0*86.0 mm", "shown":[{"page":4,"drawn":true,"jpeg":"QUJD"},{"page":5,"drawn":false,"jpeg":"QUJD"}]})
+    json!({"pages":6, "link":"attached:0123456789ab", "sheet":sheet, "text":"Page 4:\nModule size 50.0*86.0 mm", "shown":[{"page":4,"drawn":true,"jpeg":"QUJD"},{"page":5,"drawn":false,"jpeg":"QUJD"}]})
 }
 
 #[tokio::test]
@@ -348,6 +348,7 @@ async fn a_datasheet_brings_its_words_its_pages_and_the_sizes_drawn_in_it() {
     p.send(Message { files: vec![path.clone()], ..said("a case for this", "claude") });
     let prompt = fake.next().await;
     assert!(prompt.text.contains("78.0") && prompt.text.contains("Module size 50.0*86.0 mm"));
+    assert!(prompt.text.contains("read_page with the link attached:0123456789ab"));
     let names: Vec<_> = prompt.files.iter().map(|file| file.rsplit(['/', '\\']).next().unwrap().rsplit_once("-page-").unwrap().1).collect();
     assert_eq!(names, ["4.jpg", "5.jpg"]);
     let asked: Vec<_> = fake.posts.lock().unwrap().iter().filter(|(path, _)| path.ends_with("/drawing")).map(|(_, body)| body.clone()).collect();
