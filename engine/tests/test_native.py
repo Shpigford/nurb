@@ -452,3 +452,57 @@ def test_solids_put_together_answer_as_each_of_them_does():
         each = np.array([np.frombuffer(one.depths(points)) for one in some[:many]]).reshape(many, len(points))
         outside = (each < 0).all(axis=0)
         assert whole[outside] == pytest.approx(each[:, outside].max(axis=0) if many else whole[outside]) and ((whole > 0) == ~outside).all()
+
+
+def cells(points=CUBE[0], faces=CUBE[1], low=(-0.5, -0.5, -0.5), size=5.0, many=(2, 2, 2), plastic=(2000.0, 0.9, 0.3), loose=None):
+    return _native.Cells(points, faces, low, size, many, plastic, loose)
+
+
+@pytest.mark.parametrize("wrong", [
+    {"faces": CUBE[1][1:]}, {"faces": CUBE[1] + 99}, {"points": CUBE[0] * np.nan}, {"points": CUBE[0][:, :2]}, {"low": (0.0, np.nan, 0.0)}, {"size": 0.0}, {"size": np.inf},
+    {"many": (0, 2, 2)}, {"many": (2**40, 2**40, 2)}, {"many": (1000, 1000, 1000)}, {"plastic": (0.0, 1.0, 0.3)}, {"plastic": (2000.0, 0.0, 0.3)}, {"plastic": (2000.0, 1.0, 0.5)},
+    {"plastic": (np.nan, 1.0, 0.3)}, {"loose": (0.0, 1.0, 0.1)}, {"loose": (1.0, 1.0, np.nan)},
+])
+def test_cells_of_nothing_are_refused(wrong):
+    with pytest.raises((ValueError, IndexError, OverflowError)):
+        cells(**wrong)
+
+
+def test_a_load_or_a_support_that_is_nowhere_is_refused():
+    made, here = cells(), np.array([[4.5, 4.5, 0.0]])
+    way, one, on, which, no = np.array([[0.0, 0.0, 1.0]]), np.ones(1), np.ones(1, np.uint8), np.zeros(1, np.int64), np.zeros((0, 3))
+    three = (np.repeat(here, 3, 0), np.eye(3), np.ones(3), np.ones(3, np.uint8))
+    for springs, pulls, ask in (
+        ((here * 99, way, one, on), (here, way, which), here),
+        ((here * np.nan, way, one, on), (here, way, which), here),
+        ((here, way[:, :2], one, on), (here, way, which), here),
+        ((here, way, np.ones(2), on), (here, way, which), here),
+        ((here, way, -one, on), (here, way, which), here),
+        ((here, way, one, on), (here, way, which + 1), here),
+        ((here, way, one, on), (here, way, which - 1), here),
+        ((here, way, one, on), (here, np.vstack([way, way]), which), here),
+        ((here, way, one, on), (here, way, which), here * 99),
+        (three, (here, way, which), here),  # held at one point, it turns
+        ((no, no, one[:0], on[:0]), (here, way, which), here),
+    ):
+        with pytest.raises((ValueError, IndexError)):
+            made.bend(springs, pulls, 1, ask, 1, False)
+    assert made.size[3] == pytest.approx(9**3)
+
+
+def test_places_on_a_surface_cover_all_of_it():
+    points, faces = CUBE
+    at, area, ways = (np.frombuffer(one) for one in _native.spots(points, faces, 1.0))
+    at, ways = at.reshape(-1, 3), ways.reshape(-1, 3)
+    side = np.ptp(points[:, 0])
+    assert area.sum() == pytest.approx(6 * side**2) and len(at) == len(area) == len(ways)
+    assert (np.abs((at - points.min(0)) / side - 0.5).max(1) == pytest.approx(0.5)) and np.abs(ways).max(1) == pytest.approx(1)
+    same = np.frombuffer(_native.round_about(at, area, ways, np.column_stack([np.ones(len(at)), at[:, 0]]), 1.0)).reshape(-1, 2)
+    assert same[:, 0] == pytest.approx(1) and np.abs(same[:, 1] - at[:, 0]).max() < 1
+    for wrong in (0.0, np.nan, -1.0):
+        with pytest.raises(ValueError):
+            _native.spots(points, faces, wrong)
+        with pytest.raises(ValueError):
+            _native.round_about(at, area, ways, area[:, None], wrong)
+    with pytest.raises(ValueError):
+        _native.round_about(at, area[1:], ways, area[:, None], 1.0)
