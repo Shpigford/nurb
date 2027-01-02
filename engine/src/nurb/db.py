@@ -877,7 +877,20 @@ def changed(kind, row_id, project_id):
     _announce(kind, row_id, project_id)
 
 
+# How many changes were announced. A page that reads hears with its answer how many that read has seen, so it reads
+# once for all that came together. Starting at the time keeps the numbers of a serve that started again higher.
+_announced = int(time.time() * 1000)
+_counting = threading.Lock()
+
+
+def announced():
+    return _announced
+
+
 def _announce(kind, row_id, project_id):
+    global _announced
+    with _counting:
+        _announced += 1
     for listener in list(listeners):
         # The bus is a nudge to whoever is watching, never part of the write. A serve
         # shutting down closes its loop under a build thread's feet, and a page that

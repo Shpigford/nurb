@@ -496,6 +496,9 @@ def test_the_websocket_announces_builds_and_messages(home):
             assert {"build", "message"} <= kinds
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        # Each answer says which changes it has seen, so a page reads once for all that came together.
+        for answer in (detail, *(json.loads(get(f"{url}/api/{path}")[2]) for path in ("projects", "parts?view=cards", f"projects/{project_id}/refit"))):
+            assert answer["at"] >= event["at"]
         last = detail["messages"][-1]
         assert last["content"] == "thicker wall"
         assert last["payload"]["type"] == "build"

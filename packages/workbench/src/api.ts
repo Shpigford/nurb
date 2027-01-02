@@ -448,6 +448,8 @@ export interface FitRow {
 
 export interface Project {
   id: string
+  /** The number of the newest change this answer has seen (`rereading`). */
+  at?: number
   name: string
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
@@ -782,7 +784,7 @@ export function fetchLibraryMessages(): Promise<Message[]> {
   return get("/api/library/messages")
 }
 
-export function fetchProjects(): Promise<{ projects: ProjectSummary[]; /** Somebody can make a system. */ systems?: boolean }> {
+export function fetchProjects(): Promise<{ at?: number; projects: ProjectSummary[]; /** Somebody can make a system. */ systems?: boolean }> {
   return get("/api/projects")
 }
 
@@ -793,7 +795,7 @@ export function fetchProject(id: string, part?: string): Promise<Project> {
 }
 
 /** Every part in the library, whichever project holds it. */
-export function listParts(): Promise<{ parts: LibraryPart[] }> {
+export function listParts(): Promise<{ at?: number; parts: LibraryPart[] }> {
   return get("/api/parts?view=cards")
 }
 
@@ -2820,7 +2822,7 @@ export interface Refit {
   version: number | null
 }
 
-export const fetchRefit = (projectId: string) => get<{ refit: Refit | null }>(projectUrl(projectId, "refit"))
+export const fetchRefit = (projectId: string) => get<{ at?: number; refit: Refit | null }>(projectUrl(projectId, "refit"))
 /** `printed` are parts the person has, made before the change. */
 export const sayRefit = (projectId: string, said: { id: string; printed?: string[]; closed?: boolean }) => post<{ refit: Refit | null }>(projectUrl(projectId, "refit"), said)
 /** Takes back a changed measurement or shared file, for every part that followed it. */
