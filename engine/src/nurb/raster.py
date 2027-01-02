@@ -972,13 +972,16 @@ def _text(strip, message, x, y, color=LABEL):
 
 
 def encode_png(array):
-    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
+    """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable. Most pictures have few colors, and get
+    a palette.
 
     zlib and struct rather than an imaging library, because this module has to
     stay importable without OCCT or Pillow in the environment.
     """
     array = np.ascontiguousarray(array, dtype=np.uint8)
     h, w, channels = array.shape
+    if min(h, w) and channels in (3, 4) and (few := _native.png_of_few_colors(array)):
+        return few
     color_type = {3: 2, 4: 6}.get(channels)
     if color_type is None:
         raise ValueError(f"expected 3 or 4 channels, got {channels}")
