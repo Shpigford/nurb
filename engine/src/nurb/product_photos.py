@@ -1,7 +1,7 @@
 """The photo of a certain product on the first list, from the page it was looked up on.
 
 `products.py` has opened that page and kept the pictures it names for this one product. nurb fetches the first that will do the
-way found_photo.py does: only public https, no cookies, no name of anybody, and drawn anew in a process that has no network and no
+way pages.py opens a page: only public https, no cookies, no name of anybody, and drawn anew in a process that has no network and no
 files. What comes out is made into one size here, so that all of them lie on the same tile. A photo is shown only when the page is
 surely about the very thing on the list: a kit, a pack or another version has its own looks, and a wrong photo sends somebody to buy
 the wrong thing.
@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import io
 import logging
+import pathlib
 import re
 import threading
 import time
@@ -22,8 +23,9 @@ import time
 from PIL import Image, ImageChops
 
 from . import pages, products, thing_names
-from .found_photo import MOST_BYTES, READER
 
+MOST_BYTES = 5_000_000
+READER = pathlib.Path(__file__).with_name("found_reader.py")  # the one that draws a photo anew, with no network and no files
 SECONDS = 10
 WIDE, HIGH = 124, 88  # of the tile, in px on the page
 SHARP = 3
