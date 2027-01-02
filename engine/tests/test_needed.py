@@ -333,3 +333,53 @@ def test_a_piece_of_the_design_is_not_asked_for_the_whole_list_nor_for_power(con
     monkeypatch.setattr(circuit, "is_piece", lambda *_: False)
     stats["making"]["rows"].pop()
     assert [f["rule"] for f in circuit.of_part(conn, whole, stats)["findings"]] == ["no_power"], "it is only begun"
+
+
+def test_the_line_below_a_name_and_the_agents_pick_never_change_what_it_is():
+    """A resistor that "limits what the LED draws" was a gray box, and solder was four colored wires, because the agent has no word for solder."""
+    draws = lambda one: needed._drawing(needed.checked([one], [], False, [])[0][0])  # noqa: E731
+    assert draws({**thing("Resistor, 220 ohm"), "note": "Limits what the LED draws"}) is not None
+    for more in ({}, {"drawing": "wires"}, {"face": SCREEN}):
+        assert draws(thing("Solder, 0.8 mm, with a rosin core", **more)) is needed.OF_KIND["solder"]
+    assert draws(thing("Solder sucker", drawing="wires")) is needed.DRAWINGS["wires"], "nurb doesn't know that name"
+    assert draws(thing("Zip ties", drawing="wires")) is None, "nurb knows what these are, and that they are no wires"
+    assert draws(thing("Green LED")) is None, "and never a red one"
+
+
+@pytest.mark.parametrize("name, note", [
+    ("Ceramic capacitor, 100 nF", ""), ("Resistor, 100 ohm", ""), ("100Ω resistor", ""), ("Resistor, 130 ohm", "For the LED"), ("Resistor, 711 ohm", ""), ("Warm white LED strip, 4500 K", ""), ("Gear, 1:100", ""), ("Perfboard, 400 holes", ""), ("Zip ties, 100 pieces", ""), ("Power supply", "326 mA"),
+    ("Coin battery", "For the clock, Adafruit 5189"), ("Cable for the sensor SEN-17374", ""), ("Board with an RP2350", ""), ("Resistor, 4566", ""),
+])
+def test_a_value_is_never_read_as_the_number_of_a_part(name, note):
+    """"100 nF" was taken for the 100 of "Small metal gear motor, 1:100", and the capacitor was kept as that motor, with its price."""
+    from nurb import on_hand
+
+    assert needed._numbered({"name": name, "note": note, "where": "get"}) is None and on_hand.known_as(name) is None
+
+
+@pytest.mark.parametrize("name, note, part", [
+    ("Motion sensor", "SparkFun SEN-17374", "motion"), ("Adafruit 4566", "", "air"), ("Gear motor, 1:100 (4639)", "", "gear_motor"), ("DC motor, 130 size", "", "motor"), ("Breadboard, 400 points", "", "breadboard_alone"), ("Soil sensor, SEN0193", "", "soil"), ("Shake sensor", "Adafruit 2809", "shaking"),
+])
+def test_a_number_that_is_a_shops_still_says_which_part_it_is(name, note, part):
+    assert needed._numbered({"name": name, "note": note, "where": "get"}) == part
+
+
+def test_a_list_that_was_kept_wrongly_is_right_the_next_time_it_is_shown(conn, basil):
+    """Nothing is written again: every picture, sum and comparison reads the list through the same door."""
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Ceramic capacitor, 100 nF"), thing("Small metal gear motor, 1:100"), thing("PIR eye")])
+    part = db.draft_of(conn, basil)
+    before = needed.of(conn, part)["groups"][0]["things"]
+    motor = electronics.known("gear_motor").record["face"]
+    message, things = needed.latest(conn, part)
+    kept = [{**things[0], "known": "gear_motor", "face": motor}, {**things[1], "known": "gear_motor", "face": motor}, {**things[2], "known": "motion", "note": "SparkFun SEN-17374"}]
+    conn.execute("UPDATE messages SET payload = json_set(payload, '$.things', json(?)) WHERE id = ?", (json.dumps(kept), message))
+    for read in (needed.latest(conn, part)[1], needed.last_shown(conn, basil), needed.list_of(conn, part)):
+        assert [one.get("known") for one in read] == [None, "gear_motor", "motion"] and "face" not in read[0]
+    after = needed.of(conn, part)["groups"][0]["things"]
+    assert after[0]["url"] == before[0]["url"] and after[1]["url"] != before[1]["url"], "the app keeps a picture for a year under its address"
+
+
+def test_two_parts_of_the_same_value_are_not_the_same_part():
+    first = [thing("Ceramic capacitor, 100 nF"), thing("Resistor, 100 ohm"), thing("Resistor, 220 ohm")]
+    assert needed._alike(first[0], "Small metal gear motor for a wheel, 6 V, 1:100 (4639)") == 0 and needed._alike(first[0], "100 ohm resistor") == 0
+    assert needed._alike(first[1], "100 ohm resistor") > needed._alike(first[2], "100 ohm resistor") > 0

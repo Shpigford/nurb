@@ -40,7 +40,7 @@ def own_page(thing):
         return page
     if thing.get("known"):
         return None
-    return next((page for pattern, page in SUPPLIES if pattern.search(f"{thing['name']} {thing.get('note') or ''}".strip())), None)
+    return next((page for pattern, page in SUPPLIES if pattern.search(thing["name"]) or pattern.search(f"{thing['name']}, {thing.get('note') or ''}")), None)
 
 
 def _pages(thing):
@@ -195,7 +195,7 @@ def told(things, message=None):
     if looking(things, message):
         return None
     those = [(one, record(one)) for one in things if _bought(one)]
-    rows = [(found, _count(one["name"]), bool(LASTS.search(one["name"]))) for one, found in those if found]
+    rows = [({**found, "packed": IN_PACKS.search(one["name"])}, _count(one["name"]), bool(LASTS.search(one["name"]))) for one, found in those if found]
     return _sum(rows, [one["name"] for one, found in those if not found], any(one["where"] == "get" and SCREWS.match(one["name"]) for one in things))
 
 

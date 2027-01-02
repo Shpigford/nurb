@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall
+from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall, thing_names
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -854,7 +854,18 @@ def names():
     return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS)]
 
 
-NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
+# What a shop has a part under, like 4566, SEN-17374 or SEN0193. The 100 of "1:100", "100 nF" or "100 ohm" is none: a value has its unit behind it.
+VALUE = r"(?i:[pnuµμm]?f|[km]?(?:ohms?|Ω|ω|Ω)|[kmr]|[mk]?v|volts?|m?ah?|m?w|watts?|[km]?hz|k?g|lm|lumens?|rpm|[cm]?m|inch(?:es)?|pieces|pcs|pack|pins?|leds?|degrees?|°|%|[x×])(?![A-Za-z])"
+NUMBER = rf"(?:(?<![\w.,:×/-])|(?<=SEN)|(?<=FIT)|(?<=[A-Z]{{3}}-))\d{{3,}}\b(?![.,:/×]?\d)(?!\s?-?{VALUE})"
+
+
+def shop_numbers(text):
+    return set(re.findall(NUMBER, text))
+
+
+def values(text):
+    """{("220", "ohm")} of a text, for two things that only differ by it."""
+    return {(number, unit.lower()) for number, unit in re.findall(rf"(\d+(?:\.\d+)?)\s?-?({VALUE})", text, re.I)}
 
 
 @functools.lru_cache(maxsize=2)
@@ -867,6 +878,39 @@ def by_number():
     return _numbers(moving.OPEN)
 
 
+SAID = re.compile(r"(?:\b(?:Adafruit|SparkFun|Pololu|DFRobot|Waveshare)\s#?|\b[A-Z]{3}-|\b(?:SEN|FIT|DFR))(\d{3,})\b")  # after whoever sells it, or the way they write it
+MEANT_FOR = re.compile(r"\b(?:for|with|from|fits|of)\b[^,;]*$", re.I)
+EVERY = {"adafruit", "sparkfun", "small", "with", "and", "its", "for", "board", "qwiic", "stemma", "breakout", "module"}
+
+
+def _told(text):
+    """The numbers that stand there as a shop's, and not in what the thing is for."""
+    return {found[1] for found in SAID.finditer(text) if found[1] in shop_numbers(text) and not MEANT_FOR.search(text[: found.start()])}
+
+
+def _akin(name, part):
+    words = lambda text: {word.removesuffix("s") for word in re.findall(r"[a-z]{3,}", text.lower())} - EVERY  # noqa: E731
+    return bool(words(thing_names.head(name)) & words(_made(part).record["name"].split(" and its ")[0]))
+
+
+def numbered(name, note=""):
+    """Which part this is by the number a shop has it under, or None. A bare number counts only for a thing of the same kind:
+    "Motion sensor" with "SEN-17374" below it is that sensor, and a "Resistor, 711" no motor."""
+    here = by_number()
+    for number in re.findall(NUMBER, f"{name} {note}"):
+        if (part := here.get(number)) and (number in _told(name) or _akin(name, part)):
+            return part
+    return None
+
+
+def misread(part, name, note=""):
+    """Whether `part` was only read into a list by a number that is none of a shop's, as it was before `numbered`."""
+    if part not in names() or part == numbered(name, note) or _akin(name, part):
+        return False
+    bare = lambda text: set(re.findall(r"\d{3,}", text))  # noqa: E731
+    return bool(bare(f"{name} {note}") & bare(_made(part).record["name"])) and not _told(f"{name}, {note}") & by_number().keys()
+
+
 @functools.lru_cache(maxsize=2)
 def _whole_names(open_now):
     return {_made(name).record["name"].casefold(): name for name in reversed(names())} | {WITHOUT_PINS[name].casefold(): f"{name}_bare" for name in reversed(names()) if name in WITHOUT_PINS}
@@ -874,7 +918,7 @@ def _whole_names(open_now):
 
 def called(name):
     """The part that a design's list calls by this whole name, or by a shop's number in it, or None."""
-    return _whole_names(moving.OPEN).get(name.casefold()) or next((by_number()[number] for number in re.findall(NUMBER, name) if number in by_number()), None)
+    return _whole_names(moving.OPEN).get(name.casefold()) or numbered(name)
 
 
 # mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.

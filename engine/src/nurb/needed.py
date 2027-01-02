@@ -6,12 +6,13 @@ and until the first shape. Nothing here says that somebody owns a thing on a gue
 known from, their own words, a photo they sent or what is saved in Settings.
 """
 
+import hashlib
 import json
 import re
 
 import numpy as np
 
-from . import board_book, circuit, costs, db, electronics, learned, own_board, part_face, raster, step_tools
+from . import __version__, board_book, circuit, costs, db, electronics, learned, own_board, part_face, raster, step_tools, thing_names
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -50,7 +51,7 @@ def checked(things, said, photos, saved):
         if where == HAVE and not learned.read().get(thing.get("known"), {}).get("theirs"):
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
         if face := learned.face(thing.get("known")):
-            thing = {**{key: value for key, value in thing.items() if key != "known"}, "face": face}
+            thing = {**{key: value for key, value in thing.items() if key != "known"}, "face": face, "looked_up": True}
         if part := thing.get("known") or _numbered(thing):
             try:
                 kind = electronics.known(part).record
@@ -63,7 +64,9 @@ def checked(things, said, photos, saved):
                 row["face"] = part_face.clean(thing["face"])
             except ValueError as why:
                 raise Refused(f"{name}: {why}") from None
-            wrong += [f"{name}: {one}" for one in _face(row).wrong]
+            if thing.get("looked_up"):
+                row["looked_up"] = True
+            wrong += [f"{name}: {one}" for one in _face(row).wrong] if _drawing(row) is None else []
         elif "drawing" in thing:
             row["drawing"] = _drawn_as(thing["drawing"], name)
         if where == GET and SCREWS.match(name):
@@ -106,7 +109,7 @@ def _numbered(thing):
     from . import known_parts
 
     name = thing["name"]
-    found = next((known_parts.by_number()[number] for number in re.findall(known_parts.NUMBER, f"{name} {thing['note']}") if number in known_parts.by_number()), None)
+    found = known_parts.numbered(name, thing["note"])
     if found or thing["where"] == HAVE:
         return found
     if SMALL_CABLE.search(name) and not OTHER_ENDS.search(re.sub(r"\b4-pin\b", "", name)):
@@ -170,6 +173,14 @@ def groups(things):
 ON_BOARD = re.compile(r"\b(your|own) (circuit )?boards?\b|\bcircuit boards?\b(?=, \d|$)|\brows? of 20 sockets\b|\bstrips? of 40 pins\b|\bfemale header\b|\bpin header\b", re.I)
 
 
+def read(things):
+    """A list as it is kept, without what an older nurb took for another thing. It read "100 nF" and "100 ohm" as the number of
+    a part it knows, and kept the capacitor as a gear motor with its picture and its price."""
+    from . import known_parts
+
+    return [{key: value for key, value in one.items() if key not in ("known", "face")} if known_parts.misread(one.get("known"), one["name"], one["note"]) else one for one in things]
+
+
 def latest(conn, part):
     """(message id, things) last shown for a part that has no shape yet, or None."""
     row = conn.execute(
@@ -177,7 +188,7 @@ def latest(conn, part):
         " AND json_extract(payload, '$.things') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
         (part["project_id"], TOOL, part["id"]),
     ).fetchone()
-    return (row["id"], json.loads(row["payload"])["things"]) if row else None
+    return (row["id"], read(json.loads(row["payload"])["things"])) if row else None
 
 
 def last_shown(conn, project_id):
@@ -186,7 +197,7 @@ def last_shown(conn, project_id):
         "SELECT payload FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.things') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
         (project_id, TOOL),
     ).fetchone()
-    return json.loads(row["payload"])["things"] if row else None
+    return read(json.loads(row["payload"])["things"]) if row else None
 
 
 # ---------------------------------------------------------------- the first list against the design
@@ -213,6 +224,8 @@ SOCKET_ROW, PIN_STRIP = (re.compile(words, re.I) for words in (r"\brows? of 20 s
 
 def _alike(one, name):
     """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
+    from . import known_parts
+
     if any(kind.search(one["name"]) and kind.search(name) for kind in (SOCKET_ROW, PIN_STRIP)):
         return 1.0
     text, into = f"{one['name']} {one['note']}", _words(_plain(name))
@@ -220,12 +233,11 @@ def _alike(one, name):
         text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
     if re.search(r"\bcable\b", name, re.I) and "charger" not in name.lower() and "charger" in text.lower() and not re.search(r"\bcable\b", text, re.I):
         return 0.0  # who has a charger may still need the cable
-    numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
-    if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
+    if known_parts.shop_numbers(text) & known_parts.shop_numbers(name):
         return 2.0
     mine = {w for w in _words(_plain(MANY.sub("", one["name"]).split(",")[0])) if not w[0].isdigit()}
     share = len(mine & into) / len(mine) if mine else 0.0
-    return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
+    return share + 0.1 * bool(_lengths(text) & _lengths(name)) + 0.1 * bool(known_parts.values(text) & known_parts.values(name)) if share >= 0.5 else 0.0
 
 
 def theirs(first, rows):
@@ -279,7 +291,7 @@ def list_of(conn, part):
         " AND (json_extract(payload, '$.for_part') = ? OR created_at <= ?) ORDER BY sequence_number DESC LIMIT 1",
         (part["project_id"], TOOL, part["id"], part["created_at"]),
     ).fetchone()
-    return json.loads(row["things"]) if row else None
+    return read(json.loads(row["things"])) if row else None
 
 
 def lost(conn, part, stats, record):
@@ -309,6 +321,11 @@ def _wrong_length(thing):
     return None if not _lengths(text) or _lengths(text) & set(sold) else f"{thing['name']}: nurb's small cable is {' or '.join(sold.values())}, and the design will take one of these. Name that one, or no length."
 
 
+def _version(thing):
+    """The app keeps a picture for a year under its address, so what is drawn anew needs another one."""
+    return hashlib.sha256(json.dumps([__version__, thing], sort_keys=True).encode()).hexdigest()[:12]
+
+
 def of(conn, part):
     """What the page draws for this part, or None."""
     found = latest(conn, part)
@@ -318,7 +335,7 @@ def of(conn, part):
     costs.read(things, lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {"id": message, "words": words(things, message), "looking": costs.looking(things, message), "groups": [
         {"title": group["title"], "things": [
-            {"name": one["name"], "note": one["note"], "url": f"/api/needed/{message}/{n}.png", **dict(zip(("width", "height"), size(one))), **costs.shown(one, message, things)} for n, one in group["things"]
+            {"name": one["name"], "note": one["note"], "url": f"/api/needed/{message}/{n}.png?v={_version(one)}", **dict(zip(("width", "height"), size(one))), **costs.shown(one, message, things)} for n, one in group["things"]
         ]} for group in groups(things)
     ]}
 
@@ -335,14 +352,16 @@ def _face(thing):
 
 
 def _drawing(thing):
-    """nurb's own drawing of a thing, (its extent, how it is drawn), or None for one with a face: the one the agent
-    named, or by its name, the same as in the list of Assemble."""
-    if "face" in thing:
+    """nurb's own drawing of a thing, (its extent, how it is drawn), or None for one with a face. What a thing is called
+    decides, the same as in the list of Assemble. What the agent picked from the few drawings it can name counts only for a
+    name that tells nurb nothing: it said "wires" of solder, because solder wasn't among them."""
+    if thing.get("looked_up"):
         return None
-    name = electronics.known(thing["known"]).record["name"] if thing.get("known") else thing["name"]
-    if RESISTOR.search(thing["name"]):
-        return _by_name(f"{thing['name']} {thing.get('note', '')}")
-    return next((what for pattern, what in ENDS if re.search(pattern, name, re.I)), None) or DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
+    if thing.get("known"):
+        return None if "face" in thing else _by_name(electronics.known(thing["known"]).record["name"]) or _by_name(thing["name"])
+    if found := _by_name(thing["name"]):
+        return found
+    return None if "face" in thing or thing_names.kind(thing["name"]) else DRAWINGS.get(thing.get("drawing"))
 
 
 def _extent(thing):
@@ -575,9 +594,6 @@ def _led(c, dark):
 
 
 STRIPES = ("#1b1b1b", "#7a4a21", "#d23a2a", "#ee8a1d", "#f0cf2f", "#3c9a4e", "#2f6fd0", "#8a4fb5", "#8d949c", "#f4f4f0")  # 0 to 9, black to white
-RESISTOR = re.compile(r"^(?!.*\bled\b).*\bresistors?\b", re.I)
-
-
 def stripes(name):
     """The three colors that say how many ohms a resistor has, 330 as orange, orange, brown, or none when its name doesn't tell."""
     return tuple(STRIPES[n] for n in circuit.stripes(name))
@@ -746,10 +762,6 @@ def _cutter(c, dark):
     c.fill(ring(30, 12, 2.4), METAL_EDGE)
 
 
-# A cable with the small plug at one end, however an agent words it: it always has four wires.
-SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small)\b).*(?:{})"
-
-# What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 def _own_board(c, dark):
     c.fill(box(0.5, 0.5, 60, 46, 2), "#2b8a58")
     c.line(box(0.5, 0.5, 60, 46, 2), "#1b5a39", 0.4)
@@ -781,22 +793,25 @@ def _strip(c, dark):
     c.line(box(0.5, 6.4, 101.6, 2.6, 0.3), "#7c8798" if dark else "#000000", 0.3)
 
 
-BY_NAME = [
-    (SOCKET_ROW.pattern, ((0, 0, 52, 12.8), _sockets)), (PIN_STRIP.pattern, ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
-    *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
-    (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bwire cutter", ((0, 1, 48, 22), _cutter)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
-    *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),
-    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
-    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
-    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"^(?!.*(holder|box|case|pack)).*\bAAA?\b.*\bbatter(y|ies)\b", ((0.5, 0.5, 58.6, 18), _cell)), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
-    (r"\btape\b", DRAWINGS["tape"]),
-]
+_four = ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))
+# {what `thing_names.kind` calls it: its drawing}. A kind that isn't here has none yet.
+OF_KIND = {
+    **{kind: DRAWINGS[kind] for kind in ("tube", "screws", "usb_cable", "glass", "saucer", "charger", "battery_box", "power_bank", "plug_to_sockets", "plug_to_plug", "jumper_wires", "light_strip", "button", "speaker", "magnets", "jar", "tape")},
+    "hookup_wire": DRAWINGS["wires"], "plug_to_sockets_4": _four, "plug_to_pins": ((2, 1, 75, 28), _plug_to_pins), "servo_cable": ((-4, 2, 81, 20), _servo_adapter), "sockets": ((0, 0, 52, 12.8), _sockets), "pin_header": ((0, 0, 102.6, 12.5), _strip), "own_board": ((0, 0, 61, 47), _own_board),
+    "soldering_iron": ((-5, 3, 69, 21), _iron), "wire_stripper": ((0, 1, 59, 22), _stripper), "wire_cutter": ((0, 1, 48, 22), _cutter), "heat_shrink": ((1, 1, 50, 26), _shrink), "solder": ((1, 1, 53, 38), _solder), "screwdriver": ((0, 3, 62, 14), _screwdriver),
+    "hex_key": ((0, 0, 60, 26), _hex_key), "drill_bit": ((0, 3, 65, 10), _drill_bit), "wrench": ((0, 0, 60, 19), _wrench), "servo_arms": ((0.5, 1.5, 47, 38.5), _servo_arms), "battery": ((0.5, 0.5, 58.6, 18), _cell), "coin_cell": ((0.5, 0.5, 29, 29), _coin),
+}
 
 
 def _by_name(name):
-    if RESISTOR.search(name):
+    what, says = thing_names.kind(name) or (None, {})
+    if what == "resistor":
         return (0, 2, 60, 16), lambda c, dark: _resistor(c, dark, stripes(name))
-    return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
+    if what == "hookup_wire" and says:
+        return (3, 2, 65, 31), lambda c, dark: _hookup(c, dark, says["color"])
+    if what == "led":
+        return DRAWINGS["led"] if says["color"] == "red" else None
+    return OF_KIND.get(what)
 
 
 # What the list counts beside its picture is drawn as often as it says, up to four, and any more of it once.
