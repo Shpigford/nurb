@@ -80,8 +80,13 @@ fn join(a: (V, V), low: V, high: V) -> (V, V) {
 impl Solid {
     /// `corners` are finite. Triangles without an area stay: they close the shape.
     pub fn new(points: &[V], faces: &[[u32; 3]]) -> Solid {
+        Solid::made(points, faces, &places(points)).0
+    }
+
+    /// It, the numbers of its triangles in the order of the tree, and those of the corners in `parts`. `same` is what `places` says of the points.
+    pub fn made(points: &[V], faces: &[[u32; 3]], same: &[u32]) -> (Solid, Vec<u32>, Vec<usize>) {
         let corners: Vec<[V; 3]> = faces.iter().map(|f| f.map(|n| points[n as usize])).collect();
-        let (hollow, parts) = hollows(points, faces, &corners);
+        let (hollow, parts) = hollows(points, faces, &corners, same);
         let boxes: Vec<(V, V)> = corners.iter().map(|t| t.iter().fold(NOTHING, |b, p| join(b, *p, *p))).collect();
         let mut order: Vec<u32> = (0..corners.len() as u32).collect();
         let mut nodes = Vec::with_capacity(corners.len());
@@ -90,7 +95,27 @@ impl Solid {
         }
         let triangles: Vec<[V; 3]> = order.iter().map(|n| corners[*n as usize]).collect();
         let slabs = slabs(&nodes, &triangles);
-        Solid { triangles, hollow: order.iter().map(|n| hollow[*n as usize]).collect(), nodes, slabs, parts }
+        let hollow = order.iter().map(|n| hollow[*n as usize]).collect();
+        (Solid { triangles, hollow, nodes, slabs, parts: parts.iter().map(|n| points[*n]).collect() }, order, parts)
+    }
+
+    /// The same triangles with their corners a little way off, by what `made` says of them: its tree is as good for those, and only its boxes are measured anew.
+    pub fn moved(&self, points: &[V], faces: &[[u32; 3]], order: &[u32], parts: &[usize]) -> Solid {
+        let triangles: Vec<[V; 3]> = order.iter().map(|n| faces[*n as usize].map(|n| points[n as usize])).collect();
+        let mut nodes = self.nodes.clone();
+        // Children come after their parents.
+        for n in (0..nodes.len()).rev() {
+            let Node { right, many, .. } = nodes[n];
+            let (low, high) = if many > 0 {
+                triangles[right as usize..(right + many) as usize].iter().flatten().fold(NOTHING, |b, p| join(b, *p, *p))
+            } else {
+                let (a, b) = (nodes[n + 1], nodes[right as usize]);
+                join((a.low, a.high), b.low, b.high)
+            };
+            (nodes[n].low, nodes[n].high) = (low, high);
+        }
+        let slabs = slabs(&nodes, &triangles);
+        Solid { triangles, nodes, hollow: self.hollow.clone(), slabs, parts: parts.iter().map(|n| points[*n]).collect() }
     }
 
     /// All of these as one. Where two of them lie on each other both surfaces stay.
@@ -217,12 +242,15 @@ impl Solid {
     }
 }
 
-/// Of each triangle, whether its surface is the inside of a hollow: a closed one that looks inward has a volume below zero.
-fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> (Vec<bool>, Vec<V>) {
-    // Corners in one place are one corner.
-    let mut same = std::collections::HashMap::new();
-    let mut parent: Vec<u32> =
-        (0..points.len() as u32).map(|n| *same.entry(points[n as usize].map(|x| (x + 0.0).to_bits())).or_insert(n)).collect();
+/// For each corner the number of the first one in its place: corners in one place are one corner.
+pub fn places(points: &[V]) -> Vec<u32> {
+    let mut same = std::collections::HashMap::with_capacity(points.len());
+    points.iter().enumerate().map(|(n, p)| *same.entry(p.map(|x| (x + 0.0).to_bits())).or_insert(n as u32)).collect()
+}
+
+/// Of each triangle, whether its surface is the inside of a hollow: a closed one that looks inward has a volume below zero. And a corner of each surface.
+fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]], same: &[u32]) -> (Vec<bool>, Vec<usize>) {
+    let mut parent = same.to_vec();
     fn root(parent: &mut [u32], mut n: u32) -> u32 {
         while parent[n as usize] != n {
             parent[n as usize] = parent[parent[n as usize] as usize];
@@ -246,7 +274,7 @@ fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> (Vec<bool>, 
     let mut roots = whose.clone();
     roots.sort_unstable();
     roots.dedup();
-    (whose.iter().map(|of| volume[*of] < 0.0).collect(), roots.into_iter().map(|of| points[of]).collect())
+    (whose.iter().map(|of| volume[*of] < 0.0).collect(), roots)
 }
 
 fn slabs(nodes: &[Node], triangles: &[[V; 3]]) -> Vec<Slab> {
