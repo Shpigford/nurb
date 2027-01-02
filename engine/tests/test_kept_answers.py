@@ -93,6 +93,6 @@ def test_how_a_wire_lies_is_worked_out_once_and_anew_where_something_moved(tmp_p
 
 def test_another_compiled_part_takes_away_the_answers_of_the_files_that_use_it(monkeypatch):
     code = lambda *files: kept_answers.code.__wrapped__(*files)  # noqa: E731
-    with_it, without = code("between", "zbuffer"), code("between")
+    with_it, without = code("between", "zbuffer"), code("ropes")
     monkeypatch.setattr(kept_answers._native, "SOURCES", "another")
-    assert code("between", "zbuffer") != with_it and code("between") == without
+    assert code("between", "zbuffer") != with_it and code("ropes") == without
