@@ -218,12 +218,10 @@ def test_a_part_outside_everywhere_the_hinge_reaches_is_never_measured(monkeypat
         obstacles=[near, far],
     )
     seen = []
-    hits, nears = assembly._hits, assembly._nears
-    monkeypatch.setattr(assembly, "_hits", lambda m, o, *snaps: seen.extend(x.label for x in o) or hits(m, o, *snaps))
+    hits, nears = assembly._hits, assembly._Travel.nears
+    monkeypatch.setattr(assembly, "_hits", lambda m, o, *more: seen.extend(x.label for x in o) or hits(m, o, *more))
     monkeypatch.setattr(
-        assembly,
-        "_nears",
-        lambda pairs, place, m, w: seen.extend(place(j).label for _, j in pairs) or nears(pairs, place, m, w),
+        assembly._Travel, "nears", lambda self, t, pairs: seen.extend(self.rest[j].label for _, j in pairs) or nears(self, t, pairs)
     )
     assembly.sweep(scene)
     assert "near" in seen
