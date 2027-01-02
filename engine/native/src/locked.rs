@@ -28,6 +28,7 @@ const ALL: usize = 64_000;
 
 struct Ask<'a> {
     field: Field<'a>,
+    spare: Vec<Field<'a>>, // for other cores
     gives: f64,
     looked: usize,
 }
@@ -35,61 +36,39 @@ struct Ask<'a> {
 impl Ask<'_> {
     /// Is a diameter of these rings in something, with their middle anywhere in this square of a plane and whichever way it points? No when that takes more than `until`.
     fn spanned(&mut self, middle: V, side: usize, half: f64, rings: &[Ring], until: usize) -> bool {
-        let [i, j] = across(side);
-        let way = |w: [f64; 2]| {
-            let mut out = [0.0; 3];
-            (out[i], out[j]) = (w[0], w[1]);
-            out
-        };
         let eight = circle(8);
-        // Half a turn is all there is. Each range: the middle of its place, its half sides, the two ends of where it points.
-        let mut todo: Vec<(V, [f64; 2], [f64; 2], [f64; 2], u8)> = (0..4).map(|n| (middle, [half; 2], eight[n], eight[n + 1], 0)).collect();
-        while let Some((c, size, a, b, level)) = todo.pop() {
-            self.looked += 1;
-            let m = [a[0] + b[0], a[1] + b[1]];
-            let long_ = (m[0] * m[0] + m[1] * m[1]).sqrt();
-            let m = [m[0] / long_, m[1] / long_];
-            // Half the angle between the ends, or a little more.
-            let angle = ((m[0] - a[0]) * (m[0] - a[0]) + (m[1] - a[1]) * (m[1] - a[1])).sqrt() * 1.03;
-            let (to, beside) = (way(m), way([-m[1], m[0]]));
-            let (u, v) = (way([size[0], 0.0]), way([0.0, size[1]]));
-            let mut best = (f64::NEG_INFINITY, 0);
-            let mut yes = false;
-            'rings: for ring in rings {
-                for r in [ring.r, -ring.r] {
-                    match self.field.held(
-                        add(c, by(to, r)),
-                        self.gives - ring.ball,
-                        &[u, v, by(beside, r * angle), by(to, r * angle * angle / 2.0)],
-                        0.0,
-                    ) {
-                        Held::Yes => {
-                            yes = true;
-                            break 'rings;
-                        }
-                        Held::Maybe(much, side) => {
-                            if much > best.0 {
-                                best = (much, side);
-                            }
-                        }
+        // Half a turn is all there is.
+        let mut todo: Vec<Span> = (0..4).map(|n| Span { c: middle, size: [half; 2], a: eight[n], b: eight[n + 1], level: 0 }).collect();
+        // All of a round are asked, side by side, before anything comes of it. So how many were asked is the same with any number of cores.
+        while !todo.is_empty() {
+            self.looked += todo.len();
+            let mut cuts: Vec<Cut> = Vec::new();
+            if todo.len() < SPLIT {
+                cuts.extend(todo.iter().map(|one| one.cut(&self.field, self.gives, side, rings)));
+            } else {
+                cuts.resize_with(todo.len(), || Cut::No);
+                let (solid, step, gives) = (self.field.solid, self.field.step, self.gives);
+                let fields = Mutex::new(std::mem::take(&mut self.spare));
+                hands::share(todo.chunks(8).zip(cuts.chunks_mut(8)), todo.len() * 10_000, |(some, cuts)| {
+                    let free = { fields.lock().unwrap().pop() };
+                    let field = free.unwrap_or_else(|| Field::new(solid, step));
+                    for (one, cut) in some.iter().zip(cuts) {
+                        *cut = one.cut(&field, gives, side, rings);
                     }
+                    fields.lock().unwrap().push(field);
+                });
+                self.spare = fields.into_inner().unwrap();
+            }
+            todo.clear();
+            for cut in cuts {
+                match cut {
+                    Cut::Yes => {}
+                    Cut::No => return false,
+                    Cut::Two(two) => todo.extend(two),
                 }
             }
-            if yes {
-                continue;
-            }
-            if best.0 <= 0.0 || level == DEEP || self.looked > until {
+            if self.looked + todo.len() > until {
                 return false;
-            }
-            match best.1 {
-                2.. => todo.extend([(c, size, a, m, level + 1), (c, size, m, b, level + 1)]),
-                k => {
-                    let mut size = size;
-                    size[k] /= 2.0;
-                    for off in [-size[k], size[k]] {
-                        todo.push((add(c, way(if k == 0 { [off, 0.0] } else { [0.0, off] })), size, a, b, level + 1));
-                    }
-                }
             }
         }
         true
@@ -201,6 +180,68 @@ impl Ask<'_> {
             a[one.side] -= half[one.side];
             b[one.side] += half[one.side];
             fresh.extend([(a, half, one.level + 1), (b, half, one.level + 1)]);
+        }
+    }
+}
+
+/// Places in a plane and ways to point there: the middle of a square, its half sides, and the two ends of the ways.
+struct Span {
+    c: V,
+    size: [f64; 2],
+    a: [f64; 2],
+    b: [f64; 2],
+    level: u8,
+}
+
+enum Cut {
+    Yes,
+    No,
+    Two([Span; 2]),
+}
+
+const SPLIT: usize = 16; // fewer are sooner asked than shared out
+
+impl Span {
+    /// Is a diameter of one of these rings in something in all of it? Or what it is cut into, when nobody knows.
+    fn cut(&self, field: &Field, gives: f64, side: usize, rings: &[Ring]) -> Cut {
+        let [i, j] = across(side);
+        let way = |w: [f64; 2]| {
+            let mut out = [0.0; 3];
+            (out[i], out[j]) = (w[0], w[1]);
+            out
+        };
+        let Span { c, size, a, b, level } = *self;
+        let m = [a[0] + b[0], a[1] + b[1]];
+        let long_ = (m[0] * m[0] + m[1] * m[1]).sqrt();
+        let m = [m[0] / long_, m[1] / long_];
+        // Half the angle between the ends, or a little more.
+        let angle = ((m[0] - a[0]) * (m[0] - a[0]) + (m[1] - a[1]) * (m[1] - a[1])).sqrt() * 1.03;
+        let (to, beside) = (way(m), way([-m[1], m[0]]));
+        let (u, v) = (way([size[0], 0.0]), way([0.0, size[1]]));
+        let mut best = (f64::NEG_INFINITY, 0);
+        for ring in rings {
+            for r in [ring.r, -ring.r] {
+                match field.held(add(c, by(to, r)), gives - ring.ball, &[u, v, by(beside, r * angle), by(to, r * angle * angle / 2.0)], 0.0) {
+                    Held::Yes => return Cut::Yes,
+                    Held::Maybe(much, side) => {
+                        if much > best.0 {
+                            best = (much, side);
+                        }
+                    }
+                }
+            }
+        }
+        if best.0 <= 0.0 || level == DEEP {
+            return Cut::No;
+        }
+        let level = level + 1;
+        match best.1 {
+            2.. => Cut::Two([Span { c, size, a, b: m, level }, Span { c, size, a: m, b, level }]),
+            k => {
+                let mut size = size;
+                size[k] /= 2.0;
+                Cut::Two([-size[k], size[k]].map(|off| Span { c: add(c, way(if k == 0 { [off, 0.0] } else { [0.0, off] })), size, a, b, level }))
+            }
         }
     }
 }
@@ -378,7 +419,7 @@ pub fn locked(piece: &Solid, stands: &Solid, halls: &Mutex<Vec<Hall>>, gives: f6
     }
     let (low, high) = stands.ends();
     let whole = (0..3).map(|k| high[k] - low[k]).fold(0.0, f64::max) * 0.525;
-    let mut ask = Ask { field: Field::new(stands, (whole / 100.0).min(c.r / 2.0).max(whole / 1000.0)), gives, looked: 0 };
+    let mut ask = Ask { field: Field::new(stands, (whole / 100.0).min(c.r / 2.0).max(whole / 1000.0)), spare: Vec::new(), gives, looked: 0 };
     if found.iter().any(|ball| matches!(ask.field.held(ball.at, gives - ball.r, &[[0.0; 3]], 0.0), Held::Yes)) {
         return (0, 0); // it's drawn into something, and that says nothing about a way
     }
@@ -470,7 +511,7 @@ pub fn locked(piece: &Solid, stands: &Solid, halls: &Mutex<Vec<Hall>>, gives: f6
             let mut told = vec![None; hard.len()];
             hands::share(hard.iter().zip(&mut told), hard.len() * many * if round_ { 1 } else { 1_000 }, |((far, turn), told)| {
                 let free = { asks.lock().unwrap().pop() };
-                let mut ask = free.unwrap_or_else(|| Ask { field: Field::new(stands, fine), gives, looked: 0 });
+                let mut ask = free.unwrap_or_else(|| Ask { field: Field::new(stands, fine), spare: Vec::new(), gives, looked: 0 });
                 *told = ask.tight(c, &axes, round_, &balls, *far, *turn, many);
                 asks.lock().unwrap().push(ask);
             });
