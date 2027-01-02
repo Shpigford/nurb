@@ -58,6 +58,27 @@ def kept(link):
     return found if isinstance(found, dict) and found.get("link") == link else None
 
 
+def every():
+    """All records there are."""
+    return [found for file in _folder().glob("*.json") if isinstance(found := kept_json(file, {}), dict)]
+
+
+def keep_photo(link, jpeg):
+    """Puts the photo beside its record, as a whole or not at all."""
+    file = photo_file(link)
+    scratch = file.with_suffix(".part")
+    scratch.write_bytes(jpeg)
+    patiently(lambda: scratch.replace(file))
+
+
+def photo_named(key):
+    """The photo with this name in its folder, or None."""
+    try:
+        return (_folder() / f"{key}.jpg").read_bytes()
+    except OSError:
+        return None
+
+
 def change(link, **fields):
     """Puts these fields into the record, and leaves what others keep there. Without a record yet it begins one."""
     with _lock:

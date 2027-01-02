@@ -649,12 +649,12 @@ export function resolveBase(): Promise<string> | null {
 /** A root-relative url from the server, made reachable from wherever the page runs. */
 /** What one thing on the stage costs, as the page of a shop says it. */
 export interface ThingPrice { says: string; /** "for 25", when it comes in packs. */ for: string | null; sold_out: boolean; link: string; /** What the shop calls it. */ page: string; /** "today", or "December 27". */ read: string; /** The thing before it on the list whose pack has this one too. */ with?: string | null }
-/** `price` is missing for what nobody buys, and null while there is none. */
-export interface ThingNeeded { name: string; note: string; url: string; width: number; height: number; price?: ThingPrice | null }
+/** `price` is missing for what nobody buys, and null while there is none. `photo` is the one from the page of a certain product, and null while it may still come. */
+export interface ThingNeeded { name: string; note: string; url?: string; width?: number; height?: number; photo?: { url: string; width: number; height: number } | null; price?: ThingPrice | null }
 /** The same for a row of a finished design: one pack of `for` costs `amount`. */
 export interface RowPrice { amount: number; currency: string; for: number; stock: "in" | "out" | "later" | null; link: string; page: string; /** When the page was read, in seconds. */ read: number; /** Counted one by one and only sold in packs. */ packed: boolean; /** The money where they live. */ home: string | null }
 
-/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
+/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px, and a thing that nobody has a picture of has none. A certain product has the photo from its page, and null while that may still come. */
 export interface WhatItTakes {
   id: string
   /** What it costs together, and that a computer is needed once. Older engines send none. */
@@ -1561,7 +1561,7 @@ export interface AssemblyStep {
   uses: string[]
   /** What to get ready, on the first page of a thing that is not all printed: one for each picture. */
   groups?: { title: string; text: string; /** The step's `things` stand here, each with its own picture. */ each?: boolean }[]
-  things?: { url: string; count: number; name: string }[]
+  things?: { url?: string; count: number; name: string }[]
   /** Questions somebody has at this step and their answers, under its picture. */
   notes?: { title: string; text: string }[]
   /** What to pick up for it: "Drill, 7/64 in bit, screwdriver". */

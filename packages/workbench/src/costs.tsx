@@ -95,7 +95,7 @@ export function Sum({ rows, looking }: { rows: ToBuy[]; looking?: boolean }) {
 export function StagePrice({ name, price }: { name: string; price?: import("./api").ThingPrice | null }) {
   if (price === undefined) return null
   return (
-    <span className="mt-1 block min-h-[18px] text-[13px] leading-[18px] [@container(max-height:680px)]:mt-0">
+    <span className="mt-1 block min-h-[18px] text-[13px] leading-[18px] whitespace-nowrap [@container(max-height:680px)]:mt-0">
       {price?.with ? <span className="text-on-stage-muted" title={`Comes with: ${price.with}`}>Included</span> : price ? (
         <a href={price.link} target="_blank" rel="noreferrer" title={`${price.page}. Read ${price.read}.`} aria-label={`${name}: ${price.says}${price.for ? ` ${price.for}` : ""}${price.sold_out ? ", not in stock" : ""}. Open the shop's page`} className={clsx(priceLink, "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none")}>
           {price.says}{price.for || price.sold_out ? <span className="font-normal text-on-stage-muted">{price.for ? ` ${price.for}` : ""}{price.sold_out ? ", not in stock" : ""}</span> : null}
