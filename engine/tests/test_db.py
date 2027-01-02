@@ -7,6 +7,7 @@ import pathlib
 import shutil
 import sqlite3
 import stat
+import time
 
 import pytest
 
@@ -969,6 +970,24 @@ def test_moving_a_part_carries_the_artwork_it_reads(tmp_path):
         conn.close()
 
 
+def test_the_index_behind_the_models_is_no_new_version(tmp_path):
+    """An older nurb refuses a library of a newer version, and an index is no reason for that."""
+    file = tmp_path / "x.db"
+    with contextlib.closing(db.connect(file)) as conn:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        conn.execute("DROP INDEX build_runs_behind_glb")  # as an older nurb leaves it
+    with contextlib.closing(db.connect(file)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version == len(db.MIGRATIONS)
+        plan = " ".join(row["detail"] for row in conn.execute(f"EXPLAIN QUERY PLAN {db._SUMMARY}?", ("run",)))
+        assert "COVERING INDEX build_runs_behind_glb" in plan
+        # Somebody else is writing. Opening a library that has the index doesn't wait for them.
+        conn.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        db.connect(file).close()
+        assert time.monotonic() - began < 2  # a lock would take the whole busy_timeout, and then fail
+        conn.execute("ROLLBACK")
+
+
 def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path):
     """OCCT 8 shapes some parts differently, so a 0.11 run must not stand in for a 0.15 build."""
     conn = db.connect(tmp_path / "x.db")
@@ -995,9 +1014,8 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         conn.execute("DROP TABLE rooms")
         conn.execute("DROP TABLE printed_fits")
         conn.execute("DROP TABLE system_links")
-        conn.execute("DROP INDEX build_runs_behind_glb")
-        # Thirteen migrations that add tables, one that only changes data and one that adds an index came since, so roll back past all fifteen.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 15}")
+        # Thirteen migrations that add tables and one that only changes data came since, so roll back past all fourteen.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 14}")
         conn.commit()
     finally:
         conn.close()
