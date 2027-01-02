@@ -1,44 +1,48 @@
 //! The strokes along the edges of a picture.
 
-pub struct Edges<'a> {
-    /// Both ends of each edge: across, down, and how near to the eye.
-    pub ends: &'a [[f64; 6]],
-    /// Which line it is drawn in. Where two meet the higher one wins.
-    pub line: &'a [i16],
+/// Writes the line of each stroked pixel, and -1 beside the strokes. Where two meet the higher line wins.
+pub struct Pen<'a> {
+    depth: &'a [f64],
+    w: usize,
+    h: usize,
+    slack: f64,
+    disc: Vec<(isize, isize)>,
+    out: &'a mut [i16],
 }
 
-/// Writes the line of each stroked pixel, and -1 beside the strokes. Each edge is tried about once a pixel, and where a
-/// triangle is nearer than it by more than `slack` it is hidden.
-pub fn stroke(edges: &Edges, depth: &[f64], w: usize, h: usize, slack: f64, wide: f64, out: &mut [i16]) {
-    out.fill(-1);
-    if w == 0 || h == 0 {
-        return;
+impl<'a> Pen<'a> {
+    /// What a triangle is nearer than by more than `slack` is hidden. A stroke is `wide` pixels.
+    pub fn new(depth: &'a [f64], w: usize, h: usize, slack: f64, wide: f64, out: &'a mut [i16]) -> Pen<'a> {
+        out.fill(-1);
+        Pen { depth, w, h, slack, disc: disc(wide), out }
     }
-    let disc = disc(wide);
-    for (p, line) in edges.ends.iter().zip(edges.line) {
-        let (dx, dy, dz) = (p[3] - p[0], p[4] - p[1], p[5] - p[2]);
-        // Not hypot's own last digit: numpy's is the C library's too, and that is what this calls.
+
+    /// From one end to the other, each across, down and how near to the eye, tried about once a pixel.
+    pub fn stroke(&mut self, a: [f64; 3], b: [f64; 3], line: i16) {
+        let (w, h) = (self.w, self.h);
+        let [dx, dy, dz]: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
         let steps = (dx.hypot(dy).ceil() as i64).max(1);
-        let each = 1.0 / steps as f64;
-        // What is off the picture, or no number, lands on its edge. An endless one is no edge.
-        if steps > MOST_STEPS {
-            continue;
+        // An endless one is no edge.
+        if steps > MOST_STEPS || w == 0 || h == 0 {
+            return;
         }
+        let each = 1.0 / steps as f64;
         let mut last = usize::MAX;
         for i in 0..=steps {
             let t = if i == steps { 1.0 } else { i as f64 * each };
-            let x = ((p[0] + dx * t) as i64).clamp(0, w as i64 - 1) as usize;
-            let y = ((p[1] + dy * t) as i64).clamp(0, h as i64 - 1) as usize;
+            // What is off the picture, or no number, lands on its edge.
+            let x = ((a[0] + dx * t) as i64).clamp(0, w as i64 - 1) as usize;
+            let y = ((a[1] + dy * t) as i64).clamp(0, h as i64 - 1) as usize;
             let at = y * w + x;
-            if at == last || p[2] + dz * t < depth[at] - slack {
+            if at == last || a[2] + dz * t < self.depth[at] - self.slack {
                 continue;
             }
             last = at;
-            for &(ox, oy) in &disc {
+            for &(ox, oy) in &self.disc {
                 let (Some(x), Some(y)) = (x.checked_add_signed(ox), y.checked_add_signed(oy)) else { continue };
                 if x < w && y < h {
-                    let pixel = &mut out[y * w + x];
-                    *pixel = (*pixel).max(*line);
+                    let pixel = &mut self.out[y * w + x];
+                    *pixel = (*pixel).max(line);
                 }
             }
         }

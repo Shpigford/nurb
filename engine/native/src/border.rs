@@ -71,3 +71,11 @@ pub fn give<'py, T: Element>(py: Python<'py>, values: &[T]) -> Bound<'py, PyByte
     // SAFETY: an Element is a plain number without gaps, and the bytes are only read.
     PyByteArray::new(py, unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) })
 }
+
+/// (width, height) of two arrays for each pixel of one picture, of which the second is written.
+pub fn two<A: Element, B: Element>(a: &PyBuffer<A>, b: &PyBuffer<B>) -> PyResult<(usize, usize)> {
+    let [h, w] = shape(a, "the first picture", [None, None])?;
+    shape(b, "the second picture", [Some(h), Some(w)])?;
+    apart(a, b)?;
+    Ok((w, h))
+}

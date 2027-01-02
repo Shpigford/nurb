@@ -8,6 +8,7 @@ mod border;
 mod front;
 mod lines;
 mod picture;
+mod scene;
 mod skin;
 mod tone;
 
@@ -15,12 +16,14 @@ use pyo3::prelude::*;
 
 #[pymodule]
 mod _native {
+    use std::sync::Arc;
+
     use pyo3::buffer::PyBuffer;
     use pyo3::exceptions::{PyIndexError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{border, front, lines, picture, skin, tone};
+    use crate::{border, front, lines, picture, scene, skin};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -42,30 +45,20 @@ mod _native {
         near: PyBuffer<f64>,
         faces: PyBuffer<i64>,
         drawn: PyBuffer<u8>,
-        depth: PyBuffer<f64>,
-        first: PyBuffer<i32>,
-    ) -> PyResult<()> {
-        filled(py, &points, &near, &border::rows::<i64, 3>(py, &faces, "faces")?, &drawn, depth, first)
-    }
-
-    fn filled<T: Copy + Sync + TryInto<usize>>(
-        py: Python<'_>,
-        points: &PyBuffer<f64>,
-        near: &PyBuffer<f64>,
-        faces: &[[T; 3]],
-        drawn: &PyBuffer<u8>,
         mut depth: PyBuffer<f64>,
         mut first: PyBuffer<i32>,
     ) -> PyResult<()> {
-        let points = border::rows::<f64, 2>(py, points, "points")?;
-        let near = border::list(py, near, "near", points.len())?;
-        let drawn = border::list(py, drawn, "drawn", faces.len())?;
-        let [h, w] = border::shape(&depth, "depth", [None, None])?;
-        border::shape(&first, "first", [Some(h), Some(w)])?;
-        border::apart(&depth, &first)?;
+        let points = border::rows::<f64, 2>(py, &points, "points")?;
+        let near = border::list(py, &near, "near", points.len())?;
+        let faces = border::rows::<i64, 3>(py, &faces, "faces")?;
+        let drawn = border::list(py, &drawn, "drawn", faces.len())?;
+        if faces.len() > i32::MAX as usize {
+            return Err(PyValueError::new_err("more than two billion triangles"));
+        }
+        let (w, h) = border::two(&depth, &first)?;
         let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
-        let all = front::Triangles { at: &points, near: &near, faces, drawn: &drawn };
-        py.detach(|| front::fill(&all, w, h, depth, first)).map_err(no_corner)
+        let all = front::Triangles { at: &points, near: &near, faces: &faces, drawn: &drawn, shift: [0.0; 3] };
+        py.detach(|| front::fill(&[all], w, h, depth, first)).map_err(no_corner)
     }
 
     /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture
@@ -86,14 +79,14 @@ mod _native {
     /// The triangles of a picture as one skin: corners that lie on each other are one. `points` are the corners, (n, 3), and
     /// `faces` has three of them for each triangle, (m, 3). The triangles keep their order.
     #[pyclass(frozen)]
-    struct Skin(skin::Skin);
+    struct Skin(Arc<skin::Skin>);
 
     #[pymethods]
     impl Skin {
         #[new]
         fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<i64>) -> PyResult<Self> {
             let (points, faces) = (border::rows::<f64, 3>(py, &points, "points")?, border::rows::<i64, 3>(py, &faces, "faces")?);
-            py.detach(|| skin::Skin::new(&points, &faces)).map(Skin).map_err(|wrong| match wrong {
+            py.detach(|| skin::Skin::new(&points, &faces)).map(|skin| Skin(Arc::new(skin))).map_err(|wrong| match wrong {
                 skin::Wrong::Corner(face) => no_corner(face),
                 skin::Wrong::TooMany => PyValueError::new_err("more than two billion corners or triangles"),
             })
@@ -116,88 +109,96 @@ mod _native {
         fn normals<'py>(&self, py: Python<'py>) -> Bound<'py, PyByteArray> {
             border::give(py, self.0.normals.as_flattened())
         }
+    }
 
-        /// The edges to stroke, as the numbers of two corners (int32), and a triangle that each is seen on (int32).
-        #[pyo3(signature = (visible, sharp, sculpted = None))]
-        fn edges<'py>(
-            &self,
-            py: Python<'py>,
-            visible: PyBuffer<u8>,
-            sharp: f64,
-            sculpted: Option<PyBuffer<u8>>,
-        ) -> PyResult<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)> {
-            let many = self.0.faces.len();
-            let visible = border::list(py, &visible, "visible", many)?;
-            let sculpted = sculpted.map(|rough| border::list(py, &rough, "sculpted", many)).transpose()?;
-            let (ends, owner) = py.detach(|| self.0.edges(&visible, sculpted.as_deref(), sharp));
-            Ok((border::give(py, ends.as_flattened()), border::give(py, &owner)))
+    /// Shapes as they are seen from one side, each at all the places where it is. Their triangles are numbered from place to
+    /// place.
+    #[pyclass(frozen)]
+    struct Scene(scene::Scene);
+
+    /// A skin, its corners on the picture, (n, 2) pixels, how near each is to the eye, which triangles are drawn, which body
+    /// each is of, and which are sculpted. Without the last two there is one body, and nothing is.
+    type Shape = (Py<Skin>, PyBuffer<f64>, PyBuffer<f64>, PyBuffer<u8>, Option<PyBuffer<i32>>, Option<PyBuffer<u8>>);
+
+    #[pymethods]
+    impl Scene {
+        /// `which` of the shapes is at each place, how far from where it was seen it is there, (n, 3): across, down and
+        /// towards the eye, and the number of its first body.
+        #[new]
+        fn new(py: Python<'_>, shapes: Vec<Shape>, which: PyBuffer<i32>, shifts: PyBuffer<f64>, bodies: PyBuffer<i32>) -> PyResult<Self> {
+            let shapes = shapes.into_iter().map(|(skin, at, near, drawn, body, rough)| {
+                let skin = skin.get().0.clone();
+                let (corners, many) = (skin.points.len(), skin.faces.len());
+                border::shape(&at, "points", [Some(corners), Some(2)])?;
+                Ok(scene::Shape {
+                    at: border::rows::<f64, 2>(py, &at, "points")?,
+                    near: border::list(py, &near, "near", corners)?,
+                    drawn: border::list(py, &drawn, "drawn", many)?,
+                    body: body.map(|body| border::list(py, &body, "body", many)).transpose()?,
+                    rough: rough.map(|rough| border::list(py, &rough, "sculpted", many)).transpose()?,
+                    skin,
+                })
+            });
+            let shapes = shapes.collect::<PyResult<Vec<_>>>()?;
+            let shifts = border::rows::<f64, 3>(py, &shifts, "shifts")?;
+            let which = border::list(py, &which, "which", shifts.len())?;
+            let bodies = border::list(py, &bodies, "bodies", shifts.len())?;
+            let places = which.iter().zip(shifts).zip(bodies).map(|((which, shift), body)| {
+                let shape = usize::try_from(*which).ok().filter(|which| *which < shapes.len());
+                let shape = shape.ok_or_else(|| PyIndexError::new_err(format!("there is no shape {which}")))?;
+                Ok(scene::Place { shape, shift, body })
+            });
+            let places = places.collect::<PyResult<Vec<_>>>()?;
+            let all: usize = places.iter().map(|place| shapes[place.shape].drawn.len()).sum();
+            if all > i32::MAX as usize {
+                return Err(PyValueError::new_err("more than two billion triangles"));
+            }
+            Ok(Scene(scene::Scene::new(shapes, places)))
         }
 
-        /// As the function `fill`, for the triangles of this skin. `points` are its corners on the picture.
-        fn fill(
-            &self,
-            py: Python<'_>,
-            points: PyBuffer<f64>,
-            near: PyBuffer<f64>,
-            drawn: PyBuffer<u8>,
-            depth: PyBuffer<f64>,
-            first: PyBuffer<i32>,
-        ) -> PyResult<()> {
-            filled(py, &points, &near, &self.0.faces, &drawn, depth, first)
+        /// As the function `fill`, for all its triangles.
+        fn fill(&self, py: Python<'_>, mut depth: PyBuffer<f64>, mut first: PyBuffer<i32>) -> PyResult<()> {
+            let (w, h) = border::two(&depth, &first)?;
+            let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
+            py.detach(|| self.0.fill(w, h, depth, first)).map_err(no_corner)
         }
 
         /// Gives each pixel of `color`, (h, w, 4) bytes, the color of the triangle in front of it, and nothing where there is
-        /// none. `colors` has for each body its color in the five tones, (k, 15), and `body` which one each triangle is of.
-        #[pyo3(signature = (first, points, colors, color, body = None))]
-        fn paint(
-            &self,
-            py: Python<'_>,
-            first: PyBuffer<i32>,
-            points: PyBuffer<f64>,
-            colors: PyBuffer<u8>,
-            mut color: PyBuffer<u8>,
-            body: Option<PyBuffer<i32>>,
-        ) -> PyResult<()> {
+        /// none. `colors` has for each body its color in the five tones, (k, 15).
+        fn paint(&self, py: Python<'_>, first: PyBuffer<i32>, colors: PyBuffer<u8>, mut color: PyBuffer<u8>) -> PyResult<()> {
             let [h, w] = border::shape(&first, "first", [None, None])?;
             border::shape(&color, "color", [Some(h), Some(w), Some(4)])?;
             border::apart(&first, &color)?;
-            border::shape(&points, "points", [Some(self.0.points.len()), Some(2)])?;
-            let points = border::rows::<f64, 2>(py, &points, "points")?;
             let colors = border::rows::<u8, 15>(py, &colors, "colors")?;
-            let body = body.map(|body| border::list(py, &body, "body", self.0.faces.len())).transpose()?;
             let (first, color) = (border::pixels(&first, "first")?, border::room(&mut color, "color")?);
-            let (faces, tones, round) = (&self.0.faces, &self.0.tones, &self.0.round);
-            let by = tone::Painted { faces, tones, round, at: &points, body: body.as_deref(), colors: &colors };
-            py.detach(|| tone::paint(first, w, &by, color))
+            py.detach(|| self.0.paint(first, w, &colors, color))
                 .map_err(|face| PyIndexError::new_err(format!("triangle {face} isn't there, or its body has no color")))
+        }
+
+        /// Writes into `out`, (h, w) int16, which line is drawn in each pixel, and -1 beside them. `line` is that of each body.
+        /// A crease sharper than `sharp`, a cosine, has one, and where a surface turns away. What is farther than `depth` by
+        /// `slack` is hidden.
+        #[allow(clippy::too_many_arguments)]
+        fn stroke(
+            &self,
+            py: Python<'_>,
+            line: PyBuffer<i16>,
+            depth: PyBuffer<f64>,
+            sharp: f64,
+            slack: f64,
+            wide: f64,
+            mut out: PyBuffer<i16>,
+        ) -> PyResult<()> {
+            let (w, h) = border::two(&depth, &out)?;
+            let line = line.to_vec(py)?;
+            let (depth, out) = (border::pixels(&depth, "depth")?, border::room(&mut out, "out")?);
+            py.detach(|| self.0.stroke(&line, depth, w, h, sharp, slack, wide, out))
+                .map_err(|body| PyIndexError::new_err(format!("body {body} has no line")))
         }
     }
 
     fn no_corner(face: usize) -> PyErr {
         PyIndexError::new_err(format!("triangle {face} has a corner that isn't there"))
-    }
-
-    /// Writes into `out`, (h, w) int16, which line is drawn in each pixel, and -1 beside them. `ends` has for each edge both
-    /// its ends: across, down and how near to the eye, `line` its line. What is farther than `depth` by `slack` is hidden.
-    #[pyfunction]
-    fn stroke(
-        py: Python<'_>,
-        ends: PyBuffer<f64>,
-        line: PyBuffer<i16>,
-        depth: PyBuffer<f64>,
-        slack: f64,
-        wide: f64,
-        mut out: PyBuffer<i16>,
-    ) -> PyResult<()> {
-        let ends = border::rows::<f64, 6>(py, &ends, "ends")?;
-        let line = border::list(py, &line, "line", ends.len())?;
-        let [h, w] = border::shape(&depth, "depth", [None, None])?;
-        border::shape(&out, "out", [Some(h), Some(w)])?;
-        border::apart(&depth, &out)?;
-        let (depth, out) = (border::pixels(&depth, "depth")?, border::room(&mut out, "out")?);
-        let edges = lines::Edges { ends: &ends, line: &line };
-        py.detach(|| lines::stroke(&edges, depth, w, h, slack, wide, out));
-        Ok(())
     }
 
     /// Draws those lines on `color`, (h, w, 4) bytes, in their `tones`, fainter where they crowd in cells of `cell` pixels.
