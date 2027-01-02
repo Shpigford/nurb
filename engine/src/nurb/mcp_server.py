@@ -4518,7 +4518,7 @@ INSTRUCTIONS = (
     "When the person asks what they can change or which sizes a part has, call show_sizes, and never on your own. "
     "When they want another word, font, color, count or kind of something, or something there or gone, and the design has a value for it, "
     "change only that value: get_project with part_name, one edit_part_source on that default, and one sentence back. That needs no guide, no sketch and no other check. "
-    "Call read_guide before writing any part: it carries the design rules and the "
+    "Call read_guide before the first part you write in a conversation, and not again while you still have it: it carries the design rules and the "
     "vocabulary a part file gets, and a part written without it will be wrong. It ends "
     "with an index of topics, one per feature (magnets, hinges, text, gears and more): "
     "before a part uses a feature or a helper that has a topic, call read_guide with "

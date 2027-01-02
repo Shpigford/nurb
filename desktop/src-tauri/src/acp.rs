@@ -971,13 +971,19 @@ async fn tools_first(app: &tauri::AppHandle) -> Option<&'static str> {
     has_tools(&list).then_some(TOOLS_FIRST)
 }
 
+/// It goes out with every message, so it says which one it is about: "once before writing or redesigning a part" had the whole guide
+/// read again for each change.
+pub(crate) const GUIDE_ONCE: &str = " Before the first part you write in this conversation, call read_guide. What you read of it holds \
+    for the whole conversation, its topics too, so for a later change or a redesign read only a topic you have not read yet. Read one \
+    again only when its text is gone from your memory, or when nurb says that it was updated.";
+
 pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the desktop library, with no part selected. \
     Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
     When they ask what they can make things with, read the list with ask_tools, and keep a tool or material they say they have with save_tools, both without a project_id. \
     Answer questions without creating or changing anything else. When asked to make a new part, \
     call create_project once and first, before you read the guide or ask about a size, then use its returned id with \
     sketch_part, write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools and the web, never shell commands or files. \
-    Read read_guide before designing. Speak plainly to a hobbyist who makes things, without code, paths or URLs.";
+    Read read_guide before the first design in this conversation, and not again while you still have it. Speak plainly to a hobbyist who makes things, without code, paths or URLs.";
 
 /// The framing block appended to every ACP prompt (stripped again on replay by
 /// `events.rs`, which matches its `"Context: nurb project \""` prefix). Keeps
@@ -988,11 +994,10 @@ fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -
         return format!("{LIBRARY_CONTEXT}{}{SMALL_CHANGE}{LOOK_UP}{IN_CHAT}{} {}", FIRST_WORD, sandbox::OPENS_NOTHING, updated.unwrap_or_default());
     }
     let tools_rule = if has_mcp_tools {
-        " Everything about the design goes through the nurb tools; do not run shell commands, edit files on disk, \
-        install Python packages, or use another Python environment. Call read_guide once before \
-        writing or redesigning a part."
+        format!(" Everything about the design goes through the nurb tools; do not run shell commands, edit files on disk, \
+        install Python packages, or use another Python environment.{GUIDE_ONCE}")
     } else {
-        " Do not install third-party Python packages or rely on another Python environment."
+        " Do not install third-party Python packages or rely on another Python environment.".into()
     };
     format!(
         "Context: nurb project \"{project_name}\". \
@@ -3277,6 +3282,8 @@ mod tests {
         assert!(with_mcp.contains("Everything about the design goes through the nurb tools"));
         assert!([&library, &with_mcp].iter().all(|said| said.contains("search the web and read pages, and never need to ask")));
         assert!(with_mcp.contains("do not run shell commands"));
+        // This goes out with every message. "Once before redesigning a part" had the whole guide read again for each change.
+        assert!(with_mcp.contains("Before the first part you write in this conversation, call read_guide. ") && !with_mcp.contains("once before"));
         assert!(with_mcp.contains("nurb/build123d"));
 
         // Folder fallback agents edit checked-out part files, so they must not be

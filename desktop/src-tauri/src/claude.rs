@@ -554,10 +554,9 @@ pub(crate) fn spawn_args(
     }
     args.push(format!(
         "You are inside the nurb desktop app, working on nurb project_id \"{project_id}\". \
-         Everything about the design goes through the nurb tools; there are no files to edit. \
-         Call read_guide once before writing or redesigning a part. \
+         Everything about the design goes through the nurb tools; there are no files to edit.{} \
          The user is a hobbyist who makes things with the tools on their list: plain words, no code and no file names unless asked.{}{}{}{}{}",
-        crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::LOOK_UP, crate::acp::IN_CHAT, sandbox::OPENS_NOTHING
+        crate::acp::GUIDE_ONCE, crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::LOOK_UP, crate::acp::IN_CHAT, sandbox::OPENS_NOTHING
     ));
     args
 }
