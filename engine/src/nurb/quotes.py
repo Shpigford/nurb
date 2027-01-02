@@ -3,7 +3,8 @@
 A source is what it says, its link, and the words as they stand on the page. Two things are held
 against that. Every number of a thing has to be in the words somebody quotes, which needs no
 internet. And the words have to be on the page, which `pages.py` opens after a build, never during
-one. That proves the words are there. It doesn't prove that they are about this pin or this version
+one. What stands only in a drawing has the number of its page beside it, and there nurb can only say whether an agent looked
+at it closely (`read_page.py`). That proves the words are there. It doesn't prove that they are about this pin or this version
 of the part. Standard library only.
 """
 
@@ -144,7 +145,9 @@ def check(record, looked=None):
             state = (looked or {}).get((link, *quote)) if quote else None
             where = {"where": [d]}
             if state == "missing":
-                found.append({"rule": "not_in_source", "severity": FAIL, "plain": f"The page doesn't say \"{quote[0]}\", which {kind['name']} quotes from {link}. Look again.", **where})
+                found.append({"rule": "not_in_source", "severity": FAIL, "plain": f"The page doesn't say \"{quote[0]}\", which {kind['name']} quotes from {link}. Look again{"" if len(quote) > 1 else ", and when it stands in a drawing there, add its page to the source"}.", **where})
+            elif state == "unseen":
+                found.append({"rule": "not_looked_at", "severity": WARN, "plain": f"\"{quote[0]}\" of {kind['name']} is read off a drawing, on page {quote[1]} of {link}, and nobody on this computer has looked at it twice.", **where})
             elif state == "closed" and link not in closed:
                 closed.add(link)
                 found.append({"rule": "source_closed", "severity": WARN, "plain": f"nurb couldn't read {link}, where numbers of {kind['name']} are from. Some sites don't let programs in. Take another page of the maker's, like the datasheet.", **where})
