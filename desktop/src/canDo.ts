@@ -21,7 +21,7 @@ const QUIET = new Set([
 ]);
 
 // "skadis" finds SKÅDIS, and "hinges" finds "hinge".
-const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const tokens = (text: string) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
 const stem = (token: string) => (token.length > 3 && token.endsWith("s") ? token.slice(0, -1) : token);
 
