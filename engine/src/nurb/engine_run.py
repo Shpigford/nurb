@@ -32,7 +32,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
+from . import _native, answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -3623,6 +3623,7 @@ def _engine():
     out = hashlib.blake2b(importlib.metadata.version("build123d").encode(), digest_size=16)
     for file in sorted([*here.glob("*.py"), *here.glob("*.toml")]):
         out.update(file.read_bytes())
+    out.update(_native.SOURCES.encode())
     out.update(b"systems" if systems.OPEN else b"")
     return out.hexdigest()
 

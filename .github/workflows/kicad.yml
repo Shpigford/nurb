@@ -59,6 +59,10 @@ jobs:
         uses: actions/checkout@v4
         timeout-minutes: 1
 
+      # KiCad's own container has no compiler, and a small part of the engine is compiled.
+      - run: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+        timeout-minutes: 3
+
       - id: uv
         uses: astral-sh/setup-uv@v5
         timeout-minutes: 1

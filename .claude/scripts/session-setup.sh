@@ -66,7 +66,7 @@ NEED=""
 if [ ! -x node_modules/.bin/vite ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   NEED="$NEED npm"
 fi
-if [ ! -x engine/.venv/bin/python ] || [ engine/uv.lock -nt engine/.venv/.nurb-synced ]; then
+if [ ! -x engine/.venv/bin/python ] || [ -n "$(find engine/uv.lock engine/pyproject.toml engine/native -name target -prune -o -type f -newer engine/.venv/.nurb-synced -print)" ]; then
   NEED="$NEED uv"
 fi
 if [ ! -f engine/src/nurb/workbench/index.html ]; then
