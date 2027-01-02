@@ -1,23 +1,12 @@
 """How two rigid shapes are to each other, wherever one of them is moved to.
 
-Each shape is a `Body` for as long as it lives: its closed mesh with the search tree that manifold keeps in it, its box,
-its corners. A move goes into the question, so nothing of the larger shape is ever built again.
-
-To measure a distance costs several times what an overlap costs, because every two triangles that are close have to be
-measured, and in a gear those are thousands. So a distance is the last thing asked for:
-
-- A copy that is a hundredth of a mm thicker all round and still meets nothing proves that the two don't even touch.
-- A short ray out of one that hits the other proves that they are close.
+Each shape is a `Body` for as long as it lives: its closed mesh, the tree over its triangles that the compiled part measures with, its
+box, its corners. A move goes into the question, so nothing of a shape is ever built again.
 """
 
 import functools
 
 import numpy as np
-
-from .inplace import MOVING
-
-SHARPEST = 4.0  # times further out than its sides, at the most, that a corner of a thicker copy may go
-RAYS = 400  # tries to show that two are close, before they are measured
 
 
 class Body:
@@ -37,69 +26,14 @@ class Body:
         return np.zeros((0, 3)) if self.empty else np.asarray(self.mesh.hull().to_mesh().vert_properties, dtype=float)[:, :3]
 
     @functools.cached_property
-    def _surface(self):
-        """(corners, triangles, the way each corner goes when every side moves out by 1, or None where a corner can't)."""
-        mesh = self.mesh.to_mesh()
-        points, faces = np.asarray(mesh.vert_properties, dtype=float)[:, :3], np.asarray(mesh.tri_verts, dtype=np.int64)
-        corner = points[faces]
-        flat = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
-        long = np.linalg.norm(flat, axis=1)
-        flat = np.divide(flat, long[:, None], out=np.zeros_like(flat), where=long[:, None] > 1e-12)
-        out = np.zeros_like(points)
-        for k in range(3):
-            np.add.at(out, faces[:, k], flat)
-        long = np.linalg.norm(out, axis=1, keepdims=True)
-        out = np.divide(out, long, out=np.zeros_like(out), where=long > 1e-9)
-        least = np.ones(len(points))
-        for k in range(3):
-            np.minimum.at(least, faces[:, k], np.einsum("ij,ij->i", flat, out[faces[:, k]]))
-        # Mostly the middle of its sides will do. The tip of a tooth has to be worked out.
-        sharp = np.flatnonzero(least < 0.7)
-        out /= np.maximum(least, 0.7)[:, None]
-        order = np.argsort(faces.ravel(), kind="stable")
-        first = np.searchsorted(faces.ravel()[order], np.arange(len(points) + 1))
-        for n in sharp:
-            out[n] = _outward(flat[order[first[n] : first[n + 1]] // 3])
-        return points, faces, out if np.linalg.norm(out, axis=1).max() <= SHARPEST else None
+    def tree(self):
+        """It for the compiled part."""
+        from .shadows import native
 
-    @functools.cached_property
-    def _grown(self):
-        return {}
-
-    def grown(self, by):
-        """It with every side moved out by `by`, or None when a corner is too sharp for that."""
-        import manifold3d
-
-        points, faces, out = self._surface
-        if out is None:
-            return None
-        if by not in self._grown:
-            self._grown[by] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=(points + out * by).astype(np.float32), tri_verts=faces.astype(np.uint32)))
-        return None if self._grown[by].is_empty() else self._grown[by]
-
-    @functools.cached_property
-    def rays(self):
-        """Points of the surface, and how far out from them is close, in an order that jumps about."""
-        mesh = self.mesh.to_mesh()
-        corner = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
-        flat = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
-        long = np.linalg.norm(flat, axis=1, keepdims=True)
-        corner, flat = corner[long[:, 0] > 1e-12], (flat / np.maximum(long, 1e-300))[long[:, 0] > 1e-12] * MOVING * 0.99
-        starts = np.vstack([corner.mean(axis=1), corner[:, 0]])
-        return np.stack([starts, starts + np.vstack([flat, flat])], axis=1)[np.random.default_rng(0).permutation(len(starts))]
+        return native(self.mesh)
 
 
 _SIDES = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
-
-
-def _outward(flat):
-    """The shortest way that is out by at least 1 for each of these sides, or a very long one where there is none."""
-    from scipy.optimize import nnls
-
-    held = np.vstack([flat.T, np.ones(len(flat))])
-    share, off = nnls(held, [0, 0, 0, 1.0])
-    left = held @ share - [0, 0, 0, 1.0]
-    return -left[:3] / left[3] if off > 1e-6 and left[3] < -1e-9 else np.full(3, np.inf)
 
 
 def turned(origin, axis, degrees):
@@ -169,40 +103,14 @@ def _ordered(a, b, place):
     return b, a, np.column_stack([turn, -turn @ place[:, 3]])
 
 
-def measured(a, b, place, within):
-    """The distance of the two, or `within` when it is more. 0 when they overlap, also for one inside the other."""
+def measured(a, b, place, within, close=0.0, touch=0.0):
+    """The distance of the two, or `within` when it is more. 0 when they overlap, also for one inside the other. Below `close` it only says that
+    they are that close, and whether they are nearer than `touch`: in a gear thousands of triangles are close, and which two are the closest takes longest."""
     a, b, place = _ordered(a, b, place)
-    return a.mesh.min_gap(b.mesh.transform(place), within)
+    return a.tree.apart(b.tree, np.array(place[:3], dtype=np.float64, order="C"), float(within), float(close), float(touch))
 
 
 def shared(a, b, place):
     """The volume the two share."""
     a, b, place = _ordered(a, b, place)
     return (a.mesh ^ b.mesh.transform(place)).volume()
-
-
-def clear_by(a, b, place, by):
-    """Whether they are sure to be more than `by` apart. No means that nobody knows yet."""
-    a, b, place = _ordered(a, b, place)
-    thick = b.grown(by)
-    return thick is not None and (a.mesh ^ thick.transform(place)).is_empty()
-
-
-def close(a, b, place, tried=None):
-    """Whether they are less than a moving pair needs apart, for two that don't meet. `tried` is a list of one's own for these two: the
-    ray that hit last time mostly hits again."""
-    a, b, place = _ordered(a, b, place)
-    rays = b.rays
-    if tried:
-        for n in tried:
-            if a.mesh.ray_cast(*(rays[n] @ place[:, :3].T + place[:, 3]).tolist()):
-                return True
-    ends = rays.reshape(-1, 3) @ place[:, :3].T + place[:, 3]
-    near = (np.abs(ends - a.middle) <= a.half).all(axis=1).reshape(-1, 2).any(axis=1)
-    some = np.flatnonzero(near)[:RAYS]
-    for n, (start, end) in zip(some.tolist(), ends.reshape(-1, 2, 3)[some].tolist()):
-        if a.mesh.ray_cast(start, end):
-            if tried is not None:
-                tried[:] = [n, *tried[:3]]
-            return True
-    return a.mesh.min_gap(b.mesh.transform(place), MOVING) < MOVING

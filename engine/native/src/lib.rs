@@ -4,6 +4,7 @@
 //! Python hands over, run it without the GIL and give the answer back. Its tests are in Python, like all others, and
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
+mod apart;
 mod blend;
 mod border;
 mod boxes;
@@ -34,7 +35,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
+    use crate::{apart, blend, border, depth, front, lines, locked, picture, scene, shadows, skin, solid, words};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -409,6 +410,27 @@ mod _native {
         fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> bool {
             let other = &other.solid;
             py.detach(|| self.solid.holds(other))
+        }
+
+        /// How far `other` is from this at this place, (3, 4), or `within` when it is more, and 0 when they meet. Below `close` it is only
+        /// sure that they are that close, and whether they are nearer than `touch`.
+        fn apart(
+            &self,
+            py: Python<'_>,
+            other: PyRef<'_, Solid>,
+            place: PyBuffer<f64>,
+            within: f64,
+            close: f64,
+            touch: f64,
+        ) -> PyResult<f64> {
+            let rows = border::rows::<f64, 4>(py, &place, "place")?;
+            border::shape(&place, "place", [Some(3), None])?;
+            places(rows.as_flattened(), "place")?;
+            places(&[within, close, touch], "a distance")?;
+            let place =
+                apart::Place { turn: [0, 1, 2].map(|k| [rows[k][0], rows[k][1], rows[k][2]]), off: [rows[0][3], rows[1][3], rows[2][3]] };
+            let other = &other.solid;
+            Ok(py.detach(|| apart::apart(&self.solid, other, &place, within.max(0.0), close, touch)))
         }
 
         /// Whether it is proven that this can't get out of `stands`: 0 is no, and else why. And how many ranges that took.

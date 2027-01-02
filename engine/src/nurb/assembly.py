@@ -1042,7 +1042,7 @@ class _Travel:
     def __init__(self, rest, at, solids, meshes, apart):
         self.rest, self.start, self.solids, self.meshes = rest, at, solids, meshes
         self.apart = apart  # mm that is known to be between two before their exact solids are left out
-        self._pieces, self._moves, self._known, self._last, self._rays = {at: [meshes.pieces(s) for s in rest]}, {}, {}, {}, {}
+        self._pieces, self._moves, self._known, self._last = {at: [meshes.pieces(s) for s in rest]}, {}, {}, {}
 
     def _put(self, value):
         """[(its body, 4 x 4)] for each solid."""
@@ -1113,12 +1113,9 @@ class _Travel:
         if far >= MOVING:
             self._known[key] = far, 0.0
             return self._known[key]
-        found = None
-        if 0 < had <= MOVING and gaps.clear_by(a, b, place, self.apart) and gaps.close(a, b, place, self._rays.setdefault(two, [])):
-            found = MOVING / 2, 0.0
-        if found is None:
-            far = gaps.measured(a, b, place, WIDE)
-            found = far, gaps.shared(a, b, place) if far <= self.apart else 0.0
+        # A hair more than `apart`, as whoever asks wants to know who is farther than that.
+        far = gaps.measured(a, b, place, WIDE, close=MOVING, touch=self.apart + 1e-6)
+        found = far, gaps.shared(a, b, place) if far <= self.apart else 0.0
         self._last[two] = place, found[0]
         self._known[key] = found
         return found

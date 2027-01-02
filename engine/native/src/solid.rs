@@ -45,6 +45,8 @@ pub struct Solid {
     pub nodes: Vec<Node>,
     /// Of each of them, whether it is on the wall of a hollow: a surface that closes round nothing, with the shape all round it.
     hollow: Vec<bool>,
+    /// One corner of each surface that closes by itself.
+    pub parts: Vec<V>,
 }
 
 const LEAF: usize = 4;
@@ -70,7 +72,7 @@ impl Solid {
     /// `corners` are finite. Triangles without an area stay: they close the shape.
     pub fn new(points: &[V], faces: &[[u32; 3]]) -> Solid {
         let corners: Vec<[V; 3]> = faces.iter().map(|f| f.map(|n| points[n as usize])).collect();
-        let hollow = hollows(points, faces, &corners);
+        let (hollow, parts) = hollows(points, faces, &corners);
         let boxes: Vec<(V, V)> = corners.iter().map(|t| t.iter().fold(NOTHING, |b, p| join(b, *p, *p))).collect();
         let mut order: Vec<u32> = (0..corners.len() as u32).collect();
         let mut nodes = Vec::with_capacity(corners.len());
@@ -81,6 +83,7 @@ impl Solid {
             triangles: order.iter().map(|n| corners[*n as usize]).collect(),
             hollow: order.iter().map(|n| hollow[*n as usize]).collect(),
             nodes,
+            parts,
         }
     }
 
@@ -199,7 +202,7 @@ impl Solid {
 }
 
 /// Of each triangle, whether its surface is the inside of a hollow: a closed one that looks inward has a volume below zero.
-fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
+fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> (Vec<bool>, Vec<V>) {
     // Corners in one place are one corner.
     let mut same = std::collections::HashMap::new();
     let mut parent: Vec<u32> =
@@ -224,7 +227,10 @@ fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
         let from = points[*of];
         volume[*of] += dot(sub(t[0], from), cross(sub(t[1], from), sub(t[2], from)));
     }
-    whose.iter().map(|of| volume[*of] < 0.0).collect()
+    let mut roots = whose.clone();
+    roots.sort_unstable();
+    roots.dedup();
+    (whose.iter().map(|of| volume[*of] < 0.0).collect(), roots.into_iter().map(|of| points[of]).collect())
 }
 
 fn grow(boxes: &[(V, V)], order: &mut [u32], first: usize, nodes: &mut Vec<Node>, level: usize) {
