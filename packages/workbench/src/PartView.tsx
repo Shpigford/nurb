@@ -1165,7 +1165,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
-  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
+  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor, part?.name ?? null)
   const showCode = () => {
     openAssemble()
     setToCode(true)

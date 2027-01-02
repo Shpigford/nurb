@@ -103,7 +103,7 @@ def test_what_readings_mean():
 
 @pytest.fixture
 def wired(desk, library, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], RECORD))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (library[3], RECORD))
     return desk, library[1], desk.table.board
 
 
@@ -198,7 +198,7 @@ def test_the_program_runs_again_after_the_tests(wired):
 
 
 def test_nobody_can_hand_the_board_lines():
-    assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving", "kind"}  # kind is only compared
+    assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving", "kind", "device"}  # these two are only compared
 
 
 def test_a_switch_that_a_magnet_closes_is_told_apart_from_a_button():
@@ -228,7 +228,7 @@ SERVO = {
 
 @pytest.fixture
 def armed(desk, library, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], SERVO))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (library[3], SERVO))
     return desk, library[1], desk.table.board
 
 
