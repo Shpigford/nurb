@@ -470,6 +470,10 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(set(weeks.WITH) - set(weeks.NETS)) and ("project", project_id, project_id) in heard
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
+    judged = weeks._judged
+    monkeypatch.setattr(weeks, "_judged", lambda *args: (None, *judged(*args)[1:]))  # it ends right after somebody looked
+    assert look()["state"] == "running" and not weeks._queue
+    monkeypatch.setattr(weeks, "_judged", judged)
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
 
