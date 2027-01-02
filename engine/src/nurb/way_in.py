@@ -537,14 +537,19 @@ def _fits(shared, size):
     thick = np.flatnonzero(np.isfinite(far) & (far >= size))
     if not len(thick):
         return False
-    import trimesh
+    middles = (start + way * far[:, None] / 2)[thick[np.argsort(-far[thick])]][:8]
+    return any(_nearest(middle, corners) >= size / 2 for middle in middles)
 
-    with np.errstate(all="ignore"):  # a sliver has no nearest point of its own, and those beside it have
-        for middle in (start + way * far[:, None] / 2)[thick[np.argsort(-far[thick])]][:8]:
-            near = np.linalg.norm(trimesh.triangles.closest_point(corners, np.repeat(middle[None], len(corners), axis=0)) - middle, axis=1)
-            if np.nanmin(near) >= size / 2:
-                return True
-    return False
+
+def _nearest(point, corners):
+    """How far it is from a point to the nearest of these triangles, slivers too."""
+    off, along = point - corners, np.roll(corners, -1, axis=1) - corners
+    on = np.clip(np.einsum("tek,tek->te", off, along) / np.maximum(np.einsum("tek,tek->te", along, along), 1e-30), 0, 1)
+    edges = float(np.linalg.norm(off - along * on[:, :, None], axis=2).min())
+    across = np.cross(along[:, 0], along[:, 1])
+    over = (np.einsum("tek,tek->te", np.cross(along, off), np.broadcast_to(across[:, None], off.shape)) >= 0).all(axis=1) & (np.linalg.norm(across, axis=1) > 1e-12)
+    faces = np.abs(np.einsum("tk,tk->t", off[over, 0], across[over])) / np.linalg.norm(across[over], axis=1)
+    return min(edges, float(faces.min(initial=np.inf)))
 
 
 def _nothing(solid):
