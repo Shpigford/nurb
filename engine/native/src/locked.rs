@@ -15,6 +15,7 @@ use std::sync::Mutex;
 
 use crate::boxes::{Boxes, Curtain, Place, State, across};
 use crate::field::{Field, Held};
+use crate::hands;
 use crate::inside::{Ball, Ring, axes_rows, balls, circle, disc, flat_axis, own_axes, own_middle, round, turned};
 use crate::order::Order;
 use crate::solid::{Solid, V, add, by, cross, dot, long, sub};
@@ -435,6 +436,10 @@ pub fn locked(piece: &Solid, stands: &Solid, halls: &Mutex<Vec<Hall>>, gives: f6
     if ranges.is_empty() {
         return (0, ask.looked);
     }
+    // Each size of the edge is a question of its own, and whoever is free takes the next one, with a field that somebody is done with.
+    let fine = ask.field.step;
+    let asks = Mutex::new(vec![ask]);
+    let looked = || asks.lock().unwrap().iter().map(|ask| ask.looked).sum::<usize>();
     for (n, last) in [0, 2, 1, 3].into_iter().enumerate() {
         let round_ = n < 3;
         let axes = if round_ { [own[(last + 1) % 3], own[(last + 2) % 3], own[last]] } else { own };
@@ -462,16 +467,18 @@ pub fn locked(piece: &Solid, stands: &Solid, halls: &Mutex<Vec<Hall>>, gives: f6
         // Mostly there is soon a way. What is too close to call is asked again, from the widest on, because that is the clearest.
         for many in [most / 10, most] {
             hard.reverse();
-            let mut still = Vec::new();
-            for (far, turn) in hard {
-                match ask.tight(c, &axes, round_, &balls, far, turn, many) {
-                    Some(true) => return (TIGHT, ask.looked),
-                    Some(false) => {}
-                    None => still.push((far, turn)),
-                }
+            let mut told = vec![None; hard.len()];
+            hands::share(hard.iter().zip(&mut told), hard.len() * many * if round_ { 1 } else { 1_000 }, |((far, turn), told)| {
+                let free = { asks.lock().unwrap().pop() };
+                let mut ask = free.unwrap_or_else(|| Ask { field: Field::new(stands, fine), gives, looked: 0 });
+                *told = ask.tight(c, &axes, round_, &balls, *far, *turn, many);
+                asks.lock().unwrap().push(ask);
+            });
+            if told.contains(&Some(true)) {
+                return (TIGHT, looked());
             }
-            hard = still;
+            hard = hard.into_iter().zip(told).filter(|(_, told)| told.is_none()).map(|(one, _)| one).collect();
         }
     }
-    (0, ask.looked)
+    (0, looked())
 }
