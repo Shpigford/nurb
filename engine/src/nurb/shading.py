@@ -159,24 +159,26 @@ class View:
         return self.eye + np.stack([x, y, np.ones_like(x)], -1) @ self.axes.T / near[tuple(pixels.T)][:, None]
 
 
-def dazzles(lit, eye):
-    """For each angle of `GLARE`, whether any of the bulb stands that low from here. What lies far below the eye is seen by nobody."""
+def ends(lit, eye):
+    """Degrees over the horizon from this eye to the lowest and the highest of a bulb."""
     way = lit[0] - eye
     rises = np.degrees(np.arctan2(way[:, 2], np.hypot(way[:, 0], way[:, 1])))
-    return [rises.min() <= glare + 0.01 and rises.max() >= -DOWN - 0.01 for glare in GLARE]
+    return float(rises.min()), float(rises.max())
 
 
 def places(lit, low, who, high, around):
     """Where such eyes can be: all round, from right beside the lamp to across the room. Each angle from which a lamp dazzles has a place where
     the whole bulb is just at it, because that is where an edge that is a little too short shows it."""
     middle = (lit[0].min(0) + lit[0].max(0)) / 2
-    half = np.linalg.norm(lit[0] - middle, axis=1).max()
     eye = low + high
-    over = abs(middle[2] - eye)
     far = []
-    for steep in GLARE[::-1] if middle[2] > eye else (DOWN,):
-        straight = over / math.sin(math.radians(steep))
-        far.append(min(max(NEAR[who], over / math.tan(math.radians(steep) + math.asin(min(half / max(straight, half), 0.5)))), FAR))
+    for limit in GLARE[::-1] if middle[2] > eye else (DOWN,):
+        less, more = NEAR[who], FAR
+        for _ in range(20):  # from `more` on, some of the bulb isn't further up or down than that
+            half = (less + more) / 2
+            lowest, highest = ends(lit, middle * (1, 1, 0) + (half, 0, eye))
+            less, more = (less, half) if (lowest <= limit if middle[2] > eye else highest >= -limit) else (half, more)
+        far.append(more)
     for far in [*far[:-1], *np.geomspace(far[-1], FAR, FARTHER - len(far) + 1)]:
         for n in range(around):
             a = 2 * math.pi * (n + 0.5) / around
@@ -199,7 +201,8 @@ def run(shape, plan, cases, fine, stop=lambda: False, hands=1, show=False):
                 parts = []
                 for lit, housing in bulb:
                     whole, _, bare = view.sees(lit, housing)
-                    parts.append([float(bare.sum() / whole) * low for low in dazzles(lit, eye)])
+                    lowest, highest = ends(lit, eye)
+                    parts.append([float(bare.sum() / whole) if lowest <= glare + 0.2 and highest >= -DOWN - 0.2 else 0.0 for glare in GLARE])
                 return n, bulb, eye, parts
 
             looked[around] = list(pool.map(look, jobs))
