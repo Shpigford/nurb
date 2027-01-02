@@ -669,6 +669,26 @@
 "torus",
 "tube",
 "union"
+],
+"nurb.jobs": [
+"ball",
+"battery",
+"block",
+"die",
+"disc",
+"hands_out",
+"job",
+"let_go",
+"passes",
+"play",
+"pour",
+"rod",
+"screw",
+"settles_in",
+"stays_out",
+"swings",
+"thing",
+"turned_by"
 ]
 },
 "modules": {
@@ -678,6 +698,7 @@
 "build123d": [],
 "nurb.electronics": [],
 "nurb.systems": [],
-"nurb.sdf": []
+"nurb.sdf": [],
+"nurb.jobs": []
 }
 }
