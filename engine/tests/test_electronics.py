@@ -210,7 +210,7 @@ def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_pa
 
 def test_links_are_opened_only_when_somebody_here_wrote_or_approved_them(conn, tmp_path, monkeypatch):
     opened, heard = [], []
-    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V and draws 100 mA. " * 9)
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or {"text": "It needs 3 V and draws 100 mA. " * 9})
     monkeypatch.setattr(db, "listeners", [lambda *event: heard.append(event)])
     design = """from nurb import *
 from nurb.electronics import *
@@ -254,7 +254,7 @@ def test_a_page_that_comes_while_somebody_asks_for_it_is_not_opened_again(tmp_pa
     """The page was written between the look for it and the wish for it, and a maker's site was asked twice."""
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     link, opened = "https://maker.example/pump", []
-    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V. " * 20)
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or {"text": "It needs 3 V. " * 20})
     pages.allow(link)
     real = pages._load
 
@@ -282,5 +282,5 @@ def test_agents_hear_of_it_and_the_words_for_it_stay_an_import_of_their_own():
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
     assert "wire(a, b, color" in text  # its own, and not the wire of build123d
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10200
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10300  # with the number of a pin in its maker's drawing in each signature
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])
