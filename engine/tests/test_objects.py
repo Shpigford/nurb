@@ -310,6 +310,17 @@ def test_a_second_scan_with_a_generic_name_goes_beside_the_first(conn, tmp_path)
     assert [o["name"] for o in payload(call(conn, "get_project", {"project_id": project_id}))["objects"]] == ["drill", "scan", "scan_2"]
 
 
+def test_a_scan_named_in_another_script_never_replaces_a_different_one(conn, tmp_path):
+    project_id = db.create_project(conn, "lid and base")
+    kept = []
+    for name, size in (("Крышка 2", 30), ("Дно 2", 20), ("Крышка 2", 30), ("Crème lid", 10), ("Crème lid", 12)):
+        path = tmp_path / f"{name}.stl"
+        trimesh.creation.box(extents=[size, size, size]).export(path)
+        kept.append(objects.store(conn, project_id, path)["name"])
+    assert kept == ["object_2", "object_2_2", "object_2", "cr_me_lid", "cr_me_lid"]
+    assert objects.called("object_2_2") is None
+
+
 def test_a_holder_cut_from_an_envelope_has_no_strips_that_read_as_chamfers(conn, tmp_path):
     """A traced edge is noisy and its corners are tight; the envelope's walls must not
     come out as millimetre-wide faces the checks call polish in an inside corner."""

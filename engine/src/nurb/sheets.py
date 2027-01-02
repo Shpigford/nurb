@@ -18,6 +18,7 @@ import random
 import re
 import sys
 import threading
+import unicodedata
 from fractions import Fraction
 
 INCH = 25.4
@@ -518,14 +519,14 @@ def _numbered(sheet):
 
 
 def _key(text):
-    return re.sub(r"[^a-z0-9/.]+", " ", text.lower()).strip()
+    return re.sub(r"[^\w/.]+", " ", unicodedata.normalize("NFC", text).lower()).strip()
 
 
 def owned_sheet(have, stock):
     """The person's own sheet that this material is: by its name, or by the size and the kind in it."""
     rows = have.get("materials", ())
     wanted = _key(stock["material"])
-    if row := next((r for r in rows if _key(r["name"]) == wanted), None):
+    if wanted and (row := next((r for r in rows if _key(r["name"]) == wanted), None)):
         return row
 
     def nominal(text):
