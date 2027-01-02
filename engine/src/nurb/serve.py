@@ -1424,6 +1424,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None, have=No
         "name": part["name"],
         "title": part["title"],
         "called": part_names.called(part),  # for a phone
+        "file_name": part_names.exported(part),
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "created_at": part["created_at"],
@@ -1544,6 +1545,7 @@ def _card_entry(conn, project_id, part, grouping, project=None, have=None):
         "name": part["name"],
         "title": part["title"],
         "called": part_names.called(part),  # for a phone
+        "file_name": part_names.exported(part),
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
@@ -2878,13 +2880,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
-            typed = word(sent, "name", "name must be what to call the part") or ""
-            name = db.part_name_from(typed)
             try:
-                db.rename_part(conn, part["id"], name, title=typed)
+                db.call_part(conn, part["id"], word(sent, "name", "name must be what to call the part"))
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            return {"id": part["id"], "name": name, "title": typed.strip() or None, "was": part["name"]}
+            now = _part_row(conn, part["id"])
+            return {"id": part["id"], "name": now["name"], "title": now["title"], "was": part["name"]}
 
         return await acted(work)
 
@@ -3508,7 +3509,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             ))
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
-        headers = {"Content-Disposition": f'attachment; filename="{made["filename"]}"', "Cache-Control": "no-store"}
+        headers = {"Content-Disposition": _named(await exported(request.path_params["part_id"], made["filename"])), "Cache-Control": "no-store"}
         if made["note"]:
             headers["X-Nurb-Print-Settings"] = " ".join(made["note"].split())
         return Response(made["bytes"], media_type=EXPORTS["3mf"], headers=headers)
@@ -3782,7 +3783,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         name, fmt, body, note = await export_part(request.path_params["part_id"], sent.get("format"), sent.get("values"))
         headers = {
-            "Content-Disposition": f'attachment; filename="{name}.{fmt}"',
+            "Content-Disposition": _named(f"{name}.{fmt}"),
             "Cache-Control": "no-store",
         }
         if note:
@@ -3790,6 +3791,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # A header is one line, and a slicer's reason can run to several.
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
         return Response(body, media_type=EXPORTS[fmt], headers=headers)
+
+    async def exported(part_id, filename):
+        """The build worker's name for a file, which begins with the part's own, as somebody finds it on their disk."""
+        part = await query(lambda conn: _part_row(conn, part_id))
+        return part_names.exported(part) + filename.removeprefix(part["name"])
 
     async def export_part(part_id, wanted, sent_values):
         """(name, format, bytes, note): the part as a file, for the page's download and
@@ -3808,7 +3814,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 run = _run_for(conn, part, values)
                 if run["glb"] is None:
                     raise _Refused(409, failures.said(run["error"]))
-                return part["name"], fmt, run["glb"], None, None, None, None
+                return part_names.exported(part), fmt, run["glb"], None, None, None, None
             # Only the part's identity under the lock. Exporting it is a round trip to
             # the build worker, which imports the CAD kernel when it is not warm yet,
             # and that is seconds of a held lock: a frozen app (issue #296).
@@ -3826,7 +3832,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     basis = fit_tests.basis(conn, part, run, measured, names) if fit_tests.default_values(run, values) else None
                     printer = db.get_project(conn, part["project_id"])["printer_toml"]
                     fit_export = (part["id"], run["id"], basis, fit_tests.print_machine(conn, part, printer))
-            return part["name"], fmt, None, identity, values or None, fit_export, record
+            return part_names.exported(part), fmt, None, identity, values or None, fit_export, record
 
         name, fmt, body, identity, overrides, fit_export, record = await query(prepare)
         note = None
@@ -5474,7 +5480,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             ))
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
-        headers = {"Content-Disposition": f'attachment; filename="{made["filename"]}"', "Cache-Control": "no-store"}
+        headers = {"Content-Disposition": _named(await exported(request.path_params["part_id"], made["filename"])), "Cache-Control": "no-store"}
         if made["note"]:
             headers["X-Nurb-Print-Settings"] = " ".join(made["note"].split())
         return Response(made["bytes"], media_type=EXPORTS[fmt], headers=headers)
@@ -6006,7 +6012,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
         body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0), sent.get("machine_id"), sent.get("nozzle"))
-        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
         await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))

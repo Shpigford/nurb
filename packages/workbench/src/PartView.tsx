@@ -48,7 +48,6 @@ import {
   inches,
   UnitContext,
   sizeIn,
-  partInside,
   useIsDark,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
@@ -149,7 +148,7 @@ import Slice from "./Slice"
 import FitTest from "./FitTest"
 import { isFitTest } from "./fits"
 import { featureText, joinSpots, measureReadout, measureText, spotText } from "./spot"
-import { spokenName } from "./cards"
+import { nameInside, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
@@ -1422,7 +1421,7 @@ export default function PartView({
     () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
     [unlocked, values, variants, preferred, part?.id]
   )
-  fileName.current = `${part?.name}${currentPicked && !viewing ? ` - ${fileStem(currentPicked.name)}` : ""}`
+  fileName.current = `${part?.file_name ?? part?.name}${currentPicked && !viewing ? ` - ${fileStem(currentPicked.name)}` : ""}`
 
   // Matched against the run on screen, at the values it was built at, so a drag still
   // rebuilding keeps its handle. Off for an old revision, while a click marks a spot,
@@ -1536,7 +1535,7 @@ export default function PartView({
   const onHand = (spot: HandSpot | null, piece: Piece | null) => {
     if (byHand.edit?.step === "saving") return
     if (byHand.edit) byHand.close()
-    setClickedAt(spot && (!pieces.length || piece?.part) ? { spot, piece: piece?.part || undefined } : null)
+    setClickedAt(spot && (!pieces.length || piece?.part) ? { spot, ...(piece?.part ? { piece: piece.part, called: nameInside(piece.part, parts) } : {}) } : null)
   }
   const handEdits = (build?.stats?.hand_edits ?? []) as MadeByHand[]
   const made = selected ? madeByHand(selected, handEdits) : undefined
@@ -1925,6 +1924,7 @@ export default function PartView({
             ? { kind: "build", title: "That size didn’t rebuild", why: buildError, changes: [] }
             : null
 
+  const pieceName = (name: string) => spokenName(parts.find((p) => p.name === name) ?? { name })
   const clicked = tool === null || tool === "apart" ? pieces.find((p) => p.index === chosen && !hidden.includes(p.index)) : undefined
   const copies = clicked ? pieces.filter((p) => p.part === clicked.part) : []
   const pieceMenu = clicked
@@ -1932,7 +1932,7 @@ export default function PartView({
         index: clicked.index,
         node: (
           <PieceMenu
-            part={clicked.part}
+            name={pieceName(clicked.part)}
             at={copies.indexOf(clicked) + 1}
             of={copies.length}
             onChange={
@@ -1940,7 +1940,7 @@ export default function PartView({
                 ? () => {
                     setChosen(null)
                     pickFeature(chosenAt.current)
-                    ask(`Change the ${partInside(clicked.part)}: `)
+                    ask(`Change the ${nameInside(clicked.part, parts)}: `)
                   }
                 : undefined
             }
@@ -2561,6 +2561,7 @@ export default function PartView({
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
             inUse
+            pieceName={pieceName}
             sketch={sketch ?? handSketch}
             change={change}
             gridfinity={!!shownBuild?.stats?.gridfinity}
@@ -2773,7 +2774,7 @@ export default function PartView({
             <span className="min-w-24 flex-1" />
             <div role="status" className="panel pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
               <Icon name="eye-slash" className="text-ink-soft" />
-              <span className="text-label min-w-0 truncate font-normal text-ink-soft">{hiddenNote(pieces, hidden)}</span>
+              <span className="text-label min-w-0 truncate font-normal text-ink-soft">{hiddenNote(pieces, hidden, parts)}</span>
               <button
                 type="button"
                 onClick={() => setSplit((was) => ({ ...was, hidden: [] }))}
@@ -2903,7 +2904,7 @@ export default function PartView({
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
-                <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} onAsk={ask} />
+                <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} parts={activeParts} onAsk={ask} />
               ) : null}
               {part && projectId && project && !viewing ? (
                 <FitTest
@@ -3077,9 +3078,9 @@ function PartName({ name, onRename }: { name: string; onRename: (name: string) =
 const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys.replace(/⌘/g, "Ctrl+"))
 
 /** What is not on the stage, for the line that brings it back. */
-function hiddenNote(pieces: Piece[], hidden: number[]): string {
+function hiddenNote(pieces: Piece[], hidden: number[], parts: Part[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
-  if (left.length === 1 && hidden.length > 1) return `Showing only ${partInside(left[0].part)}`
+  if (left.length === 1 && hidden.length > 1) return `Showing only ${nameInside(left[0].part, parts)}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 

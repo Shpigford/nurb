@@ -16,7 +16,7 @@ import pathlib
 import re
 import unicodedata
 
-from . import db, lettered, platform_support
+from . import db, lettered, part_names, platform_support
 
 # More parts than this come in as one design. Each is a page, a picture and a build of its own, so a file with
 # hundreds would keep nurb busy for minutes and fill the library with screws.
@@ -37,8 +37,6 @@ NAMELESS = re.compile(r"(solid|compound|compsolid|shape|shell|none|unnamed|open 
 COPY = re.compile(r"[\s_\-.:#(]*\d+\)*$")
 # The same where only a number that stands apart counts, so that "Screw M3" stays one.
 COUNTED = re.compile(r"[\s_\-.:#(]+(\d+)\)*$")
-# What a design made here calls itself. Taking one of these names would hide the word from its own code.
-TAKEN = {"part", "assembly", "import_step", "use"}
 
 
 def plan(found):
@@ -281,7 +279,7 @@ def add(conn, project_id, path, parts, draft_id=None):
             "SELECT name FROM parts WHERE project_id = ? UNION SELECT part FROM messages WHERE project_id = ? AND part IS NOT NULL",
             (project_id, project_id),
         )}
-        name = _free(name_for(stem), taken)
+        name = db.free_name(name_for(stem), taken)
         parts = named(parts, {*taken, name})
         whole, each = sources(name, path, parts)
         ids = [made(name, title, whole, draft_id), *(made(part["name"], part["title"], source) for part, source in zip(parts, each))]
@@ -295,16 +293,8 @@ def name_for(said):
     name = db.part_name_from(said)[:TITLE].strip("_")
     if not name:
         return "imported"
-    if not name[0].isalpha() or keyword.iskeyword(name) or name in TAKEN or not platform_support.portable_component(name):
+    if not name[0].isalpha() or keyword.iskeyword(name) or name in part_names.TAKEN or not platform_support.portable_component(name):
         name = f"imported_{name}"
-    return name
-
-
-def _free(base, taken):
-    name, n = base, 1
-    while name in taken:
-        n += 1
-        name = f"{base}_{n}"
     return name
 
 
@@ -327,7 +317,7 @@ def named(parts, taken):
     out = []
     for part, one in zip(parts, labels):
         # "SidePanels" is side_panels.
-        name = _free(name_for(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", one["label"])), taken)
+        name = db.free_name(name_for(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", one["label"])), taken)
         taken.add(name)
         out.append({**part, "title": one["label"], "name": name})
     return out

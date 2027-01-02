@@ -1,6 +1,7 @@
-import { Button, partInside } from "@nurb/ui"
+import { Button } from "@nurb/ui"
 import type { Finding } from "@nurb/ui"
 import type { Part } from "./api"
+import { nameInside } from "./cards"
 import { Card } from "./FitTest"
 import { isFitTest } from "./fits"
 
@@ -22,9 +23,9 @@ export function redrawnSiblings(
 const list = (names: string[]) =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
 
-export default function AssemblyHint({ siblings, onAsk }: { siblings: string[]; onAsk?: (text: string) => void }) {
+export default function AssemblyHint({ siblings, parts, onAsk }: { siblings: string[]; parts?: Part[]; onAsk?: (text: string) => void }) {
   if (siblings.length === 0) return null
-  const named = list(siblings.map((name) => partInside(name)))
+  const named = list(siblings.map((name) => nameInside(name, parts)))
   return (
     <Card icon="box" heading="Make it an assembly?">
       <p className="text-xs leading-4 text-muted">

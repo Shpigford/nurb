@@ -173,6 +173,8 @@ export interface ViewerIslandProps {
   onHighlight?: (index: number | null) => void
   /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
   sketch?: Sketch | null
+  /** What a piece is called beside the pointer, by its part's file name. */
+  pieceName?: (part: string) => string
   /** A size on its way to a new number, drawn see-through where it will be until the model at that size is on the stage. */
   change?: SizeChange | null
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
@@ -2607,7 +2609,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = partWords(part) + note
+      tag.textContent = (latest.current.pieceName ?? partWords)(part) + note
       // Near the right or bottom edge it stops short of it, so the name is never cut off.
       const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
       const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)

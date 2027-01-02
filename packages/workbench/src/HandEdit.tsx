@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Icon, countName, heardMm, inches, partInside, sizeIn, typedNumber, unitOf, useSizeSaid, useUnit, words, type HandSpot, type Params } from "@nurb/ui"
+import { Button, Icon, countName, heardMm, inches, sizeIn, typedNumber, unitOf, useSizeSaid, useUnit, words, type HandSpot, type Params } from "@nurb/ui"
 import { callOffParams, changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
+import { nameInside } from "./cards"
 import { facingWords } from "./spot"
 
-/** Where the person clicked and what can be done there. `piece` names the part, in an assembly. */
+/** Where the person clicked and what can be done there. `piece` names the part, in an assembly, and `called` is what the person calls it. */
 export interface HandClick {
   spot: HandSpot
   piece?: string
+  called?: string
 }
 
 type Planned = Extract<HandPlan, { id: string }>
@@ -24,9 +26,9 @@ const START = { round: 1, hole: 4 } as const
 const said = (error: unknown) => (error instanceof Error ? error.message : "nurb could not do that.")
 
 /** What the chat is asked when a change can't be made by hand, with the spot already described. */
-export function handRequest({ spot, piece }: HandClick, size?: number, unit?: "in"): string {
+export function handRequest({ spot, piece, called }: HandClick, size?: number, unit?: "in"): string {
   const [x, y, z] = spot.at.map((v) => Math.round(v * 10) / 10)
-  const of = piece ? ` of the ${partInside(piece)}` : ""
+  const of = piece ? ` of the ${called ?? nameInside(piece)}` : ""
   const mm = size ? `, ${sizeIn(size, unit, 3)} ${spot.kind === "round" ? "radius" : "across"}` : ""
   // In an assembly the click is where the piece stands, not in its own coordinates.
   const where = `${piece ? "in the assembly " : ""}${x}, ${y}, ${z} mm, on ${facingWords(spot.normal)}`

@@ -1009,7 +1009,7 @@ impl Phones {
         let library = self.library().await?;
         let row = ops::row(&library, part.as_str())?.clone();
         let file = self.desk.export(part.as_str(), ops::kept(&row)?).await?;
-        Ok((format!("{}.3mf", row["name"].as_str().unwrap_or("part")), file, row))
+        Ok((format!("{}.3mf", row["file_name"].as_str().or(row["name"].as_str()).unwrap_or("part")), file, row))
     }
 
     async fn open_part(&self, part: &Id) -> Result<Value, Trouble> {

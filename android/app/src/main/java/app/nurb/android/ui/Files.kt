@@ -92,7 +92,7 @@ fun thumbnail(bytes: ByteArray): Bitmap? {
 fun exportPart(context: Context, model: NurbModel, done: () -> Unit) {
     val id = model.selectedPartId ?: return done()
     model.command("part.file", json("part" to id), failed = done) { result ->
-        val filename = result.optString("name", "part.3mf").substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9_. -]"), "_").take(120).let { if (it.endsWith(".3mf", true)) it else "$it.3mf" }
+        val filename = result.optString("name", "part.3mf").substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^\\p{L}\\p{M}\\p{N}_. -]"), "_").take(120).let { if (it.endsWith(".3mf", true)) it else "$it.3mf" }
         model.loadBlob(result.getString("blob")).thenApplyAsync { bytes -> File(File(context.cacheDir, "exports").apply { mkdirs() }, filename).apply { writeBytes(bytes) } }
             .whenComplete { file, failure -> android.os.Handler(context.mainLooper).post {
                 done()
