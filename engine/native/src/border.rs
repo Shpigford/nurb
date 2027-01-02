@@ -1,7 +1,7 @@
 //! Where arrays come in from Python and go back. Everything that is `unsafe` in this crate is in this file.
 
 use pyo3::buffer::{Element, PyBuffer};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PySystemError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyByteArray;
 
@@ -28,11 +28,19 @@ pub fn pixels<'a, T: Element>(array: &'a PyBuffer<T>, name: &str) -> PyResult<&'
     Ok(unsafe { all.as_ref() })
 }
 
+/// Does the work of a call without the GIL. What goes wrong in it is an ordinary error in Python: PyO3 would make one of it that
+/// `except Exception` lets through, and then a check that fails took the whole build along.
+pub fn free<T: Send>(py: Python<'_>, work: impl FnOnce() -> T + Send) -> PyResult<T> {
+    py.detach(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))).map_err(|why| {
+        let why = why.downcast_ref::<&str>().map(|why| why.to_string()).or_else(|| why.downcast_ref::<String>().cloned());
+        PySystemError::new_err(format!("nurb's compiled part went wrong: {}", why.unwrap_or_default()))
+    })
+}
+
 /// A new bytearray of this size that `fill` writes, without the GIL.
 pub fn bytes<'py>(py: Python<'py>, size: usize, fill: impl FnOnce(&mut [u8]) + Send) -> PyResult<Bound<'py, PyByteArray>> {
     PyByteArray::new_with(py, size, |out| {
-        py.detach(|| fill(out));
-        Ok(())
+        free(py, || fill(out))
     })
 }
 

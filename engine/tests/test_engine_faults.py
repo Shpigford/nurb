@@ -18,7 +18,7 @@ import urllib.request
 
 import pytest
 
-from nurb import db, engine_run, folder, reports
+from nurb import db, engine_run, failures, folder, reports
 
 SERVE = [sys.executable, "-m", "nurb.serve"]
 
@@ -309,3 +309,14 @@ def test_a_design_whose_polish_takes_the_kernel_down_is_built_with_its_edges_sha
     assert run_row(conn, run_id)["status"] == "ok", result["error"]
     assert result["stats"]["volume"] == pytest.approx(1000)
     assert reports.MARK not in capfd.readouterr().err
+
+
+def test_the_worker_outlives_a_fault_in_the_compiled_part(conn):
+    project_id = db.create_project(conn, "p")
+    source = "from nurb import *\nfrom nurb import _native\n\n\n@part\ndef {}(width=10.0):\n    {}\n    return Box(width, 10, 10)\n"
+    good, bad = (db.create_part(conn, project_id, name, source.format(name, line)) for name, line in (("good", "pass"), ("bad", "_native.go_wrong(True)")))
+    assert engine_run.run_build(conn, good)[1]["error"] is None
+    worker = engine_run._WORKER.process.pid
+    run_id, _ = engine_run.run_build(conn, bad)
+    assert failures.said(run_row(conn, run_id)["error"]) == failures.FAULT
+    assert engine_run._WORKER.process.pid == worker and engine_run._WORKER.process.is_alive()

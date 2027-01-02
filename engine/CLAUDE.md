@@ -321,7 +321,7 @@ Scaffolders traditionally emit commented placeholder blocks. That is fine for hu
 To add a function:
 
 1. Write the loop in a file of its own in `native/src/`, as plain safe Rust on slices. The file can't have the name of a Python function or class (`depths` is in `depth.rs`). An index past the end stops with an error in Python, so it can't read beside an array.
-2. Add it to `native/src/lib.rs`, a few lines: `border::shape` checks the sides, the types are in its signature, and the loop runs without the GIL, so threads of Python run side by side. All `unsafe` stays in `border.rs`. Check every index that comes from Python once against the length it points into, and say in the error which argument is wrong.
+2. Add it to `native/src/lib.rs`, a few lines: `border::shape` checks the sides, the types are in its signature, and the loop runs in `border::free`, without the GIL, so threads of Python run side by side, and with what goes wrong in it as an ordinary error. Whoever joins a thread by hand passes its panic on (`resume_unwind`) and never makes an answer of it. All `unsafe` stays in `border.rs`. Check every index that comes from Python once against the length it points into, and say in the error which argument is wrong.
 3. Call it as `_native.<name>` from the module that needs it, with arrays in one piece (`np.ascontiguousarray`).
 4. Put what it must refuse into `tests/test_native.py`, and what it must answer beside the tests of that module.
 

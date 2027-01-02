@@ -209,7 +209,7 @@ def _build_in_process(
             reports.build_failed(exc, path)
         except Exception:
             pass  # a report must never cost a build its result
-        ours = reports.system_failed(exc, path)
+        ours = reports.system_failed(exc, path) or isinstance(exc, SystemError)  # the compiled part went wrong
         hint = failures.OURS if ours else sandbox.CLOSED if sandbox.named_closed(exc) else _import_hint(exc)
         if hint:
             # Above the exception line, not after it: the app shows a failed

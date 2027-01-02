@@ -61,6 +61,13 @@ mod _native {
     #[pymodule_export]
     const SOURCES: &str = env!("NURB_NATIVE_SOURCES");
 
+    /// Goes wrong on purpose, in a thread of its own or not, so that a test can see what becomes of it.
+    #[pyfunction]
+    fn go_wrong(py: Python<'_>, beside: bool) -> PyResult<()> {
+        let wrong = || panic!("on purpose");
+        border::free(py, || if beside { std::thread::scope(|all| all.spawn(wrong).join().unwrap_or_else(|why| std::panic::resume_unwind(why))) } else { wrong() })
+    }
+
     /// An RGBA picture at half its size, (h, w, 4) bytes: the mean of each four pixels, weighted by how opaque they are.
     #[pyfunction]
     fn halve<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Bound<'py, PyByteArray>> {
@@ -95,7 +102,7 @@ mod _native {
         let corner = |at: i64| [points[at as usize][0], points[at as usize][1], near[at as usize]];
         let all = (0..faces.len() as u32).filter(|face| drawn[*face as usize] != 0);
         let all = all.map(|face| front::Triangle { part: 0, triangle: face, number: face as i32 });
-        py.detach(|| front::fill(all, |_, face| faces[face as usize].map(corner), w, h, depth, first));
+        border::free(py, || front::fill(all, |_, face| faces[face as usize].map(corner), w, h, depth, first))?;
         Ok(())
     }
 
@@ -129,7 +136,7 @@ mod _native {
         let [face, line] = [0, 1].map(|i| blend::Glaze { color: colors[i], shares: shares[i] });
         let (near, first, lines) = (border::pixels(&near, "near")?, border::pixels(&first, "first")?, border::pixels(&lines, "lines")?);
         let (depth, picture) = (border::pixels(&depth, "depth")?, border::room(&mut picture, "picture")?);
-        py.detach(|| blend::glaze(picture, depth, &blend::Thing { near, first, lines }, &face, &line));
+        border::free(py, || blend::glaze(picture, depth, &blend::Thing { near, first, lines }, &face, &line))?;
         Ok(())
     }
 
@@ -148,7 +155,7 @@ mod _native {
         let [_, w, _] = border::shape(&picture, "picture", [None, None, Some(4)])?;
         let outline = border::rows::<f64, 2>(py, &outline, "outline")?;
         let picture = border::room(&mut picture, "picture")?;
-        py.detach(|| blend::under(picture, w, &outline, color));
+        border::free(py, || blend::under(picture, w, &outline, color))?;
         Ok(())
     }
 
@@ -168,8 +175,8 @@ mod _native {
         let [_, _, channels] = border::shape(&image, "image", [None; 3])?;
         let pixels = border::pixels(&image, "image")?;
         let found = match channels {
-            3 => py.detach(|| picture::palette::<3>(pixels)),
-            4 => py.detach(|| picture::palette::<4>(pixels)),
+            3 => border::free(py, || picture::palette::<3>(pixels))?,
+            4 => border::free(py, || picture::palette::<4>(pixels))?,
             _ => return Err(PyValueError::new_err(format!("image has {channels} channels and has to have 3 or 4"))),
         };
         Ok(found.map(|(colors, numbers)| (border::give(py, colors.as_flattened()), border::give(py, &numbers))))
@@ -206,7 +213,7 @@ mod _native {
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| PyIndexError::new_err(format!("a picture doesn't lie in the {size} pixels")))?;
         let (low, high) = (border::room(&mut low, "low")?, border::room(&mut high, "high")?);
-        py.detach(|| depth::depths(&x, &y, &z, &pictures, low, high));
+        border::free(py, || depth::depths(&x, &y, &z, &pictures, low, high))?;
         Ok(())
     }
 
@@ -224,7 +231,7 @@ mod _native {
             return Err(PyValueError::new_err("holds has a NaN"));
         }
         let level = border::room(&mut level, "level")?;
-        py.detach(|| pools::levels(ground, holds, tall, wide, level));
+        border::free(py, || pools::levels(ground, holds, tall, wide, level))?;
         Ok(())
     }
 
@@ -238,7 +245,7 @@ mod _native {
         #[new]
         fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<i64>) -> PyResult<Self> {
             let (points, faces) = (border::rows::<f64, 3>(py, &points, "points")?, border::rows::<i64, 3>(py, &faces, "faces")?);
-            py.detach(|| skin::Skin::new(&points, &faces)).map(|skin| Skin(Arc::new(skin))).map_err(|wrong| match wrong {
+            border::free(py, || skin::Skin::new(&points, &faces))?.map(|skin| Skin(Arc::new(skin))).map_err(|wrong| match wrong {
                 skin::Wrong::Corner(face) => no_corner(face),
                 skin::Wrong::TooMany => PyValueError::new_err("more than two billion corners or triangles"),
             })
@@ -312,14 +319,14 @@ mod _native {
             let camera = border::rows::<f64, 3>(py, &camera, "camera")?;
             let [middle, across, down, towards, [x, y, _]] = std::array::from_fn(|row| camera[row]);
             let camera = scene::Camera { middle, across, down, towards, at: [x, y] };
-            Ok(Scene(py.detach(|| scene::Scene::new(shapes, places, &camera, away))))
+            Ok(Scene(border::free(py, || scene::Scene::new(shapes, places, &camera, away))?))
         }
 
         /// As the function `fill`, for all its triangles.
         fn fill(&self, py: Python<'_>, mut depth: PyBuffer<f64>, mut first: PyBuffer<i32>) -> PyResult<()> {
             let (w, h) = border::two(&depth, &first)?;
             let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
-            py.detach(|| self.0.fill(w, h, depth, first));
+            border::free(py, || self.0.fill(w, h, depth, first))?;
             Ok(())
         }
 
@@ -331,7 +338,7 @@ mod _native {
             border::apart(&first, &color)?;
             let colors = border::rows::<u8, 15>(py, &colors, "colors")?;
             let (first, color) = (border::pixels(&first, "first")?, border::room(&mut color, "color")?);
-            py.detach(|| self.0.paint(first, w, &colors, color))
+            border::free(py, || self.0.paint(first, w, &colors, color))?
                 .map_err(|face| PyIndexError::new_err(format!("triangle {face} isn't there, or its body has no color")))
         }
 
@@ -352,7 +359,7 @@ mod _native {
             let (w, h) = border::two(&depth, &out)?;
             let line = line.to_vec(py)?;
             let (depth, out) = (border::pixels(&depth, "depth")?, border::room(&mut out, "out")?);
-            py.detach(|| self.0.stroke(&line, sharp, &lines::Pen { depth, w, h, slack, wide }, out))
+            border::free(py, || self.0.stroke(&line, sharp, &lines::Pen { depth, w, h, slack, wide }, out))?
                 .map_err(|body| PyIndexError::new_err(format!("body {body} has no line")))
         }
     }
@@ -410,7 +417,7 @@ mod _native {
         let (line, depth) = (border::pixels(&line, "line")?, border::pixels(&depth, "depth")?);
         let tones = border::rows::<u8, 3>(py, &tones, "tones")?;
         let color = border::room(&mut color, "color")?;
-        py.detach(|| lines::draw(line, depth, w, h, &tones, cell, edge, color))
+        border::free(py, || lines::draw(line, depth, w, h, &tones, cell, edge, color))?
             .map_err(|line| PyIndexError::new_err(format!("line {line} has no color")))
     }
 
@@ -426,14 +433,14 @@ mod _native {
         #[new]
         fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Solid> {
             let (points, faces) = corners(py, &points, &faces)?;
-            Ok(Solid { solid: py.detach(|| solid::Solid::new(&points, &faces)), halls: Mutex::default() })
+            Ok(Solid { solid: border::free(py, || solid::Solid::new(&points, &faces))?, halls: Mutex::default() })
         }
 
         /// The same, or None when its surface doesn't close.
         #[staticmethod]
         fn closed(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Option<Solid>> {
             let (points, faces) = corners(py, &points, &faces)?;
-            Ok(py.detach(|| solid::closes(&faces).then(|| Solid { solid: solid::Solid::new(&points, &faces), halls: Mutex::default() })))
+            Ok(border::free(py, || solid::closes(&faces).then(|| Solid { solid: solid::Solid::new(&points, &faces), halls: Mutex::default() }))?)
         }
 
         /// How deep each of these points is in it, below zero how far outside: float64 in bytes.
@@ -453,7 +460,7 @@ mod _native {
             if !(0.0..1e3).contains(&much) {
                 return Err(PyValueError::new_err(format!("{much} mm is no step inward")));
             }
-            Ok(Solid { solid: py.detach(|| moves::shrunk(&points, &faces, much)), halls: Mutex::default() })
+            Ok(Solid { solid: border::free(py, || moves::shrunk(&points, &faces, much))?, halls: Mutex::default() })
         }
 
         /// How far this gets on straight moves from a place, or from several that have as many each, (n, 3, 4), before it meets something of what `stands` there: float64 in bytes, one for each row of
@@ -533,9 +540,9 @@ mod _native {
 
         /// All of these as one. Where two of them lie on each other both surfaces stay.
         #[staticmethod]
-        fn joined(py: Python<'_>, some: Vec<Py<Solid>>) -> Solid {
+        fn joined(py: Python<'_>, some: Vec<Py<Solid>>) -> PyResult<Solid> {
             let some: Vec<&solid::Solid> = some.iter().map(|one| &one.get().solid).collect();
-            Solid { solid: py.detach(|| solid::Solid::joined(&some)), halls: Mutex::default() }
+            Ok(Solid { solid: border::free(py, || solid::Solid::joined(&some))?, halls: Mutex::default() })
         }
 
         /// From each of `poses`, which are the rows of a turn about `middle` and a move after it, (n, 12), to the nearest one in which this is in nothing of
@@ -557,20 +564,20 @@ mod _native {
                 .map(|m| push::Pose { turn: [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]], off: [m[9], m[10], m[11]] })
                 .collect();
             let stands = &stands.solid;
-            let found = py.detach(|| push::push(&self.solid, stands, middle, &poses, rounds.min(1000)));
+            let found = border::free(py, || push::push(&self.solid, stands, middle, &poses, rounds.min(1000)))?;
             Ok(found.into_iter().map(|pose| pose.map(|pose| [pose.turn[0], pose.turn[1], pose.turn[2], pose.off])).collect())
         }
 
         /// Whether all of `other` is in a hollow of this that has no opening.
-        fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> bool {
+        fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> PyResult<bool> {
             let other = &other.solid;
-            py.detach(|| self.solid.holds(other))
+            border::free(py, || self.solid.holds(other))
         }
 
         /// Whether it is proven that this can't get out of `stands`: 0 is no, and else why. And how many ranges that took.
-        fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, most: usize) -> (u8, usize) {
+        fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, most: usize) -> PyResult<(u8, usize)> {
             let stands = &*stands;
-            py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
+            border::free(py, || locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
         }
     }
 
@@ -684,7 +691,7 @@ mod _native {
         others_high: PyBuffer<f64>,
     ) -> PyResult<Bound<'py, PyByteArray>> {
         let (these, others) = (boxes::<3>(py, &low, &high)?, boxes::<3>(py, &others_low, &others_high)?);
-        Ok(border::give(py, py.detach(|| near::pairs(&these, &others)).as_flattened()))
+        Ok(border::give(py, border::free(py, || near::pairs(&these, &others))?.as_flattened()))
     }
 
     /// The turns from `low` to `high` degrees at which something could meet, and which triangles of both that are, one byte each. Each of the two has
@@ -707,7 +714,7 @@ mod _native {
             Ok::<_, PyErr>(near::Round { low, high, angles })
         };
         let (moving, still) = (round(&moving)?, round(&still)?);
-        let (stretches, one, other) = py.detach(|| near::turns(&moving, &still, low, high));
+        let (stretches, one, other) = border::free(py, || near::turns(&moving, &still, low, high))?;
         let bytes = |some: Vec<bool>| border::give(py, &some.into_iter().map(u8::from).collect::<Vec<u8>>());
         Ok((stretches, bytes(one), bytes(other)))
     }
@@ -760,7 +767,7 @@ mod _native {
             }
             let plastic = stiff::Plastic::new(stiff, across, thin);
             let filling = loose.map(|[side, top, share]| filling::Filling { side, top, share });
-            Ok(Cells { shape: py.detach(|| bend::Shape::new(&points, &faces, low, size, many, plastic, filling)) })
+            Ok(Cells { shape: border::free(py, || bend::Shape::new(&points, &faces, low, size, many, plastic, filling))? })
         }
 
         /// Cells, unknowns, sums to solve it, and the plastic in mm3, and how much of that is filling.
@@ -809,7 +816,7 @@ mod _native {
                 };
                 load.push((*at, *force));
             }
-            let bent = py.detach(|| self.shape.bend(&springs, &all, &ask, hands, bows)).map_err(PyValueError::new_err)?;
+            let bent = border::free(py, || self.shape.bend(&springs, &all, &ask, hands, bows))?.map_err(PyValueError::new_err)?;
             Ok((
                 border::give(py, bent.moves.as_flattened()),
                 border::give(py, bent.pulls.as_flattened()),
@@ -833,7 +840,7 @@ mod _native {
         if !(step >= 0.05 && step < 1e6) {
             return Err(PyValueError::new_err(format!("a place for each {step} mm is too much")));
         }
-        let all = py.detach(|| surface::over(&points, &faces, step));
+        let all = border::free(py, || surface::over(&points, &faces, step))?;
         let (at, way): (Vec<_>, Vec<_>) = all.iter().map(|spot| (spot.at, spot.way)).unzip();
         let area: Vec<f64> = all.iter().map(|spot| spot.area).collect();
         Ok((border::give(py, at.as_flattened()), border::give(py, &area), border::give(py, way.as_flattened())))
@@ -870,7 +877,7 @@ mod _native {
             return Err(PyValueError::new_err("each place needs a way, and a reach above nothing"));
         }
         let all: Vec<surface::Spot> = (0..at.len()).map(|n| surface::Spot { at: at[n], area: area[n], way: ways[n] }).collect();
-        Ok(border::give(py, &py.detach(|| surface::round(&all, &values, many, reach))))
+        Ok(border::give(py, &border::free(py, || surface::round(&all, &values, many, reach))?))
     }
 
     /// Boxes from `low` to `high`, as many of the one as of the other.
@@ -932,7 +939,7 @@ mod _native {
         ) -> PyResult<Self> {
             let (points, faces) = corners(py, &points, &faces)?;
             let wrong = || PyValueError::new_err("these triangles make no surface");
-            let still = if faces.is_empty() { None } else { Some(py.detach(|| play::skin(&points, &faces)).ok_or_else(wrong)?) };
+            let still = if faces.is_empty() { None } else { Some(border::free(py, || play::skin(&points, &faces))?.ok_or_else(wrong)?) };
             let mut turning = Vec::new();
             for (points, faces, grams, origin, axis, turns) in pieces {
                 let (points, faces) = corners(py, &points, &faces)?;
@@ -945,7 +952,7 @@ mod _native {
                 if axis.iter().map(|x| x * x).sum::<f32>() < 1e-9 {
                     return Err(PyValueError::new_err("an axis points nowhere"));
                 }
-                turning.push(py.detach(|| play::piece(&points, &faces, grams, origin, axis, turns)).ok_or_else(wrong)?);
+                turning.push(border::free(py, || play::piece(&points, &faces, grams, origin, axis, turns))?.ok_or_else(wrong)?);
             }
             if !finite(&low) || !finite(&high) || !finite(&[table.unwrap_or(0.0)]) {
                 return Err(PyValueError::new_err("the table is nowhere"));
@@ -1027,7 +1034,7 @@ mod _native {
             }
             let places: Vec<_> = places.into_iter().map(play::Place).collect();
             let rules = play::Rules { step, seconds, rounds, film, taken_from, driven };
-            let ran = py.detach(|| play::run(&self.0, &things, &places, &case, &rules));
+            let ran = border::free(py, || play::run(&self.0, &things, &places, &case, &rules))?;
             let ends = ran.ends.into_iter().map(|end| {
                 let visits = end.visits.iter().map(|visit| (visit.nearest, visit.last, visit.first)).collect();
                 (end.at, end.how, end.speed, end.touches, end.when, visits)
