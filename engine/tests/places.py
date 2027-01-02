@@ -20,8 +20,8 @@ def _busy():
 
 def take(most=MOST):
     """Holds up to `most` places until this process ends, however it ends, and says how many there are."""
-    if sys.platform == "win32" or os.environ.get("CI"):
-        return None
+    if sys.platform == "win32" or os.environ.get("CI") or os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
+        return None  # pytest's own answer. A job in the queue has its turn, and the queue says four there
     import fcntl
 
     cores = os.cpu_count() or 4
