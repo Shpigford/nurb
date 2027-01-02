@@ -63,12 +63,12 @@ def hanging(pieces, solids, obstacles):
     from .builder import placed_hardware
 
     boxes = {place: np.reshape(solid.bounding_box(), (2, 3)) for place, solid in solids.items()}
-    meets = lambda a, b: bool((boxes[a][0] - NEAR < boxes[b][1]).all() and (boxes[b][0] - NEAR < boxes[a][1]).all()) and solids[a].min_gap(solids[b], NEAR) < NEAR  # noqa: E731
-    places, touching = list(solids), set()
-    for n, a in enumerate(places):
-        for b in places[n + 1 :]:
-            if not {a, b} <= touching and meets(a, b):
-                touching |= {a, b}
+    places = list(solids)
+    low, high = (np.array([boxes[place][end] for place in places]) for end in (0, 1))
+    close = ((low[:, None] - NEAR < high) & (low - NEAR < high[:, None])).all(axis=2)
+    pairs = [(a, b) for a, b in np.argwhere(close).tolist() if a < b]
+    far = shadows.apart([solids[place] for place in places], pairs, NEAR)
+    touching = {places[n] for pair, gap in zip(pairs, far) if gap < NEAR for n in pair}
     if not touching:
         return []
     low, high = np.min([boxes[p][0] for p in touching], axis=0) - BESIDE, np.max([boxes[p][1] for p in touching], axis=0) + BESIDE

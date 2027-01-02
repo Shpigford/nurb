@@ -218,10 +218,11 @@ class Room:
             self.bent[key] = self._small(piece), [self._small(solid) for solid in (*self.stands, *(push(*one) for one in self.springy))]
         return self.bent[key]
 
-    def _small(self, solid):
-        key = id(solid), self.most
+    def _small(self, solid, less=None):
+        less = self.most / 2 if less is None else less
+        key = id(solid), less
         if key not in self.small:
-            self.small[key] = shadows.native(solid, self.most / 2), solid  # an id is only a name for as long as the solid is there
+            self.small[key] = shadows.native(solid, less), solid  # an id is only a name for as long as the solid is there
         return self.small[key][0]
 
     def gaps(self, poses, within=1.0, share=0.0):
@@ -295,7 +296,7 @@ class Room:
         if self.proven is None:
             self.proven = False
             if self.stands and not self.springs and not self.springy:
-                piece, stands = shadows.native(self.piece), [shadows.native(solid) for solid in self.stands]
+                piece, stands = self._small(self.piece, 0.0), [self._small(solid, 0.0) for solid in self.stands]
                 # What is round all of it mostly holds it alone, and then nobody has to ask again as the others come off.
                 boxes = np.array([solid.bounding_box() for solid in self.stands]).reshape(-1, 2, 3)
                 round_it = np.flatnonzero((boxes[:, 0] <= self.low).all(axis=1) & (boxes[:, 1] >= self.high).all(axis=1))
