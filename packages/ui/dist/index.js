@@ -10537,6 +10537,7 @@ function SM(e) {
       goal: e.goal,
       which: e.which,
       count: e.count ?? void 0,
+      average: e.average,
       things: e.things,
       rows: n,
       trail: e.trail,
