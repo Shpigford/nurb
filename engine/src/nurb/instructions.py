@@ -8,6 +8,7 @@ recorded: screws and pins, snaps, threads, and the joint a part was cut for the 
 """
 
 import concurrent.futures
+import contextvars
 import hashlib
 import io
 import itertools
@@ -343,6 +344,8 @@ def _touched(leaves, sizes, own=()):
     off. Left out when there is none. Tape is often as big as the sensor it holds, one of `own`."""
     bought = [place for place, leaf in leaves.items() if _holding(leaf)]
     boxes = {place: _span(leaf["meshes"]) for place, leaf in leaves.items()}
+    if bought:
+        between.ready([leaf["meshes"] for leaf in leaves.values()])
 
     def far(place, others):
         """{other: how far it is from there, in mm, NEAR at the most}."""
@@ -815,7 +818,7 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
                 return asked[among, tilts]
 
             # Round a corner before with a tilt: that is easier for a hand, and sooner found.
-            off, how = next((([i], how) for tilts in (False, True) for i in likely if (how := out_of(i, tilts))), ([likely[0]], None))
+            off, how = next((([i], how) for tilts in (False, True) for i, how in _side_by_side(lambda i: out_of(i, tilts), likely) if how), ([likely[0]], None))  # noqa: B023
             if or_none and not how:
                 return None
         if easiest < 1 and len(off) == 1 and len(left) == 2 and not place:
@@ -859,6 +862,20 @@ def _falls_over(meshes):
     middle = (weights[:, None] * np.array([mesh.center_mass if mesh.is_watertight else mesh.bounds.mean(axis=0) for _, mesh in meshes])).sum(axis=0)[:2] / weights.sum()
     turns = np.arange(32) * np.pi / 16
     return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
+
+
+def _side_by_side(ask, some, many=4):
+    """(one, its answer) for each of these in order, so many of them asked at a time: the compiled part works while another one waits. Whoever takes only the
+    first good one gets the same as one after the other."""
+    some = list(some)
+    if len(some) < 2:
+        yield from ((one, ask(one)) for one in some)
+        return
+    with concurrent.futures.ThreadPoolExecutor(many) as pool:
+        for n in range(0, len(some), many):
+            # Each in a copy of what is set here, like who says stop.
+            answers = [(one, pool.submit(contextvars.copy_context().run, ask, one)) for one in some[n : n + many]]
+            yield from [(one, answer.result()) for one, answer in answers]
 
 
 TILTS = 600  # of `way_in`'s looks, for the order alone: whoever tilts out does so within 213. The film looks longer for the one piece of its step

@@ -3,20 +3,20 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::BuildHasherDefault;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::order::{Order, Quick};
 use crate::solid::{Solid, V, by, dot, long, point_on, sub, to_box, to_triangle};
 
 /// By the little cube of space that each is for, or None where that isn't in anything.
-type Chunks = HashMap<[i32; 3], Option<Rc<Chunk>>, BuildHasherDefault<Quick>>;
+type Chunks = HashMap<[i32; 3], Option<Arc<Chunk>>, BuildHasherDefault<Quick>>;
 
 const PLANES: usize = 12; // of a part of what stands there
 
 /// How deep any point is in what stands there, looked up where that will do.
 pub struct Field<'a> {
     pub solid: &'a Solid,
-    step: f64,
+    pub step: f64,
     known: Vec<Cell<(i64, f64)>>,
     chunks: RefCell<Chunks>,
 }
@@ -60,7 +60,7 @@ impl<'a> Field<'a> {
     }
 
     /// The part of it round this place.
-    fn chunk(&self, p: V) -> Option<Rc<Chunk>> {
+    fn chunk(&self, p: V) -> Option<Arc<Chunk>> {
         let step = self.step * 2.0;
         let name = p.map(|x| (x / step).floor() as i32);
         let mut chunks = self.chunks.borrow_mut();
@@ -69,7 +69,7 @@ impl<'a> Field<'a> {
             .or_insert_with(|| {
                 let middle = name.map(|n| (n as f64 + 0.5) * step);
                 let depth = self.solid.depth(middle);
-                (depth > step * 0.2).then(|| Rc::new(self.solid.chunk(middle, 12.0 * depth)))
+                (depth > step * 0.2).then(|| Arc::new(self.solid.chunk(middle, 12.0 * depth)))
             })
             .clone()
     }

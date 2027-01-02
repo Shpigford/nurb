@@ -3,6 +3,11 @@
 //! Plain additions, products and square roots only, so that every processor gets the same answer to the last bit. What a system's
 //! own math library works out, like a sine, comes in from Python as numbers or is not used.
 
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicU64;
+
+use crate::cells::Cells;
+
 pub type V = [f64; 3];
 
 #[inline(always)]
@@ -56,10 +61,17 @@ pub struct Solid {
     pub slabs: Vec<Slab>,
     /// One corner of each surface that closes by itself.
     pub parts: Vec<V>,
+    cells: OnceLock<Cells>,
+    /// What was lately in the way of it, for whoever asks the next question: see `moves`. No answer depends on it.
+    pub lately: [AtomicU64; 64],
 }
+
+/// Nothing is farther than this from anything.
+const NO_SLAB: Slab = Slab { way: [0.0; 3], low: 0.0, high: 0.0 };
 
 const LEAF: usize = 4;
 const BINS: usize = 16;
+const FORK: usize = 4_000; // triangles, which take a millisecond or two: a thread starts in a hundredth of that
 
 fn room(low: V, high: V) -> f64 {
     let d = sub(high, low);
@@ -96,7 +108,19 @@ impl Solid {
         let triangles: Vec<[V; 3]> = order.iter().map(|n| corners[*n as usize]).collect();
         let slabs = slabs(&nodes, &triangles);
         let hollow = order.iter().map(|n| hollow[*n as usize]).collect();
-        (Solid { triangles, hollow, nodes, slabs, parts: parts.iter().map(|n| points[*n]).collect() }, order, parts)
+        (
+            Solid {
+                triangles,
+                hollow,
+                nodes,
+                slabs,
+                parts: parts.iter().map(|n| points[*n]).collect(),
+                cells: OnceLock::new(),
+                lately: [const { AtomicU64::new(u64::MAX) }; 64],
+            },
+            order,
+            parts,
+        )
     }
 
     /// The same triangles with their corners a little way off, by what `made` says of them: its tree is as good for those, and only its boxes are measured anew.
@@ -115,17 +139,60 @@ impl Solid {
             (nodes[n].low, nodes[n].high) = (low, high);
         }
         let slabs = slabs(&nodes, &triangles);
-        Solid { triangles, nodes, hollow: self.hollow.clone(), slabs, parts: parts.iter().map(|n| points[*n]).collect() }
+        Solid {
+            triangles,
+            nodes,
+            hollow: self.hollow.clone(),
+            slabs,
+            parts: parts.iter().map(|n| points[*n]).collect(),
+            cells: OnceLock::new(),
+            lately: [const { AtomicU64::new(u64::MAX) }; 64],
+        }
     }
 
-    /// All of these as one. Where two of them lie on each other both surfaces stay.
+    /// All of these as one. Where two of them lie on each other both surfaces stay. Their trees stay as they are, under a few new boxes.
     pub fn joined(some: &[&Solid]) -> Solid {
-        let mut points = Vec::new();
-        for one in some {
-            points.extend_from_slice(one.triangles.as_flattened());
+        let mut some: Vec<&Solid> = some.iter().copied().filter(|one| !one.nodes.is_empty()).collect();
+        let many = |count: fn(&Solid) -> usize| some.iter().map(|one| count(one)).sum::<usize>();
+        let mut out = Solid {
+            triangles: Vec::with_capacity(many(|one| one.triangles.len())),
+            nodes: Vec::with_capacity(many(|one| one.nodes.len()) + some.len()),
+            hollow: Vec::with_capacity(many(|one| one.triangles.len())),
+            slabs: Vec::with_capacity(many(|one| one.nodes.len()) + some.len()),
+            parts: some.iter().flat_map(|one| one.parts.iter().copied()).collect(),
+            cells: OnceLock::new(),
+            lately: [const { AtomicU64::new(u64::MAX) }; 64],
+        };
+        out.hang(&mut some);
+        out
+    }
+
+    /// Puts these trees under one box, half of them on each side of it.
+    fn hang(&mut self, some: &mut [&Solid]) {
+        let (nodes, triangles) = (self.nodes.len() as u32, self.triangles.len() as u32);
+        match some {
+            [] => {}
+            [one] => {
+                self.nodes.extend(
+                    one.nodes.iter().map(|node| Node { right: node.right + if node.many > 0 { triangles } else { nodes }, ..*node }),
+                );
+                self.triangles.extend_from_slice(&one.triangles);
+                self.hollow.extend_from_slice(&one.hollow);
+                self.slabs.extend_from_slice(&one.slabs);
+            }
+            _ => {
+                let (low, high) = some.iter().fold(NOTHING, |b, one| join(b, one.nodes[0].low, one.nodes[0].high));
+                let k = (1..3).fold(0, |best, k| if high[k] - low[k] > high[best] - low[best] { k } else { best });
+                let middle = |one: &Solid| one.nodes[0].low[k] + one.nodes[0].high[k];
+                some.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+                self.nodes.push(Node { low, high, right: 0, many: 0 });
+                self.slabs.push(NO_SLAB);
+                let (one, other) = some.split_at_mut(some.len() / 2);
+                self.hang(one);
+                self.nodes[nodes as usize].right = self.nodes.len() as u32;
+                self.hang(other);
+            }
         }
-        let faces: Vec<[u32; 3]> = (0..points.len() as u32 / 3).map(|n| [n * 3, n * 3 + 1, n * 3 + 2]).collect();
-        Solid::new(&points, &faces)
     }
 
     pub fn ends(&self) -> (V, V) {
@@ -134,8 +201,13 @@ impl Solid {
 
     /// The nearest point of the surface to `p`, or None when it is `cap` or farther.
     pub fn nearest_point(&self, p: V, cap: f64) -> Option<V> {
+        self.nearest(p, cap).map(|n| point_on(p, &self.triangles[n]))
+    }
+
+    /// The number of the triangle that is the nearest to `p`, or None when it is `cap` or farther.
+    pub fn nearest(&self, p: V, cap: f64) -> Option<usize> {
         let (_, which) = self.find(p, cap * cap);
-        self.triangles.get(which).map(|t| point_on(p, t))
+        (which != usize::MAX).then_some(which)
     }
 
     /// (the square of how far it is to the surface, or `best` when that is more; which triangle that is)
@@ -156,7 +228,7 @@ impl Solid {
             let node = &self.nodes[at as usize];
             if node.many > 0 {
                 for n in node.right as usize..(node.right + node.many) as usize {
-                    let far = to_triangle(p, &self.triangles[n]);
+                    let far = to_triangle_within(p, &self.triangles[n], best);
                     if far < best {
                         (best, which) = (far, n);
                     }
@@ -177,6 +249,12 @@ impl Solid {
     /// the same numbers in the same order for both, so the line never slips between them.
     pub fn inside(&self, p: V) -> bool {
         self.round(p, |_| true) > 0
+    }
+
+    /// The same, for thousands of points: where no triangle is near, it's looked up.
+    #[inline]
+    pub fn within(&self, p: V) -> bool {
+        self.cells.get_or_init(|| Cells::new(self)).inside(self, p)
     }
 
     /// Whether all of another one is in a hollow of it.
@@ -242,6 +320,17 @@ impl Solid {
     }
 }
 
+/// Does a surface of these triangles close? Each side of one is there as often one way as the other.
+pub fn closes(faces: &[[u32; 3]]) -> bool {
+    let side = |a: u32, b: u32| u64::from(a) << 32 | u64::from(b);
+    let real = faces.iter().filter(|f| f[0] != f[1] && f[1] != f[2] && f[2] != f[0]);
+    let (mut one, mut other): (Vec<u64>, Vec<u64>) =
+        real.flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).map(|(a, b)| (side(a, b), side(b, a))).unzip();
+    one.sort_unstable();
+    other.sort_unstable();
+    !one.is_empty() && one == other
+}
+
 /// For each corner the number of the first one in its place: corners in one place are one corner.
 pub fn places(points: &[V]) -> Vec<u32> {
     let mut same = std::collections::HashMap::with_capacity(points.len());
@@ -290,15 +379,14 @@ fn slabs(nodes: &[Node], triangles: &[[V; 3]]) -> Vec<Slab> {
         .map(|n| {
             let (first, last) = (ends(n, |_, at| at + 1), ends(n, |node, _| node.right as usize));
             let some = &triangles[first.right as usize..(last.right + last.many) as usize];
-            let none = Slab { way: [0.0; 3], low: 0.0, high: 0.0 };
             // Of many triangles the box alone is as good.
             if some.len() > 64 {
-                return none;
+                return NO_SLAB;
             }
             let sum = some.iter().fold([0.0; 3], |sum, t| add(sum, cross(sub(t[1], t[0]), sub(t[2], t[0]))));
             let size = long(sum);
             if size < 1e-12 {
-                return none;
+                return NO_SLAB;
             }
             let way = by(sum, 1.0 / size);
             let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -367,10 +455,22 @@ fn grow(boxes: &[(V, V)], order: &mut [u32], first: usize, nodes: &mut Vec<Node>
         cut = order.len() / 2;
     }
     let (left, right) = order.split_at_mut(cut);
-    grow(boxes, left, first, nodes, level + 1);
     nodes[at].many = 0;
-    nodes[at].right = nodes.len() as u32;
-    grow(boxes, right, first + cut, nodes, level + 1);
+    if left.len().min(right.len()) < FORK {
+        grow(boxes, left, first, nodes, level + 1);
+        nodes[at].right = nodes.len() as u32;
+        grow(boxes, right, first + cut, nodes, level + 1);
+        return;
+    }
+    // Each half on a core of its own. The tree is the same.
+    let mut other = Vec::with_capacity(right.len());
+    std::thread::scope(|all| {
+        all.spawn(|| grow(boxes, right, first + cut, &mut other, level + 1));
+        grow(boxes, left, first, nodes, level + 1);
+    });
+    let from = nodes.len() as u32;
+    nodes[at].right = from;
+    nodes.extend(other.into_iter().map(|node| if node.many > 0 { node } else { Node { right: node.right + from, ..node } }));
 }
 
 #[inline(always)]
@@ -386,15 +486,25 @@ pub fn to_box(p: V, node: &Node) -> f64 {
 /// The square of how far it is from `p` to the nearest point of a triangle, slivers too.
 #[inline]
 pub fn to_triangle(p: V, t: &[V; 3]) -> f64 {
+    to_triangle_within(p, t, f64::INFINITY)
+}
+
+/// The same, or infinity when it is `cap` or more, which its plane mostly says already.
+#[inline]
+pub fn to_triangle_within(p: V, t: &[V; 3], cap: f64) -> f64 {
     let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
     let across = cross(ab, ac);
     let size = dot(across, across);
     if size > 0.0 {
+        let off = dot(ap, across);
+        // By more than rounding can add.
+        if off * off > cap * size * (1.0 + 1e-9) {
+            return f64::INFINITY;
+        }
         // Over the face itself?
         let v = dot(cross(ap, ac), across);
         let w = dot(cross(ab, ap), across);
         if v >= 0.0 && w >= 0.0 && v + w <= size {
-            let off = dot(ap, across);
             return off * off / size;
         }
     }

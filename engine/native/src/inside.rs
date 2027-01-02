@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
+use crate::hands;
 use crate::order::Quick;
 use crate::solid::{Solid, V, add, by, cross, dot, long, sub};
 
@@ -29,12 +30,12 @@ pub fn balls(piece: &Solid, gives: f64) -> Vec<Ball> {
     let all: f64 = sizes.iter().sum();
     let (low, high) = piece.ends();
     let whole = long(sub(high, low));
-    let mut found: Vec<Ball> = Vec::new();
-    let mut add_from = |t: &[V; 3], at: V| {
+    let from = |t: &[V; 3], at: V| {
+        let mut two = [None; 2];
         let across = cross(sub(t[1], t[0]), sub(t[2], t[0]));
         let size = long(across);
         if size < 1e-12 {
-            return;
+            return two;
         }
         let inward = by(across, -1.0 / size);
         // The ball that touches here shrinks until nothing else of the surface is in it.
@@ -56,15 +57,18 @@ pub fn balls(piece: &Solid, gives: f64) -> Vec<Ball> {
         }
         if r > 1e-3 && r < whole {
             // And a smaller one in it, right under the surface: how far that is in something says more about a side or a corner.
-            for r in [Some(r), (r > 1.2 * gives).then_some(gives)].into_iter().flatten() {
+            for (r, out) in [Some(r), (r > 1.2 * gives).then_some(gives)].into_iter().zip(&mut two) {
+                let Some(r) = r else { continue };
                 let middle = add(at, by(inward, r));
                 let depth = piece.depth(middle);
                 if depth > 1e-3 {
-                    found.push(Ball { at: middle, r: depth.min(r) });
+                    *out = Some(Ball { at: middle, r: depth.min(r) });
                 }
             }
         }
+        two
     };
+    let mut spots: Vec<(&[V; 3], V)> = Vec::new();
     // Spread over the surface by size, but some on each side, and beside each corner of it.
     let (mut sum, mut next) = (0.0, 0.5);
     let step = all / SPOTS as f64;
@@ -82,7 +86,7 @@ pub fn balls(piece: &Solid, gives: f64) -> Vec<Ball> {
             if u + v > 1.0 {
                 (u, v) = (1.0 - u, 1.0 - v);
             }
-            add_from(t, add(t[0], add(by(sub(t[1], t[0]), u), by(sub(t[2], t[0]), v))));
+            spots.push((t, add(t[0], add(by(sub(t[1], t[0]), u), by(sub(t[2], t[0]), v)))));
         }
     }
     let every = piece.triangles.len() / 150 + 1;
@@ -90,10 +94,18 @@ pub fn balls(piece: &Solid, gives: f64) -> Vec<Ball> {
         let middle = by(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
         for p in t {
             for share in [0.02, 0.1, 0.3] {
-                add_from(t, add(*p, by(sub(middle, *p), share)));
+                spots.push((t, add(*p, by(sub(middle, *p), share))));
             }
         }
     }
+    let mut each = vec![[None; 2]; spots.len()];
+    const TOGETHER: usize = 16;
+    hands::share(spots.chunks(TOGETHER).zip(each.chunks_mut(TOGETHER)), spots.len() * 5_000, |(some, out)| {
+        for ((t, at), out) in some.iter().zip(out) {
+            *out = from(t, *at);
+        }
+    });
+    let mut found: Vec<Ball> = each.into_iter().flatten().flatten().collect();
     for t in piece.triangles.iter().step_by(every * 2) {
         let across = cross(sub(t[1], t[0]), sub(t[2], t[0]));
         let middle = add(by(add(add(t[0], t[1]), t[2]), 1.0 / 3.0), by(across, -0.01 * whole / long(across).max(1e-9)));

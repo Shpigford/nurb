@@ -3,6 +3,8 @@
 //!
 //! What is pressed a little into something, or slides along it, is asked with both of them a little smaller: `shrunk`.
 
+use std::sync::atomic::Ordering::Relaxed;
+
 use crate::apart::Place;
 use crate::hands;
 use crate::solid::{Node, Solid, V, add, by, cross, dot, long, places, sub};
@@ -14,16 +16,33 @@ pub struct Move {
     pub far: f64,
 }
 
-/// How far the piece gets on each of them from this place, all of `far` when it meets nothing. 0 when it meets something where it starts.
-pub fn slides(piece: &Solid, stands: &[&Solid], from: &Place, moves: &[Move], whole: bool, out: &mut [u8]) {
+/// How far the piece gets on each of them, where each of these places has as many of them as the others, one place after the other: all of `far` when it meets nothing. 0 when it meets something where it starts.
+pub fn slides(piece: &Solid, stands: &[&Solid], from: &[Place], moves: &[Move], whole: bool, out: &mut [u8]) {
     let size = moves.len() * stands.iter().map(|one| piece.triangles.len().min(one.triangles.len())).sum::<usize>() * 4;
-    hands::share(moves.iter().zip(out.chunks_exact_mut(8)), size, |(go, out)| {
+    let each = (moves.len() / from.len().max(1)).max(1);
+    let drawn: Vec<bool> = from.iter().map(|from| stands.iter().any(|one| starts_in(piece, one, from))).collect();
+    hands::share(moves.iter().enumerate().zip(out.chunks_exact_mut(8)), size, |((n, go), out)| {
+        let (place, from) = (n / each, &from[n / each]);
+        if drawn[place] {
+            out.copy_from_slice(&0f64.to_ne_bytes());
+            return;
+        }
+        // What was in the way of this move from the last place mostly is again, and when only all of the way counts, that is all there is to know.
+        let last = piece.lately.get(n % each).filter(|_| whole);
+        if let Some((one, i, j)) = last.and_then(|last| pair(last.load(Relaxed), piece, stands)) {
+            let (t, u) = (&piece.triangles[i], &stands[one].triangles[j]);
+            if first(&t.map(|p| from.of(p)), u, go.way, go.far).is_some() {
+                out.copy_from_slice(&0f64.to_ne_bytes());
+                return;
+            }
+        }
         // What it comes to first is asked first, and then the others are soon out of the question.
-        let mut order: Vec<(f64, &Solid)> = match piece.nodes.first() {
+        let mut order: Vec<(f64, usize)> = match piece.nodes.first() {
             Some(root) => stands
                 .iter()
-                .filter(|one| !one.nodes.is_empty())
-                .map(|one| (meets(&from.round(root), &one.nodes[0], go, go.far), *one))
+                .enumerate()
+                .filter(|(_, one)| !one.nodes.is_empty())
+                .map(|(n, one)| (meets(&from.round(root), &one.nodes[0], go, go.far), n))
                 .collect(),
             None => Vec::new(),
         };
@@ -33,17 +52,31 @@ pub fn slides(piece: &Solid, stands: &[&Solid], from: &Place, moves: &[Move], wh
             if at >= best {
                 break;
             }
-            best = slide(piece, one, from, &Move { far: best, ..*go }, whole);
+            let met = |i: usize, j: usize| {
+                if let Some(last) = last.filter(|_| one < 1 << 16 && i < 1 << 24 && j < 1 << 24) {
+                    last.store((one as u64) << 48 | (i as u64) << 24 | j as u64, Relaxed);
+                }
+            };
+            best = slide(piece, stands[one], from, &Move { far: best, ..*go }, whole, met);
         }
         out.copy_from_slice(&best.to_ne_bytes());
     });
 }
 
-fn slide(piece: &Solid, stands: &Solid, from: &Place, go: &Move, whole: bool) -> f64 {
+/// (which of what stands there, a triangle of the piece, one of that)
+fn pair(name: u64, piece: &Solid, stands: &[&Solid]) -> Option<(usize, usize, usize)> {
+    let (one, i, j) = ((name >> 48) as usize, (name >> 24 & 0xff_ffff) as usize, (name & 0xff_ffff) as usize);
+    // It can be from another question, where something else stood there.
+    (i < piece.triangles.len() && stands.get(one).is_some_and(|one| j < one.triangles.len())).then_some((one, i, j))
+}
+
+/// Is one of them in the other, where it starts?
+fn starts_in(piece: &Solid, stands: &Solid, from: &Place) -> bool {
     let back = from.back();
-    if piece.parts.iter().any(|p| stands.inside(from.of(*p))) || stands.parts.iter().any(|p| piece.inside(back.of(*p))) {
-        return 0.0;
-    }
+    piece.parts.iter().any(|p| stands.inside(from.of(*p))) || stands.parts.iter().any(|p| piece.inside(back.of(*p)))
+}
+
+fn slide(piece: &Solid, stands: &Solid, from: &Place, go: &Move, whole: bool, met: impl Fn(usize, usize)) -> f64 {
     let mut best = go.far;
     // (when they meet, one and the box round it where it stands, the other)
     let mut todo = vec![(0.0, 0u32, from.round(&piece.nodes[0]), 0u32)];
@@ -53,11 +86,12 @@ fn slide(piece: &Solid, stands: &Solid, from: &Place, go: &Move, whole: bool) ->
         }
         let (one, other) = (&piece.nodes[i as usize], &stands.nodes[j as usize]);
         if one.many > 0 && other.many > 0 {
-            for t in &piece.triangles[one.right as usize..(one.right + one.many) as usize] {
-                let t = t.map(|p| from.of(p));
-                for u in &stands.triangles[other.right as usize..(other.right + other.many) as usize] {
-                    if let Some(at) = first(&t, u, go.way, best) {
+            for i in one.right as usize..(one.right + one.many) as usize {
+                let t = piece.triangles[i].map(|p| from.of(p));
+                for j in other.right as usize..(other.right + other.many) as usize {
+                    if let Some(at) = first(&t, &stands.triangles[j], go.way, best) {
                         if whole {
+                            met(i, j);
                             return 0.0;
                         }
                         best = at;

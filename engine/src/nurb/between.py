@@ -6,6 +6,8 @@ front of a screw. It takes most of the time that the steps of a large design tak
 here but `progress`, which only says how far it is.
 """
 
+import concurrent.futures
+
 import numpy as np
 
 from . import _native, progress
@@ -82,7 +84,6 @@ def _met(blocks, axes):
 
 def closed(meshes):
     """These as one solid for the compiled part, or None when they don't close. Each piece is held against many others, so it is kept."""
-    import manifold3d
     import trimesh
 
     key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
@@ -92,9 +93,15 @@ def closed(meshes):
         points, faces = np.asarray(whole.vertices, dtype=np.float32), np.asarray(whole.faces, dtype=np.uint32)
         if len(_closed) > 1000:
             _closed.clear()
-        # Only who can cut with it knows whether it closes.
-        _closed[key] = None if manifold3d.Manifold(manifold3d.Mesh(vert_properties=points, tri_verts=faces)).is_empty() else _native.Solid(points.astype(np.float64), faces)
+        _closed[key] = _native.Solid.closed(points.astype(np.float64), faces) if len(faces) else None
     return _closed[key]
+
+
+def ready(some):
+    """Makes `closed` of all of these side by side: most of that is work of the compiled part, which waits for nobody."""
+    if len(some) > 1:
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            list(pool.map(closed, sorted(some, key=lambda meshes: -sum(len(m.faces) for _, m in meshes))))
 
 
 def apart(one, others, within):
