@@ -233,9 +233,8 @@ def verify(data, outer, inner, size, paper):
     if not drawn:
         raise wrong("it is empty")
     marks = np.concatenate(drawn)
-    if np.min([outlines.between(marks, loop, 0.5) for loop in loops], axis=0).max() > 0.05:
+    if not outlines.close(marks, loops, 0.05, 0.5):
         raise wrong("a line is in the wrong place")
-    for loop in loops:
-        # Every place on the piece has ink within the half mm the points above are apart.
-        if cKDTree(marks).query(outlines.sampled(loop, 0.5)[0])[0].max() > 0.35:
-            raise wrong("a line is missing")
+    # Every place on the piece has ink within the half mm the points above are apart.
+    if cKDTree(marks).query(np.concatenate([outlines.sampled(loop, 0.5)[0] for loop in loops]))[0].max() > 0.35:
+        raise wrong("a line is missing")

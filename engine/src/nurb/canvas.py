@@ -5,15 +5,17 @@ It writes one PDF page of plain paths and PDFium draws it, which nurb already ca
 in the same type as every page nurb makes. Up is up on the screen: y grows downward, in points.
 """
 
+import array
 import contextlib
 import functools
 import io
+import itertools
 import math
 import threading
 
 import numpy as np
 
-from . import letterhead
+from . import _native, letterhead
 
 ROUND = 0.5522847498  # how far a quarter circle's handles reach
 
@@ -80,6 +82,11 @@ def flattened(path, steps=10):
     return out
 
 
+def _flat(path):
+    """(what each line of a path does, all their numbers in a row), as the compiled part takes it."""
+    return "".join([what for what, _ in path]), array.array("d", itertools.chain.from_iterable([at for _, at in path]))
+
+
 # ---- letters
 
 
@@ -127,6 +134,11 @@ def _letter(path, ch):
         return [(what, tuple(v / em for v in at)) for what, at in out], glyph.width / em
 
 
+@functools.lru_cache(2048)
+def _flat_letter(path, ch):
+    return _flat(_letter(path, ch)[0])
+
+
 def _runs(text, bold):
     return [run for run in letterhead.runs(text, letterhead.BOLD if bold else letterhead.REGULAR) if run[0]]
 
@@ -157,13 +169,15 @@ class Canvas:
         self.out.append(f"/A{self.alphas.setdefault(much, len(self.alphas))} gs")
 
     def _path(self, path):
-        self.out += [" ".join(f"{v:.3f}" for v in at) + f" {what}" for what, at in path]
+        self.out += [_native.drawn_lines(*_flat(path))] if path else []
 
     def fill(self, path, color, alpha=1.0, holes=False):
+        if path:
+            self._fill(_native.drawn_lines(*_flat(path)), color, alpha, holes)
+
+    def _fill(self, drawn, color, alpha=1.0, holes=False):
         self._alpha(alpha)
-        self.out.append("{:.4f} {:.4f} {:.4f} rg".format(*rgb(color)))
-        self._path(path)
-        self.out.append("f*" if holes else "f")
+        self.out += ["{:.4f} {:.4f} {:.4f} rg".format(*rgb(color)), drawn, "f*" if holes else "f"]
 
     def line(self, path, color, width, alpha=1.0, flat=False, dash=None):
         self._alpha(alpha)
@@ -176,16 +190,17 @@ class Canvas:
         long = wide(text, size, bold)
         with self.moved(*spin(turn), x, y):
             at = {"left": 0, "middle": -long / 2, "right": -long}[anchor]
-            letters = []
+            letters, places = [], []
             for path, part in _runs(text, bold):
                 for ch in part:
-                    shape, step = _letter(path, ch)
-                    letters += [(what, tuple(at + v * size if i % 2 == 0 else -v * size for i, v in enumerate(p))) for what, p in shape]
-                    at += step * size
-            if letters:
+                    if (shape := _flat_letter(path, ch))[0]:  # a space has none
+                        letters.append(shape)
+                        places.append(at)
+                    at += _letter(path, ch)[1] * size
+            if drawn := _native.drawn_letters(letters, places, size):
                 over = self.along[-1][0] < -0.3 * math.hypot(*self.along[-1][:2])
                 with self.moved(-1, 0, 0, -1, 2 * at - long, -0.72 * size) if over else contextlib.nullcontext():
-                    self.fill(letters, color, alpha)
+                    self._fill(drawn, color, alpha)
         return long
 
     @contextlib.contextmanager

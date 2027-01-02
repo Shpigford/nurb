@@ -195,14 +195,14 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
     assert len(base64.b64encode(png)) < 80_000
 
 
-@pytest.mark.parametrize("colors", [2, 256, 257, 5000])
+@pytest.mark.parametrize("colors", [2, 16, 17, 256, 5000])
 @pytest.mark.parametrize("channels", [3, 4])
 def test_a_png_shows_every_pixel_whatever_the_number_of_colors(colors, channels):
     numbers = np.arange(80 * 90).reshape(80, 90) % colors
     image = np.stack([numbers % 256, numbers // 256, numbers * 7 % 256, 255 - numbers % 200], axis=2)[..., :channels].astype(np.uint8)
     png = raster.encode_png(image)
     assert png == raster.encode_png(image) and (_decode_png(png) == image).all()
-    # A palette is for 256 at most.
+    # A palette has 256 at most, and these are too far apart for one.
     assert (b"PLTE" in png) == (colors <= 256)
 
 
@@ -374,23 +374,23 @@ def test_a_shape_at_many_places_is_drawn_as_if_each_was_one_of_its_own():
     assert (one == other).all() and len(np.unique(one.reshape(-1, 4), axis=0)) > 20 and copies.many == [2 * len(ball.faces)] * 4
 
 
-@pytest.mark.parametrize("many", [1, 2, 16, 17, 256, 257])
-def test_a_png_gives_back_what_went_in_with_few_colors_and_with_many(many):
-    colors = np.random.default_rng(many).permutation(256)[np.arange(many) % 256]
-    for h, w in ((3, 7), (40, 64), (33, 31)):
-        image = np.zeros((h, w, 4), dtype=np.uint8)
-        at = np.arange(h * w).reshape(h, w) % many
-        image[..., 0], image[..., 1], image[..., 3] = colors[at], at // 256, 255 - at % 3
-        for picture in (image, image[..., :3]):
-            kind = "RGBA" if picture.shape[2] == 4 else "RGB"
-            assert (np.asarray(Image.open(io.BytesIO(raster.encode_png(picture))).convert(kind)) == picture).all()
+def test_a_drawing_keeps_its_flat_colors_and_a_mixture_is_a_hair_off_at_most():
+    flat = np.array([(0xFF, 0x70, 0x50), (0xF0, 0x42, 0x1F), (0xC4, 0x2D, 0x12), (0xA3, 0x24, 0x09), (0xEE, 0xF2, 0xF8)])
+    image = flat[np.arange(300 * 400).reshape(300, 400) // 24_000].astype(np.uint8)
+    share = np.linspace(0, 1, 1000)[:, None]
+    image[150, :400], image[151, :400] = (flat[0] * share[::2][:400] + flat[2] * (1 - share[::2][:400])), (flat[1] * share[:400] + flat[4] * (1 - share[:400]))
+    assert len(np.unique(image.reshape(-1, 3), axis=0)) > 256
+    png = raster.encode_png(image)
+    back = Image.open(io.BytesIO(png))
+    off = np.abs(np.asarray(back.convert("RGB")).astype(int) - image).max(axis=2)
+    assert back.mode == "P" and off.max() <= 12 and not np.delete(off, [150, 151], axis=0).any()
 
 
 def test_pieces_of_a_png_are_one():
     rng = np.random.default_rng(5)
     for size in (0, 1, raster.PIECE, raster.PIECE + 1, 3 * raster.PIECE - 7):
         data = np.repeat(rng.integers(0, 9, size // 5 + 1, dtype=np.uint8), 5)[:size].tobytes()
-        pressed = raster._deflated(data, 9)
+        pressed = raster._deflated(data)
         assert zlib.decompress(pressed) == data and len(pressed) < len(zlib.compress(data, 9)) * 1.01 + 10
 
 
