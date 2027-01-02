@@ -14,6 +14,9 @@ use rapier3d::parry::query::{
 use rapier3d::parry::shape::{Shape, TriMesh};
 use rapier3d::prelude::*;
 
+/// The cosine of 5 degrees. Two contacts of a ball whose directions are nearer than that are one.
+const ALIKE: f32 = 0.9962;
+
 pub struct Near;
 
 /// Says what it can't do itself, and the ordinary one of Rapier goes on.
@@ -146,5 +149,22 @@ fn touch<M: Default + Clone + Send + Sync, C: Default + Copy + Send + Sync>(
         if ball.is_none() || !manifold.points.is_empty() {
             manifolds.push(manifold);
         }
+    }
+    if ball.is_some() && manifolds.len() > 1 {
+        // A marble in a groove nearly as wide as itself is near forty triangles that all push the same way. The nearest of them carries it.
+        let side = |manifold: &Manifold<M, C>| if flipped { manifold.local_n2 } else { manifold.local_n1 };
+        let mut order: Vec<usize> = (0..manifolds.len()).collect();
+        order.sort_by(|a, b| manifolds[*a].points[0].dist.total_cmp(&manifolds[*b].points[0].dist).then(a.cmp(b)));
+        let mut kept: Vec<usize> = Vec::with_capacity(8);
+        for one in order {
+            if kept.iter().all(|other| side(&manifolds[*other]).dot(side(&manifolds[one])) < ALIKE) {
+                kept.push(one);
+            }
+        }
+        let mut number = 0;
+        manifolds.retain(|_| {
+            number += 1;
+            kept.contains(&(number - 1))
+        });
     }
 }

@@ -73,7 +73,7 @@ class Shape:
 def shape(build, plan, fine):
     from . import builder
 
-    size, turn = (0.01, 0.025) if fine else (0.03, 0.06)
+    size, turn = (0.015, 0.04) if fine else (0.03, 0.08)
 
     def corners(solid):
         mesh = builder.to_mesh(solid, size, angular=turn)

@@ -15,9 +15,10 @@ what counts. What nobody can know, like how slippery a print is, nurb varies by 
 
 import inspect
 import math
+import re
 from dataclasses import dataclass, field
 
-__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings"]
+__all__ = ["job", "play", "ball", "rod", "disc", "block", "die", "screw", "battery", "thing", "let_go", "pour", "settles_in", "passes", "stays_out", "hands_out", "swings", "turned_by"]
 
 MOST_JOBS = 4  # on one design
 
@@ -61,24 +62,26 @@ def _spot(value, what):
 def job(design, vary=None):
     """The job `design` has to do. The function under it gets the sizes as `p` and returns `play(...)`. Its docstring says the
     goal in everyday words, and the person reads it beside the run. `vary` names the sizes nurb may try others of, each with
-    the least and the most."""
+    the least and the most: its own, `"high"`, one of its parts, `"ramp.high"`, or one of a shared file, `"system.SLOT"`."""
     made = getattr(design, "_nurb", None)
     if made is None:
         raise ValueError("job() goes on the design itself: @job(ramp) under the @part or @assembly called ramp")
     ranges = {}
     for name, ends in (vary or {}).items():
         now = made.params.get(name)
-        if name not in made.params:
-            raise ValueError(f"{made.name} has no size called {name!r}, so it can't vary. It has {', '.join(made.params) or 'none'}")
-        if type(now) not in (int, float):
+        # The sizes of an assembly stand in its parts and shared files. Whether there is such a one is seen where those are.
+        other = re.fullmatch(r"[A-Za-z]\w*\.[A-Za-z]\w*", str(name))
+        if name not in made.params and not other:
+            raise ValueError(f"{made.name} has no size called {name!r}, so it can't vary. It has {', '.join(made.params) or 'none'}. One of another part is written \"ramp.high\", and one of a shared file \"system.SLOT\"")
+        if not other and type(now) not in (int, float):
             raise ValueError(f"{name} is no size, so it can't vary")
         try:
             lo, hi = (float(end) for end in ends)
         except (TypeError, ValueError):
             raise ValueError(f"vary={{{name!r}: (least, most)}} needs two numbers, not {ends!r}") from None
-        if not lo < hi:
+        if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
             raise ValueError(f"{name} can't vary from {lo:g} to {hi:g}")
-        ranges[name] = (min(lo, now), max(hi, now))
+        ranges[name] = (lo, hi)
 
     def keep(fn):
         goal = " ".join((inspect.getdoc(fn) or "").split())
@@ -254,6 +257,24 @@ def hands_out(place):
 def swings(piece, least):
     """The hinged piece of this name has to be at least `least` degrees from where it was built at the end."""
     return {"goal": "swings", "piece": str(piece), "least": _number(least, "least", 0.1, 360)}
+
+
+# What turns by itself: the least and the most it can push with, in N mm, and how fast it goes free, in turns a minute. The least
+# is half of what makers say, where nobody else has measured it.
+MOTORS = {
+    # adafruit.com/product/3777: 0.4 kg cm at 3 V and 0.8 at 6 V by its maker, 120 and 250 turns measured by the shop
+    "gear_motor": {"torque": (39.0, 78.0), "rpm": (90.0, 250.0)},
+    # static.rapidonline.com/pdf/37-1330t.pdf says 1.8 kg cm, adafruit.com/product/169 says 2.5; a turn takes 0.6 to 0.72 s
+    "servo": {"torque": (88.0, 245.0), "rpm": (83.0, 100.0)},
+}
+
+
+def turned_by(motor, drive):
+    """Which motor turns the assembly's `drive(...)`, by the name known() has for it: turned_by("servo", "turn"). nurb knows how hard
+    it can push, over the range of what is published."""
+    if motor not in MOTORS:
+        raise ValueError(f"nurb knows how hard {' and '.join(MOTORS)} can push, and not {motor!r}")
+    return {"motor": motor, "drive": str(drive), **{what: list(ends) for what, ends in MOTORS[motor].items()}}
 
 
 def play(*goes_in, must, seconds=5.0, table=True, hand_turns=None):

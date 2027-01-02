@@ -10,6 +10,7 @@ has its own, and a design that changed has none until it is played again.
 """
 
 import collections
+import contextlib
 import hashlib
 import json
 import math
@@ -19,7 +20,7 @@ import threading
 import time
 import traceback
 
-from . import crew, db, engine_run, job_runs, materialize, saved_sizes
+from . import crew, db, edit, engine_run, job_runs, materialize, saved_sizes, shared
 
 # The one switch for all of it. While it is closed, no design is played, and neither a person nor an agent hears of it.
 OPEN = False
@@ -88,13 +89,13 @@ def looked(conn, part, search=False):
             if said and not (search and said.get("could_search")):
                 return said
             path = conn.execute("PRAGMA database_list").fetchone()["file"]
-            now = _jobs[part["id"]] = {"key": key, "path": path, "part": dict(part), "stop": threading.Event(), "search": search, "doing": "playing", "tried": 0, "first": said}
+            now = _jobs[part["id"]] = {"key": key, "path": path, "part": dict(part), "stop": threading.Event(), "search": search, "stage": "playing", "tried": 0, "first": said}
             _jobs.move_to_end(part["id"])
         now["search"] |= search
         if _worker is None:
             _worker = threading.Thread(target=_work, name="jobs", daemon=True)
             _worker.start()
-        return {"state": "running", "doing": now["doing"], "tried": now["tried"]}
+        return {"state": "running", "stage": now["stage"], "tried": now["tried"]}
 
 
 def looking(part_id):
@@ -125,7 +126,8 @@ def _work():
                 return
             part_id, now = next(reversed(_jobs.items()))
         try:
-            said = _Round(now).go()
+            with (one := _Round(now)).folders:
+                said = one.go()
         except Over:
             said = None
         except Exception:
@@ -154,6 +156,7 @@ class _Round:
 
     def __init__(self, now):
         self.now, self.part, self.ran, self.ranges, self.first = now, now["part"], {}, {}, {}
+        self.folders, self.copies, self.copying = contextlib.ExitStack(), {}, threading.Lock()
 
     # ------------------------------------------------ asking a worker
 
@@ -163,7 +166,9 @@ class _Round:
             if self.now["stop"].is_set():
                 raise Over
             request = {"op": "job", "scratch_root": None, "database_path": self.now["path"], "project_id": self.part["project_id"], "revision_id": self.part["current_revision_id"],
-                       "part_name": self.part["name"], "overrides": dict(values) or None, "attempt": f"job-{id(self.now)}", "quiet": True, "when": when, "hands": hands, **more}
+                       "part_name": self.part["name"], "overrides": {name: value for name, value in values if "." not in name} or None, "attempt": f"job-{id(self.now)}", "quiet": not self.now["search"], "when": when, "hands": hands, **more}
+            if others := tuple((name, value) for name, value in values if "." in name):
+                request |= {"scratch_root": self._copy(others), "database_path": None, "revision_id": None}
             try:
                 said = engine_run._on_worker(request, PATIENCE)
             except engine_run.TooLong:
@@ -174,10 +179,46 @@ class _Round:
                 return said if "jobs" in said or "out" in said else {"out": str(said.get("error") or "this size didn't build")[:300]}
             self.now["stop"].wait(0.2)
 
+    def _copy(self, others=()):
+        """A folder with the project in which these sizes of other parts and shared files are what they are tried at."""
+        with self.copying:
+            if others not in self.copies:
+                folder = self.folders.enter_context(materialize.trial_folder(self.part["project_id"]))
+                with contextlib.closing(db.connect(self.now["path"])) as conn:
+                    root = materialize.materialize(conn, self.part["project_id"], into=folder, revision_id=self.part["current_revision_id"])
+                for name, value in others:
+                    file, _, size = name.partition(".")
+                    at = root / "parts" / f"{file}.py"
+                    if at.exists():
+                        source, _, skipped = edit.apply_to_source(at.read_text(encoding="utf-8"), {size: value})
+                        if skipped:
+                            raise ValueError(f"{name} {skipped[0][1]}")
+                    else:
+                        at = root / f"{file}.py"
+                        source = shared.set_setting(at.read_text(encoding="utf-8"), size, value)
+                    at.write_text(source, encoding="utf-8")
+                self.copies[others] = str(root)
+            return self.copies[others]
+
+    def _now(self, name, sizes):
+        """What a size is in the design as it stands."""
+        file, dot, size = name.partition(".")
+        if not dot:
+            return sizes[name]
+        with contextlib.closing(db.connect(self.now["path"])) as conn:
+            row = next((one for one in db.parts_of(conn, self.part["project_id"]) if one["name"] == file), None)
+        if row is None:
+            raise ValueError(f"{name} can't vary, because this project has no part or shared file called {file}")
+        numbers = {one["name"]: one["value"] for one in shared.settings(row["source"])} if row["kind"] == "module" else edit.numbers(row["source"])
+        if size not in numbers:
+            raise ValueError(f"{name} can't vary, because {file} has no size called {size} that is written as a plain number. It has {', '.join(numbers) or 'none'}")
+        return numbers[size]
+
     def alone(self, values, when, **more):
-        """On the project's own worker, which has the design already, with every core while nobody else wants them."""
+        """On the project's own worker, which has the design already, on nearly every core. What somebody builds goes before it. While
+        nobody waits for the answer it is quiet too, which on a Mac means the slow cores."""
         with engine_run.own_work():
-            return self.ask(values, when, hands=os.cpu_count() or 1, **more)
+            return self.ask(values, when, hands=max(1, (os.cpu_count() or 1) - 1), **more)
 
     def many(self, sizes, when, pick=None):
         """Several sizes side by side. The project's own worker takes its share, and as many helpers as this computer has room for."""
@@ -227,7 +268,7 @@ class _Round:
         judged = {name: self._judged(job, "first", job["outcomes"]) for name, job in kinds.items() if job["state"] == "ran"}
         told = all(job["state"] != "cant" for job in kinds.values())
         if judged and told and all(one["holds"] for one in judged.values()):
-            self.now["doing"] = "testing"
+            self.now["stage"] = "testing"
             last = self.alone((), "last", fine=True)
             for job in last.get("jobs", []):
                 if job["state"] == "ran":
@@ -252,18 +293,23 @@ class _Round:
             for name, (lo, hi) in job["vary"].items():
                 old = self.ranges.get(name, (lo, hi))
                 self.ranges[name] = max(lo, old[0]), min(hi, old[1])
-        self.base = {name: said["sizes"][name] for name in self.ranges}
-        self.now["doing"] = "searching"
+        try:
+            self.base = {name: self._now(name, said["sizes"]) for name in self.ranges}
+        except ValueError as exc:
+            return {**said, "could_search": False, "not_searched": str(exc)}
+        # The design as it is lies within, whatever was written.
+        self.ranges = {name: (min(lo, self.base[name]), max(hi, self.base[name])) for name, (lo, hi) in self.ranges.items() if lo < hi}
+        self.now["stage"] = "searching"
         self.ran[()] = self.first = self.alone((), "search")
         if "out" in self.first:
             return {**said, "could_search": False}
         turned_down = set()
         for again in range(2):
-            self.now["doing"] = "searching"
+            self.now["stage"] = "searching"
             winner = self._winner(turned_down)
             if winner is None:
                 break
-            self.now["doing"] = "testing"
+            self.now["stage"] = "testing"
             tested = self._tested(winner, said)
             if tested:
                 return tested
@@ -403,22 +449,36 @@ class _Round:
         return {**said, "jobs": rows, "could_search": False, "searched": True, "tried": self.now["tried"], "better": dict(winner)}
 
     def _prints(self, winner):
-        """nurb's own checks: nothing may be wrong with it that isn't wrong with the first design."""
-        def wrong(values):
-            conn = db.connect(self.now["path"])
-            try:
-                with materialize.trial_folder(self.part["project_id"]) as folder, engine_run.own_work():
-                    root = materialize.materialize(conn, self.part["project_id"], into=folder, revision_id=self.part["current_revision_id"])
-                    while (made := engine_run.trial_build(root, self.part["name"], values, False, time.monotonic() + PATIENCE, self.now["stop"].is_set)) and made.get("unwanted"):
-                        if self.now["stop"].wait(0.2):
-                            raise Over
-            finally:
-                conn.close()
+        """nurb's own checks: nothing may be wrong with it that isn't wrong with the first design. Of an assembly each part that was
+        changed is looked at too."""
+        own = {name: value for name, value in winner if "." not in name}
+        others = tuple((name, value) for name, value in winner if "." in name)
+        names = {self.part["name"]}
+        if others:
+            with contextlib.closing(db.connect(self.now["path"])) as conn:
+                parts = {one["name"]: one["source"] for one in db.parts_of(conn, self.part["project_id"]) if one["kind"] == "part"}
+            names |= {name.partition(".")[0] for name, _ in others} & set(parts)
+            if any(name.partition(".")[0] not in parts for name, _ in others):  # a shared file reaches every part in it
+                todo = [self.part["name"]]
+                while todo:
+                    for name in set(shared.placed(parts[todo.pop()])) & set(parts) - names:
+                        names.add(name)
+                        todo.append(name)
+
+        def wrong(root, name, values):
+            while True:
+                with engine_run.own_work():
+                    made = engine_run.trial_build(root, name, values, False, time.monotonic() + PATIENCE, self.now["stop"].is_set, project_id=self.part["project_id"])
+                if self.now["stop"].is_set():
+                    raise Over
+                if not (made and made.get("unwanted")):
+                    break
+                self.now["stop"].wait(0.2)
             if made is None or made["glb_bytes"] is None:
                 return {"build"}
             return {one["rule"] for one in made["findings"] if one["severity"] == "fail"}
 
-        return wrong(dict(winner)) <= wrong(None)
+        return all(wrong(self._copy(others), name, own if name == self.part["name"] else None) <= wrong(self._copy(), name, None) for name in sorted(names))
 
 
 # ---------------------------------------------------------------- what an agent hears
@@ -434,8 +494,8 @@ def brief(said):
     if said is None:
         return None
     if said["state"] == "running":
-        doing = {"playing": "nurb is playing out the job in the background", "searching": "nurb is trying other sizes", "testing": "nurb is testing it in many more runs"}[said["doing"]]
-        return {"state": "running", "say": f"{doing}{f', {said['tried']} so far' if said['tried'] else ''}. Show the person the shape, then call read_findings: it waits for the answer."}
+        stage = {"playing": "nurb is playing out the job in the background", "searching": "nurb is trying other sizes", "testing": "nurb is testing it in many more runs"}[said["stage"]]
+        return {"state": "running", "say": f"{stage}{f', {said['tried']} so far' if said['tried'] else ''}. Show the person the shape, then call read_findings: it waits for the answer."}
     if "why" in said:
         return {"state": "failed", "why": said["why"]}
     jobs = []
@@ -454,7 +514,10 @@ def brief(said):
         jobs.append(row)
     out = {"state": "done", "jobs": jobs}
     if "better" in said:
-        out |= {"better_sizes": said["better"], "sizes_tried": said["tried"], "next": "Put the better sizes in as the defaults with edit_part_source, unless they spoil something the person asked for. " + BEFORE}
+        where = " One with a dot is in the file named before it." if any("." in name for name in said["better"]) else ""
+        out |= {"better_sizes": said["better"], "sizes_tried": said["tried"], "next": f"Put the better sizes in as the defaults with edit_part_source, unless they spoil something the person asked for.{where} " + BEFORE}
+    elif "not_searched" in said:
+        out["next"] = f"It doesn't work as it is, and nurb couldn't try other sizes: {said['not_searched']}."
     elif said.get("searched"):
         out |= {"sizes_tried": said["tried"], "nearest": said.get("nearest"), "next": "No size in the ranges works. Read why and where, in mm of the design, change the shape itself there, and save: the job runs again. Don't only widen the ranges."}
     elif any(job["holds"] == "no" for job in jobs if "holds" in job):

@@ -1,0 +1,65 @@
+"""A design with a job from the moment an agent saves it: the real tools, the real worker behind its walls, and real marbles."""
+
+import json
+
+import pytest
+
+from nurb import db, job_runs, mcp_server, trying
+
+BASE = "http://127.0.0.1:7373"
+CUP = '''from nurb import *
+from nurb.jobs import *
+
+
+@part
+def cup(wide=14.0, high=30.0):
+    return Pos(0, 0, high / 2) * Box(60, 60, high) - Pos(0, 0, high / 2 + 4) * Cylinder(wide / 2, high)
+
+
+@job(cup, vary=dict(wide=(12, 50)))
+def catches(p):
+    """The marble has to drop into the cup."""
+    marble = ball(16)
+    return play(let_go(marble, at=(0, 0, p.high + 25), spread=(2, 2, 1)), must=settles_in(marble, Pos(0, 0, 14) * Cylinder(p.wide / 2, 20)), seconds=1)
+'''
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(trying, "OPEN", True)
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    yield conn
+    for now in list(trying._jobs.values()):
+        now["stop"].set()
+    if trying._worker:
+        trying._worker.join(30)
+    conn.close()
+
+
+def test_an_agent_saves_a_design_and_hears_which_size_does_the_job(conn):
+    project = db.create_project(conn, "Cup")
+    saved = mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "cup", "source": CUP}, BASE)
+    said = json.loads(saved.content[0].text)
+    assert said["status"] == "ok" and said["job"]["state"] == "running"  # the shape waits for nothing
+    part = db.parts_of(conn, project)[0]
+    for _ in range(4):
+        trying.wait(part["id"])
+    told = json.loads(mcp_server.dispatch(conn, "read_findings", {"project_id": project, "part_name": "cup"}, BASE).content[0].text)["job"]
+    assert told["jobs"][0]["goal"] == "The marble has to drop into the cup." and told["jobs"][0]["holds"] == "yes", told
+    assert told["jobs"][0]["this design"]["worked"] == 0 and told["jobs"][0]["with the better sizes"]["worked"] >= 196
+    assert 20 < told["better_sizes"]["wide"] < 45
+
+
+def test_an_ordinary_part_is_never_asked_for_a_job():
+    assert not job_runs.has("from nurb import *") and not job_runs.has(None) and job_runs.has(CUP)
+
+
+def test_what_is_wrong_with_a_job_is_said_and_the_part_still_builds(tmp_path):
+    (tmp_path / "parts").mkdir()
+    for name, old, new, says in (
+        ("a", "return play(", "play(", "has to return play"), ("b", "ball(16)", "ball(0)", "a diameter"), ("c", "p.high", "p.deep", "no attribute 'deep'"),
+    ):
+        (tmp_path / "parts" / f"{name}.py").write_text(CUP.replace(old, new), encoding="utf-8")
+        job = job_runs.run_in_process(str(tmp_path), name)["jobs"][0]
+        assert job["state"] == "cant" and says in job["why"], job

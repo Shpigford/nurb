@@ -192,3 +192,68 @@ def test_what_is_far_on_the_safe_side_is_never_played(kind, design):
     kind.why, kind.state = "a book is too light to bend it", "safe"
     said = done(*design(20), search=True)
     assert [when for when, _ in kind.asked] == ["first"] and trying.brief(said)["jobs"] == [{"goal": "It has to land.", "holds": "yes"}]
+
+
+RAMP = '''from nurb import *
+from system import SLOT
+
+@part
+def ramp(high=20.0, count=3):
+    return Box(40, SLOT, high)
+'''
+WHOLE = '''from nurb import *
+from nurb.jobs import *
+
+@assembly
+def toy(turn=0.0):
+    return [use("ramp")]
+'''
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    pid = db.create_project(conn, "Toy")
+    db.create_part(conn, pid, "system", "SLOT = 12.0  # how wide the way is\n", kind="module")
+    db.create_part(conn, pid, "ramp", RAMP)
+    db.create_part(conn, pid, "toy", WHOLE)
+    part = next(one for one in db.parts_of(conn, pid) if one["name"] == "toy")
+    one = trying._Round({"path": str(tmp_path / "x.db"), "part": dict(part), "stop": threading.Event(), "search": True, "stage": "playing", "tried": 0, "first": None})
+    with one.folders:
+        yield one
+    conn.close()
+
+
+def test_the_sizes_of_an_assembly_are_tried_in_a_copy_of_its_parts_and_shared_files(toy):
+    import pathlib
+
+    assert (toy._now("ramp.high", {}), toy._now("system.SLOT", {}), toy._now("turn", {"turn": 0.0})) == (20.0, 12.0, 0.0)
+    tried, plain = pathlib.Path(toy._copy((("ramp.high", 44.0), ("system.SLOT", 15.0)))), pathlib.Path(toy._copy())
+    assert "high=44.0, count=3" in (tried / "parts/ramp.py").read_text() and "SLOT = 15.0  # how wide" in (tried / "system.py").read_text()
+    assert (plain / "parts/ramp.py").read_text() == RAMP
+    for name, says in (("ramp.wide", "no size called wide"), ("lid.high", "no part or shared file called lid"), ("system.slot", "no size called slot")):
+        with pytest.raises(ValueError, match=says):
+            toy._now(name, {})
+
+
+def test_each_part_that_changed_is_checked_before_a_size_is_offered(toy, monkeypatch):
+    """A shared size reaches every part in the assembly, a part's own only that one."""
+    looked = []
+
+    def built(root, name, values, *_, **__):
+        looked.append(name)
+        bad = name == "ramp" and "high=99.0" in open(f"{root}/parts/ramp.py", encoding="utf-8").read()
+        return {"glb_bytes": b"x", "findings": [{"rule": "overhang", "severity": "fail"}] if bad else []}
+
+    monkeypatch.setattr(engine_run, "trial_build", built)
+    assert toy._prints((("system.SLOT", 15.0),)) and set(looked) == {"toy", "ramp"}
+    looked.clear()
+    assert toy._prints((("turn", 5.0),)) and set(looked) == {"toy"}
+    assert not toy._prints((("ramp.high", 99.0),))
+
+
+def test_a_size_that_is_not_there_is_said_and_nothing_is_searched(kind, design):
+    kind.right, kind.vary = lambda sizes: False, {"lid.high": [1.0, 9.0]}
+    told = trying.brief(done(*design(20), search=True))
+    assert "no part or shared file called lid" in told["next"] and {when for when, _ in kind.asked} == {"first"}
