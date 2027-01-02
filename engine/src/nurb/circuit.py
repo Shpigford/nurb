@@ -814,6 +814,8 @@ def _drives(w, join):
 
 def _powered(w, say):
     """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
+    for cell, pin in batteries.charged(w):
+        say(FAIL, "battery_charged", f"{w.pin(cell)[:1].upper()}{w.pin(cell)[1:]} goes to {w.pin(pin)}. With the USB cable in, that can charge the batteries, and ordinary ones may never be charged: they can leak, burst or burn. Feed this board from a USB charger or a power bank, or take one that nurb knows batteries for, a Pico or a CLUE.", cell, pin)
     lost = set()
     for d, kind in w.devices.items():
         needs, backs = w.of_device(d, "need"), w.of_device(d, "back")
