@@ -122,6 +122,19 @@ def test_a_skin_round_a_soft_filling(plain, skin):
     assert off(20_000 - strip.plastic(density=0), filling) < 0.02
 
 
+@pytest.mark.parametrize("cells", [40, 130, 290, 470])
+def test_there_is_never_more_filling_than_there_is_shape(cells):
+    """Sides that lean, edges and round ones, with a filling that is next to nothing. Anything taken out twice would leave it with less than none."""
+    leans = Cube((90, 14, 9)).rotate((17, 31, 8)) + Cylinder(50, 9, 4, 40).rotate((40, 10, 0)).translate((40, 10, -20))
+    sags = []
+    for skin in (SOLID, (0.8, 0.6, 1e-3)):
+        made = part(leans, skin=skin, cells=cells)
+        x = made.at[:, 0]
+        end = x > x.max() - 6
+        sags.append(made.bend([Held(x < x.min() + 6)], [[Load(end, (0, 0, -5))]]).sag(0, end, (0, 0, -1)))
+    assert 1.2 < sags[1] / sags[0] < 8
+
+
 def hook(arm=8.0, tip=8.0, **options):
     """An arm on a plate that is screwed to a wall at x = 0, with z up."""
     side = manifold3d.CrossSection([[(0, 0), (6, 0), (6, 30), (56, 30 + arm - tip), (56, 30 + arm), (6, 30 + arm), (6, 90), (0, 90)]])
@@ -190,7 +203,7 @@ def test_every_computer_and_any_number_of_cores_say_the_same():
     made, held, _, load = hook(skin=under_load.SKIN)
     said = [made.bend(held, [load], bows=True, hands=hands) for hands in (1, 2, 7)]
     marks = {hashlib.sha256(one.moves.tobytes() + one.pull.tobytes() + np.array(one.bows).tobytes()).hexdigest()[:16] for one in said}
-    assert marks == {"e223395a7f376149"}
+    assert marks == {"763cf5b7a6d0beb3"}
 
 
 def test_tension_is_the_largest_pull_or_what_opens_the_layers():

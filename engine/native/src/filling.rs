@@ -23,8 +23,8 @@ pub fn loosen(points: &[V], faces: &[[u32; 3]], low: V, size: f64, cells: &[[u32
     let tall = filling.side / filling.top;
     let stretched: Vec<V> = points.iter().map(|p| [p[0], p[1], p[2] * tall]).collect();
     let solid = Solid::new(&stretched, faces);
-    // No box reaches through the skin, or there would be more filling than there is shape.
-    let many = ((size / (2.0 * filling.side.min(filling.top))).ceil() as usize).clamp(MANY, 64);
+    // So small that no corner of a box reaches through the skin, however that leans, or there would be more filling than there is shape.
+    let many = ((size / (1.25 * filling.side.min(filling.top))).ceil() as usize).clamp(MANY, 64);
     let step = size / many as f64;
     let total = Mutex::new(vec![0.0; cells.len()]);
     hands::share(cells.iter().zip(sums).enumerate(), cells.len() * many.pow(3) * 300, |(n, (cell, sums))| {
