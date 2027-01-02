@@ -173,7 +173,7 @@ def test_the_first_list_has_the_board_and_what_goes_on_it_by_themselves(monkeypa
     assert [(group["title"], [one["name"] for _, one in group["things"]]) for group in needed.groups(things)] == [
         ("For the board", ["Your circuit board", "2 rows of 20 sockets", "1 strip of 40 pins"]), ("What plugs in", ["Raspberry Pi Pico H"])]
     for thing in things[:3]:
-        assert len({needed.picture(thing), needed.picture(thing, dark=True)}) == 2 and needed._drawing(thing)
+        assert len({needed.picture(thing), needed.picture(thing, dark=True)}) == 2 and needed.shown(thing)
     # What the design takes then is the same thing, by its name in a shop.
     for name in (footprints.SOCKETS, footprints.PINS, "Circuit board, 60 × 46 mm"):
         assert needed.Named(name).what

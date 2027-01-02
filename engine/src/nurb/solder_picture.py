@@ -648,7 +648,7 @@ def loose(map_, numbers, width, height, dark=False):
 def led(kind, legs, width, height, dark=False):
     """Which leg of an LED is which, and what goes on it: `legs` is [(the color of its wire, where that goes)] for the long
     one and the short one, and `kind` (the color it shines in, the name of its resistor or None)."""
-    from . import needed
+    from . import part_pictures
 
     c, look = Canvas(width, height), DARK if dark else LIGHT
     shines, resistor = kind
@@ -667,7 +667,7 @@ def led(kind, legs, width, height, dark=False):
         a, b = at + 34 * k, at + 78 * k
         c.fill(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#dcc59a")
         c.line(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#a88f5f", 1)
-        for n, color in enumerate((*needed.stripes(resistor), "#c39a3a")):
+        for n, color in enumerate((*part_pictures.stripes(resistor), "#c39a3a")):
             c.fill(box(long - 9 * k, a + (7 + 8 * n + 4 * (n == 3)) * k, 18 * k, 4 * k), color)
     foot = y0 + 262 * k
     for x, end, (color, _), out in zip((long, short), ends, legs, (-1, 1)):
