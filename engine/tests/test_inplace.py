@@ -54,6 +54,7 @@ def test_the_viewer_gets_each_body_by_itself_and_the_print_does_not(tmp_path):
 
 def test_links_that_stand_alike_are_measured_once(monkeypatch):
     """And one that stands another way is measured by itself, however alike the two look."""
+    import pytest
     from build123d import Box, Pos
 
     from nurb import inplace
