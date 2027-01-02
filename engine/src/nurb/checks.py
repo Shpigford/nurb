@@ -1284,8 +1284,10 @@ def _normals(face, grid):
     Still an approximation on a curved face, bounded by the grid spacing. Planar
     faces, which is nearly all of this library, are exact.
     """
+    from nanocct.BRep import BRep_Tool
     from nanocct.BRepGProp import BRepGProp_Face
     from nanocct.BRepTools import BRepTools
+    from nanocct.GeomLib import GeomLib_IsPlanarSurface
     from nanocct.gp import gp_Pnt, gp_Vec
 
     if _flat(face):
@@ -1295,6 +1297,8 @@ def _normals(face, grid):
     # The grid already supplies the surface parameters. Asking for a point
     # and projecting it back onto a loft can cost more than making the loft.
     surface = BRepGProp_Face(face.wrapped)
+    # A loft's flat sides are stored as free surfaces, and one normal says all of theirs too.
+    plane = GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face.wrapped), 1e-6).IsPlanar()
     left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
     point, normal = gp_Pnt(), gp_Vec()
     out = []
@@ -1305,6 +1309,8 @@ def _normals(face, grid):
                 v = bottom + j / (grid - 1) * (top - bottom)
                 surface.Normal(u, v, point, normal)
                 out.append(_unit_normal(face.wrapped, point, normal))
+                if plane:
+                    return out
             except Exception:
                 continue
     return out or [face.normal_at(face.center())]
