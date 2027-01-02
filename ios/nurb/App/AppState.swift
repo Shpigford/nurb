@@ -685,7 +685,16 @@ final class AppState {
 
     private func heard(_ now: [Working]) {
         let next = Dictionary(now.map { ($0.chat, $0) }, uniquingKeysWith: { $1 })
-        if next != working { working = next }
+        guard next != working else { return }
+        let quiet = Set(working.keys).subtracting(next.keys)
+        working = next
+        // A part that waited in line there is not about to start any more, and only the transcript says so.
+        for chat in quiet where outbox.messages.contains(where: { $0.begins && $0.chat == chat && $0.state == .sent }) {
+            Task { [connection] in
+                guard let connection else { return }
+                _ = try? await history(of: Talk(chat: chat), after: 0, connection)
+            }
+        }
     }
 
     /// A screen shows this conversation, until it says otherwise. A part and the pieces of
