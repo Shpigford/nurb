@@ -732,7 +732,8 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
             stopped[d, spot[i]] = way @ out < 0.999
     for p, q in covered:
         stopped[:, spot[p], spot[q]] = True  # its screw can't be undone before that is off
-    down = np.array([way[2] < -0.7 for way in ways])
+    down, toward = np.array([way[2] < -0.7 for way in ways]), np.array(ways)
+    known = [(bool(way[2] < -0.7), bool(way[2] < 0.7), tuple(np.round(way, 2))) for way in ways]
     kind = {i: b["label"] if named else i for i, b in blocks.items()}
 
     def forced(d, i, q):
@@ -744,17 +745,17 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
     def best(i, left):
         """Every way out of `left` for this one, easiest first, as (how hard, whether it forces a snap, ...,
         which way): 0 is clear above or beside, 1 clear below, 2 and up catches on something."""
-        here = [spot[j] for j in left]
+        here, me = np.array([spot[j] for j in left]), spot[i]
         low, high = lows[here].min(axis=0), highs[here].max(axis=0)
-        others, me = np.array([n for n in here if n != spot[i]], dtype=int), spot[i]
-        snaps = [ids[n] for n in others if ids[n] in blocks[i].get("snap", ())]
+        others = here[here != me]
+        snaps = [q for q in blocks[i].get("snap", ()) if q != i and spot[q] in others] if "snap" in blocks[i] else ()
+        shut = stopped[:, me, others].any(axis=1).tolist()
+        fars = (np.where(toward > 0, high - lows[me], highs[me] - low) * np.abs(toward)).sum(axis=1).tolist()
         found = []
-        for d, way in enumerate(ways):
-            clear = not stopped[d, me, others].any()
-            rank = (1 if down[d] else 0) if clear else 2 + sum(share for share in caught[d, me, others].tolist() if share)
-            outward = not (clear and not down[d] and tuple(np.round(way, 2)) in pulled[i])
-            far = np.where(way > 0, high - spans[i][0], spans[i][1] - low) @ np.abs(way)
-            found.append((rank, any(forced(d, i, q) for q in snaps), outward, bool(way[2] < 0.7), round(float(far), 1), d))
+        for d, (under, aside, name) in enumerate(known):
+            rank = 2 + sum(share for share in caught[d, me, others].tolist() if share) if shut[d] else int(under)
+            outward = shut[d] or under or name not in pulled[i]
+            found.append((rank, any(forced(d, i, q) for q in snaps), outward, aside, round(fars[d], 1), d))
         return sorted(found)
 
     def together(same, found, left):
@@ -772,18 +773,20 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops, solids = stopped.sum(axis=2), step_moves._Solids()
+    stops, shares, solids = stopped.sum(axis=2), caught.sum(axis=2), step_moves._Solids()
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
         ranks = np.where(free[~down].any(axis=0), 0, np.where(free[down].any(axis=0), 1, 2))
         found = {}
         if (easiest := int(ranks.min())) > 1:
-            found = {i: best(i, place + left) for i in left}
+            # Only those that catch on the least, give or take what rounding does to a sum.
+            hard = shares[:, here].min(axis=0)
+            found = {i: best(i, place + left) for i, much in zip(left, hard.tolist()) if much < hard.min() + 1e-6}
             easiest = min(ways_out[0][0] for ways_out in found.values())
         kinds = {}
-        for i, rank in zip(left, ranks.tolist()):
-            if (found[i][0][0] if found else rank) == easiest:
+        for i, rank in ((i, ways_out[0][0]) for i, ways_out in found.items()) if found else zip(left, ranks.tolist()):
+            if rank == easiest:
                 kinds.setdefault(kind[i], []).append(i)
         alone = len({kind[i] for i in left}) == 1
         ways_of = lambda some: found or {i: best(i, place + left) for i in some}  # noqa: B023, E731
@@ -829,7 +832,9 @@ def _taken_apart(blocks, place, screws, covered, asked, named=True, or_none=Fals
         else:
             steps.append({"ids": off, "ways": ways_out, "tilt": easiest >= 2, **({"how": how} if easiest >= 2 and how else {})})
         left = [i for i in left if i not in off]
-        stops -= stopped[:, :, [spot[i] for i in off]].sum(axis=2)
+        gone = [spot[i] for i in off]
+        stops -= stopped[:, :, gone].sum(axis=2)
+        shares -= caught[:, :, gone].sum(axis=2)
     steps = steps[::-1]
     if turns and place:
         # What the clips hold is held flat against the board, from where they go in.

@@ -3,11 +3,9 @@
 //!
 //! What is pressed a little into something, or slides along it, is asked with both of them a little smaller: `shrunk`.
 
-use std::collections::HashMap;
-
 use crate::apart::Place;
 use crate::hands;
-use crate::solid::{Node, Solid, V, add, by, cross, dot, long, sub};
+use crate::solid::{Node, Solid, V, add, by, cross, dot, long, places, sub};
 
 /// A move: which way it goes, one long, and how far.
 #[derive(Clone, Copy)]
@@ -167,10 +165,8 @@ fn pass(p: V, q: V, r: V, s: V, way: V) -> Option<f64> {
 
 /// A shape with every side moved in by this much. What is thinner than a few times that is moved less, so that nothing turns inside out.
 pub fn shrunk(points: &[V], faces: &[[u32; 3]], much: f64) -> Solid {
-    let whole = Solid::new(points, faces);
-    // Corners in one place are one corner.
-    let mut same: HashMap<[u64; 3], u32> = HashMap::new();
-    let name: Vec<u32> = points.iter().enumerate().map(|(n, p)| *same.entry(p.map(|x| (x + 0.0).to_bits())).or_insert(n as u32)).collect();
+    let name = places(points);
+    let (whole, order, parts) = Solid::made(points, faces, &name);
     let mut looks: Vec<Vec<V>> = vec![Vec::new(); points.len()];
     for face in faces {
         let t = face.map(|n| points[n as usize]);
@@ -188,34 +184,42 @@ pub fn shrunk(points: &[V], faces: &[[u32; 3]], much: f64) -> Solid {
         }
     }
     let mut moved = points.to_vec();
-    for (n, p) in points.iter().enumerate() {
-        let its = &looks[name[n] as usize];
-        // The shortest step that is in by 1 from each of its sides: pushed off one after the other until all are content.
-        let mut step = [0.0; 3];
-        for _ in 0..60 {
-            let mut worst = 0f64;
-            for way in its {
-                let left = dot(*way, step) + 1.0;
-                if left > 0.0 {
-                    step = sub(step, by(*way, left));
-                    worst = worst.max(left);
-                }
+    const MANY: usize = 64;
+    hands::share(moved.chunks_mut(MANY).enumerate(), points.len() * 200, |(k, some)| {
+        for (n, p) in some.iter_mut().enumerate() {
+            *p = inward(&whole, *p, &looks[name[k * MANY + n] as usize], much);
+        }
+    });
+    whole.moved(&moved, faces, &order, &parts)
+}
+
+/// Where a corner with sides that look these ways goes.
+fn inward(whole: &Solid, p: V, its: &[V], much: f64) -> V {
+    // The shortest step that is in by 1 from each of its sides: pushed off one after the other until all are content.
+    let mut step = [0.0; 3];
+    for _ in 0..60 {
+        let mut worst = 0f64;
+        for way in its {
+            let left = dot(*way, step) + 1.0;
+            if left > 0.0 {
+                step = sub(step, by(*way, left));
+                worst = worst.max(left);
             }
-            if worst < 1e-3 {
-                break;
-            }
         }
-        let far = long(step);
-        if far < 1e-9 {
-            continue;
+        if worst < 1e-3 {
+            break;
         }
-        // A corner that is sharper than this goes only so far.
-        let step = by(step, 1f64.min(3.0 / far));
-        let mut share = much;
-        while share > much / 20.0 && whole.depth(add(*p, by(step, share))) < 0.3 * share {
-            share /= 2.0;
-        }
-        moved[n] = add(*p, by(step, share));
     }
-    Solid::new(&moved, faces)
+    let far = long(step);
+    if far < 1e-9 {
+        return p;
+    }
+    // A corner that is sharper than this goes only so far.
+    let step = by(step, 1f64.min(3.0 / far));
+    let mut share = much;
+    // Only whether it is that deep is asked, so nothing farther is looked at.
+    while share > much / 20.0 && whole.depth_within(add(p, by(step, share)), 0.3 * share) < 0.3 * share {
+        share /= 2.0;
+    }
+    add(p, by(step, share))
 }
