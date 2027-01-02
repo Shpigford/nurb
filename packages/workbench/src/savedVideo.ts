@@ -29,8 +29,6 @@ export interface VideoWork {
 }
 
 const ASKS = 700
-/** So long it looks for ways in. A piece without one just appears in its place. */
-const LOOKS = 60_000
 /** Longer than this, nobody waits. */
 const LONG = 120
 /** After so many seconds of drawing the rest can be told. */
@@ -53,12 +51,11 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop
 
 /** How the pieces go together, once nurb knows. `whole` waits until it has looked for every way in. Null when there is nothing to put together. */
 export async function filmFor(plan: Pick<AssemblyPlan, "moves" | "shapes">, steps: ShownStep[], signal: AbortSignal, whole = true): Promise<Film | null> {
-  const began = performance.now()
   for (;;) {
     const told = await fetchMoves(plan.moves!)
     signal.throwIfAborted()
     if (told.state === "none") return null
-    if (told.state === "ready" && (!told.more || !whole || performance.now() - began > LOOKS)) {
+    if (told.state === "ready" && (!told.more || !whole)) {
       const numbers = await fetchShapes(`${plan.shapes!}?n=${told.n}`)
       signal.throwIfAborted()
       return [told, numbers, steps.map(({ id }) => id ?? "")]
