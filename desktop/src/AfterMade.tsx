@@ -46,9 +46,9 @@ export default function AfterMade({ part, title, after, finished, busy, say, own
   const due = !finished.asked && made && may && !busy;
 
   // It counts as asked as soon as it is there, so closing nurb doesn't bring it back. It stays until somebody answers or leaves.
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!due || shown) return;
+    if (!due || shown !== null) return;
     setShown(true);
     say({ asked: true });
   }, [due, shown]);
