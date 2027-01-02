@@ -42,7 +42,7 @@ import simd
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let rows = try decoder.decode([ChatRow].self, from: Data(#"[{"id":"a","seq":1,"mine":false,"text":"The clip is ready.","agent":"Claude","files":[]},{"id":"b","seq":2,"mine":false,"text":"You added a 4 mm hole on the top.","agent":"You","files":[]}]"#.utf8))
         #expect(rows.map(\.did) == [false, true])
-        let conversation = Conversation(chat: "c")
+        let conversation = Conversation(Talk(chat: "c"))
         conversation.read(ChatHistory(rows: rows, last: 2, sizes: 0, planned: false), all: true)
         #expect(conversation.lastSaid?.id == "a")
     }
@@ -143,6 +143,20 @@ import simd
         #expect(again.file(ref) == nil)
     }
 
+    @Test func aMessageThatStartsAPartInAProjectStaysInThatPartsConversation() throws {
+        let outbox = Outbox(folder: folder())
+        let (project, tray) = (String.newID(), String.newID())
+        let starts = Outgoing(chat: project, text: "a tray", photos: [], agent: "claude", new: true, part: tray, talk: tray)
+        let other = Outgoing(chat: project, text: "deeper", photos: [], agent: "claude", new: false, part: "cup", talk: "cup")
+        // One kept by the version before this knows only its project.
+        let kept = try JSONDecoder().decode(Outgoing.self, from: Data(#"{"id":"1","chat":"\#(project)","text":"red","photos":[],"agent":"claude","new":false,"part":"cup","state":{"waiting":{}}}"#.utf8))
+        for message in [starts, other, kept] { outbox.add(message, photos: []) }
+        #expect(starts.begins && !other.begins && !Outgoing(chat: project, text: "", photos: [], agent: "claude", new: true, part: nil).begins)
+        #expect(outbox.messages.filter(Talk(chat: project, part: tray).has).map(\.text) == ["a tray", "red"])
+        #expect(outbox.messages.filter(Talk(chat: project).has).count == 3 && !Talk(chat: "x").has(starts))
+        #expect(Talk(chat: "a").kept == "chat.a" && Talk(chat: "a", part: "b").kept == "chat.a.b")
+    }
+
     private func now(said: String = "[]", text: String = "", phase: String = "working", doing: String = "null") throws -> ChatNow {
         let json = """
             {"chat":"c","agent":{"id":"claude","label":"Claude","maker":"Anthropic"},"phase":"\(phase)","doing":\(doing),"quiet_s":3,
@@ -163,7 +177,7 @@ import simd
 
     /// The transcript can wait behind a build, and the words must not blink out meanwhile.
     @Test func finishedWordsStayUntilTheirRowIsHere() throws {
-        let talk = Conversation(chat: "c")
+        let talk = Conversation(Talk(chat: "c"))
         talk.heard(try now(said: #"[{"id":"r1","text":"One."}]"#), first: true)
         talk.heard(try now(said: #"[{"id":"r2","text":"Two."}]"#, text: "Th"))
         #expect(talk.said.map(\.id) == ["r1", "r2"] && talk.now?.questions.first?.options.first?.optionId == "y" && talk.busy)
@@ -184,7 +198,7 @@ import simd
                  "why":"It slides.","unit":"in","guess_mm":25.5,\(open ? #""diagram":"cG5n","# : "")"open":\(open),"guessed":false,"mm":\(open ? "null" : "31.75")}]}
                 """.utf8))
         }
-        let talk = Conversation(chat: "c")
+        let talk = Conversation(Talk(chat: "c"))
         talk.read(try read(true), all: true)
         #expect(talk.missing == 1 && talk.asks.first?.guessMm == 25.5 && talk.kept.asks == talk.asks)
         #expect(talk.asks.first?.diagram == "cG5n")
