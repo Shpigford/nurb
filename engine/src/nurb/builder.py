@@ -613,6 +613,7 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 
 COARSE = 0.1  # mm, what the page is drawn at
+FILE = 0.01  # mm, and a 3MF
 
 def drawn_as(shape, points, faces):
     """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
@@ -1683,7 +1684,7 @@ def _welded(shape):
 
     if isinstance(shape, Mesh):
         return shape.trimesh
-    mesh = to_mesh(shape, 0.01)
+    mesh = to_mesh(shape, FILE)
     # A 3MF indexes shared vertices, while `to_mesh` splits them per face to keep the
     # viewer's edges crisp. Rebuilding welds them, which is both what the format wants
     # and a third off the file size.
