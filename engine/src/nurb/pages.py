@@ -1,10 +1,12 @@
-"""Opening the pages a design takes its numbers from, after a build and in the background.
+"""Opening the pages a design takes its numbers from: for an agent that reads them (read_page.py), and after a build in the
+background, to find the words it quotes.
 
 A design can come from a stranger, so nurb opens only links that an agent wrote on this computer,
 or that stood in a project when the person approved it. Any other one, like one that came by sync,
 is left alone and nothing is said. What it opens is public and https, at the first address and at
 every one it is sent on to, and the address is checked at the moment of connecting. No cookies, no
-name of anybody. What it reads is kept on this computer for a month, so a maker's site is asked once.
+name of anybody. What it reads is kept on this computer for a month, so a maker's site is asked once. Beside the words lies
+the PDF or the picture itself, because most drawings have no words, and `looks.json` says which pages an agent has looked at.
 """
 
 import collections
@@ -32,8 +34,10 @@ MOVES = 5
 KEPT = {"ok": 30 * 86400, "closed": 86400}
 AGAIN = 600  # seconds, after no internet
 MOST_PAGES = 200
-FEWEST_WORDS = 40  # a page with less text writes itself in the browser, where nurb can't read it
+MOST_KEPT = 400_000_000  # bytes of PDFs and pictures
+FEWEST_WORDS = 40  # a web page with less text writes itself in the browser, where nurb can't read it
 LINK = re.compile(r"https://[^\s\"'<>\\)\]}]+")
+ATTACHED = "attached:"  # a PDF from the chat, in place of a link
 READER = pathlib.Path(__file__).with_name("page_text.py")
 
 
@@ -168,12 +172,19 @@ def apart(reader, data, seconds):
     return said
 
 
-def read(url):
-    """The text of this page. Raises Closed or Later."""
-    text = apart(READER, fetched(url), SECONDS).decode("utf-8", "replace")
-    if len(text.split()) < FEWEST_WORDS:
+def _asked(data, **what):
+    return json.loads(apart(READER, json.dumps(what).encode() + b"\n" + data, SECONDS))
+
+
+def read(url, seconds=None):
+    """What is on this page, as page_text.py says it, and the file as `bytes` when it has pages to look at. Raises Closed or Later."""
+    data = fetched(url, seconds=seconds)
+    said = _asked(data)
+    if said["kind"] != "page":
+        return {**said, "bytes": data}
+    if len(said["text"].split()) < FEWEST_WORDS:
         raise Closed("it can't be read")
-    return text
+    return said
 
 
 # ---------------------------------------------------------------- what is kept, and who may ask
@@ -191,6 +202,75 @@ def _folder():
 
 def _file(url):
     return _folder() / f"{hashlib.sha256(url.encode()).hexdigest()[:32]}.json"
+
+
+def _keep(url, seconds=None):
+    """Opens this page and keeps what is there, also that it is closed. Raises Later."""
+    try:
+        said = {"url": url, "state": "ok", **read(url, **({"seconds": seconds} if seconds else {}))}
+    except Closed as exc:
+        said = {"url": url, "state": "closed", "why": str(exc)}
+    if (data := said.pop("bytes", None)) is not None:
+        _keep_bytes(url, data)
+    _write(_file(url), said)
+    _make_room()
+    return said
+
+
+def _keep_bytes(url, data):
+    file = _file(url).with_suffix(".bin")
+    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    scratch = file.with_suffix(".part")
+    scratch.write_bytes(data)
+    patiently(lambda: scratch.replace(file))
+
+
+def attach(data):
+    """Keeps a PDF from the chat. Returns what stands for its link."""
+    link = f"{ATTACHED}{hashlib.sha256(data).hexdigest()[:12]}"
+    _keep_bytes(link, data)
+    _write(_file(link), {"url": link, "state": "ok"})  # its words come when somebody asks
+    _make_room()
+    return link
+
+
+def opened(link, seconds):
+    """What is on this page for an agent that waits, from what is kept or from the page itself. Raises Closed or Later."""
+    file = _file(link)
+    at, said = _written(link), _load(file, {})
+    there = said.get("state") == "ok" and (said.get("kind") == "page" or file.with_suffix(".bin").is_file())
+    if there and "rows" not in said:
+        said = {"url": link, "state": "ok", **_asked(file.with_suffix(".bin").read_bytes())}
+        _write(file, said)
+    elif link.startswith(ATTACHED):
+        if not there:
+            raise Closed("it is no longer on this computer")
+    elif not there and not (said.get("state") == "closed" and time.time() - at < AGAIN) or time.time() - at > KEPT["ok"]:
+        said = _keep(link, seconds)
+    if said["state"] != "ok":
+        raise Closed(said["why"])
+    return said
+
+
+def picture(link, page, area=None):
+    """One page of a PDF that is kept, or a part of it, as page_text.py draws it."""
+    try:
+        data = _file(link).with_suffix(".bin").read_bytes()
+    except OSError:
+        raise Closed("it is no longer on this computer") from None
+    said = _asked(data, look={"page": page, **({"area": area} if area else {})})
+    with _lock, contextlib.suppress(OSError):
+        file = _folder() / "looks.json"
+        looks = _load(file, {}, changing=True)
+        seen = looks.pop(_named(link), {})
+        seen[str(page)] = (seen.get(str(page), "") + ("a" if area else "w"))[-9:]
+        _write(file, dict([*looks.items(), (_named(link), seen)][-500:]))
+    return said
+
+
+def looks(link):
+    """{page: how an agent on this computer has looked at it, "w" for the whole page and "a" for a part of it}"""
+    return {int(page): how for page, how in _load(_folder() / "looks.json", {}).get(_named(link), {}).items()}
 
 
 def _write(file, value):
@@ -221,6 +301,18 @@ def allow(text):
             _write(file, [*allowed, *sorted(new)][-5000:])
 
 
+def foreign(conn, project_id, link):
+    """Whether this link stands in a design that nobody on this computer wrote or approved, and nobody here sent it."""
+    if _named(link) in _load(_folder() / "allowed.json", []):
+        return False
+    bare = re.split(r"[?#]", link)[0]
+    texts = [row["source"] or "" for row in (*db.parts_of(conn, project_id), *(one for one in db.programs_of(conn, project_id) if db.came_in(conn, one["id"])))]
+    texts += [bytes(row["content"]).decode("utf-8", "ignore") for row in db.project_files_of(conn, project_id) if row["path"].endswith(".py")]
+    if not any(bare in text for text in texts):
+        return False
+    return conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND role = 'user' AND instr(content, ?) > 0", (project_id, bare)).fetchone() is None
+
+
 def allow_project(conn, project_id):
     """The person approved this project as it stands."""
     for row in [*db.parts_of(conn, project_id), *db.project_files_of(conn, project_id)]:
@@ -231,39 +323,45 @@ def allow_project(conn, project_id):
 
 
 def looked(record, project_id):
-    """{(link, quote): "found", "missing" or "closed"} for what is known, and asks for the rest in the background."""
-    wanted = {(link, quote[0]) for kind in record["devices"].values() for _, link, *quote in kind["sources"] if quote and quotes.web(link)}
+    """{(link, quote): "found", "missing" or "closed"} for what is known, and asks for the rest in the background.
+
+    What stands in a drawing has its page as a third, (link, quote, page), and nurb can't find it among the words. It is
+    "drawn" once an agent here has looked at that page twice, one time at a part of it alone, and else "unseen"."""
+    wanted = {(link, *quote) for kind in record["devices"].values() for _, link, *quote in kind["sources"] if quote and (quotes.web(link) or link.startswith(ATTACHED))}
     if not wanted:
         return {}
     allowed, out = None, {}
     todo = list(wanted)
     while todo:
-        link, quote = todo.pop()
+        row = link, quote, *drawn = todo.pop()
         file, at = _file(link), _written(link)
         if at is not None:
             key = link, quote, at
             if key not in _verdicts:
                 page = _load(file, {})
-                _verdicts[key] = "closed" if page.get("state") != "ok" else "found" if quotes.stands(quote, page.get("text", "")) else "missing"
+                _verdicts[key] = "closed" if page.get("state") != "ok" else "found" if quotes.stands(quote, page.get("text", "")) or quotes.stands(quote, "\n".join(page.get("rows", ()))) else "missing"
                 while len(_verdicts) > 2000:
                     _verdicts.pop(next(iter(_verdicts)))
-            out[link, quote] = _verdicts[key]
-        if at is None or time.time() - at > KEPT["closed" if out[link, quote] == "closed" else "ok"]:
+            out[row] = _verdicts[key]
+            if drawn and out[row] == "missing":
+                how = looks(link).get(drawn[0], "")
+                out[row] = "drawn" if len(how) > 1 and "a" in how else "unseen"
+        if at is None or time.time() - at > KEPT["closed" if out[row] == "closed" else "ok"]:
             if allowed is None:
                 allowed = set(_load(_folder() / "allowed.json", []))
             if _named(link) in allowed and not _want(link, project_id, at):
-                todo.append((link, quote))  # it came in this very moment
+                todo.append(row)  # it came in this very moment
     return out
 
 
 def look(rows, seconds):
-    """The same for (link, quote) rows an agent on this computer just sent, waiting this long for the pages. What is missing from the answer nobody could look at."""
-    allow(" ".join(link for link, _ in rows))
+    """The same for (link, quote) rows, or (link, quote, page), an agent on this computer just sent, waiting this long for the pages. What is missing from the answer nobody could look at."""
+    allow(" ".join(row[0] for row in rows))
     record, ends = {"devices": {"it": {"sources": [("", *row) for row in rows]}}}, time.monotonic() + seconds
     while True:
         out = looked(record, "")
         with _lock:
-            busy = any(link in _waiting for link, _ in rows)
+            busy = any(row[0] in _waiting for row in rows)
         if not busy or time.monotonic() > ends:
             return looked(record, "") if not busy else out
         time.sleep(0.1)
@@ -306,11 +404,7 @@ def _work():
                 _worker = None
                 return
         try:
-            try:
-                _write(_file(url), {"url": url, "state": "ok", "text": read(url)})
-            except Closed as exc:
-                _write(_file(url), {"url": url, "state": "closed", "why": str(exc)})
-            _make_room()
+            _keep(url)
         except Exception:  # no internet, or a full disk. Nobody hears of it, and it is tried again
             _held_back[url] = time.monotonic() + AGAIN
         with _lock:
@@ -320,6 +414,11 @@ def _work():
 
 
 def _make_room():
-    kept = sorted((file for file in _folder().glob("*.json") if file.name != "allowed.json"), key=lambda file: -file.stat().st_mtime)
-    for file in kept[MOST_PAGES:]:
+    newest = lambda kind: sorted((file for file in _folder().glob(kind) if file.name not in ("allowed.json", "looks.json")), key=lambda file: -file.stat().st_mtime)  # noqa: E731
+    for file in newest("*.json")[MOST_PAGES:]:
         file.unlink(missing_ok=True)
+    size = 0
+    for n, file in enumerate(newest("*.bin")):
+        size += file.stat().st_size
+        if size > MOST_KEPT and n or not file.with_suffix(".json").is_file():
+            file.unlink(missing_ok=True)

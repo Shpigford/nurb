@@ -65,6 +65,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "record_measurement" => "noting the sizes",
         "profile_object" => "checking the scan",
         "ask_found" => "checking which one you have",
+        "read_page" => "reading the datasheet",
         "ask_measurement" => "asking for a size",
         "ask_tools" | "save_tools" => "checking what you can use",
         "find_photos" => "looking at the photos",

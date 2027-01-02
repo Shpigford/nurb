@@ -37,7 +37,7 @@ CLUE = known("clue")
 ### What a thing is
 
 - **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find goes into `unsure`. Of two, write the worse.
-- **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What is printed on it has no link: `("5 V, 2.5 A", "printed on the charger")`.
+- **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What stands only in a drawing gets its page after the words, `("Pin 12 is VCC", "https://...", "12 VCC, 13 GND", 6)`, once you looked at it twice with `read_page`: topic `electronics-new`. What is printed on it has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
 - **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and I2C boards pull up to what feeds them. Write what comes out at that voltage, say where its pull-ups go, `pulls_up=10000, pulls_to="VIN"`, and feed it from 3.3 V when it can live on that.

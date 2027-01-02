@@ -2398,7 +2398,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         try:
             data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
             async with rendering:
-                return JSONResponse(await anyio.to_thread.run_sync(attached_pdf.read, data))
+                said = await anyio.to_thread.run_sync(attached_pdf.read, data)
+            # Under this link the agent looks at its other pages, and closer.
+            return JSONResponse({**said, "link": await anyio.to_thread.run_sync(pages.attach, data)})
         except ValueError:
             raise _Refused(400, "this PDF can't be opened") from None
 
