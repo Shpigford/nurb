@@ -13,6 +13,7 @@ All of it only while `systems.OPEN`."""
 import ast
 import base64
 import copy
+import functools
 import hashlib
 import io
 import itertools
@@ -22,13 +23,13 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 
-from . import __version__, arrange, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, requirements, share, system_on, systems, typed
+from . import __version__, arrange, db, engine_run, failures, fit_rooms, fit_tests, fit_versions, packing, private_line, project_files, publish_desk, published, published_system, raster, requirements, share, system_on, systems, typed
 from .project_files import Refused
 
 TEST = "fit_test"
 NUMBERS = "measurements.toml"  # in what a link remembers of somebody's shared files, their numbers
 SMALL = 480, 360  # pixels, for a picture of what somebody needs first
-_ready, _lock, _gathering = {}, threading.Lock(), threading.Lock()  # {project: {part: Gathered}}, for the project looked at last
+_ready, _lock, _gathering = {}, threading.Lock(), {}  # {project: {part: Gathered}}, for the project looked at last, and {part: a lock}
 _asked = {}  # {project: (stamp, system, [Row])}: what the open question is about
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "out": list, "back": list, "wishes": list, "read": bool}
@@ -281,10 +282,12 @@ def chosen(part, words):
 
 def ready(conn, project_id, part_id):
     """One part made ready, which takes seconds: what of it would go along. Kept while the project is on the screen."""
-    while not _gathering.acquire(blocking=False):  # a second page asking waits, and not with the library
+    with _lock:
+        mine = _gathering.setdefault(part_id, threading.Lock())
+    while not mine.acquire(blocking=False):  # a second page asking for the same waits, and not with the library
         with engine_run.store_released():
-            _gathering.acquire()
-            _gathering.release()
+            mine.acquire()
+            mine.release()
     try:
         with _lock:
             for other in [one for one in _ready if one != project_id]:
@@ -313,7 +316,7 @@ def ready(conn, project_id, part_id):
             packing.add_plan(had)
             held[part_id] = had
     finally:
-        _gathering.release()
+        mine.release()
     return {"id": part_id, "files": [{"path": entry["path"], "kind": entry["kind"], "bytes": len(data), **({"size": had.sizes.names[entry["path"]]} if entry["path"] in had.sizes.names else {})} for entry, data in had.entries if entry["path"].startswith(("files/", "code/"))], "fixed": had.fixed, "asks": bool(had.asks()), "exposed": had.exposed, "notes": len(had.notes), "sizes": list(had.sizes.names.values()), "needs": had.needs, "missing": [{"what": what, "why": why} for what, why in had.sizes.missing]}
 
 
@@ -321,8 +324,6 @@ def _little(glb):
     """A small picture of one thing, clear where nothing is drawn."""
     import numpy as np
     from PIL import Image
-
-    from . import raster
 
     shot = Image.open(io.BytesIO(share.cutout(glb))).convert("RGBA")
     shot.thumbnail(SMALL)
@@ -518,7 +519,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     has what the site tells of those that are public already: they keep their words, their credits and what others may do with them."""
     parts, first = parts_of(conn, project_id, system, link["made"] if link else "own")
     along = [one for one in parts if one.row["id"] in wanted]
-    held, out = _ready[project_id], []
+    held, out = _ready[project_id], []  # [(part, title, what packs it)], and none of that asks the store again
     said = {"license": words.get("license")}
     if said["license"] is None:
         raise published.Refused("license", "license")
@@ -531,8 +532,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
         stands = {"for": {"system": under["system"], "fits": _fits_below(conn, system, first, along)}} if under is not None else {}
         photos = [shot for name in words.get("photos", ()) if (shot := publish_desk.photo(project_id, name))]
         about = {key: words[key] for key in ("title", "about", "news", "built") if words.get(key) not in (None, "")}
-        with engine_run.store_released():
-            out.append(Row(None, words["title"], packing.pack(made, {**about, **said}, photos=photos, app=__version__, sources=[*made.sources, *(one for one in theirs if one["id"] not in {was["id"] for was in made.sources})], also={"system": its, **stands})))
+        out.append((None, words["title"], functools.partial(packing.pack, made, {**about, **said}, photos=photos, app=__version__, sources=[*made.sources, *(one for one in theirs if one["id"] not in {was["id"] for was in made.sources})], also={"system": its, **stands})))
     for one in along:
         was, own = ((public or {}).get(one.row["id"]) or {}).get("list") or {}, publish_desk.draft(one.row["id"])
         had, title = held[one.row["id"]], called(one.row, was)
@@ -544,9 +544,9 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
         had = replace(had, sources=[*had.sources, *(own for own in theirs if (own["id"], own["version"]) not in {(was["id"], was["version"]) for was in had.sources})])
         sources = [*had.sources, *(kept for kept in was.get("from") or () if kept["id"] not in {source["id"] for source in had.sources})]
         belongs = {"system": id, "fits": one.fits or {}, **({"say": one.say} if one.say and one.fits else {})}
-        with engine_run.store_released():
-            out.append(Row(one.row["id"], title, packing.pack(had, {"title": title, **more, "license": terms}, photos=photos, films=films, sources=sources, app=__version__, also={"for": belongs})))
-    return out
+        out.append((one.row["id"], title, functools.partial(packing.pack, had, {"title": title, **more, "license": terms}, photos=photos, films=films, sources=sources, app=__version__, also={"for": belongs})))
+    with engine_run.store_released():
+        return raster.side_by_side(lambda one: Row(one[0], one[1], one[2]()), out)
 
 
 @fit_rooms.as_designed

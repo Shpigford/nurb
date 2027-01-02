@@ -312,11 +312,11 @@ def _discover(names):
 
 
 def _commands():
-    """[(folder, the AppImages in it)] of everything on PATH."""
+    """[(folder, what is in it)] of everything on PATH, read once for all slicers and not once for each name one could have."""
     out = []
     for folder in os.get_exec_path():
         with contextlib.suppress(OSError):
-            out.append((folder, fnmatch.filter(os.listdir(folder), "*.AppImage")))
+            out.append((folder, set(os.listdir(folder))))
     return out
 
 
@@ -342,6 +342,9 @@ def _installed(name, registry=None, commands=_commands):
                 if exe is not None:
                     return exe
     for command in COMMANDS.get(name, (name, name.lower())):
+        # Windows adds an ending to a command, so only there its name says nothing.
+        if sys.platform != "win32" and not any(command in there for _, there in commands()):
+            continue
         found = shutil.which(command)
         if found:
             return pathlib.Path(found)
@@ -355,7 +358,7 @@ def _installed(name, registry=None, commands=_commands):
         patterns += ("Flash.Studio*.AppImage",)
     for folder, there in commands():
         for pattern in patterns:
-            for found in sorted(fnmatch.filter(there, pattern)):
+            for found in sorted(fnmatch.filter((one for one in there if one.endswith(".AppImage")), pattern)):
                 if (found := pathlib.Path(folder, found)).is_file() and os.access(found, os.X_OK):
                     return found
     app_id = FLATPAKS.get(name)

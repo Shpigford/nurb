@@ -1563,6 +1563,14 @@ def by_material(plate, materials):
     return out, colors, kinds
 
 
+@functools.cache
+def _lib3mf():
+    """The library that writes them, as build123d's `Mesher` loads it, but once: looking up its 650 functions takes longer than a small file."""
+    import lib3mf
+
+    return lib3mf.Wrapper(str(pathlib.Path(lib3mf.__file__).with_name("lib3mf")))
+
+
 def write_3mf(shape, target, colors=None, pauses=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
@@ -1589,7 +1597,6 @@ def write_3mf(shape, target, colors=None, pauses=None):
     from xml.sax.saxutils import quoteattr
 
     import lib3mf
-    from build123d import Mesher
 
     target = pathlib.Path(target)
     # A list is a plate of separate parts (see print_set), and each one stays its own
@@ -1610,18 +1617,16 @@ def write_3mf(shape, target, colors=None, pauses=None):
     if not plate:
         target.unlink(missing_ok=True)
         raise BuildError(f"{target.stem} has no geometry to export; the build's findings say why")
-    # Mesher is still what owns the lib3mf handle, the millimetre unit and the write,
-    # so the platform's library layout stays build123d's problem. Only its meshing and
-    # its validity gate are skipped.
-    mesher = Mesher()
-    model, identity = mesher.model, mesher.wrapper.GetIdentityTransform()
+    wrapper = _lib3mf()
+    model, identity = wrapper.CreateModel(), wrapper.GetIdentityTransform()
+    model.SetUnit(lib3mf.ModelUnit.MilliMeter)
     palette = {}
     if colors:
         materials = model.AddBaseMaterialGroup()
         material_id = materials.GetResourceID()
         for slot, color in enumerate(colors, start=1):
             if color is not None:
-                rgba = mesher.wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
+                rgba = wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
                 palette[slot] = materials.AddMaterial(color, rgba)
     config = []
     for name, meshes in plate:
@@ -1677,7 +1682,7 @@ def write_3mf(shape, target, colors=None, pauses=None):
     # written later without naming an encoding would then be ASCII.
     language = locale.setlocale(locale.LC_ALL)
     try:
-        mesher.write(str(target))
+        model.QueryWriter("3mf").WriteToFile(str(target))
     finally:
         locale.setlocale(locale.LC_ALL, language)
 

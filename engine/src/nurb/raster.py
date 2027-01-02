@@ -283,7 +283,7 @@ def composite(glb_bytes, tile=TILE, cut=None, views=PART):
         return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
 
     # Side by side, as `turntable` does it: every build of an agent waits for this picture.
-    pictures = _side_by_side(draw, [VIEWS[name] for name in views])
+    pictures = side_by_side(draw, [VIEWS[name] for name in views])
     for i, (name, picture) in enumerate(zip(views, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
@@ -326,7 +326,7 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
 
     # Threads, because nearly all of a frame is numpy on whole images, which lets go of
     # the GIL: a turn draws in a fraction of the time one frame after another takes.
-    return _side_by_side(draw, range(frames))
+    return side_by_side(draw, range(frames))
 
 
 def _check_names(names):
@@ -523,7 +523,7 @@ class Repeated(Solid):
 
     def seen(self, camera, away=False):
         which, shifts, bodies = zip(*self.places, strict=True)
-        _side_by_side(lambda shape: shape.skin, self.shapes)
+        side_by_side(lambda shape: shape.skin, self.shapes)
         return _native.Scene(
             [shape._shape() for shape in self.shapes], np.array(which, dtype=np.int32), np.array(shifts, dtype=np.float64).reshape(-1, 3), np.array(bodies, dtype=np.int32), camera, away
         )
@@ -999,10 +999,10 @@ def _deflated(data, level):
         press = zlib.compressobj(level, zlib.DEFLATED, -15, **more)
         return press.compress(data[at : at + PIECE]) + press.flush(zlib.Z_FINISH if at == starts[-1] else zlib.Z_SYNC_FLUSH)
 
-    return b"\x78\xda" + b"".join(_side_by_side(one, starts)) + struct.pack(">I", zlib.adler32(data))
+    return b"\x78\xda" + b"".join(side_by_side(one, starts)) + struct.pack(">I", zlib.adler32(data))
 
 
-def _side_by_side(work, items):
+def side_by_side(work, items):
     """What `work` says of each. For what lets go of the GIL, as zlib, the compiled part and large numpy arrays do."""
     hands = min(8, len(items), os.cpu_count() or 1)
     if hands < 2:
