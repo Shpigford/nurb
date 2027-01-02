@@ -14,7 +14,7 @@ type At =
   | { is: "turn"; n: number; /** The other wheel turned, so this question is about that one. */ other?: boolean }
   | { is: "still"; /** What didn't turn, by its name in the design. */ what: "head" | "batteries" | number }
 
-const HERE: BoardState["state"][] = ["ready", "other_project", "newer_here", "changed_there", "starting", "running", "stopped", "testing"]
+const HERE: BoardState["state"][] = ["ready", "other_project", "other_design", "newer_here", "changed_there", "starting", "running", "stopped", "testing"]
 const HAS_IT: BoardState["state"][] = ["starting", "running"]
 const say = (motor: string) => motor.replace(/_/g, " ")
 

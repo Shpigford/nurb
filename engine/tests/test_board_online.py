@@ -27,7 +27,7 @@ def window(desk, library, monkeypatch):  # noqa: F811
     conn, project, _, told = library
     told["part"] = "Freezer Alarm"
     told["programs"][0] |= {"talks_to": ["relay.nurb.app"], "tells": {"called": "the freezer alarm", "says": [["happy", "The freezer is cold again."]]}, "says": {"happy": "It is cold: {soil}."}, "numbers": {"soil": ["Cold", "V"]}}
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (told, None))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (told, None))
     monkeypatch.setattr(board_link, "circuit_lines", lambda told: [])
     said, table = [], desk.table
     line = private_line.Line(board_online.Online(desk).kinds(), said.append)
