@@ -108,7 +108,7 @@ def test_it_says_what_is_where_and_shows_the_page_and_its_drawing(conn, home, we
     assert max(image.size) == 1568 and "go by the picture alone" in said and "larger with area" in said
     said, image = call(conn, home, page=2, area=[0, 0, 1, 0.3])
     assert image.width == 1568 and "1/2/5-6 | GND | Ground" in said
-    assert not mcp_server.dispatch(conn, "read_page", {"link": LINK}, BASE).is_error, "the library chat has no project"
+    assert not mcp_server.dispatch(conn, "read_page", {"link": LINK, "project_id": "library"}, BASE).is_error, "the library chat has no project"
     assert web.asked == [LINK], "the maker's site is asked once"
     assert pages.looks(LINK) == {3: "w", 2: "a"}
 

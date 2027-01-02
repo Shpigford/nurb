@@ -32,7 +32,8 @@ def ask(conn, args, base_url):
     from . import mcp_server as server
 
     link = args["link"].strip()
-    projects = [server._project(conn, args["project_id"])["id"]] if "project_id" in args else [row["id"] for row in conn.execute("SELECT id FROM projects")]
+    mine = db.get_project(conn, args.get("project_id") or "")  # the library chat has none, and an agent there says "library"
+    projects = [mine["id"]] if mine else [row["id"] for row in conn.execute("SELECT id FROM projects")]
     page, area, find = args.get("page"), args.get("area"), (args.get("find") or "").strip()
     if not link.startswith(("https://", pages.ATTACHED)):
         raise server.Refused("link is an https address, or the attached:... that came with a PDF in the chat.")
