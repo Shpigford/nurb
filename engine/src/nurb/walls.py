@@ -10,7 +10,6 @@ there, less that much, is a bound: no wall at that probe is thinner. The probes 
 thinnest bound first, until no bound left is under what was found.
 """
 
-import itertools
 import math
 
 import numpy as np
@@ -24,17 +23,13 @@ CURVED = 0.15  # how much of that cosine a facet may be out by, against the curv
 
 def _near(skin, centers, radius):
     """(probe, triangle) pairs where the triangle could come within `radius` of the center."""
-    from scipy.spatial import cKDTree
-
     low, high = skin.corners.min(axis=1), skin.corners.max(axis=1)
+    grown = (radius + skin.off)[:, None]
+    probe, triangle = skins.in_boxes(centers, low - grown, high + grown)
     middle = (low + high) / 2
     reach = np.sqrt(((skin.corners - middle[:, None]) ** 2).sum(axis=2).max(axis=1)) + skin.off + radius
-    lists = cKDTree(centers).query_ball_point(middle, reach, return_sorted=False, workers=-1 if len(reach) > 5000 else 1)
-    counts = np.fromiter(map(len, lists), np.int64, len(lists))
-    triangle = np.repeat(np.arange(len(lists)), counts)
-    probe = np.fromiter(itertools.chain.from_iterable(lists), np.int64, counts.sum())
-    grown = (radius + skin.off)[triangle, None]
-    near = ((centers[probe] > low[triangle] - grown) & (centers[probe] < high[triangle] + grown)).all(axis=1)
+    off = centers[probe] - middle[triangle]
+    near = dot(off, off) <= reach[triangle] ** 2
     return probe[near], triangle[near]
 
 

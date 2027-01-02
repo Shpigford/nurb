@@ -10,7 +10,7 @@ import copy
 import numpy as np
 from nanocct.TopLoc import TopLoc_Location
 
-from . import builder
+from . import _native, builder
 
 SLANT = np.array([0.5377, 0.3172, 0.7813])  # along no edge and no face that somebody would draw
 
@@ -198,17 +198,11 @@ class Skin:
         return False
 
 
-def _in_boxes(points, low, high):
-    """(point, box) pairs where the point is in the box."""
-    x, y, _ = points.T[:, :, None]
-    there = low[0] < x
-    there &= high[0] > x
-    there &= low[1] < y
-    there &= high[1] > y
-    point, box = np.divmod(np.flatnonzero(there), there.shape[1])
-    z = points[point, 2]
-    there = (low[2][box] < z) & (high[2][box] > z)
-    return point[there], box[there]
+def in_boxes(points, low, high):
+    """(point, box) pairs where the point is in the box. Points are (n, 3), and so are the corners of the boxes."""
+    points = np.array(points, dtype=float, order="C")
+    found = _native.reaching(points, points, np.array(low, dtype=float, order="C"), np.array(high, dtype=float, order="C"))
+    return np.frombuffer(found, dtype=np.int64).reshape(-1, 2).T
 
 
 class _Lines:
@@ -220,22 +214,22 @@ class _Lines:
         side /= np.linalg.norm(side)
         self.turn = np.stack([side, np.cross(out, side), out], axis=1)
         self.corners, self.normals, self.first = skin.corners @ self.turn, skin.normals, skin.corners[:, 0]
-        self.low, self.high = self.corners.min(axis=1).T, self.corners.max(axis=1).T
-        self.low[2] = -np.inf  # a line starts at its point, and every triangle above it is on its way
+        self.low, self.high = self.corners.min(axis=1), self.corners.max(axis=1)
+        self.low[:, 2] = -np.inf  # a line starts at its point, and every triangle above it is on its way
         self.flat = skin.off == 0
         self.room = np.where(self.flat, 1e-6, 1.5 * skin.off + 1e-5)
-        self.box_low = (skin.corners.min(axis=1) - self.room[:, None]).T
-        self.box_high = (skin.corners.max(axis=1) + self.room[:, None]).T
+        self.box_low = skin.corners.min(axis=1) - self.room[:, None]
+        self.box_high = skin.corners.max(axis=1) + self.room[:, None]
 
     def ask(self, points):
         """For each point: whether it is inside by the triangles, on a flat face, and too close to a curved one to tell."""
         seen = points @ self.turn
-        point, triangle = _in_boxes(seen, self.low, self.high)
+        point, triangle = in_boxes(seen, self.low, self.high)
         sides, whole, depth = self._over(seen, point, triangle)
         crossed = (sides >= 0).all(axis=0) & (depth > 0)
         leaves = np.bincount(point[crossed], np.sign(whole[crossed]), len(points)) > 0.5
 
-        point, triangle = _in_boxes(points, self.box_low, self.box_high)
+        point, triangle = in_boxes(points, self.box_low, self.box_high)
         beside = np.abs(dot(self.normals[triangle], points[point] - self.first[triangle])) < self.room[triangle]
         point, triangle = point[beside], triangle[beside]
         flat = self.flat[triangle]
