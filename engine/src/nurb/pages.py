@@ -210,14 +210,16 @@ def _keep(url, seconds=None):
         said = {"url": url, "state": "ok", **read(url, **({"seconds": seconds} if seconds else {}))}
     except Closed as exc:
         said = {"url": url, "state": "closed", "why": str(exc)}
-    if (data := said.pop("bytes", None)) is not None:
-        _keep_bytes(url, data)
+    data = said.pop("bytes", None)
     _write(_file(url), said)
+    if data is not None:
+        _keep_bytes(url, data)
     _make_room()
     return said
 
 
 def _keep_bytes(url, data):
+    """After its record, because a file without one is cleared away."""
     file = _file(url).with_suffix(".bin")
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     scratch = file.with_suffix(".part")
@@ -228,8 +230,8 @@ def _keep_bytes(url, data):
 def attach(data):
     """Keeps a PDF from the chat. Returns what stands for its link."""
     link = f"{ATTACHED}{hashlib.sha256(data).hexdigest()[:12]}"
-    _keep_bytes(link, data)
     _write(_file(link), {"url": link, "state": "ok"})  # its words come when somebody asks
+    _keep_bytes(link, data)
     _make_room()
     return link
 
