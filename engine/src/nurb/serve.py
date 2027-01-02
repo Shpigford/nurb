@@ -6298,8 +6298,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return found if isinstance(found, Response) else JSONResponse(found)
         return route
 
+    def density_of(request):
+        """How many pixels to a point the screen has that asks for a picture."""
+        said = request.query_params.get("density", "1")
+        if said not in ("1", "2", "3", "4"):
+            raise _Refused(400, "density must be 1, 2, 3 or 4")
+        return int(said)
+
     def whole_picture(conn, project_id, request):
-        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark")
+        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark", density_of(request))
         # The address has what the picture goes by, so one that is there never changes.
         return png and Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
@@ -6716,7 +6723,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/whole.png", endpoint=answering(shown_whole(whole_picture))),
-        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, _: wholes.where(conn, id)))),
+        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, request: wholes.where(conn, id, density_of(request))))),
         Route("/api/projects/{project_id}/whole/rest", endpoint=answering(shown_whole(lambda conn, id, _: {"parts": wholes.rest(conn, id)} if wholes.of(conn, id) else None))),
         Route("/api/projects/{project_id}/whole/plate", endpoint=answering(whole_on_plate), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),

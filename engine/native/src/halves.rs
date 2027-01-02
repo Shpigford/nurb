@@ -244,7 +244,7 @@ impl Order {
                     thread::scope(|all| {
                         let beside = all.spawn(move || self.take(job, *high, other, low + 1, hands - mine, &mut Room::default()));
                         let one = self.take(job, *low, one, first, mine, room);
-                        (one, beside.join().unwrap_or(Err(0)))
+                        (one, beside.join().unwrap_or_else(|why| std::panic::resume_unwind(why)))
                     })
                 } else {
                     (self.take(job, *low, one, first, 1, room), self.take(job, *high, other, low + 1, 1, room))
