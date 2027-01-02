@@ -1,4 +1,8 @@
-"""A few more engine processes for one project, for the parts of a big assembly that have to be made again.
+"""More engine processes: for the parts of a big assembly that have to be made again, and for many parts ahead of time.
+
+A cut on all cores takes a third more of the processor than on one, and comes back little sooner. So whoever has many
+parts to make gives each one core, and makes as many at once as there are cores and memory (`size`). Those that nurb
+builds by itself are `engine_run.beside`. The rest here is about an assembly.
 
 After an update, or a change to a file that many parts share, most of an assembly's parts are built, drawn and
 checked again, and none of that needs another part. The worker lists the parts it misses, everybody takes one at a
@@ -55,11 +59,13 @@ def memory():
         return 0, 0
 
 
+EACH = 1  # GB a helper takes at most: 0.3 as it starts, and the rest for the part it is on
+
+
 def size():
-    """How many helpers this computer has room for: none with 8 GB, two with 16. Each takes up to 1 GB, and the worker
-    itself needs what `TIGHT` leaves."""
-    total, free = memory()
-    return max(0, min(5, (os.cpu_count() or 1) // 3, round(total - 8) // 4, int(free - TIGHT)))
+    """How many helpers this computer has room for now, those that are there counted in: one for each core but the
+    worker's own, and never more than the memory holds. Anybody else who wants a core goes before them (`lower`)."""
+    return max(0, min((os.cpu_count() or 1) - 1, len(_hired) + int((memory()[1] - TIGHT) / EACH)))
 
 
 def lower(process):
@@ -137,6 +143,7 @@ def quiet(process, on):
 
 # Every helper there is, whichever project it is for: they share one computer.
 _hired = set()
+hired, gone = _hired.add, _hired.discard
 
 
 class Copy:
