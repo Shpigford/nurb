@@ -54,7 +54,7 @@ class PartViewer(context: Context) : GLSurfaceView(context) {
 
     fun load(geometry: Geometry) {
         val prepared = geometry.bodies.map { PreparedBody(it) }
-        queueEvent { scene.setGeometry(geometry.bounds, prepared) }
+        queueEvent { scene.setGeometry(geometry, prepared) }
         requestRender()
     }
 
@@ -114,6 +114,8 @@ private class PreparedBody(body: Body) {
     val lineCount: Int
     /** Seen through, so it is drawn last and hides nothing. */
     val clear: Boolean
+    /** A wall or a desk, which hides nothing from behind. */
+    val place = body.look?.place == true
 
     init {
         val material = Paint.of(body.name, body.look)
@@ -167,8 +169,12 @@ private class SceneRenderer(private val dark: Boolean) : GLSurfaceView.Renderer 
     private val view = FloatArray(16)
     private val mvp = FloatArray(16)
 
-    fun setGeometry(next: Bounds, prepared: List<PreparedBody>) {
-        if (bounds == null) orbit.fit(next, aspect) else orbit.follow(next, aspect)
+    private var from: Point? = null
+
+    fun setGeometry(geometry: Geometry, prepared: List<PreparedBody>) {
+        val next = geometry.bounds
+        from = geometry.from
+        if (bounds == null) orbit.fit(next, aspect, from) else orbit.follow(next, aspect, from)
         bounds = next
         bodies = prepared
         val radius = max(next.radius, 1f)
@@ -194,10 +200,11 @@ private class SceneRenderer(private val dark: Boolean) : GLSurfaceView.Renderer 
             vertex(center.x + radius * 1.5f, center.y + offset)
         }
         grid = floats(lines)
-        gridCount = lines.size / 7
+        // One that hangs on a wall or stands on a desk shows that in place of the floor.
+        gridCount = if (prepared.any { it.place }) 0 else lines.size / 7
     }
 
-    fun fit() { bounds?.let { orbit.fit(it, aspect) } }
+    fun fit() { bounds?.let { orbit.fit(it, aspect, from) } }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         val clear = Paint.channels(if (dark) 0x0e1218 else 0xe5f0fb)
@@ -261,7 +268,11 @@ private class SceneRenderer(private val dark: Boolean) : GLSurfaceView.Renderer 
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        for (body in bodies) if (body.clear) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
+        // The place is behind what it holds, so it comes first.
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        for (body in bodies) if (body.place) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        for (body in bodies) if (body.clear && !body.place) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
         GLES20.glDepthMask(true)
     }
 

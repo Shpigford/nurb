@@ -1,6 +1,7 @@
 package app.nurb.android.viewer
 
 import kotlin.math.atan
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -21,17 +22,18 @@ class Orbit {
         private set
     val eye get() = target + Point(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch)) * distance
 
-    fun fit(bounds: Bounds, aspect: Float) {
+    /** `from` is the side a wall mount is seen from, which goes round to where its front is. */
+    fun fit(bounds: Bounds, aspect: Float, from: Point? = null) {
         target = bounds.center
         radius = max(bounds.radius, 1f)
-        yaw = initialYaw
+        yaw = if (from == null) initialYaw else atan2(if (from.y > 0f) -sin(initialYaw) else sin(initialYaw), if (from.x < 0f) -cos(initialYaw) else cos(initialYaw))
         pitch = initialPitch
         distance = radius * reach(aspect) * 1.08f
     }
 
-    fun follow(bounds: Bounds, aspect: Float) {
+    fun follow(bounds: Bounds, aspect: Float, from: Point? = null) {
         if ((bounds.center - target).length() > radius * 2f || bounds.radius > radius * 2f || bounds.radius < radius / 2f) {
-            fit(bounds, aspect)
+            fit(bounds, aspect, from)
         } else radius = max(bounds.radius, 1f)
     }
 

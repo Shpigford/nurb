@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.nurb.android.model.NurbModel
 import app.nurb.android.model.Part
 import app.nurb.android.model.Printer
+import app.nurb.android.model.lists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
@@ -44,16 +45,24 @@ fun LibraryScreen(ui: Ui) {
     observe()
     val palette = LocalPalette.current
     val activity = checkNotNull(LocalActivity.current)
-    val visible = model.parts.filter { it.assembly == null }
+    val visible = model.parts.filter { model.faces.lists(it) }
     val project = ui.project?.let { id -> visible.filter { it.projectId == id } }?.takeIf { it.isNotEmpty() }
     if (ui.project != null && project == null) ui.project = null
     // The computer renders each part twice, once on a dark floor; the light one glares on a dark tile.
-    fun picture(part: Part) = listOfNotNull(if (palette == Dark) part.pictureDark else null, part.picture)
+    fun picture(light: String?, dark: String?) = listOfNotNull(if (palette == Dark) dark else null, light)
+    fun picture(part: Part) = picture(part.picture, part.pictureDark)
+    /** A system in place, or else what the project makes. Things of which none is the main one share the card. */
+    fun pictures(parts: List<Part>): List<List<String>> {
+        val face = model.faces[parts.first().projectId]
+        if (face?.picture != null) return listOf(picture(face.picture, face.pictureDark))
+        val main = face?.main?.mapNotNull { id -> model.parts.find { it.id == id } }?.map(::picture).orEmpty()
+        return main.ifEmpty { listOf(parts.map(::picture).firstOrNull { it.isNotEmpty() } ?: emptyList()) }
+    }
     val tiles = if (project != null) project.map<Part, Tile> { Tile.One(it) } else buildList<Tile> {
         val seen = mutableSetOf<String>()
         visible.forEach { part ->
             if (!part.folder) add(Tile.One(part))
-            else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1) Tile.One(it.first()) else Tile.Many(it)) }
+            else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1 && model.faces[part.projectId]?.members == null) Tile.One(it.first()) else Tile.Many(it)) }
         }
     }
     val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.filter { it.state != "accepted" }.groupBy { it.chat }.values.map { it.first() }
@@ -108,9 +117,9 @@ fun LibraryScreen(ui: Ui) {
             items(tiles, key = { it.key }) { tile ->
                 Column {
                     when (tile) {
-                        is Tile.One -> PartTile(model, picture(tile.part), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
-                        is Tile.Many -> PartTile(model, tile.parts.map { picture(it) }.firstOrNull { it.isNotEmpty() } ?: emptyList(), tile.parts.first().projectName,
-                            "${tile.parts.size} ${if (tile.parts.size == 1) "part" else "parts"}", mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
+                        is Tile.One -> PartTile(model, listOf(picture(tile.part)), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
+                        is Tile.Many -> PartTile(model, pictures(tile.parts), tile.parts.first().projectName,
+                            (model.faces[tile.parts.first().projectId]?.members?.size ?: tile.parts.size).let { "$it ${if (it == 1) "part" else "parts"}" }, mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
                     }
                     // On a project it's clear which one is meant only when one has steps.
                     val whole = when (tile) { is Tile.One -> tile.part; is Tile.Many -> tile.parts.filter { it.assembles }.singleOrNull() }
@@ -152,9 +161,34 @@ private fun DemoNote(connect: () -> Unit) {
 }
 
 @Composable
-private fun PartTile(model: NurbModel, pictures: List<String>, name: String, detail: String, mono: Boolean, stacked: Boolean, onClick: () -> Unit) {
-    observe()
+private fun PartTile(model: NurbModel, pictures: List<List<String>>, name: String, detail: String, mono: Boolean, stacked: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(Modifier.padding(top = if (stacked) 6.dp else 0.dp)) {
+        // A project shows a second card peeking out behind, so it reads as several parts before the count is read.
+        if (stacked) Box(Modifier.matchParentSize().padding(horizontal = 10.dp).offset(y = (-6).dp).clip(shape).background(palette.tile.copy(alpha = .6f)).border(BorderStroke(1.dp, palette.line), shape))
+        Surface(onClick, Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = shape, color = palette.tile, border = if (palette == Dark) BorderStroke(1.dp, palette.line) else null) {
+            Column {
+                Column(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pictures.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { TilePicture(model, it, Modifier.weight(1f).fillMaxHeight()) }
+                            // The third keeps its size.
+                            if (row.size == 1 && pictures.size == 3) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Text(name, Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), style = if (mono) numbers() else MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** One thing on a card. The first name that can be read is shown. */
+@Composable
+private fun TilePicture(model: NurbModel, pictures: List<String>, modifier: Modifier) {
+    observe()
     // Tried again when the computer connects, since a picture this phone has not saved needs it; the light picture stands in for a missing dark one.
     // A part that was built again has a new picture, and the old one stays until that is here.
     var shown by remember { mutableStateOf<String?>(null) }
@@ -165,20 +199,7 @@ private fun PartTile(model: NurbModel, pictures: List<String>, name: String, det
             value = found; shown = name; break
         }
     }
-    val shape = RoundedCornerShape(16.dp)
-    Box(Modifier.padding(top = if (stacked) 6.dp else 0.dp)) {
-        // A project shows a second card peeking out behind, so it reads as several parts before the count is read.
-        if (stacked) Box(Modifier.matchParentSize().padding(horizontal = 10.dp).offset(y = (-6).dp).clip(shape).background(palette.tile.copy(alpha = .6f)).border(BorderStroke(1.dp, palette.line), shape))
-        Surface(onClick, Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = shape, color = palette.tile, border = if (palette == Dark) BorderStroke(1.dp, palette.line) else null) {
-            Column {
-                Box(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(12.dp), contentAlignment = Alignment.Center) {
-                    image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                }
-                Text(name, Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(detail, Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), style = if (mono) numbers() else MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    Box(modifier, contentAlignment = Alignment.Center) { image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
 }
 
 /** Starting a part is one tap from the library, in the same place the composer sits inside a part. */
