@@ -16,7 +16,7 @@ def ask(desk, library, monkeypatch):  # noqa: F811
     told = circuit.told(circuit.clean({**RECORD, "devices": {d: {"sources": [["x", "y"]], "unsure": [], **it} for d, it in RECORD["devices"].items()}}))
     told["findings"] = []
     library[3].update(joins=told["joins"], budget={}, devices=told["devices"])
-    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], RECORD))
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project, device=None: (library[3], RECORD))
 
     def call(name, **more):
         result = mcp_server.dispatch(conn, name, {"project_id": project, **more}, "http://x", lent={"board": desk})

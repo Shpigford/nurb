@@ -69,7 +69,7 @@ export default function DeskPicture({ picture, name, cable, face, className }: {
       </g>
       {picture ? (
         <g transform={`translate(${x - px * scale} ${y - py * scale}) scale(${scale})`}>
-          <image href={`${absolute(picture.url)}?theme=${dark ? "dark" : "light"}`} width={picture.size[0]} height={picture.size[1]} />
+          <image href={`${absolute(picture.url)}${picture.url.includes("?") ? "&" : "?"}theme=${dark ? "dark" : "light"}`} width={picture.size[0]} height={picture.size[1]} />
           {face && picture.screen ? <Face dots={face} at={picture.screen} /> : null}
         </g>
       ) : null}

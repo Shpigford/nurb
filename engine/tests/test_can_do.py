@@ -12,7 +12,7 @@ LIST = json.loads((REPO / "site" / "can-do.json").read_text(encoding="utf-8"))
 # Guides of features that are on main and in no release yet. The list is on nurb.app as soon as it is on main, and nobody could
 # use them there. {guide: the newest release, which doesn't have it}. The next version turns the test below red until each has
 # its item in site/can-do.json and this is empty again.
-NOT_ANNOUNCED = {}
+NOT_ANNOUNCED = {"electronics-radio": "1.61.0"}
 
 
 def test_what_is_not_announced_is_announced_with_the_release():
