@@ -6880,7 +6880,7 @@ _PLACES = "instr(r.source, '@assembly') > 0"
 
 def waiting_unbuilt(conn, skip=()):
     """(part id, revision id, whether it places others) of each part whose current source has never been built: projects
-    in the order they arrived, and the parts of each by name, those that place others last: then the others are there."""
+    in the order they arrived, and the parts of each by name."""
     rows = conn.execute(
         f"SELECT p.id, p.current_revision_id, {_PLACES} FROM parts p"
         " JOIN projects ON projects.id = p.project_id JOIN part_revisions r ON r.id = p.current_revision_id"
@@ -6888,7 +6888,7 @@ def waiting_unbuilt(conn, skip=()):
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = p.current_revision_id)"
         # Someone else's code waits for the person: never build it before they say yes.
         " AND projects.needs_approval IN (0, ?)"
-        f" ORDER BY projects.created_at, {_PLACES}, p.name",
+        " ORDER BY projects.created_at, p.name",
         (db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0,),
     ).fetchall()
     return [tuple(row) for row in rows if row[1] not in skip]
@@ -6971,10 +6971,9 @@ class Ahead:
             queued = engine_run.queued()
             if queued and not self.took.keys() >= set(queued):
                 # By the index, so no row with a whole model in it is read but the one.
-                # One that places others goes last, because then those are there.
                 self.took = {id: (conn.execute(
-                    f"SELECT CASE WHEN {_PLACES} THEN -1 ELSE json_extract(b.stats, '$.ms') END FROM part_revisions r JOIN parts p ON p.current_revision_id = r.id"
-                    " JOIN build_runs b ON b.revision_id = r.id WHERE p.id = ? ORDER BY b.started_at DESC LIMIT 1", (id,)).fetchone() or [None])[0] or 0 for id in queued}
+                    "SELECT json_extract(b.stats, '$.ms') FROM parts p JOIN build_runs b ON b.revision_id = p.current_revision_id"
+                    " WHERE p.id = ? ORDER BY b.started_at DESC LIMIT 1", (id,)).fetchone() or [None])[0] or 0 for id in queued}
             left = len([one for one in waiting_unbuilt(conn, self.tried) if not one[2]]) + len(queued)
             # To start one takes as long as two parts do.
             more = min(left // 2, crew.size()) - self.others if left >= crew.FEWEST else 0
