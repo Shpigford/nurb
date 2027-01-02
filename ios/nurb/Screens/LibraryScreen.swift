@@ -6,6 +6,10 @@ enum Place: Hashable {
     case project(Part.Project)
     /// A part just asked for, by the project the computer will make for it.
     case new(String)
+    /// The same inside a project, by its id and the one this phone gave the part.
+    case begun(String, String)
+    /// The conversation about all of a project.
+    case talk(Part.Project)
     #if THINGS
         /// The messages of something that sends them here.
         case thing(String)
@@ -65,7 +69,9 @@ struct LibraryScreen: View {
                 switch place {
                 case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id, pair: pair)
                 case .new(let chat): PartScreen(chat: chat, pair: pair)
-                case .project(let project): ProjectScreen(project: project, pair: pair)
+                case .begun(let chat, let part): PartScreen(chat: chat, id: part, begun: true, pair: pair)
+                case .talk(let project): PartScreen(about: project, pair: pair)
+                case .project(let project): ProjectScreen(project: project, pair: pair) { path.append($0) }
                 #if THINGS
                 case .thing(let id): ThingScreen(id: id)
                 #endif
@@ -120,15 +126,7 @@ struct LibraryScreen: View {
             ) {
                 if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
             }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 12)
-            .padding(.top, 20)
-            .padding(.bottom, 8)
-            .frame(maxWidth: .infinity)
-            .background {
-                LinearGradient(stops: [.init(color: Theme.stage.opacity(0), location: 0), .init(color: Theme.stage, location: 0.3)], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            .overTheGrid()
         }
     }
 
@@ -216,7 +214,7 @@ struct LibraryScreen: View {
     private var asked: [Outgoing] {
         let known = Set(state.library?.parts.map(\.project.id) ?? [])
         var seen = known
-        return state.outbox.messages.filter { $0.new && seen.insert($0.chat).inserted }.reversed()
+        return state.outbox.messages.filter { $0.new && !$0.begins && seen.insert($0.chat).inserted }.reversed()
     }
 
     private var header: some View {
@@ -298,26 +296,137 @@ struct LibraryScreen: View {
 struct ProjectScreen: View {
     let project: Part.Project
     let pair: () -> Void
+    let open: (Place) -> Void
     @Environment(AppState.self) private var state
+    @State private var text = ""
+    @State private var photos: [Photo] = []
+    @State private var files = FileDraft()
+    @State private var asking: Agent?
+    @State private var taking = false
+    @State private var scan: Scan?
+    @State private var scanning = false
+    @FocusState private var writing: Bool
 
     private var parts: [Part] { state.library?.parts(in: project.id) ?? [] }
+    /// Parts asked for in this project that the computer does not have yet, newest first.
+    private var asked: [Outgoing] {
+        var seen = Set(state.library?.parts.map(\.id) ?? [])
+        return state.outbox.messages.filter { $0.begins && $0.chat == project.id && seen.insert($0.part ?? "").inserted }.reversed()
+    }
+    private var computer: String { state.computer?.name ?? "your computer" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ReachNote(pair: pair)
-                if parts.isEmpty {
+                // An older computer mixes it into the conversation of every part.
+                if state.library?.face(of: project.id)?.new != nil {
+                    NavigationLink(value: Place.talk(project)) { ProjectTalkRow(project: project) }.buttonStyle(.plain)
+                }
+                if parts.isEmpty, asked.isEmpty {
                     Text("This project has no parts now.").foregroundStyle(Theme.onStageMuted)
                 } else {
-                    CardGrid(cards: parts.map(Library.Card.part))
+                    CardGrid(cards: parts.map(Library.Card.part), asked: asked)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
         .background(Theme.stage)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
+        .asks($asking, then: send)
+        .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
+        .picksFiles(files)
+    }
+
+    @ViewBuilder private var bottom: some View {
+        if let agent = state.agent, state.reach != .refused, state.reach != .demo {
+            switch state.library?.face(of: project.id)?.new {
+            case .yes:
+                Composer(
+                    // A longer name would take a second line.
+                    placeholder: project.name.count > 16 ? "Make a part for this project" : "Make a part for \(project.name)",
+                    text: $text, photos: $photos, files: files, scan: $scan, scanning: $scanning, focus: $writing, taking: $taking
+                ) {
+                    if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
+                }
+                .overTheGrid()
+            case .trust:
+                note("Somebody else made \(project.name). Open it in nurb on \(computer) and press Trust and build. Then you can make parts for it here.")
+            case nil where state.fresh && !parts.isEmpty:
+                note("To make a part for \(project.name) from here, update nurb on \(computer).")
+            case nil: EmptyView()
+            }
+        }
+    }
+
+    /// What has to happen on the computer first, in the place of the message box.
+    private func note(_ words: String) -> some View {
+        Text(words)
+            .font(Theme.text(15, .subheadline))
+            .lineSpacing(3)
+            .foregroundStyle(Theme.inkSoft)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.ground, in: .rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+            .overTheGrid()
+            .accessibilityIdentifier("no-new-part")
+    }
+
+    /// To the agent the person said yes to, which the computer may have changed since.
+    private func send(to agent: Agent) {
+        let part = String.newID()
+        let taken = files.take()
+        state.begin(part, in: project.id, text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, files: taken, scan: scan, to: agent)
+        (text, photos, scan, writing) = ("", [], nil, false)
+        open(.begun(project.id, part))
+    }
+}
+
+/// The way to the conversation about all of a project, in the style of the library's other rows.
+private struct ProjectTalkRow: View {
+    let project: Part.Project
+    @Environment(AppState.self) private var state
+
+    private var works: Bool { state.working[project.id].map { $0.part == nil } == true }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Project chat").font(Theme.title(16, .body)).foregroundStyle(Theme.ink)
+                if works { AtWork() } else { Text("Ask for a change to all parts").font(Theme.text(14, .subheadline)).foregroundStyle(Theme.inkSoft) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.ground, in: .rect(cornerRadius: 16))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("project-chat")
+    }
+}
+
+private extension View {
+    /// At the bottom of the library or a project, where the cards go by under it.
+    func overTheGrid() -> some View {
+        frame(maxWidth: 560)
+            .padding(.horizontal, 12)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.stage.opacity(0), location: 0), .init(color: Theme.stage, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            }
     }
 }
 
@@ -356,7 +465,7 @@ struct CardGrid: View {
 
     private func grid(_ columns: [GridItem]) -> some View {
         LazyVGrid(columns: columns, spacing: 20) {
-            ForEach(asked) { message in NavigationLink(value: Place.new(message.chat)) { AskedCard(message: message) } }
+            ForEach(asked) { message in NavigationLink(value: message.begins ? Place.begun(message.chat, message.part ?? "") : .new(message.chat)) { AskedCard(message: message) } }
             ForEach(cards) { card in
                 switch card {
                 case .part(let part):
@@ -417,10 +526,7 @@ private struct AskedCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Tile { Image(systemName: "cube").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(
-                    message.text.isEmpty
-                        ? (message.files?.first { $0.role == nil }?.name ?? (message.scans?.isEmpty == false ? "From a scan" : "From a photo"))
-                        : message.text)
+                Text(message.title)
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
@@ -435,7 +541,7 @@ private struct AskedCard: View {
     private var words: String {
         switch message.state {
         case .waiting, .handing: state.reach == .connected ? "Sending" : "Waiting to send"
-        case .sent: "Starting"
+        case .sent: message.begins ? state.turn(of: message.part, in: message.chat) ?? "Starting" : "Starting"
         case .held: "Not sent"
         }
     }
@@ -464,7 +570,7 @@ private struct PartCard: View {
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
-                if !part.project.folder, state.working[part.project.id] != nil {
+                if state.works(on: part) {
                     AtWork()
                 } else if let note = part.note {
                     HStack(spacing: 5) {
@@ -490,7 +596,7 @@ private struct ProjectCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Tile { pictures }
+            Tile { ProjectPictures(project: project, parts: parts) }
                 // Cards behind the first say there is more than one, above the row's own top.
                 .background(alignment: .top) {
                     RoundedRectangle(cornerRadius: Theme.radius)
@@ -519,9 +625,15 @@ private struct ProjectCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-\(project.name)")
     }
+}
 
-    /// A system in place, or else what the project makes. Things of which none is the main one share the card.
-    @ViewBuilder private var pictures: some View {
+/// A system in place, or else what the project makes. Things of which none is the main one share the room.
+struct ProjectPictures: View {
+    let project: Part.Project
+    let parts: [Part]
+    @Environment(AppState.self) private var state
+
+    var body: some View {
         if let system = state.library?.face(of: project.id)?.system, let light = system.picture {
             Picture(light: light, dark: system.pictureDark)
         } else {

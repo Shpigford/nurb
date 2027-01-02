@@ -224,6 +224,8 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => finish(draft)}
       onKeyDown={(e) => {
+        // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+        if (e.keyCode === 229) return
         if (e.key === "Enter") finish(draft)
         else if (e.key === "Escape") finish(null)
       }}

@@ -79,7 +79,8 @@ Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
 - A C compiler's linker, because a small part of the engine is compiled Rust (`engine/native/`): Xcode command line tools on macOS, `build-essential` on Linux, Visual Studio Build Tools on Windows. `uv sync` builds it, and fetches Rust for that when you don't have it.
-- Node 22+ and npm for the workbench and desktop.
+- Node 22.18+ and npm for the workbench and desktop. The desktop tests are TypeScript files that an older Node 22 can't open.
+- Python 3.10+ as `python3` for the scripts behind `npm run`. The one that comes with Apple's command line tools is 3.9 and too old for `npm run check:changed`.
 - For the desktop app only, a Rust toolchain. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
 
 ```bash
@@ -99,7 +100,7 @@ Run these from the repository root after setup. Conductor is optional.
 | --- | --- | --- |
 | `npm run check:fast` | Type check and test the desktop frontend. Pass `-- ui` or `-- workbench` to select a different workspace. | POSIX shell and Node |
 | `npm run check:fast -- engine tests/test_api.py` | Run an engine-relative pytest target. | POSIX shell, Node and uv |
-| `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3, uv, Node and the desktop build prerequisites |
+| `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3.10+, uv, Node and the desktop build prerequisites |
 | `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
 | `npm run py -- <script.py>` | Run a Python script of your own with the engine, away from your own settings and library. | Python 3 and uv |
 | `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
@@ -130,7 +131,7 @@ The workbench URL takes `?part=<name>&variant=<name>` to deep-link the exact con
 
 ## Dependencies are a cost
 
-Runtime dependencies: build123d, manifold3d, mcp, pillow, pypdfium2, spyrrow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
+Runtime dependencies: build123d, manifold3d, mcp, pillow, pypdfium2, pyserial, spyrrow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
 
 ## Testing
 
