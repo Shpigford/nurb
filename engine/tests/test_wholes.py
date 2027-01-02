@@ -11,7 +11,7 @@ import trimesh
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
-from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, share, systems, wholes, zbuffer
+from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, refit, raster, share, systems, wholes
 from nurb import folder as importing
 
 
@@ -462,7 +462,7 @@ def test_the_picture_is_cut_out_where_the_drawing_ends_and_asks_no_part_for_its_
     for kind, (name, make) in KINDS.items():
         system, shapes = system_of(name)
         flat, depth, faces, size = arrange._on_screen(arrange.shot(arrange.arrange(system, make(5), shapes))[0], 1400)
-        drawn = zbuffer._rasterize(flat, depth, faces, np.ones(len(faces), dtype=bool), *size)[1] >= 0
+        drawn = raster._rasterize(flat, depth, faces, np.ones(len(faces), dtype=bool), *size)[1] >= 0
         rows, columns = (drawn.any(axis=axis).nonzero()[0] for axis in (1, 0))
         assert arrange._cut_out(flat, depth, faces, size) == (max(rows[0] - 2, 0), rows[-1] + 3, max(columns[0] - 2, 0), columns[-1] + 3), kind
 
