@@ -9,10 +9,10 @@ import functools
 import itertools
 import math
 
-from . import wiring_words
+from . import circuit, wiring_words
 from .canvas import Canvas, box, poly, ring, spin, wide
 from .part_face import BOARDS, GOLD, wire_colors
-from .wiring_picture import ACROSS, COPPER, DARK, LIGHT, Scene, View, _arrow, _bounds, _caption, _faint_ends, _hull, _layout, _seen, _spot, flattened
+from .wiring_picture import ACROSS, COPPER, DARK, LEG, LIGHT, Scene, View, _arrow, _bounds, _caption, _faint_ends, _hull, _layout, _seen, _spot, flattened
 
 PITCH = 2.54
 TIN, TIN_SHADE, TIN_EDGE = "#c6ced8", "#8b97a6", "#66717f"
@@ -155,7 +155,7 @@ def way(map_, numbers, width, height):
     return {"lines": lines, "width": round(1.9 * k, 2)}
 
 
-def _slanted(c, scene, near, place, ends, done, R):
+def _slanted(c, scene, near, place, ends, done, R, leg=False):
     """The close-up of holes with their wires coming in from the edge, so that they cover no name and no neighbor."""
     out = near.way(*place.leaves(ends[0][0]))
     long, s = math.hypot(*out), near.scale
@@ -178,6 +178,11 @@ def _slanted(c, scene, near, place, ends, done, R):
     for pin, color in done:
         tube([at(pin, 0, 0), at(pin, 0.4, 1.3), at(pin, 1.6, 1.5), at(pin, 10, 1.6)], color, 0.5)
     for pin, color in ends:
+        if leg:  # stiff metal all the way
+            way = [("m", at(pin, 0, 0)), ("c", (*at(pin, 2.5, 1.75), *at(pin, 4.6, 3.2), *at(pin, 11, 3.7)))]
+            c.line(way, LEG[1], 0.84 * s)
+            c.line(way, LEG[0], 0.62 * s)
+            continue
         bare = poly([at(pin, 0, 0), at(pin, 2.5, 1.75)], False)
         c.line(bare, COPPER[1], 0.84 * s)
         c.line(bare, COPPER[0], 0.62 * s)
@@ -201,8 +206,9 @@ def wires_in(map_, numbers, others, width, height, dark=False, bare=False):
         return c
     said = wiring_words.captions_of(map_, numbers)
     middles = []
+    legs = circuit.diode(map_.record, wires[0].tail[0])
     for ends in ([w.head for w in wires], [w.tail for w in wires]):
-        where = [map_.places[d].pin(p) if map_.soldered((d, p)) else _spot(map_, wires[0], ends[0] == wires[0].head) for d, p in ends]
+        where = [map_.places[wires[0].tail[0]].pin(p) for p in legs] if legs and ends[0] == wires[0].tail else [map_.places[d].pin(p) if map_.soldered((d, p)) else _spot(map_, wires[0], ends[0] == wires[0].head) for d, p in ends]
         middles.append(tuple(sum(v) / len(where) for v in zip(*where)))
     head, tail = (view.at(*spot) for spot in middles)
     if tall and head[0] > tail[0]:
@@ -230,7 +236,7 @@ def wires_in(map_, numbers, others, width, height, dark=False, bare=False):
             near.draw(c, seen, look["lens"])
             if holes:
                 before = [(pin, w.colors[0]) for w in (*others, *scene.done) for d, pin in (w.tail, w.head) if d == place.called and pin in place.face.pins and map_.soldered((d, pin)) and place.leaves(pin) == place.leaves(ends[0][1])]
-                _slanted(c, scene, seen, place, [(pin, w.colors[0]) for w, (_, pin) in zip(wires, ends)], before, R)
+                _slanted(c, scene, seen, place, [(pin, w.colors[0]) for w, (_, pin) in zip(wires, ends)], before, R, leg=bool(legs))
         c.line(ring(*to, R), "#7c8798" if dark else look["ink"], 2)
         size = min(13.0, (width / 2 - 14) / wide(words, 13) * 13) if tall and sum(wide(one, 13) for one in said) + 40 > width else 13
         if size < 13:  # both on one line, each in its half
@@ -352,9 +358,9 @@ def compare(width, height, dark=False):
 # ---------------------------------------------------------------- two loose wires
 
 
-def join(colors, width, height, dark=False, onto=None, pin=False):
+def join(colors, width, height, dark=False, onto=None, pin=False, leg=False):
     """Two bare ends become one wire, for one pair of them or two: the tube goes on first. With `onto` all of them meet at one short wire of that color.
-    With `pin` the wire they are joined to ends in the metal pin of a jumper wire."""
+    With `pin` the wire they are joined to ends in the metal pin of a jumper wire, and with `leg` it is the leg of a diode."""
     look = DARK if dark else LIGHT
     tube, rim = "#23282f", "#97a3b1" if dark else "#000000"
 
@@ -375,6 +381,13 @@ def join(colors, width, height, dark=False, onto=None, pin=False):
             edge = look["wire"] if dark and color == "black" else edge
             for ink, thick in ((edge, 15 * k + max(1.0, 1.9 * k)), (core, 15 * k)):
                 c.line(poly([(a, high), (b, high)], False), ink, thick)
+
+        def metal(a, high):
+            """The plain leg of a diode, with its near end: the stripe is at the other one."""
+            c.line(poly([(a, high), (q - 26 * k, high)], False), TIN_EDGE, 6.6 * k)
+            c.line(poly([(a, high), (q - 26 * k, high)], False), TIN, 4.6 * k)
+            c.fill(box(q - 30 * k, high - 15 * k, 80 * k, 30 * k, 3 * k), "#2b3036")
+            c.line(box(q - 30 * k, high - 15 * k, 80 * k, 30 * k, 3 * k), rim if dark else "#0b0d10", 1.2)
 
         def bare(a, b, high, ink=COPPER):
             c.line(poly([(a, high), (b, high)], False), ink[1], 9 * k)
@@ -416,14 +429,19 @@ def join(colors, width, height, dark=False, onto=None, pin=False):
             if n == 0:
                 bare(joint - 46 * k, joint - 20 * k, y)
                 line(-q - 20, joint - 44 * k, color, y)
-                bare(joint + 20 * k, joint + 46 * k, y)
-                line(joint + 44 * k, far_end, color, y)
+                if leg:
+                    metal(joint + 20 * k, y)
+                else:
+                    bare(joint + 20 * k, joint + 46 * k, y)
+                    line(joint + 44 * k, far_end, color, y)
             elif n < 3:
                 twist(y, n == 2 and i < len(colors) - 1)
                 line(-q - 20, joint - e, color, y)
-                line(joint + e, far_end, color, y)
+                metal(joint + e, y) if leg else line(joint + e, far_end, color, y)
             else:
-                line(-q - 20, far_end, color, y)
+                line(-q - 20, joint if leg else far_end, color, y)
+                if leg:
+                    metal(joint, y)
             tip(y)
             sleeve(*(far if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 19) * k, y)
         if n == 2:
@@ -681,4 +699,21 @@ def led(kind, legs, width, height, dark=False):
                               (long - 34 * k, foot + 20 * k, f"to {legs[0][1]}", "middle"), (short + 34 * k, foot + 20 * k, f"to {legs[1][1]}", "middle")):
         if words:
             c.text(x, y, words, size, look["ink"], anchor=side)
+    return c
+
+
+def diode(says, width, height, dark=False):
+    """Which leg of a diode goes where: `says` is (what is at the plain leg, what is at the striped one). The stripe is at the left, as on the wiring picture."""
+    c, look = Canvas(width, height), DARK if dark else LIGHT
+    k = min(width / 330, height / 170)
+    x, y, size = width / 2, height / 2, max(11.0, min(14.0, 13 * k))
+    for way, words in zip((1, -1), says):
+        c.line(poly([(x + way * 46 * k, y), (x + way * 130 * k, y)], False), TIN_EDGE, 6.4 * k)
+        c.line(poly([(x + way * 46 * k, y), (x + way * 130 * k, y)], False), TIN, 4.6 * k)
+        c.text(x + way * 100 * k, y + 34 * k, words, size, look["ink"], anchor="middle")
+    body = box(x - 48 * k, y - 23 * k, 96 * k, 46 * k, 6 * k)
+    c.fill(body, "#2b3036")
+    c.fill(box(x - 34 * k, y - 23 * k, 12 * k, 46 * k), "#dfe4ea")
+    c.line(body, "#97a3b1" if dark else "#0b0d10", 1.4)
+    c.text(x - 28 * k, y - 34 * k, "Stripe", size, look["ink"], anchor="middle")
     return c
