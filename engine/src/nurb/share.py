@@ -42,7 +42,7 @@ FITTED = 6
 # One with words that nurb's functions have since 1.62, whatever else is in it: a nurb from before fails on them in every build.
 # A published one can have meshes beside it too. A word that comes later needs a number of its own.
 WORDS_62 = 7
-NEW_WORDS = {"snap_arm": "opens", "snap_cover": "often", "snap_frame": "often"}
+NEW_WORDS = {"snap_arm": "opens", "snap_cover": "often", "snap_frame": "often", "cable_clip": "material"}
 NEWEST = WORDS_62
 WITH_MESHES = (LARGE, LEATHER, FITTED, WORDS_62)  # what can have files beside it
 LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}

@@ -377,7 +377,9 @@ def findings(shape, ctx):
         if took > limit + 1e-9:
             whose = f"PLA's {once:.1%}, as {material} has no published limit" if stand_in else f"{material}'s {once:.1%}"
             use = " for a catch that opens often" if spec["often"] else ""
-            if spec["kind"] == "arm":
+            if "fix" in spec:
+                fix = spec["fix"]
+            elif spec["kind"] == "arm":
                 if spec.get("opens"):
                     most = _deepest(spec["length"], spec["thickness"], spec["taper"], limit, spec["release"])
                 else:
