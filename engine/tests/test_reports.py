@@ -67,6 +67,7 @@ def test_a_crash_names_the_functions_above_the_part_and_not_below(tmp_path, capf
             "Fatal Python error: Segmentation fault",
             "Current thread 0x1 (most recent call first):",
             '  File "/venv/build123d/topology/three_d.py", line 10 in fillet',
+            f'  File "{reports.NURB / "recall.py"}", line 250 in step',
             f'  File "{reports.NURB / "polish.py"}", line 20 in polish',
             f'  File "{part}", line 5 in box',
             f'  File "{reports.NURB / "builder.py"}", line 30 in _build',
@@ -77,6 +78,19 @@ def test_a_crash_names_the_functions_above_the_part_and_not_below(tmp_path, capf
     reports.worker_crashed(found, -11)
     [one] = said(capfd)
     assert one["tags"] == {"exitcode": -11, "nurb_frame": "nurb.polish.polish", "build123d_frame": "three_d.fillet"}
+
+
+def test_a_fillet_too_large_is_the_designs_own_also_in_an_assembly(tmp_path, capfd):
+    """An assembly's steps run through `recall.step`, and from then on those of every part in that worker (NURB-DESKTOP-27)."""
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    for name, kind, gives in (("shelf", "assembly", "[fillet(box.edges(), 9), Pos(0, 0, 30) * Box(3, 3, 3)]"), ("box", "part", "fillet(box.edges(), 9)")):
+        (parts / f"{name}.py").write_text(f"from nurb import *\n\n@{kind}\ndef {name}():\n    box = Box(20, 20, 4)\n    return {gives}\n")
+        with pytest.raises(ValueError, match="creating a fillet") as failed:
+            builder.build(parts / f"{name}.py")
+        assert "step" in [one.name for one in failed.traceback], "it ran through there"
+        reports.build_failed(failed.value, parts / f"{name}.py")
+    assert said(capfd) == []
 
 
 def test_the_same_fault_is_reported_once(capfd):

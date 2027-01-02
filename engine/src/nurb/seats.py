@@ -31,9 +31,20 @@ WALL, BEND, BOW = 1.6, 0.9, 1.0  # mm, from the opening out: the skirt, the room
 BORDER = GAP + WALL + BEND + BOW  # how far a frame reaches past its board
 BOW_LONG, BOW_HIGH, UNDER = 28.0, 5.0, 0.8  # mm: its span, its height, and the air it bridges over the front
 HOOK, SLACK = 0.55, 0.15  # mm: how far a bump stands out, and the gap beside it
-BOW_STRAIN = 12 * BOW * (HOOK - SLACK) / BOW_LONG**2  # 0.6 %, what PLA takes again and again along its layers
+BUMP = 8.0  # mm: how long a bump is along its bow
+OFTEN = 0.9, 3.0  # mm: how thick the bow and how long its bump where it comes off again and again, 0.58 %. Its room in the body is the same
+
+
+def bow_strain(bow, bump):
+    """How far a bow is stretched as its bump passes the edge. The bump is flat and stiff, so only what is beside it bends:
+    a beam fixed at both ends, pushed at the two ends of the bump."""
+    a = (BOW_LONG - bump) / 2
+    return 3 * (HOOK - SLACK) * bow * (BOW_LONG - a) / (a**2 * (2 * BOW_LONG - 3 * a))
+
+
+BOW_STRAIN = bow_strain(BOW, BUMP)  # 0.83 %: PLA takes it now and then (1 %), and not again and again (0.6 %)
 ARM, ARM_LONG, LEAD = 1.2, 11.0, 2.6  # mm: an arm of the stopper from its root to its hook, and the slope of every hook on its way in
-ARM_STRAIN = (HOOK - SLACK) * ARM / (0.67 * ARM_LONG**2)  # 0.6 % too
+ARM_STRAIN = 1.5 * (HOOK - SLACK) * ARM / (ARM_LONG - 0.5) ** 2  # 0.65 %, to the middle of its hook. It comes out once in a while
 
 # What stands on the back of a board, which its face from the front can't say: (left, right, top, bottom) on the face as one
 # looks at its front, and how far out, with room. Places from the maker's board file, known_parts.CLUE_BOARD. Its port is in `cords.PORTS`.
@@ -126,7 +137,7 @@ def springs(leaf):
             side = np.array(tuple(edges[-1] % 0.5))
             across = np.cross(side, normal)  # the 1 mm
             if kind == "bow":
-                out.append({"kind": "bow", "at": at - normal * HOOK, "along": side, "out": normal, "long": BOW_LONG, "thick": BOW, "wide": BOW_HIGH + 2, "deep": HOOK})
+                out.append({"kind": "bow", "at": at - normal * HOOK, "along": side, "out": normal, "long": BOW_LONG, "thick": BOW if long == BUMP else OFTEN[0], "wide": BOW_HIGH + 2, "deep": HOOK})
             else:
                 # Its root is where the rest of the stopper is.
                 along = across * (np.sign(across @ (at - np.array(tuple(leaf.center())))) or 1.0)
@@ -140,11 +151,12 @@ def _flat(w, h, r, low, high):
     return Pos(0, 0, low) * extrude(RectangleRounded(w, h, max(0.1, min(r, min(w, h) / 2 - 0.1))), high - low)
 
 
-def _snapped(w, h, r, busy=(), lift=-1):
+def _snapped(w, h, r, busy=(), lift=-1, often=False):
     """(room, plate) for a plate with a skirt that snaps into an opening of w x h: its outside at z = 0, everything else
     below. `busy` are the sides something else comes through: "x" or "y", and `lift` the end with the notch that opens it, 0 for none."""
     from build123d import Box, Plane, Polygon, Pos, Rot, extrude
 
+    bow, bump_long = OFTEN if often else (BOW, BUMP)
     out_w, out_h, low = w + 2 * (BORDER - GAP), h + 2 * (BORDER - GAP), -PLATE - UNDER - BOW_HIGH
     fits = [side for side, long in (("x", h), ("y", w)) if long >= BOW_LONG + 2]
     if not fits:
@@ -157,19 +169,19 @@ def _snapped(w, h, r, busy=(), lift=-1):
     middle = (top + bottom) / 2
     for turn in (0, 180) if side == "x" else (90, 270):
         at = Rot(0, 0, turn) * Pos(edge, 0, 0)
-        plate -= at * Pos(-BOW - BEND / 2, 0, (top + low) / 2 - 0.5) * Box(BEND, BOW_LONG, top - low + 1)
+        plate -= at * Pos(-(bow + BOW + BEND) / 2, 0, (top + low) / 2 - 0.5) * Box(BOW + BEND - bow, BOW_LONG, top - low + 1)
         plate -= at * Pos(-(BOW + BEND) / 2 + 0.5, 0, top + UNDER / 2) * Box(BOW + BEND + 1, BOW_LONG, UNDER)
         # Sloped on both sides: one lets it in, and the other lets it out again.
         bump = [(-0.2, middle + 2.0), (HOOK, middle + 1.25), (HOOK, middle + 0.25), (-0.2, middle + 0.25 - LEAD)]
-        plate += at * (Plane.XZ * extrude(Polygon(*bump, align=None), 4, both=True))
+        plate += at * (Plane.XZ * extrude(Polygon(*bump, align=None), bump_long / 2, both=True))
         room += at * Pos(LOOSE / 2 + 0.3, 0, middle) * Box(LOOSE + 0.6, 9, 4.6)
-    _drew("bow", 8.0)
+    _drew("bow", bump_long)
     if lift:  # a fingernail or a coin goes in here
         room += Pos(0, lift * (out_h / 2 + 0.6), -PLATE / 2 - 0.4) * Box(16, 2.4, PLATE + 0.8) if side == "x" else Pos(lift * (out_w / 2 + 0.6), 0, -PLATE / 2 - 0.4) * Box(2.4, 16, PLATE + 0.8)
     return room, plate
 
 
-def snap_frame(kind, cable=True):
+def snap_frame(kind, cable=True, often=False):
     """A board behind a thin frame that snaps in from the front: `(block, pocket, frame)`.
 
     All three lie where `true_shape(kind)` lies, so place each with the board's own place, `at`. In the body's file
@@ -180,6 +192,7 @@ def snap_frame(kind, cable=True):
 
     cable: a way for a USB plug from the port, open to the back, so that it can be plugged in when all is together. False when it
         gets its power another way.
+    often: True when the frame comes off again and again. Its springs then bend easier, and the body stays the same.
     The cable leaves on the side of the board's port. When that is the top, turn the board round, `at * Rot(0, 0, 180)`, and
     turn the picture in its program."""
     from build123d import Box, Part, Pos
@@ -189,7 +202,7 @@ def snap_frame(kind, cable=True):
     lift = Pos(0, 0, under + PLATE)
     busy = {"y" if oy else "x" for _, (_, oy) in b.ports} if cable else ()
     lift_at = next((ox - oy for _, (ox, oy) in b.ports), -1)  # the notch goes where the cable leaves, which is the side nobody looks at
-    room, plate = (lift * one for one in _snapped(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, busy, lift=lift_at))
+    room, plate = (lift * one for one in _snapped(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, busy, lift=lift_at, often=often))
     block = lift * _flat(b.w + 2 * BORDER + 6, b.h + 2 * BORDER + 6, b.corner + BORDER + 2, -PLATE - UNDER - BOW_HIGH - 2, 0)
     pocket = room + _flat(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, -BEHIND, under + 0.01)
     half, taken = POST / 2, [box for box, _ in b.after]
@@ -300,17 +313,18 @@ def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
 CORD = 12.8  # mm: wide enough that a plug goes through too
 
 
-def snap_cover(width, height, corner=3.0, cable=None, at=None):
+def snap_cover(width, height, corner=3.0, cable=None, at=None, often=False):
     """The cover for snap_opening(), with the same numbers. A part of its own, flush with the body.
 
     It lies round the middle of the opening, its outside at z = 0 looking to +Z, so `at * cover` puts it in its place. It prints with
     that side down, `Rot(180, 0, 0) * cover`. A notch at its lower edge takes a fingernail or a coin, or the way of the cable does.
     cable: the same as in snap_opening(). With the place of a board it needs at too, the one of snap_opening().
+    often: True when it comes off again and again, like over batteries. Its springs then bend easier, and the opening stays the same.
     hold_board(cover, ..., closes=True) puts posts on it that keep a board in its seat."""
     from build123d import Box, Pos
 
     x = _cable_at(cable, at)
-    _, cover = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else ())
+    _, cover = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else (), often=often)
     if x is None:
         return cover
     up = -height / 2 + 8.4  # a plug lies in there, however low the opening is

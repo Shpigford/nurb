@@ -511,6 +511,8 @@ def _build_in_process(
                     from .motion import said
 
                     result["inspect"] += ["", *(line for track in tracks for line in said(track))]
+                if snaps and (old := snap_fits.said(shape, ctx.material)):
+                    result["inspect"] += ["", *old]
             except Exception as exc:  # a measuring failure must not hide the build
                 result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
         except Interrupted:

@@ -1,17 +1,19 @@
 import { useIsDark } from "@nurb/ui"
 import { useRef, useState } from "react"
 import { absolute, type WhatItTakes } from "./api"
+import { LookingUp, StagePrice } from "./costs"
 
 type Thing = WhatItTakes["groups"][number]["things"][number]
 
 /** "100 nF" and "20 × 12 mm" stay on one line. */
 const together = (text: string) => text.replace(/(\d) (?=×|[\p{L}Ω]{1,4}(?![\p{L}\d]))/gu, "$1\u00a0").replace(/× (?=\d)/g, "×\u00a0")
 
-/** What it is called and what it does here. */
-const Words = ({ name, note }: Thing) => (
+/** What it is called, what it does here and what it costs. */
+const Words = ({ name, note, price }: Thing) => (
   <>
     <span className="block text-[13px] leading-[18px] font-medium text-ink">{together(name)}</span>
     <span className="block text-[12px] leading-4 text-on-stage-muted">{together(note)}</span>
+    <StagePrice name={name} price={price} />
   </>
 )
 
@@ -94,11 +96,12 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
             </section>
           )
         })}
-        {needed.words?.length ? (
+        {needed.words?.length || needed.looking ? (
           <div className="flex max-w-[860px] flex-col gap-1.5 border-t border-panel-edge py-4 text-[14px] leading-5 text-ink [@container(max-height:680px)]:gap-0.5 [@container(max-height:680px)]:py-2.5">
-            {needed.words.map((words) => (
+            {needed.words?.map((words) => (
               <p key={words}>{words}</p>
             ))}
+            {needed.looking ? <LookingUp /> : null}
           </div>
         ) : null}
       </div>

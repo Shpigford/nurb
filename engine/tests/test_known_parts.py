@@ -366,8 +366,7 @@ def test_a_design_says_what_it_does_not_need_after_all():
         silent()
 
 
-def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
-    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger", "uno", "nano"}, "no fixed price, sold out, from the house, and only for who has one"
+def test_every_part_to_buy_is_found_by_its_number():
     assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}
 
 

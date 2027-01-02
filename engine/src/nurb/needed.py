@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import __version__, board_book, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
+from . import __version__, board_book, costs, db, electronics, learned, own_board, part_face, part_pictures, product_photos, raster, step_tools, thing_names
 from .canvas import Canvas
 
 TOOL = "show_things_needed"
@@ -99,11 +99,8 @@ def _board(thing):
     return bool(BOARD.search(thing["name"])) or thing.get("known") in board_book.BOARDS
 
 
-SOLDER = r"^solder\b(?!ing)|(?<!to )\bsolder\s*(,|$)"
-SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
-# What else is bought for nearly every one of these, and what it costs where the parts are.
-ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95),
-        *(LASTS := [(r"\bhook-?up wire\b", 19.95), (SOLDER, 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95), (r"\bwire cutter", 7.25)])]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
+SOLDER = costs.ONCE
+SCREWS = costs.SCREWS
 
 
 def _numbered(thing):
@@ -121,35 +118,16 @@ def _numbered(thing):
     return "pico" if re.search(r"\bpico (w?h)\b", name, re.I) and not re.search(r"\b(for|board|cable)\b", name, re.I) else "co2" if re.search(r"\bscd\W?41\b", name, re.I) else None
 
 
-def words(things):
-    """What stands under the first list, for the person: what it costs together, and that it takes a computer once."""
-    from . import known_parts
-
-    total, once, unknown, out = 0.0, 0.0, [], []
-    screws = any(one["where"] == GET and SCREWS.match(one["name"]) for one in things)
-    for one in things:
-        if one["where"] != GET or SCREWS.match(one["name"]):
-            continue
-        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or (known_parts.PRICES | known_parts.BARE).get(one.get("known"))
-        if any(re.search(pattern, one["name"], re.I) for pattern, _ in LASTS):
-            once += each
-        elif each is None:
-            unknown.append(one["name"])
-        else:
-            total += each * (int(many[1]) if (many := MANY.match(one["name"])) and not re.search(JUMPERS, one["name"], re.I) else 1)  # those come 20 in a pack
-    listed = " and ".join([", ".join(unknown[:-1]), unknown[-1]] if len(unknown) > 1 else unknown)
-    if total:
-        out.append(f"About ${round(total)} to buy, without shipping{' and the screws' if screws else ''}. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
-    elif unknown:
-        out.append(f"nurb has no price for {listed}.")
-    if once:
-        out.append(f"About ${round(once)} more for wire, solder and their tools, if they aren't there yet. They last for many projects.")
-    if screws:
+def words(things, message=None):
+    """What stands under the first list, for the person: what to wait with, that it takes a computer once, and last what it costs
+    together, because that comes when its pages are read and nothing may move then."""
+    out = []
+    if any(one["where"] == GET and SCREWS.match(one["name"]) for one in things):
         out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
     if any(map(_board, things)):
         micro = not any(one.get("known") in board_book.BOARDS for one in things)  # those nurb describes by hand all have that plug
         out.append(f"You also need a computer with a USB port, once, to put the code on. The {'micro ' if micro else ''}USB cable for it has to carry data, and not only charge.")
-    return out
+    return [*out, *filter(None, [costs.told(things, message)])]
 
 
 def _drawn_as(drawing, name):
@@ -226,7 +204,7 @@ def last_shown(conn, project_id):
 LONG = re.compile(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b|[x×]\s*(\d+(?:\.\d+)?)\b", re.I)
 SMALL_CABLE = re.compile(r"\b(qwiic|stemma|small)\b.*\bcables?\b", re.I)
 OTHER_ENDS = re.compile(r"\b(sockets?|pins?|headers?|jumpers?|usb)\b", re.I)
-MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
+MANY = costs.MANY
 DRAW_IT = (
     "The person has seen that list and may order from it. Make the design match it where that does the job. What holds or feeds something belongs in the design, so that it has a step and stays on the list: "
     'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way, each one by itself and with the name of one: eight times "AA battery" and never "8 AA batteries". '
@@ -347,19 +325,26 @@ def _version(thing):
     return hashlib.sha256(json.dumps([__version__, thing], sort_keys=True).encode()).hexdigest()[:12]
 
 
+def _certain(thing):
+    """Whether it is a certain product, whose photo says more than a drawing, and nothing that nurb draws by its name."""
+    part = thing.get("known")
+    return not (part in part_pictures.KNOWN or "face" not in thing if part else thing_names.kind(thing["name"]) and not thing.get("looked_up"))
+
+
 def _product(thing):
-    """(the names a page may have for it, its pages) of a certain product, whose photo says more than a drawing. None for what nurb draws by its name."""
+    """(the names a page may have for it, its pages) of a certain product, or None."""
     links, part = thing.get("pages"), thing.get("known")
-    if not links or (part in part_pictures.KNOWN or "face" not in thing if part else thing_names.kind(thing["name"]) and not thing.get("looked_up")):
+    if not links or not _certain(thing):
         return None
     return [thing["name"], *([electronics.known(part).record["name"]] if part else [])], links
 
 
-def _photo(thing):
+def _photo(thing, message=None):
     """{"photo": where the page gets the photo of this very product, None while it may still come}, and nothing for a thing without one.
     The photo is somebody else's and only for the screen of this computer, so no other picture of a thing is ever made from it."""
     if not (product := _product(thing)):
-        return {}
+        # Its pages may still be named. A thing without a drawing has the place for its photo from the start, or it would jump there.
+        return {"photo": None} if costs.waits(message) and thing["where"] == GET and not SCREWS.match(thing["name"]) and not thing.get("pages") and _certain(thing) else {}
     if found := product_photos.of(*product):
         return {"photo": {"url": product_photos.address(found), "width": found["photo"]["width"], "height": found["photo"]["height"]}}
     return {"photo": None} if any(map(product_photos.coming, product_photos.hoped(*product))) else {}
@@ -371,15 +356,26 @@ def of(conn, part):
     if found is None:
         return None
     message, things = found
-    product_photos.look([link for one in things if (product := _product(one)) for link in product_photos.hoped(*product)], lambda: db.changed("project", part["project_id"], part["project_id"]))
-    return {"id": message, "words": words(things), "groups": [
+    changed = lambda: db.changed("project", part["project_id"], part["project_id"])  # noqa: E731
+    costs.read(things, changed)  # opens each page, and the photo's address comes with what it says
+    product_photos.look([link for one in things if (product := _product(one)) for link in product_photos.hoped(*product)], changed)
+    return {"id": message, "words": words(things, message), "looking": costs.looking(things, message), "groups": [
         {"title": group["title"], "things": [
-            {"name": one["name"], "note": one["note"], **({"url": f"/api/needed/{message}/{n}.png?v={_version(one)}", "width": found.size[0], "height": found.size[1]} if (found := shown(one)) else {}), **_photo(one)} for n, one in group["things"]
+            {"name": one["name"], "note": one["note"], **({"url": f"/api/needed/{message}/{n}.png?v={_version(one)}", "width": found.size[0], "height": found.size[1]} if (found := shown(one)) else {}), **_photo(one, message), **costs.shown(one, message, things)} for n, one in group["things"]
         ]} for group in groups(things)
     ]}
 
 
 # ---------------------------------------------------------------- the pictures
+
+
+def _board_drawn(name):
+    """nurb's own drawing of a board that is called so, also when the agent didn't say that nurb knows it."""
+    try:
+        face = (kind := board_book.named(name)) and electronics.known(kind).record.get("face")
+    except ValueError:  # one whose chip nurb knows too little about
+        return None
+    return part_pictures.board(face, name) if face and part_pictures.tells(face) else None
 
 
 def shown(thing):
@@ -393,7 +389,7 @@ def shown(thing):
     told = face and part_pictures.tells(face)
     if thing.get("looked_up") and told:
         return part_pictures.board(face, thing["name"])
-    if found := part_pictures.named(thing["name"]):
+    if found := part_pictures.named(thing["name"], below=thing.get("note") or "") or _board_drawn(thing["name"]):
         return found
     if told:
         return part_pictures.board(face, thing["name"])

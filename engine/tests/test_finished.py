@@ -63,3 +63,18 @@ def test_a_saved_file_is_asked_about_once_for_its_project_whichever_piece_it_was
     client.post(at(cup), json={"asked": True})
     client.post(at(lid), json={"saved": True, "steps": 3})
     assert client.get(at(lid)).json()["asked"] and client.get(at(cup)).json()["asked"]
+
+
+def test_a_clip_that_is_printed_isnt_said_to_crack(conn, client):  # noqa: F811
+    """Printed, built into something that is put together, or said so to the agent. Every other finding stays."""
+    project = db.create_project(conn, "Box", folder=True)
+    clip, box = db.create_part(conn, project, "clip", "x = 1"), db.create_part(conn, project, "box", "lid = use(\"clip\")")
+    cracks, thin = {"rule": "snap_cracks", "severity": "warn"}, {"rule": "thin_wall", "severity": "warn"}
+    left = lambda: finished.unprinted(conn, clip, [cracks, thin])  # noqa: E731
+    assert left() == [cracks, thin]
+    finished.said_printed(clip, True)
+    assert left() == [thin]
+    finished.said_printed(clip, False)
+    assert left() == [cracks, thin]
+    client.post(f"/api/parts/{box}/finished", json={"steps": 2})
+    assert left() == [thin]

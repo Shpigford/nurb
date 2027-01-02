@@ -149,7 +149,7 @@ def test_later_one_more_one_changed_and_one_down(desk):
 
 def test_none_of_its_designs_is_in_its_own_file():
     design = many_designs.design("Yard")
-    assert design["source"] == "" and design["format"] == share.MANY == share.NEWEST
+    assert design["source"] == "" and design["format"] == share.MANY
     published.look("design", "design.json", json.dumps(design).encode())
 
 

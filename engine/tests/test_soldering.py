@@ -302,21 +302,18 @@ def holder():
     assert [row["rule"] for row in inside.blocked(record)] == rule
 
 
-def test_a_pico_without_pins_has_its_own_price_on_the_first_list():
-    [line, *_] = needed.words([{"name": "Pico without pins", "note": "", "where": "get", "known": "pico_bare"}])
-    assert line.startswith("About $4 ")
-
-
 def test_what_lasts_for_many_projects_is_not_the_price_of_this_one():
     """Six rolls of wire made a soldered night light look 30 dollars more expensive than one with plugs."""
-    from nurb import needed
+    from nurb import known_parts, needed, products
 
+    for page, amount in ((known_parts.PAGES["pico_bare"], 4), (known_parts.PAGES["pico"], 5), (known_parts.PAGES["lights"], 12.5), *((f"https://www.adafruit.com/product/{number}", amount) for number, amount in ((3111, 19.95), (1886, 9.25), (152, 7.25), (147, 6.95)))):
+        products.change(page, name="It", price={"amount": amount, "currency": "USD", "for": 1, "stock": "in"}, read=1.0)
     thing = lambda name, **more: {"name": name, "note": "", "where": "get", **more}  # noqa: E731
     parts = [thing("Pico without headers", known="pico_bare"), thing("LED stick", known="lights")]
-    supplies = [thing(name) for name in ("Insulated hookup wire, 22 AWG", "Electronics solder", "Wire cutter", "Wire stripper")]
-    alone, whole = needed.words(parts), needed.words([*parts, *supplies])
-    assert whole[0] == alone[0] and whole[1].startswith("About $43 more for wire, solder and their tools") and whole[2:] == alone[1:]
-    assert not any("more for wire" in line for line in needed.words([*parts, thing("Terminal block, no parts to solder")]))
+    supplies = [thing(name) for name in ("Insulated hook-up wire, 22 AWG", "Solder, 0.8 mm", "Wire cutter", "Wire stripper")]
+    alone, whole = needed.words(parts)[-1], needed.words([*parts, *supplies])[-1]
+    assert alone.startswith("About $16 to buy, without shipping. ") and whole.startswith("About $16 to buy, without shipping. About $43 more for wire, solder and their tools")
+    assert "more for wire" not in needed.words([*parts, thing("Terminal block, no parts to solder")])[-1]
 
 
 @pytest.mark.parametrize("name", ["pico", "motion", "daylight"])

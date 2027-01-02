@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, trying, turntable, typed, units, variants, wholes, workshop
+from . import __version__, around, board_finding, circuit, cnc, consent, costs, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, trying, turntable, typed, units, variants, wholes, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -512,7 +512,7 @@ def _build_event(conn, run, project_id, part_name, summary):
     """One build as the transcript draws it, from the stored row."""
     from . import requirements
 
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, conn.execute("SELECT part_id FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()["part_id"], json.loads(run["findings"]))
     stats = json.loads(run["stats"])
     # Transcript cards describe this historical run, never the current target.
     findings.extend(requirements.notices(stats.get("_request", {}).get("results", [])))
@@ -1125,8 +1125,12 @@ def _page_stats(conn, part, stats):
         stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
     rows = [*stats["making"]["rows"], *tools] if stats.get("making") else []
     first = rows and needed.last_shown(conn, part["project_id"])
+    if first:
+        rows = needed.theirs(first, rows)
+    if wired:
+        rows, looking = costs.of_rows(rows, first, lambda: db.changed("project", part["project_id"], part["project_id"]))
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
-            **({"making": {**stats["making"], "rows": needed.theirs(first, rows) if first else rows, **({"check": check} if check else {})}} if check or tools or first else {}),
+            **({"making": {**stats["making"], "rows": rows, **({"check": check} if check else {}), **({"looking": True} if wired and looking else {})}} if rows and (wired or first) else {}),
             # Sewn or folded by hand: it has steps and no film (`instructions.assembly_plan`, `whole`).
             **({"no_film": True} if making.by_hand(stats) else {}),
             # Whether there is something to see in its case.
@@ -1144,7 +1148,7 @@ def _part_build(conn, project_id, part, run):
 
     if run is None:
         return None
-    findings = json.loads(run["findings"])
+    findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
     ok = run["status"] == "ok"
     shown = _shown(conn, part, run)
     stats = json.loads(run["stats"])
@@ -1224,7 +1228,7 @@ def _revision_view(conn, project_id, part, revision):
     build, params = None, []
     if run is not None:
         overrides = json.loads(run["overrides"])
-        findings = json.loads(run["findings"])
+        findings = finished.unprinted(conn, part["id"], json.loads(run["findings"]))
         build = {
             "id": run["id"],
             "status": "ok",
@@ -2204,6 +2208,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("sketch", part_id, row["project_id"])
             # What the agent was pointing at goes too: at once when it broke off, or once it has been read.
             db.changed("show_over" if completed else "show_stopped", turn, request.path_params["project_id"])
+            costs.turn_over(request.path_params["project_id"])
             return {"ok": True}
 
         return await acted(work)
@@ -4346,9 +4351,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     number = board_orders.state(conn, request.path_params["part_id"], record)["number"] if "own_board" in record else 1
                 except own_board.Refused as no:
                     raise _Refused(409, no.people) from None
-                return project_files.sheets_of(run, units.of_part(conn, request.path_params["part_id"])), number, units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])
+                part = _part_row(conn, request.path_params["part_id"])
+                making = _page_stats(conn, part, json.loads(run["stats"] or "{}")).get("making") or {}
+                return project_files.sheets_of(run, units.of_part(conn, part["id"])), number, units.project(conn, part["project_id"]), costs.on_paper(making.get("rows", ())) if record else None
 
-            cut, number, unit = await query(read)
+            cut, number, unit, cost = await query(read)
+            if cost and steps:  # only on the steps somebody prints at home: those of a published project are made by project_files alone
+                steps = [{**steps[0], "groups": [*(steps[0].get("groups") or ()), cost]}, *steps[1:]]
             body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(inches.told(steps, unit, titles=True), title, cut, number))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None

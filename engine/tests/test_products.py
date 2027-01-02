@@ -63,6 +63,7 @@ def older(link, days):
 
 def test_the_price_and_everything_else_come_from_the_one_product():
     said = product_reader.read(page(product(), more='<meta property="og:image" content="/logo.png">'), SHOP)
+    assert said.pop("numbers") == []
     assert said == {"name": "Debug probe", "pictures": ["/one.jpg", "https://cdn.example/two.jpg"], "price": {"amount": 12.0, "currency": "USD", "for": 1, "stock": "in"}, "why": None}
 
 
@@ -182,3 +183,48 @@ def test_what_nobody_asks_for_goes_with_its_photo(shops):
 def test_the_page_is_read_behind_walls():
     said = json.loads(pages.apart(products.READER, SHOP.encode() + b"\n" + page(product()), 20))
     assert said["price"]["amount"] == 12
+
+
+def sells(name, *numbers):
+    return {"name": name, "numbers": list(numbers)}
+
+
+@pytest.mark.parametrize(("name", "page", "why"), [
+    # The one wrong price of the trial: the named driver was sold out, and the next link was another maker's board.
+    ("Motor driver, Adafruit 5648", sells("SparkFun MOSFET Power Switch and Buck Regulator (Low-Side)", "com23979", "12v", "10a"), "never names 5648"),
+    ("MinewSemi MS50SFB1 module", sells("MinewSemi MS50SFB2 nRF52832 Nordic Ble 5 RF Module", "ms50sfb2", "nrf52832"), "never names MS50SFB1"),
+    ("Raspberry Pi Debug Probe", sells("Raspberry Pi Debug Probe Kit for Pico and RP2040", "rp2040"), "a kit"),
+    ("CR2032 coin cell", sells("CR2032 Coin Cell Battery Holder", "cr2032"), "a holder"), ("CR2032 coin cell", sells("Coin cell, 20 mm", "20mm"), "never names CR2032"), ("CR1220 holder", sells("Coin Cell Battery Holder - 20mm", "20mm"), "never names CR1220"),
+    ("Seeed XIAO ESP32C3", sells("Grove Shield for Seeed XIAO ESP32C3", "esp32c3"), "something for the ESP32C3"), ("Seeed XIAO ESP32C3", sells("XIAO ESP32C3 and XIAO ESP32S3", "esp32c3", "esp32s3"), "also names esp32s3"),
+    ("Seeed XIAO ESP32C3", sells("XIAO ESP32C3 case", "esp32c3"), "a case"),
+    ("Raspberry Pi Pico 2 W", sells("Raspberry Pi Pico W"), "another Pico"),
+    ("Raspberry Pi Pico 2 W with pins", sells("Raspberry Pi Pico 2 W"), "without its pins"),
+    ("Raspberry Pi Pico W, without pins", sells("Raspberry Pi Pico W with Headers"), "pins on"),
+])
+def test_another_product_is_never_the_thing(name, page, why):
+    assert why in products.another({"name": name}, page)
+
+
+@pytest.mark.parametrize(("name", "page"), [
+    ("CR2032 holder, low profile", sells("Coin Cell Battery Holder - 20mm (SMD)", "20mm")), ("Motor driver, Adafruit 5648", sells("Adafruit MOSFET Driver - For Motors, Solenoids, LEDs, etc - STEMMA JST PH 2mm", "5648")),
+    ("Rotary encoder KY-040", sells("Drehregler / Rotary Encoder mit Breakoutboard", "ky040")),
+    ("Level shifter 74AHCT125", sells("74AHCT125N DIP-14 Quad Level-Shifter (3V to 5V)", "74ahct125n", "dip14")),
+    ("Seeed XIAO ESP32C3", sells("Cost Effective RISC-V MCU with Wi-Fi, BLE - XIAO ESP32C3", "esp32c3")),
+    ("USB-C cable, 1 m", sells("USB 2.0 Type-C Cable - 1 Meter")), ("Toggle switch", sells("Kippschalter MTS-101-A1, 10 Stück", "mts101a1")),
+    ("Hook-up wire, six colors", sells("Plusivo AWG22 Hook Up Wire Kit")), ("Resistor, 220 ohm", sells("Through-Hole Resistors - 220 ohm 5% 1/4W - Pack of 25", "220")),
+    ("USB power supply, 5 V 2.5 A", sells("5V 2.5A Switching Power Supply with 20AWG MicroUSB Cable")), ("Light strip, 1 m, 60 LEDs", sells("LED-Streifen, 60 LEDs, 1M")),
+    ("Raspberry Pi Pico 2 W with pins", sells("Raspberry Pi Pico 2W with Header")), ("Raspberry Pi Pico 2 W", sells("Raspberry Pi Pico 2 W with Headers")), ("Breadboard with 400 holes", sells("Half Sized Premium Breadboard - 400 Tie Points")),
+])
+def test_the_thing_itself_is(name, page):
+    assert products.another({"name": name}, page) is None
+
+
+def test_the_price_of_another_product_never_counts_however_few_pages_there_are(shops):
+    """The motor driver's own page says "out of stock", and that stays its price."""
+    driver = {"name": "Motor driver, Adafruit 5648", "note": "Switches the pump"}
+    shops[SHOP] = page(product("3.95", name="MOSFET driver 5648", availability="https://schema.org/OutOfStock"), seen="MOSFET driver 5648 $3.95", title="MOSFET driver 5648")
+    shops[OTHER] = page(product("16.50", name="MOSFET power switch"), seen="MOSFET power switch $16.50", title="MOSFET power switch")
+    look(SHOP, OTHER)
+    assert products.best([SHOP, OTHER], "USD")["price"]["amount"] == 16.5, "which is what went wrong"
+    assert products.best([SHOP, OTHER], "USD", driver)["price"] == {"amount": 3.95, "currency": "USD", "for": 1, "stock": "out"}
+    assert products.best([OTHER], "USD", driver) is None and products.best([OTHER], "USD", driver, own=[OTHER])

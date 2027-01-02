@@ -302,9 +302,17 @@ def cube(width=10.0):
 """
 
 
-def test_a_design_whose_polish_takes_the_kernel_down_is_built_with_its_edges_sharp(conn, capfd):
+# The same where build123d's own chamfer runs through `recall.step`, as in every worker that has built an assembly.
+DIES_BELOW_RECALL = DIES_IN_POLISH.replace('sys.modules["nurb.polish"]._chamfer = faulthandler._sigsegv', """from build123d.topology import three_d
+    from nurb import recall
+    dies = eval(compile("lambda *a, **k: faulthandler._sigsegv()", three_d.__file__, "eval"), {"faulthandler": faulthandler})
+    three_d.Mixin3D.chamfer = recall._kept("chamfer", dies, True, True)""")
+
+
+@pytest.mark.parametrize("source", [DIES_IN_POLISH, DIES_BELOW_RECALL], ids=["polish", "below recall"])
+def test_a_design_whose_polish_takes_the_kernel_down_is_built_with_its_edges_sharp(conn, capfd, source):
     """polish() leaves out an edge that can't be done, and for the person it is the same when the kernel dies on it."""
-    part = db.create_part(conn, db.create_project(conn, "p"), "cube", DIES_IN_POLISH)
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", source)
     run_id, result = engine_run.run_build(conn, part)
     assert run_row(conn, run_id)["status"] == "ok", result["error"]
     assert result["stats"]["volume"] == pytest.approx(1000)
