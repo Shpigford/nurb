@@ -13,6 +13,19 @@ The computer lets a phone start a part in a project or a system that is there, a
 - One thing is better for released phones too: an alert about a question in a project names the part that asked, so a tap opens that part and not the project's first one.
 - Whether a part can be started is on each project in `library.list` and not in `ops`, because it depends on the project (somebody else's code waits for a yes on the computer) and because a phone keeps the library, and so knows it offline.
 
+### After 1.11.0: a part inside a project
+
+Needs nurb 1.62 on the computer. Nothing of it is in a released app yet.
+
+- The library's message box also stands in a project and a system (`ProjectScreen`), and its words say where the part goes. The new part is a card there from the first moment: what was asked, then its name and sketch. Two asked for one after the other are made in that order, and the second says what it starts after.
+- This phone makes the part's id (`Outgoing.begins`), so the card, the chat and an alert find it before the computer has it.
+- A part shows only its own conversation (`Talk`), and the pieces of an assembly the assembly's. The project's own one has a row above the grid, "Project chat", where somebody asks for a change to all parts. With an older computer every part shows the whole project, as before.
+- Instead of the box: what to do on the computer, when nobody trusted somebody else's project there yet, or when its nurb is older. The phone keeps which it is, so it is right with no computer in reach.
+- A message names a part by its id and no longer by its name, because a new part changes its name with its first version.
+- `ios/bin/e2e` has all of it under "A part inside a project".
+
+Until 1.11.0 is approved, a fix for it starts from the tag `ios-v1.11.0` and never goes through main.
+
 ### New in 1.11.0: shown as on the computer
 
 - Naming a system takes away the empty part that the first message started. A phone that had that part open said "This part is gone". It now keeps the chat, which is the whole system's from then on, and what is written there goes to that chat and not to one part (`named` in `PartScreen`, and in Android's `NurbModel`).

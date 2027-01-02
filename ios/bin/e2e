@@ -697,6 +697,21 @@ until_ok 10 holds || fail "the photos are not in the transcript the computer sho
 until_ok 20 sees "message-photos"; sleep 1; shot photos
 pass "photos reach the agent and the transcript"
 
+say "A part inside a project"
+launch; until_ok 20 sees "project-notch"; sleep 1; tap project-notch; until_ok 10 sees "Make a part for notch" || fail "a project has no way to start a part"
+write "slow words about a dish"; sleep 1; tap BackButton; until_ok 10 sees "nurb is working" || fail "the new part is not in its project"
+write "make a rest named rest"; until_ok 10 sees "Starts after" || fail "a second part does not say that it waits"
+tap BackButton; until_ok 10 sees "asked" || fail "the waiting part is not in its project"
+within() { engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='rest' and p['project_name']=='notch')" | grep -x 1 >/dev/null; }
+until_ok 120 within || fail "the part is not in its project on the computer"
+until_ok 30 sees "part-rest"; tap part-rest; until_ok 10 sees "make a rest named rest" || fail "the part does not show what was said about it"
+sees "slow words" && fail "the part shows what was said about another one"
+tap BackButton; until_ok 10 sees "project-chat"; tap project-chat; until_ok 10 sees "Ask for a change to all parts"; write "all of them thicker"
+until_ok 30 asked "all of them thicker" 1 || fail "what is about all parts did not arrive"
+prompts | grep -i "all of them thicker" | grep "the whole project, no one part" >/dev/null || fail "the agent does not know that it is about the whole project"
+until_ok 20 sees "You said"; sleep 1; shot project-chat; tap BackButton; sleep 1; tap BackButton
+pass "a part starts in a project, waits its turn and has a chat of its own, and so has the project"
+
 say "Written with no computer in reach"
 stop_relay
 until_ok 40 sees "What you write waits here" || fail "the conversation does not say the computer is out of reach"
