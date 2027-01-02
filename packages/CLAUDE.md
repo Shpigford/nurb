@@ -62,6 +62,8 @@ A piece is printed unless its solid went through `made()`. A project with a piec
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 
+Text that somebody reads can be selected and copied, by default and everywhere, so never add `select-text`. What they press, drag or turn can't be: controls are that by themselves (`tokens.css`), and a card that opens, a tab strip or a label on the 3D view takes the class `chrome`, never a notice, a finding or a list. A name and the line under it are elements of their own, so each is copied onto its own line.
+
 Every modal opens and fades through `useModal` (`packages/ui/src/motion/useModal.ts`) and the class `modal`, or `modal-over` for an overlay that isn't a `<dialog>`. Mount it to open it, unmount it to close it, and never call `showModal` yourself.
 
 A project's sizes read in inches when the person writes in inches, and in mm for everybody else. `project.unit` and `part.unit` come from the engine (`inches.written_in`) and never from a setting. So a component never writes "mm" after a number itself: it takes `useSizeSaid()` or `sizeIn`, and a field reads with `heardMm`. A field left as it reads changes nothing, because the inches can say less than the size holds. What a printer or slicer is set to, like a nozzle, a layer or a bed, stays in mm.

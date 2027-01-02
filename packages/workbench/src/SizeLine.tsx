@@ -325,7 +325,7 @@ export function SizeField({ param, value, shown, bad, focused, onOpen, onTab, on
         onBlur={() => close(true)}
         onKeyDown={onKey}
         className={clsx(
-          "relative box-border h-4 cursor-text border-0 bg-transparent text-left text-ink caret-accent outline-none select-text selection:bg-accent/18 selection:text-ink",
+          "relative box-border h-4 cursor-text border-0 bg-transparent text-left text-ink caret-accent outline-none selection:bg-accent/18 selection:text-ink",
           "[&:not(:focus)]:cursor-pointer",
           typing ? "px-[7px]" : "p-0"
         )}

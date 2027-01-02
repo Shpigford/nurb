@@ -221,6 +221,11 @@ def allow(text):
             _write(file, [*allowed, *sorted(new)][-5000:])
 
 
+def may(link):
+    """Whether somebody here wrote this link, or said yes to it."""
+    return _named(link) in _load(_folder() / "allowed.json", [])
+
+
 def allow_project(conn, project_id):
     """The person approved this project as it stands."""
     for row in [*db.parts_of(conn, project_id), *db.project_files_of(conn, project_id)]:

@@ -236,10 +236,23 @@
   font-weight: 700;
 }
 
-/* Every label, tab and button is chrome: a drag that starts on it must not select it. */
+/* What somebody presses, drags or turns is chrome, and can't be selected. Anything else is text to read, and can be. The
+   elements below are chrome by themselves; a card that opens, a tab strip or the 3D view says it with the class. Where a
+   drag may begin is in src/selecting.ts. */
 @utility chrome {
   user-select: none;
   -webkit-user-select: none;
+}
+@layer base {
+  button, summary, label, select, nav, canvas, img, svg, video, .sr-only, [data-tauri-drag-region="deep"],
+  [role="button"], [role="tab"], [role="tablist"], [role="menu"], [role="option"], [role="radio"], [role="switch"], [role="slider"], [role="separator"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input, textarea, [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
 }
 
 /* Parameter sliders. Native input[type=range] keeps the platform keyboard map

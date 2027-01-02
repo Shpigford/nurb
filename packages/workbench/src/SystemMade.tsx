@@ -30,7 +30,7 @@ export default function SystemMade({ message }: { message: Message }) {
   return (
     <div className="border-y border-line py-2 text-[13px] leading-[18px] text-muted">
       <div className="flex flex-wrap items-center gap-x-3">
-        <span className="min-w-0 flex-1 break-words select-text">{line}</span>
+        <span className="min-w-0 flex-1 break-words">{line}</span>
         {it.undo ? (
           <button type="button" disabled={state === "busy"} onClick={() => void undo()} aria-label="Undo this for all parts" className={`${link} text-accent-ink hover:text-accent`}>{state === "busy" ? "Undoing…" : "Undo"}</button>
         ) : null}
@@ -39,7 +39,7 @@ export default function SystemMade({ message }: { message: Message }) {
         <ul className="mt-2 flex flex-col gap-1.5">
           {it.left.map((one) => (
             <li key={one.id} className="flex items-baseline gap-x-3">
-              <span className="min-w-0 flex-1 break-words select-text"><span className="font-medium text-ink">{one.name}</span> isn’t part of it. {one.says}</span>
+              <span className="min-w-0 flex-1 break-words"><span className="font-medium text-ink">{one.name}</span> isn’t part of it. {one.says}</span>
               <button type="button" onClick={() => window.dispatchEvent(new CustomEvent(ASK, { detail: `Change ${one.name} so that it fits the system too.` }))} aria-label={`Make ${one.name} fit`} className={`${link} text-ink-soft hover:text-ink`}>Make it fit</button>
             </li>
           ))}
