@@ -600,10 +600,10 @@ def _parts(puts, pool, eyes, solids):
                     return found
                 sets = [[i] for i in some] + sets
                 continue
-            kind, way, room, deep, more = found
+            kind, way, room, more = found
             touch = _contact([m for i in some for m in bodies[i]], [m for its in stands.values() for m in its], np.asarray(puts.ways[some[0]], dtype=float))
             kind = kind or _kind([m for i in some for m in bodies[i]], np.asarray(puts.ways[some[0]], dtype=float), touch)
-            part = _part(kind, puts.names.get(some[0], ""), [m for i in some for m in pieces[i]], keys=way, room=room, deep=deep)
+            part = _part(kind, puts.names.get(some[0], ""), [m for i in some for m in pieces[i]], keys=way, room=room)
             part.update(more)
             part["held"] = round(touch[1], 1)
             # A loose wire is no wall. One that hangs in the way is put aside until the piece sits.
@@ -654,8 +654,8 @@ def _one_by_one(hard, stands, solids, eyes):
                 break
         else:
             return found
-        keys, room, deep = found
-        part = _part(kind, name, meshes, keys=keys, room=room, deep=deep)
+        keys, room = found
+        part = _part(kind, name, meshes, keys=keys, room=room)
         part["held"] = round(float(np.abs(way) @ np.subtract(*spans[n][::-1])), 1)
         order.insert(0, (n, part))
         left.remove(n)
@@ -666,7 +666,7 @@ def _one_by_one(hard, stands, solids, eyes):
     return [by[key] for key in sorted(by, key=lambda key: key[0])]
 
 
-def _part(kind, name, meshes, keys=None, room=None, deep=0.0, straight=None, first=False):
+def _part(kind, name, meshes, keys=None, room=None, straight=None, first=False):
     """One part of a step. `keys` are the poses on its way in, each with how far its springs give."""
     if keys is None:
         way, far = straight
@@ -678,7 +678,7 @@ def _part(kind, name, meshes, keys=None, room=None, deep=0.0, straight=None, fir
             axis, angle = way_in.spin(pose.turn)
             rows.append({"off": _short(pose.off, 3), **({"turn": [*_short(axis, 5), round(angle, 5)]} if angle else {}), **({"give": round(give, 3)} if give else {})})
     first_off = np.array(rows[0]["off"])
-    return {"kind": kind, "name": name, "about": _short(middle, 3), "way": rows, "deepest": round(deep, 3), "_from": first_off / max(float(np.linalg.norm(first_off)), 1e-9) if first_off.any() else np.array([0, 0, 1.0]), "_meshes": meshes, "_first": first}
+    return {"kind": kind, "name": name, "about": _short(middle, 3), "way": rows, "_from": first_off / max(float(np.linalg.norm(first_off)), 1e-9) if first_off.any() else np.array([0, 0, 1.0]), "_meshes": meshes, "_first": first}
 
 
 def _soft(puts, i):
@@ -698,7 +698,7 @@ def yields(name):
 
 
 def _goes_in(puts, some, bodies, stands, eyes, solids):
-    """(kind or None, the poses on the way in, the room it was found in, the deepest it is in something), or why there is none."""
+    """(kind or None, the poses on the way in, the room it was found in, and what else a page needs of it), or why there is none."""
     whole = [m for i in some for m in bodies[i]]
     leaves = [leaf for i in some for leaf in puts.leaves.get(i, ())]
     piece = solids.of(whole)
@@ -724,30 +724,25 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     room = way_in.Room(piece, solids.all(rigid), springs, others)
     if room.bites(BITES):
         return "drawn"
-    if piece.num_tri() > way_in.MANY:
-        found = way_in.plain(room, ways, 0.2 * eyes.size)
-        return (None, [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, 0.0, {}) if found else "big"
     if pitch := _pitch(puts, some, stands):
         # Round the thread and not round the middle of a crank that has it at one end, and for a left-hand thread the other way.
         for at, pitch in itertools.product(_axes(whole, [m for i, its in stands.items() for m in its if _pitch(puts, some, {i: its})]), (pitch, -pitch)):  # noqa: B020, PLW2901
             room.round(at)
-            if found := way_in.helix(room, own, pitch):
+            if far := way_in.helix(room, own, pitch):
                 break
         else:
             return "blocked"
-        far = float(found[0])
-        out = way_in.Way([way_in.HOME, way_in.Pose(way_in.NONE, own * (far + 0.2 * eyes.size))], found[1], "straight")
+        out = way_in.Pose(way_in.NONE, own * (far + 0.2 * eyes.size))
         # A page turns it by itself: one round for each pitch, from where it is on the thread to its place.
-        return "thread", [(out.poses[1], 0.0), (out.poses[0], 0.0)], room, found[1], {"pitch": pitch, "threaded": round(far, 2)}
+        return "thread", [(out, 0.0), (way_in.HOME, 0.0)], room, {"pitch": pitch, "threaded": round(float(far), 2)}
     way = way_in.quarter(room, own) if any(i in puts.turned for i in some) else way_in.find(room, ways)
     if way is None:
         return _stuck(room)
-    keys, deep = way_in.keys(room, way, eyes.size)
-    if deep > way_in.SLIDES + 1e-6:
+    if (keys := way_in.keys(room, way, eyes.size)) is None:
         return _stuck(room)
     snapped = any(give for _, give in keys)
     kind = "snap" if snapped else "turn" if any(i in puts.turned for i in some) else {"tilt": "tilt", "corner": "corner"}.get(way.kind)
-    return kind, keys, room, deep, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
+    return kind, keys, room, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
 
 
 def _axes(piece, holds):
@@ -804,25 +799,23 @@ def _pitch(puts, some, stands):
 
 
 def _drives(meshes, way, stands, solids, eyes, driven):
-    """(the poses on the way in, the room, how deep) of hardware. One that is driven goes in along itself, and what it bites
+    """(the poses on the way in, the room) of hardware. One that is driven goes in along itself, and what it bites
     into there is the design's own."""
     piece, rigid = solids.of(meshes), [solids.of(its) for its in stands.values()]
     if piece is None or any(solid is None for solid in rigid):
         return "open"
-    if piece.num_tri() > way_in.MANY:
-        return "big"
     room = way_in.Room(piece, solids.all(rigid), most=way_in.CUTS if driven else way_in.SLIDES)
     if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
     # Between two shelves there is less room behind it, and it only has to get out of its hole.
-    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) or way_in.drive(room, way, long * 1.25) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)
+    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) or way_in.drive(room, way, long * 1.25) if driven else way_in.find(room, _sides(way, (), meshes, stands))
     if found is None:
         return _stuck(room)
     if driven:
-        return [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, found.deep
-    keys, deep = way_in.keys(room, found, eyes.size * 0.6)
-    return (keys, room, deep) if deep <= way_in.SLIDES + 1e-6 else "blocked"
+        return [(found.poses[1], 0.0), (found.poses[0], 0.0)], room
+    keys = way_in.keys(room, found, eyes.size * 0.6)
+    return "blocked" if keys is None else (keys, room)
 
 
 class _Solids:

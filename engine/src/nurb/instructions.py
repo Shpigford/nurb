@@ -862,7 +862,7 @@ def _gets_out(block, others, budget):
     if budget[0] <= 0:
         return None
     piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
-    if piece is None or piece.num_tri() > way_in.MANY or any(solid is None for solid in solids):
+    if piece is None or any(solid is None for solid in solids):
         return None
     room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
     found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(way_in.LOOKS, budget[0]))
