@@ -26,6 +26,10 @@ LAND = 0.5  # the flat top of a hook or bead
 EMBED = 0.5  # how far an arm's root runs into the body it grows from
 TILT = 30.0  # degrees an arm may rise off the bed before it bends across its layers
 
+# How a clip comes open: (often, whether its back slopes so that it pulls apart).
+OPENS = {"pull": (True, True), "press": (True, False), "never": (False, False)}
+STEEPEST = 65.0  # degrees of a back that still lets go by a pull, whatever two printed faces rub (0.10 to 0.38)
+
 SNAPS = contextvars.ContextVar("nurb_snaps", default=None)
 
 
@@ -40,6 +44,47 @@ def _record(spec, at, on_this_part):
     held = SNAPS.get()
     if held is not None and on_this_part:
         held.append((spec, Location(at)))
+
+
+def _bent(length, thickness, depth, taper):
+    """(the strain at its root, by how many degrees its hook turns) of an arm whose hook is pushed `depth` aside.
+
+    The edge pushes on the middle of the hook's top, so only the arm up to there bends. Its thickness shrinks in a
+    straight line, and for that the beam sum has an exact answer. An even arm is 1.5 x depth x thickness / reach²."""
+    reach = max(length / 2, length - depth / math.tan(math.radians(LEAD)) - LAND / 2)  # a hook takes half of its arm at most
+    left = 1 - reach / (2 * length) if taper else 1.0  # of the thickness, under the hook
+    give = (2 * left - left**2 / 2 - 1.5 - math.log(left)) / (1 - left) ** 3 if taper else 1 / 3
+    return depth * thickness / (2 * give * reach**2), math.degrees(depth / (2 * left * give * reach))
+
+
+def _back(turn):
+    """The slope of a hook's back that holds about 1.4 times as hard as the hook closes, and still lets go by a pull.
+
+    The bent arm turns its hook, which makes the front steeper and the back flatter, and the pull along the arm bends it
+    further open. So the same slope on both sides opens with little more than half the force that closed it. This line
+    is where the forces come out at 1.4, for arms of 16 to 60mm, even and tapered, and friction from 0.10 to 0.38."""
+    return min(43.5 + 2.3 * turn, STEEPEST)
+
+
+def _hook(depth, back):
+    """(length of the hook's back, of the whole hook) along the arm."""
+    run = depth / math.tan(math.radians(LEAD))
+    behind = depth / math.tan(math.radians(back)) if back else 0.0
+    return behind, behind + LAND + run
+
+
+def _deepest(length, thickness, taper, limit, pulls):
+    """The deepest hook, in steps of 0.05mm, that stays within `limit`, in the half of the arm a hook may take, and
+    where it has to let go by a pull, flat enough at its back for that."""
+    depth = 0.0
+    for step in range(1, int(length * 20)):
+        deeper = step / 20
+        strain, turn = _bent(length, thickness, deeper, taper)
+        back = _back(turn) if pulls else 0
+        if strain > limit or back >= STEEPEST or _hook(deeper, back)[1] > length / 2:
+            break
+        depth = deeper
+    return depth
 
 
 def _depth(asked, most):
@@ -62,6 +107,7 @@ def snap_arm(
     release=False,
     taper=True,
     on_this_part=True,
+    opens=None,
 ):
     """A cantilever snap arm with its hook, and the catch it clicks into: `(arm, catch)`.
 
@@ -73,11 +119,17 @@ def snap_arm(
     holds: a window in the face the arm slides along, 0.5mm larger than the hook all
     round so the engaged arm rests unbent.
 
+    `opens` says how it comes open, so always say it: "pull" lets go of a good pull, and holds
+    about 1.4 times as hard as it closes; "press" has a square back and holds until a
+    finger presses the hook in through its window; "never" closes once, for good. The
+    first two are made to open again and again.
+
     `depth` is how far the hook stands proud of the arm, which is how far the arm bends
-    to pass. Left out, it is the deepest the strain rule allows for `material`, `often`
-    being a catch that opens again and again. `taper` thins the arm to half at the tip,
-    which takes the same catch for 40% less strain. `release` angles the hook's back face
-    like its lead so it pulls apart; without it the hook holds until a tool frees it.
+    to pass. Left out, it is the deepest `material` takes for that. `taper` thins the arm
+    to half at the tip, which takes the same catch for about a third less strain.
+
+    `often` and `release` say the same in designs from before nurb 1.62. A call without
+    `opens` is drawn and judged as it was then, so that it still fits what was printed.
 
     A part that only holds the catch, the socket an arm on another part clicks into,
     calls this with the same numbers and `on_this_part=False`, so the arm's strain is
@@ -93,17 +145,24 @@ def snap_arm(
             f"a {length:g}mm arm {thickness:g}mm thick is too stiff to bend: make it {10 * thickness:g}mm long or more, or thinner",
             param="length",
         )
-    k = 1.09 if taper else 0.67
+    if opens is not None:
+        if opens not in OPENS:
+            raise ValueError(f'snap_arm(): opens is "pull", "press" or "never", not {opens!r}')
+        if often or release:
+            raise ValueError("snap_arm(): opens says it all. Leave often and release out")
+        often, release = OPENS[opens]
     limit, _ = strain_limit(material, often)
     t, slope = thickness, math.tan(math.radians(LEAD))
-    # Left out, the strain sets the depth, unless the hook it makes would not fit in the
-    # half of the arm a hook may take: then the arm's length does.
-    room = (length / 2 - LAND) * slope / (2 if release else 1)
-    depth = _depth(depth, min(limit * k * length**2 / thickness, room))
+    if opens is None:
+        # Left out, the strain sets the depth, unless the hook it makes would not fit in the
+        # half of the arm a hook may take: then the arm's length does.
+        room = (length / 2 - LAND) * slope / (2 if release else 1)
+        depth = _depth(depth, min(limit * (1.09 if taper else 0.67) * length**2 / thickness, room))
+        back, hook = _hook(depth, LEAD if release else 0)
+    else:
+        depth = _depth(depth, _deepest(length, thickness, taper, limit, release))
+        back, hook = _hook(depth, _back(_bent(length, thickness, depth, taper)[1]) if release else 0)
     tip = thickness / 2 if taper else thickness
-    run = depth / slope
-    back = run if release else 0.0
-    hook = back + LAND + run
     if hook > length / 2:
         reject(
             f"a {depth:g}mm hook needs {hook:.1f}mm of arm and a {length:g}mm arm gives it half of that at most: "
@@ -142,6 +201,7 @@ def snap_arm(
             "taper": taper,
             "often": often,
             "release": release,
+            "opens": opens,
             # A point on the hook's flat top, where the checks point.
             "mark": (x0 + back + LAND / 2, t + depth, width / 2),
         },
@@ -206,8 +266,28 @@ def strain(spec):
     """The root strain a snap takes as it goes on."""
     if spec["kind"] == "ring":
         return spec["depth"] / spec["diameter"]
+    if spec.get("opens"):
+        return _bent(spec["length"], spec["thickness"], spec["depth"], spec["taper"])[0]
+    # The rule from before nurb 1.62, which takes the arm for longer than it is. What was drawn by it is judged by it: a clip
+    # that holds doesn't turn into a fault because nurb was updated. `said` tells the agent what it comes to.
     k = 1.09 if spec["taper"] else 0.67
     return spec["depth"] * spec["thickness"] / (k * spec["length"] ** 2)
+
+
+def said(shape, material):
+    """Lines for the agent about arms from before nurb 1.62, whose strain their own rule puts too low. Not for the person."""
+    old = []
+    for spec, _ in placed_snaps(shape):
+        # The lid of a cable channel brings its own hooks, which touch in another place.
+        if spec["kind"] == "arm" and "opens" in spec and not spec["opens"]:
+            old.append((_bent(spec["length"], spec["thickness"], spec["depth"], spec["taper"])[0], strain_limit(material, spec["often"])[0]))
+    if not old:
+        return []
+    took, limit = max(old, key=lambda one: one[0] / one[1])
+    return [
+        f"  snap    an arm here is drawn without opens=, the way nurb did before 1.62. It really strains {took:.2%}, and {(material or 'pla').upper()} takes {limit:.2%} for this. "
+        "Leave it as it is when one of its two halves may be printed already. In a new design say opens=\"pull\", \"press\" or \"never\" in place of often and release, the same in both halves"
+    ]
 
 
 def placed_snaps(shape):
@@ -276,9 +356,11 @@ def findings(shape, ctx):
             whose = f"PLA's {once:.1%}, as {material} has no published limit" if stand_in else f"{material}'s {once:.1%}"
             use = " for a catch that opens often" if spec["often"] else ""
             if spec["kind"] == "arm":
-                k = 1.09 if spec["taper"] else 0.67
-                most = limit * k * spec["length"] ** 2 / spec["thickness"]
-                fix = f"make the hook {math.floor(most * 20) / 20:g}mm deep, the arm longer, or thinner"
+                if spec.get("opens"):
+                    most = _deepest(spec["length"], spec["thickness"], spec["taper"], limit, False)
+                else:
+                    most = math.floor(limit * (1.09 if spec["taper"] else 0.67) * spec["length"] ** 2 / spec["thickness"] * 20) / 20
+                fix = f"make the hook {most:g}mm deep, the arm longer, or thinner"
                 if not spec["taper"]:
                     fix += ", or tapered"
             else:

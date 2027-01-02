@@ -70,7 +70,7 @@ A Pico lies in a box the same way: `hold_board(box, PICO, Pos(0, 0, 8), wall="be
 
 ### A battery holder
 
-A pocket as deep as the holder, 0.3 mm of room round it, low in the body because it is the heaviest thing. The pocket is open where the switch and the wire are, and `snap_cover()` closes the side with the holder's lid: it comes off with a fingernail to change the batteries. Topic `electronics-parts/power` says which side is which.
+A pocket as deep as the holder, 0.3 mm of room round it, low in the body because it is the heaviest thing. The pocket is open where the switch and the wire are, and `snap_cover()` closes the side with the holder's lid: with `often=True` its springs take being opened again and again, and it comes off with a fingernail to change the batteries. Topic `electronics-parts/power` says which side is which.
 
 ### What only stands there
 

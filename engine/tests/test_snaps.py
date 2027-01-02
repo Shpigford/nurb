@@ -1,13 +1,15 @@
 """Snap fits: sized from the strain rule, judged in the project's material, and refused or flagged where they break."""
 
+import math
 import pathlib
 
+import numpy as np
 import pytest
 from build123d import Align, Box, Cylinder, Plane, Pos
 
 from nurb import builder, checks, snap_arm, snap_ring
 from nurb.registry import Rejected
-from nurb.snaps import SNAPS, rows, strain
+from nurb.snaps import LEAD, SNAPS, _back, _bent, rows, said, strain
 
 PARTS = pathlib.Path(__file__).parents[1] / "examples" / "snaps" / "parts"
 BASE = (Align.MAX, Align.CENTER, Align.MIN)
@@ -31,6 +33,91 @@ def clip(at=Plane.XY, **kwargs):
 
 def found(part, material=None, rule=None):
     return [f for f in checks.run(part, checks.Context(material=material)) if rule is None or f.rule == rule]
+
+
+def test_the_strain_is_the_beam_sum_to_the_middle_of_the_hooks_top():
+    """Held against a sum over thin slices of the same arm, and an even one against the textbook."""
+    run = 1.35 / math.tan(math.radians(LEAD))
+    reach = 24 - run - 0.25
+    x = (np.arange(20000) + 0.5) * reach / 20000
+    thick = 2 * (1 - x / 48)
+    bend = (reach - x) / thick**3
+    give = 1.35 / (np.sum(bend * (reach - x)) * reach / 20000)
+    took, turn = _bent(24, 2, 1.35, True)
+    assert took == pytest.approx(np.max(bend * thick / 2) * give, rel=1e-3)
+    assert turn == pytest.approx(math.degrees(np.sum(bend) * reach / 20000 * give), rel=1e-3)
+    assert _bent(24, 2, 1.35, False) == pytest.approx((1.5 * 1.35 * 2 / reach**2, math.degrees(1.5 * 1.35 / reach)))
+
+
+def _pushes(length, thickness, depth, slope, friction, way):
+    """The force along the way, without the plastic's stiffness, with the edge at the crest of a hook. way 1 closes, -1 opens.
+    The edge pushes across the arm and along it, and the pull along it bends the arm too, at its distance from the arm's middle."""
+    reach = length - depth / math.tan(math.radians(LEAD)) - 0.25
+    x = (np.arange(300) + 0.5) * reach / 300
+    thick = thickness * (1 - x / (2 * length))
+    bend, step = (reach - x) / thick**3, reach / 300
+    bend *= depth / (np.sum(bend * (reach - x)) * step)
+    for _ in range(12):
+        turn = np.cumsum(bend) * step
+        along = math.tan(math.radians(slope) + way * turn[-1] + math.atan(friction))
+        moment = (reach - x) - way * along * (thick / 2 + np.cumsum(turn) * step)
+        across = depth / (np.sum(moment / thick**3 * (reach - x)) * step)
+        bend = across * moment / thick**3
+    return across * along
+
+
+@pytest.mark.parametrize("length, thickness", [(16, 1.5), (20, 2), (24, 2), (30, 2), (40, 2), (60, 3)])
+@pytest.mark.parametrize("friction", [0.10, 0.38])
+def test_a_clip_that_pulls_open_holds_harder_than_it_closes(recorded, length, thickness, friction):
+    snap_arm(length, thickness, opens="pull")
+    depth = recorded[-1][0]["depth"]
+    back = _back(_bent(length, thickness, depth, True)[1])
+    closes = _pushes(length, thickness, depth, LEAD, friction, 1)
+    assert 1.25 < _pushes(length, thickness, depth, back, friction, -1) / closes < 1.7
+    # What a back like the front did, which is what `release=True` still draws.
+    assert _pushes(length, thickness, depth, LEAD, friction, -1) / closes < 0.75
+
+
+@pytest.mark.parametrize("material, opens, limit", [("pla", "never", 0.01), ("pla", "press", 0.006), ("pla", "pull", 0.006), ("petg", "press", 0.015)])
+@pytest.mark.parametrize("taper", [True, False])
+def test_the_depth_left_out_is_the_deepest_for_how_it_opens(recorded, material, opens, limit, taper):
+    for length, thickness in ((20, 2.0), (24, 2.0), (30, 3.0)):
+        arm, catch = snap_arm(length, thickness, material=material, opens=opens, taper=taper)
+        spec = recorded[-1][0]
+        assert 0.85 * limit < strain(spec) <= limit
+        assert (spec["often"], spec["release"]) == (opens != "never", opens == "pull")
+        assert arm.is_valid and len(arm.solids()) == 1
+        hook = arm & Pos(length / 2, thickness, -5) * Box(60, 20, 20, align=Align.MIN)
+        assert (hook & catch).volume == pytest.approx(hook.volume, rel=1e-3)
+
+
+def test_an_arm_says_how_it_opens_in_one_way(recorded):
+    with pytest.raises(ValueError, match="pull"):
+        snap_arm(30, opens="often")
+    with pytest.raises(ValueError, match="Leave often"):
+        snap_arm(30, opens="pull", release=True)
+
+
+@pytest.mark.parametrize(
+    "said_so, depth, volume",
+    [(dict(), 4.9, 430.035), (dict(often=True), 2.9, 342.975), (dict(often=True, release=True), 2.9, 386.675), (dict(depth=2.0, taper=False, release=True), 2.0, 422.144)],
+)
+def test_an_arm_from_before_1_62_is_drawn_and_judged_as_it_was(recorded, said_so, depth, volume):
+    """Somebody may have printed one half of it. The numbers are 1.61's own."""
+    part, _ = clip(**said_so)
+    arm, _ = snap_arm(30, **said_so)
+    assert recorded[-1][0]["depth"] == pytest.approx(depth)
+    assert arm.volume == pytest.approx(volume, abs=0.001)
+    assert found(part) == []
+
+
+def test_the_agent_hears_what_an_old_arm_really_strains_and_the_person_does_not(recorded):
+    part, _ = clip()
+    [line] = said(part, "pla")
+    assert "2.37%" in line and "1.00%" in line and "opens=" in line
+    SNAPS.get().clear()
+    part, _ = clip(opens="never")
+    assert said(part, "pla") == []
 
 
 @pytest.mark.parametrize("material, often, limit", [("pla", False, 0.01), ("pla", True, 0.006), ("petg", False, 0.025)])
