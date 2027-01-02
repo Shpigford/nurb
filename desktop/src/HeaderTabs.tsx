@@ -261,6 +261,8 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
       onFocus={(e) => e.currentTarget.select()}
       onBlur={() => finish(draft.trim() || null)}
       onKeyDown={(e) => {
+        // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+        if (e.keyCode === 229) return;
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") finish(null);
       }}
