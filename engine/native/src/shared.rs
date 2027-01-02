@@ -26,7 +26,11 @@ fn volume(one: &Solid) -> f64 {
 
 fn more(piece: &Solid, stands: &[&Solid], twice: &[(&Solid, f64)], place: &Place, most: f64) -> bool {
     let Some(root) = piece.nodes.first().map(|node| place.round(node)) else { return false };
-    let room = |one: &Solid| one.nodes.first().map_or(0.0, |node| (0..3).map(|k| (root.high[k].min(node.high[k]) - root.low[k].max(node.low[k])).max(0.0)).product());
+    let room = |one: &Solid| {
+        one.nodes
+            .first()
+            .map_or(0.0, |node| (0..3).map(|k| (root.high[k].min(node.high[k]) - root.low[k].max(node.low[k])).max(0.0)).product())
+    };
     // No more than the boxes round them share, and mostly that is nothing.
     let mut left: f64 = stands.iter().map(|one| room(one)).sum();
     // And what is taken off again is no more than there is of it, so mostly nobody needs to know how much it is.
@@ -107,7 +111,11 @@ pub fn shared(piece: &Solid, other: &Solid, place: &Place, enough: f64) -> f64 {
             if idle < IDLE && after < usize::MAX {
                 for lower in [true, false] {
                     let mut part = Cell { idle, from: lists.each_ref().map(Vec::len), ..cell };
-                    if lower { part.high[k] = at } else { part.low[k] = at }
+                    if lower {
+                        part.high[k] = at
+                    } else {
+                        part.low[k] = at
+                    }
                     for n in 0..2 {
                         if k == 2 && lower && clean(&sides[n], &its[n], at) {
                             lists[n].extend(its[n].iter().filter(|i| sides[n][**i as usize].high[2] <= at));
@@ -184,7 +192,12 @@ fn lid(low: &V, high: &V, z: f64) -> Side {
 fn stacked(sides: &[Side], its: &[u32], cell: &Cell, out: &mut Vec<(f64, f64, usize)>) {
     out.clear();
     let (low, high) = (cell.low[2], cell.high[2]);
-    out.extend(its.iter().map(|i| &sides[*i as usize]).filter(|side| side.low[2] <= high && side.high[2] >= low).map(|side| (side.low[2].max(low), side.high[2].min(high), 1)));
+    out.extend(
+        its.iter()
+            .map(|i| &sides[*i as usize])
+            .filter(|side| side.low[2] <= high && side.high[2] >= low)
+            .map(|side| (side.low[2].max(low), side.high[2].min(high), 1)),
+    );
     out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let mut kept = 0;
     for k in 1..out.len() {
@@ -209,7 +222,8 @@ fn cuts(sides: &[Vec<Side>; 2], its: &[Vec<u32>; 2], cell: &Cell, layers: &[Vec<
         let [one, other] = [0, 1].map(|n| {
             let (mut lower, mut upper, mut through) = (0, 0, false);
             for side in its[n].iter().map(|i| &sides[n][*i as usize]) {
-                let (below, above) = if k == 2 { (side.high[2] <= at, side.high[2] >= at) } else { (side.low[k] <= at, side.high[k] >= at) };
+                let (below, above) =
+                    if k == 2 { (side.high[2] <= at, side.high[2] >= at) } else { (side.low[k] <= at, side.high[k] >= at) };
                 lower += usize::from(below);
                 upper += usize::from(above);
                 through |= k == 2 && side.low[2] <= at && side.high[2] >= at;
@@ -225,7 +239,8 @@ fn cuts(sides: &[Vec<Side>; 2], its: &[Vec<u32>; 2], cell: &Cell, layers: &[Vec<
         look(k, (cell.low[k] + cell.high[k]) / 2.0);
         // Most of them can be in one corner of it.
         for n in 0..2 {
-            let middle = its[n].iter().map(|i| &sides[n][*i as usize]).map(|side| side.low[k].max(cell.low[k]) + side.high[k].min(cell.high[k]));
+            let middle =
+                its[n].iter().map(|i| &sides[n][*i as usize]).map(|side| side.low[k].max(cell.low[k]) + side.high[k].min(cell.high[k]));
             look(k, middle.sum::<f64>() / (2 * its[n].len()) as f64);
         }
     }
@@ -276,7 +291,11 @@ fn meet(sides: &[Vec<Side>; 2], its: &[Vec<u32>; 2], cell: &Cell, layers: &[Vec<
 
 /// The sign of a triangle that is over this point, or 0. An edge belongs to one of the two triangles at it.
 fn over(p: V, side: &Side) -> f64 {
-    if side.sign == 0.0 || (0..2).any(|k| p[k] < side.low[k] || p[k] > side.high[k]) { 0.0 } else { f64::from(above(p, &side.t)) * side.sign }
+    if side.sign == 0.0 || (0..2).any(|k| p[k] < side.low[k] || p[k] > side.high[k]) {
+        0.0
+    } else {
+        f64::from(above(p, &side.t)) * side.sign
+    }
 }
 
 /// What the two share in this cell.
