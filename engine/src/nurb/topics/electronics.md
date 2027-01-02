@@ -9,7 +9,7 @@ A new wish starts with `read_guide(topic="electronics-start")`.
 
 **Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
-**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells, homemade packs (`known("lithium")`, a holder for AA or AAA, a power bank), and anything somebody's safety hangs on.
+**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on.
 
 ```python
 # only for a part nurb doesn't know, in parts_used.py, a shared file
