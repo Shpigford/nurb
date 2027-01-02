@@ -284,7 +284,7 @@ class Table:
         if power:
             out.append(self._unplug(last, None))
         # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
-        return self._leds(out + batteries.fill(self.record, self._said_of))
+        return self._diodes(self._leds(out + batteries.fill(self.record, self._said_of)))
 
     def _said_of(self, called):
         return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"
@@ -318,6 +318,20 @@ class Table:
             steps.insert(steps.index(step), {
                 **wiring_words.legs(circuit.short(self.record, called), one[2], solders), "wires": [], "tools": [step_tools.IRON] * bool(one[2] and solders),
                 "pictures": [(Alone(lambda *size, kind=(shines, one[2]), ends=ends: solder_picture.led(kind, ends, *size)), None, "")]})
+        return steps
+
+    def _diodes(self, steps):
+        """A step for each diode before the first of its wires: which end is which."""
+        for called in self.record["devices"]:
+            if not (legs := circuit.diode(self.record, called)):
+                continue
+            wires = [next(((n, w) for n, ws in self.map.wires.items() for w in ws if (called, leg) in (w.tail, w.head)), None) for leg in legs]
+            step = None if None in wires else next((step for step in steps if {n for n, _ in wires} & {*(step.get("wires") or ()), *([step["wire"]] if "wire" in step else [])}), None)
+            if step is None:
+                continue
+            far = [w.head if w.tail[0] == called else w.tail for _, w in wires]
+            ends = f"to the {wiring_words.spoken(self.map, far[0][0])}", f"into {wiring_words.printed(self.map, far[1])}"
+            steps.insert(steps.index(step), {**wiring_words.one_way(wiring_words.printed(self.map, far[1])), "wires": [], "pictures": [(Alone(lambda *size, ends=ends: solder_picture.diode(ends, *size)), None, "")]})
         return steps
 
     def _board(self):
@@ -369,7 +383,8 @@ class Table:
 
     def _tubes(self, wires):
         colors = [self.map.wires[n][0].colors[0] for n in wires][:2]
-        return lambda width, height, dark: solder_picture.join(colors, width, height, dark)
+        leg = bool(circuit.diode(self.record, self.map.wires[wires[0]][0].head[0]))
+        return lambda width, height, dark: solder_picture.join(colors, width, height, dark, leg=leg)
 
     def _solder(self, steps, holes, told):
         """The steps for the soldered wires of one part. `told` is what somebody learned already: how the wires are cut, and

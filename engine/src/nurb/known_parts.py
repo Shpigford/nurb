@@ -353,6 +353,24 @@ def _batteries_with_wires():
     )
 
 
+def _diode():
+    """What lets the current of batteries out and none of a USB cable's in: the circuit Raspberry Pi draws for a Pico."""
+    shop = "https://www.sparkfun.com/products/10926"
+    return component(
+        "Schottky diode, like a 1N5819 (SparkFun COM-10926)",
+        pins={"plain leg": need(high=40, end="bare"), "striped leg": supply(4.2, gives=1000, fed=["plain leg"], end="bare")},
+        sources=[
+            ("What it may carry", shop, "This 1A 40V Schottky diode is ideal for use with motor drivers"),
+            ("The stripe is where the current comes out", "https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf", "Polarity: Cathode Indicated by Polarity Band"),
+            ("The way into a Pico beside USB", SHEET, "The simplest way to safely add a second power source to Pico is to feed it into VSYS via another Schottky diode"),
+        ],
+        unsure=["How much is left at its striped leg. It takes about 0.3 V, and nurb counts on 4.2 V behind three AA batteries"],
+        face={"name": "Diode", "size": [5.2, 2.7], "color": "black", "corner": 0.4, "thick": 2.7, "pieces": [
+            {"piece": "lead", "names": ["plain leg"], "at": [5.2, 1.35], "side": "right", "around": "none"}, {"piece": "lead", "names": ["striped leg"], "at": [0, 1.35], "side": "left", "around": "none"},
+            {"piece": "box", "at": [1.4, 0], "size": [0.8, 2.7], "color": "silver"}]},
+    )
+
+
 # ---------------------------------------------------------------- parts on the cable
 
 
@@ -838,7 +856,7 @@ READ = "December 27, 2026"
 PRICES = {
     "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
-    "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
+    "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95, "diode": 0.30,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
 }
 

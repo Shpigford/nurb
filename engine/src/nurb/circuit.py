@@ -683,6 +683,15 @@ def led(record, called):
     return (plus, minus, f"{ohms[1]}{(' ' + ohms[2]) if ohms[2] else ''} ohm resistor" if ohms else None) if minus else None
 
 
+def diode(record, called):
+    """(the leg power goes into, the one at the stripe, where it comes out) of a diode, or None."""
+    kind = record["devices"][called]
+    if not re.search(r"\bdiode\b", kind["name"], re.I) or re.search(r"\b(light|laser|photo)", kind["name"], re.I) or len(kind["pins"]) != 2:
+        return None
+    ends = {pin["does"]: p for p, pin in kind["pins"].items()}
+    return (ends["need"], ends["supply"]) if ends.keys() == {"need", "supply"} else None
+
+
 def resistors(record):
     """{name: count} of the resistors that sit on the legs of LEDs: named with the LED alone, nobody saw that it is a thing to get."""
     out = {}
@@ -815,8 +824,14 @@ def _drives(w, join):
 def _powered(w, say):
     """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
     for cell, pin in batteries.charged(w):
-        say(FAIL, "battery_charged", f"{w.pin(cell)[:1].upper()}{w.pin(cell)[1:]} goes to {w.pin(pin)}. With the USB cable in, that can charge the batteries, and ordinary ones may never be charged: they can leak, burst or burn. Feed this board from a USB charger or a power bank, or take one that nurb knows batteries for, a Pico or a CLUE.", cell, pin)
+        say(FAIL, "battery_charged", f"{w.pin(cell)[:1].upper()}{w.pin(cell)[1:]} goes to {w.pin(pin)}. With the USB cable in, that can charge the batteries, and ordinary ones may never be charged: they can leak, burst or burn. {'Solder a diode between the two, its stripe toward VSYS. It lets no current back into the batteries.' if pin[1] == 'VSYS' else 'Feed this board from a USB charger or a power bank, or take one that nurb knows batteries for, a Pico or a CLUE.'}", cell, pin)
     lost = set()
+
+    def source(x):
+        """What really gives this power: a diode only passes it on, and has no ground of its own."""
+        ends = diode(w.record, x[0])
+        return next(iter(w.on((x[0], ends[0]), "supply")), x) if ends else x
+
     for d, kind in w.devices.items():
         needs, backs = w.of_device(d, "need"), w.of_device(d, "back")
         if kind.get("motor") and (loose := [
@@ -836,11 +851,13 @@ def _powered(w, say):
             say(FAIL, "no_ground", f"{w.name(d)} has no way back to ground.", *loose)
             lost.add(d)
             continue
+        if diode(w.record, d):
+            continue
         # Its current goes back by its own ground, or by whatever its other lead is on.
         ways = [d] if w.of_device(d, "ground") else [y[0] for x in backs for y in w.on(x, "ground", "switch", "bridge", "out", "io")]
         for x, got in feeds.items():
-            if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in got):
-                say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(got[0][0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
+            if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in map(source, got)):
+                say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(source(got[0])[0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
                 lost.add(d)
                 break
     for net in w.nets:
@@ -1231,6 +1248,7 @@ def of_project(conn, project_id):
 
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
+    "battery_charged": "On a Pico: DIODE = known(\"diode\"), device(DIODE, called=\"diode\"), then wire((batteries, \"red\"), (diode, \"plain leg\"), \"red\", solder=True) and wire((diode, \"striped leg\"), (pico, \"VSYS\"), \"gray\"). Never say that somebody only has to switch the batteries off first.",
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "too_weak_to_drive": "Something that drives never gets by with \"for a moment\": a robot against a wall pushes on. Take a supply that gives all of it, or fewer or smaller motors. One servo counts apart from the wheels, when its signal is called head and the ready piece look turns it. Starting them one after the other doesn't help.",

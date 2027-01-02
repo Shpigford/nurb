@@ -429,6 +429,9 @@ def wires_in(map_, numbers, short=()):
     push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
     if map_.record["devices"][first.tail[0]]["pins"].get(first.tail[1], {}).get("end") == "pin":
         push = f"Push the metal {'pins at their ends' if len(wires) > 1 else 'pin at its end'} in from the side with the names, as far as {'they go' if len(wires) > 1 else 'it goes'}."
+    if leg := _leg(map_, first.tail):
+        text = f"{_big(leg)} of the {start}: into {printed(map_, first.head)} on the {to}."
+        push = "Push the leg in from the side with the names until the diode is about 5 mm above the board. Bend it over a little underneath."
     cut = map_.record["devices"][first.tail[0]].get("cut")
     off = f"Cut {cut} off{'' if of else ' its cable'} first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
@@ -437,6 +440,11 @@ def wires_in(map_, numbers, short=()):
         push, off = f"Push {'each' if len(wires) > 1 else 'the'} bare end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath.", ""
     hang = [f"The {map_.wires[n][0].colors[0]} one is the short wire, with the others on it." for n in short if list(numbers) != list(short)]
     return {"text": text, "more": " ".join(filter(None, [off, turned, push, *hang, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+
+
+def _leg(map_, end):
+    """"striped leg" for a diode's, or None: it is stiff metal, and no wire with a color."""
+    return end[1] if circuit.diode(map_.record, end[0]) else None
 
 
 def captions_of(map_, numbers):
@@ -448,6 +456,8 @@ def captions_of(map_, numbers):
 
     if map_.soldered(wires[0].tail):
         return into([w.head for w in wires]), into([w.tail for w in wires])
+    if leg := _leg(map_, wires[0].tail):
+        return f"{_big(leg)} into {printed(map_, wires[0].head)}", "The diode"
     return into([w.head for w in wires]), captions(map_, numbers[0])[1] if len(wires) == 1 else f"{_big(' and '.join(w.colors[0] for w in wires))} at the {spoken(map_, wires[0].tail[0])}"
 
 
@@ -482,6 +492,8 @@ def join_wires(map_, numbers):
     pairs = [(w.colors[0], map_.color(*w.head)) for w in wires]
     text = f"Join the {mine} two wires to the {theirs}." if len(wires) == 2 else f"Join the {mine} {pairs[0][0]} wire to the {theirs}."
     meet = ", ".join(f"{a} to {b}" for a, b in pairs)
+    if leg := _leg(map_, wires[0].head):
+        text, meet = f"Join the {mine} {pairs[0][0]} wire to the {leg} of the diode.", f"{pairs[0][0]} to the leg without the stripe"
     tube = "the tubes until they sit" if len(wires) > 1 else "the tube until it sits"
     return {"text": text, "more": f"{_big(meet)}. Heat {tube} tight, with a heat gun or the side of the hot iron.", "says": "The tube goes on first, far from the ends. Twist, solder, push the tube over the joint, then heat it."}
 
@@ -818,6 +830,11 @@ def legs(name, resistor, solders):
     if resistor and solders:
         return {"text": f"Solder the {resistor} to the long leg of the {name}.", "more": f"{more} The resistor itself goes either way round. Its other end gets the wire in the next step."}
     return {"text": f"Look which leg of the {name} is which.", "more": f"{more}{f' The {resistor} belongs to the long leg.' if resistor else ''}"}
+
+
+def one_way(into):
+    """The step before a diode goes in: the wrong way round, a USB cable could charge the batteries after all."""
+    return {"text": "Look for the stripe on the diode.", "more": f"The leg at the stripe goes into {into}, and the other leg to the batteries. It lets their current out and lets none back in, so the USB cable can go in at any time."}
 
 
 def feels(map_, called):
