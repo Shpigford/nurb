@@ -45,13 +45,19 @@ def _fetch(module, name):
         _finder.files.discard(_file_of(module))
         for one in [one for one, held in sys.modules.items() if isinstance(held, _StandIn) and _file_of(one) == _file_of(module)]:
             del sys.modules[one]
-    real = importlib.import_module(module)
+    from .measurements import READ
+
+    watched = READ.set(None)  # what a package opens as it loads is nothing that a design reads
     try:
-        return getattr(real, name)
-    except AttributeError:
-        with contextlib.suppress(ModuleNotFoundError):
-            return importlib.import_module(f"{module}.{name}")
-        raise
+        real = importlib.import_module(module)
+        try:
+            return getattr(real, name)
+        except AttributeError:
+            with contextlib.suppress(ModuleNotFoundError):
+                return importlib.import_module(f"{module}.{name}")
+            raise
+    finally:
+        READ.reset(watched)
 
 
 class _StandIn(types.ModuleType):
