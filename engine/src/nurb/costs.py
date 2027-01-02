@@ -281,6 +281,14 @@ def name_pages(conn, message, given):
     return payload["things"]
 
 
+def keep_pages(before, things):
+    """What was named for a thing on the list before goes along with it."""
+    there = {(one["name"].casefold(), one["note"].casefold()): one["pages"] for one in before if one.get("pages")}
+    for one in things:
+        if one["where"] == "get" and (named := there.get((one["name"].casefold(), one["note"].casefold()))):
+            one["pages"] = named
+
+
 def why_not(thing):
     """Why this thing has no price, for the agent: what nurb found on each of its pages."""
     links, own = _pages(thing)

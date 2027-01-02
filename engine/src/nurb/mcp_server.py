@@ -2243,6 +2243,8 @@ def show_things_needed(conn, args, base_url):
         for thing, kept in zip(args["things"], things):  # what nurb adds itself comes after these
             if kept["where"] == needed.HAVE and thing.get("known_from"):
                 on_hand.pick(conn, project["id"], kept["name"], thing["known_from"].strip())
+    if before := needed.latest(conn, row):  # the same list again with a change: nobody looks up twice what is still on it
+        costs.keep_pages(before[1], things)
     # Whatever outline was up gives way to it, and the next sketch or build takes its place.
     sketch.drop(row["id"])
     _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"], **({message_offer.OFFERS: True} if offers else {})})

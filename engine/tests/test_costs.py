@@ -62,6 +62,13 @@ def test_an_agent_names_pages_and_the_price_of_another_product_never_counts(conn
     assert said["under_it"][-1].endswith("Not counted: Motor driver, Adafruit 5648.")
 
 
+def test_the_same_list_again_keeps_the_pages_of_what_is_still_on_it(conn, listed):  # noqa: F811
+    page(TAPE, 0.75, "Foam tape")
+    call(conn, "look_up_prices", project_id=listed, things=[{"name": "Double-sided foam tape", "pages": [TAPE]}])
+    _, said = call(conn, "show_things_needed", project_id=listed, things=[thing("Double-sided foam tape"), thing("Small bell")])
+    assert said["look_up"] == ["Small bell"] and things(conn, listed)["Double-sided foam tape"]["price"]["says"] == "$0.75"
+
+
 def test_what_isnt_on_the_list_is_refused(conn, listed):  # noqa: F811
     assert "isn't among the things to get" in call(conn, "look_up_prices", project_id=listed, things=[{"name": "A glass", "pages": [TAPE]}])[0]
     assert "https" in call(conn, "look_up_prices", project_id=listed, things=[{"name": "Double-sided foam tape", "pages": ["http://shop.example/tape"]}])[0]
