@@ -25,8 +25,6 @@ import anyio
 import jsonschema
 import mcp_types as types
 from jsonschema import exceptions as schema_exceptions
-from mcp.server import Server
-from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
 from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, stand_ins, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
@@ -3902,6 +3900,8 @@ def read_render_resource(conn, uri):
     Only `MCPError` crosses the wire with its sentence; the SDK logs any other
     exception and answers a bare "Internal server error".
     """
+    from mcp.shared.exceptions import MCPError
+
     match = RENDER_URI.match(str(uri))
     if match is None:
         raise MCPError(INVALID_PARAMS, f"not a part render URI: {uri}")
@@ -4605,6 +4605,8 @@ def make_server(conn, base_url, lock=None, lent=None):
                 return types.ReadResourceResult(contents=[read_render_resource(conn, params.uri)])
 
         return await anyio.to_thread.run_sync(work)
+
+    from mcp.server import Server  # only here, because it takes as long to load as the rest of this file (serve._Agents)
 
     return Server(
         "nurb",

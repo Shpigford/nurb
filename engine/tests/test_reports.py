@@ -113,8 +113,9 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         conn.execute("DROP TABLE rooms")
         conn.execute("DROP TABLE printed_fits")
         conn.execute("DROP TABLE system_links")
-        # Thirteen migrations that add tables and one that only changes data came since, so roll back past all fourteen.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 14}")
+        conn.execute("DROP INDEX build_runs_behind_glb")
+        # Thirteen migrations that add tables, one that only changes data and one that adds an index came since, so roll back past all fifteen.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 15}")
         conn.commit()
     finally:
         conn.close()

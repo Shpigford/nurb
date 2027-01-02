@@ -389,6 +389,57 @@ class _Bearer:
         await self.app(scope, receive, send)
 
 
+class _Agents:
+    """The tools, for the agents that ask over HTTP. What they are served with takes as long to load as everything the first
+    page needs of nurb's own, so it comes once the library is on screen, or with the first agent that asks."""
+
+    def __init__(self, make):
+        """`make` gives the MCP server."""
+        import anyio
+
+        self.make, self.app = make, None
+        self.wanted, self.ready = anyio.Event(), anyio.Event()
+
+    async def __call__(self, scope, receive, send):
+        self.wanted.set()
+        await self.ready.wait()
+        await self.app(scope, receive, send)
+
+    def _load(self):
+        from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        manager = StreamableHTTPSessionManager(
+            app=self.make(),
+            stateless=True,
+            json_response=True,
+            security_settings=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["127.0.0.1:*", "localhost:*"],
+                allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
+            ),
+        )
+        self.app = StreamableHTTPASGIApp(manager)
+        return manager
+
+    @contextlib.asynccontextmanager
+    async def serving(self):
+        import anyio
+
+        async def serve():
+            with anyio.move_on_after(3):  # a serve that no page opens
+                await self.wanted.wait()
+            # Without run() every request answers "Task group is not initialized".
+            async with (await anyio.to_thread.run_sync(self._load)).run():
+                self.ready.set()
+                await anyio.sleep_forever()
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(serve)
+            yield
+            tasks.cancel_scope.cancel()
+
+
 def _glb_url(project_id, name, run_id):
     return f"/glb/{project_id}/{name}.glb?run={run_id}"
 
@@ -399,11 +450,6 @@ def _render_url(project_id, name, run_id):
 
 def _thumbnail_url(project_id, name, run_id):
     return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=8"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
-
-
-# Run id to the library card's picture. A run's geometry never changes, so neither
-# does its picture, and a library that redraws on every build asks for each again.
-THUMBNAILS = {}
 
 
 def _run_source(conn, project_id, name, run_id):
@@ -1329,9 +1375,10 @@ def _poses(run):
 SAYS_MM = re.compile(rb"\d(?: |\xc2\xa0)?[mc]m\b")
 
 
-def _said_in(conn, project_id, run):
-    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other."""
-    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, units.having(conn, project_id))
+def _said_in(conn, project_id, run, have=None):
+    """{"unit": "in"} for a design whose sizes read in inches, and nothing for any other. `have` is from `units.having`,
+    from a caller that asks for many parts of a project."""
+    unit = units.design(json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}, have or units.having(conn, project_id))
     return {"unit": unit} if unit else {}
 
 
@@ -1349,7 +1396,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None, have=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1360,7 +1407,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     uses = placed.get(part["name"], [])
     shown = _shown(conn, part, run)
     poses = _poses(shown)
-    said = _said_in(conn, project_id, shown)
+    said = _said_in(conn, project_id, shown, have)
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = units.shown(built["source"], said.get("unit")) if built else {}
@@ -1469,7 +1516,7 @@ def _share_of(conn, part_id, run):
     }
 
 
-def _card_entry(conn, project_id, part, grouping):
+def _card_entry(conn, project_id, part, grouping, project=None, have=None):
     """Only what a library card and the desktop tabs draw on each build event."""
     run = _newest_run(conn, part)
     shown = _shown(conn, part, run)
@@ -1498,7 +1545,7 @@ def _card_entry(conn, project_id, part, grouping):
         "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
-        **_said_in(conn, project_id, shown),
+        **_said_in(conn, project_id, shown, have),
         "build": build,
     }
 
@@ -1507,17 +1554,17 @@ def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
     opened, made = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}, finished.every()
-    public = db.published_parts(conn)
+    public, owns = db.published_parts(conn), owned.read()
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
-        grouping = _grouping(conn, row["id"], rows)
+        grouping, have = _grouping(conn, row["id"], rows), units.having(conn, row["id"], owns)
         for part in rows:
             if part["kind"] != "part":
                 continue
             out.append(
                 {
-                    **entry(conn, row["id"], part, grouping),
+                    **entry(conn, row["id"], part, grouping, have=have),
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
@@ -1548,7 +1595,7 @@ def _project(conn, project_id, part=None):
     measurements = db.measurements_of(conn, project_id)
     changed = {m["name"]: m["value_changed_at"] or "" for m in measurements}
     plans = spec.by_part(conn, project_id)
-    public = db.published_parts(conn)
+    public, have = db.published_parts(conn), units.having(conn, project_id)
     parts = []
     for entry in rows:
         if entry["kind"] != "part":
@@ -1556,7 +1603,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping, sources)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources, have)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
@@ -1757,8 +1804,6 @@ def _finite(value):
 
 def _routes(conn, lock, server, token, pid, lent=None):
     import anyio
-    from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
-    from mcp.server.transport_security import TransportSecuritySettings
     from starlette import responses
     from starlette.responses import HTMLResponse, PlainTextResponse, Response
     from starlette.routing import Mount, Route, WebSocketRoute, request_response
@@ -1771,16 +1816,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def render(self, content):
             return super().render(_finite(content))
 
-    manager = StreamableHTTPSessionManager(
-        app=server,
-        stateless=True,
-        json_response=True,
-        security_settings=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=["127.0.0.1:*", "localhost:*"],
-            allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
-        ),
-    )
+    agents = _Agents(server)
 
     async def query(work):
         """One read, on the thread and under the lock the tools use, so a read never
@@ -3826,14 +3862,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
-    # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
-    one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # A picture for a window as large as a 6K screen takes a gigabyte of memory while it's drawn, so those take turns. All others come
+    # three times sooner side by side.
+    one_plan, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), threading.Lock()
     # The designs that wait until nurb looks for their ways in.
     wanted = []
     # {run id: how the pieces of those steps move, or how far nurb is with working it out}
     step_moving = {}
-    step_pictures = {}
-    PICTURES_KEPT = 400
 
     async def plan_of(request):
         """(run id, title, steps): how this goes together, read off its build at the values
@@ -3895,8 +3930,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
-        for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
-            step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
         for old in [key for key in step_moving if key not in plans]:
             step_moving.pop(old)
         step_moving[run_id] = {"done": 0, "total": 0, "shapes": [], "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
@@ -4049,24 +4082,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             color = request.query_params.get("board")
             look = color if color in board_picture.COLORS else "green", *await query(name)
             step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look, sharp
-        async with one_sharp if sharp > 1 else one_picture:  # the page asks for the next ones ahead, and may ask for one twice
-            body = step_pictures.get(key)
-            if body is None and await request.is_disconnected():
+        async with one_sharp if sharp > 1 else contextlib.nullcontext():
+            if await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
-            if body is None:
-                try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
-                except raster.Unrenderable as exc:
-                    raise _Refused(409, str(exc)) from None
-                if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
-                    step_pictures[key] = body
-                for old in list(step_pictures)[:-PICTURES_KEPT]:
-                    step_pictures.pop(old)
+            try:
+                body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
+            except raster.Unrenderable as exc:
+                raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     # The last few sets of steps for phones, by the name of the set: {a picture's name: what draws it}.
-    phone_sets, one_for_a_phone = {}, asyncio.Lock()
+    phone_sets = {}
 
     async def part_phone_steps(request):
         """The steps as a phone keeps them, with a name for the set that never means another one."""
@@ -4102,8 +4128,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if make is None:
             raise _Refused(404, "those steps are out of date")
         try:
-            async with one_for_a_phone:  # a phone asks for all of them at once, and somebody may be at work here
-                body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
+            body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
         except raster.Unrenderable as exc:
             raise _Refused(409, str(exc)) from None
         return Response(body, media_type="image/png")
@@ -5561,7 +5586,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def printers_read(request):
         """The workshop: the machines here, everything that could be, and the slicers."""
-        return JSONResponse(_workshop(request.query_params.get("printer")))
+        # Looks for the slicers on the disk, so never where it holds up every other answer.
+        return JSONResponse(await anyio.to_thread.run_sync(_workshop, request.query_params.get("printer")))
 
     async def change_workshop(action, *, removing=False):
         """Serialize machine edits with project choices and retire stale estimates."""
@@ -6060,7 +6086,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    tools = _Bearer(StreamableHTTPASGIApp(manager), token)
+    tools = _Bearer(agents, token)
 
     async def health(request):
         # The version lets the app recognise a serve left over from an older install, and it
@@ -6123,8 +6149,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The library card's picture: the part alone from the front-left corner, on
         nothing, so the card's own ground shows through. Rendered off the lock, because
         a library full of new builds asks for dozens at once."""
-        from . import raster
-
         project_id, name = request.path_params["project_id"], request.path_params["part"]
         run_id = request.query_params.get("run", "")
         # A dark card asks for its own shadow; the light one stays the default.
@@ -6133,30 +6157,31 @@ def _routes(conn, lock, server, token, pid, lent=None):
         saved = request.query_params.get("sizes", "")
         if saved and not re.fullmatch("[0-9a-f]{32}", saved):
             return PlainTextResponse("no thumbnail", status_code=404)
-        key = f"{run_id or saved}:dark" if dark else run_id or saved
-        png = THUMBNAILS.get(key)
+        # A run's geometry never changes, so neither does its picture, and it is there after the next start too.
+        key = saved or run_id
         if run_id.startswith("sketch-"):
             png = await anyio.to_thread.run_sync(lambda: sketch.picture(run_id, dark))
             if png is None:
                 return PlainTextResponse("no sketch", status_code=404)
-        elif png is None and saved and (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(saved, dark))):
-            THUMBNAILS[key] = png
-        elif png is None:
+        elif not re.fullmatch("[0-9a-f]{32}", key):
+            return PlainTextResponse("no thumbnail", status_code=404)
+        elif (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(key, dark))) is None:
             glb, source = await query(lambda conn: (saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id), _run_source(conn, project_id, name, run_id)))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
+
+            def draw():
+                from . import raster
+
+                png = raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=raster.SHADOW_DARK if dark else raster.SHADOW)
+                saved_sizes.keep(key, dark, png)
+                return png
+
             try:
-                shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-                png = await anyio.to_thread.run_sync(
-                    lambda: raster.render(in_use.scene(glb, source), width=640, height=480, view="iso", shadow=shadow)
-                )
+                png = await anyio.to_thread.run_sync(draw)
             except Exception:
+                traceback.print_exc()
                 return PlainTextResponse("no thumbnail", status_code=404)
-            if len(THUMBNAILS) > 1000:
-                THUMBNAILS.clear()
-            THUMBNAILS[key] = png
-            if saved:
-                await anyio.to_thread.run_sync(lambda: saved_sizes.keep(saved, dark, png))
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def needed_picture(request):
@@ -6277,6 +6302,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         found = await query(work)
         LIBRARY_SHOWN.set()
+        agents.wanted.set()
         return JSONResponse(found)
 
     async def project(request):
@@ -6843,7 +6869,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     if lent is not None:
         lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
-    return manager, routes, events
+    return agents, routes, events
 
 
 # Set once somebody has their library.
@@ -7106,8 +7132,7 @@ def run(port=None):
         print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
-    server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
+    agents, routes, events = _routes(conn, lock, lambda: mcp_server.make_server(conn, url, lock=lock, lent=lent), token, os.getpid(), lent)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
@@ -7125,8 +7150,7 @@ def run(port=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         await threads_ready()
-        # Without manager.run() every request answers "Task group is not initialized".
-        async with events(), manager.run():
+        async with events(), agents.serving():
             yield
         # Quitting with the window focused never blurs it, so the page's last sync
         # may predate the last edit. A failure here must not hold up the exit.

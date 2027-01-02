@@ -1664,9 +1664,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
     // controls.update() reports the camera is still moving.
-    const frame = () => {
+    let last = 0
+    const frame = (now: number) => {
       h.raf = 0
       if (!h.renderer || !h.controls) return
+      // A frame that starts a move has none right before it.
+      h.controls.settle(now - last > 0 && now - last < 50 ? now - last : 1000 / 60)
+      last = now
       const pushed = cap!.push()
       const moving = h.controls.update() || pushed
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit

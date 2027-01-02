@@ -24,7 +24,7 @@ import traceback
 
 import numpy as np
 
-from . import between, crew, drawers, kept_answers, raster, way_in, with_engine
+from . import between, crew, kept_answers, raster, way_in, with_engine
 from .zbuffer import depths
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
@@ -305,9 +305,9 @@ def measured(its, tell, quietly):
     try:
         if quietly:
             crew.lower(one)
-        drawers.send(one.stdin, its)
+        with_engine.send(one.stdin, its)
         while True:
-            what, said = drawers.read(one.stdout)
+            what, said = with_engine.read(one.stdout)
             if what == "found":
                 return said
             tell(said)
@@ -326,11 +326,11 @@ def measure():
     os.dup2(2, 1)  # whatever a library prints
     from . import engine_run, instructions
 
-    its = drawers.read(sys.stdin.buffer)
-    engine_run._telling = lambda _: lambda what: drawers.send(out, ("far", what))
+    its = with_engine.read(sys.stdin.buffer)
+    engine_run._telling = lambda _: lambda what: with_engine.send(out, ("far", what))
     instructions.recall({})
     its.steps()
-    drawers.send(out, ("found", instructions.remembered()))
+    with_engine.send(out, ("found", instructions.remembered()))
 
 
 def beside(steps, ids, say, waits=lambda: False, so_far=None, open_at=lambda: None):
@@ -364,13 +364,13 @@ def _process(slim, ids, say, waits, so_far, first=False, open_at=lambda: None):
     meshes = {id(mesh): mesh for puts in everyone for some in (puts.before, *puts.pieces.values(), *puts.hold.values()) for _, mesh in some if id(mesh) in marked}
     one = _child("work")
     try:
-        drawers.send(one.stdin, (slim, ids, meshes, first))
+        with_engine.send(one.stdin, (slim, ids, meshes, first))
         many, low = (2, -1), False
         if not first and open_at() is None:  # nobody is in these steps yet
             crew.lower(one)
             low = True
         while True:
-            what, said = drawers.read(one.stdout)
+            what, said = with_engine.read(one.stdout)
             if what == "found":
                 return said
             if what == "failed":
@@ -399,7 +399,7 @@ def work():
     os.dup2(2, 1)  # whatever a library prints
     import manifold3d
 
-    steps, ids, meshes, first = drawers.read(sys.stdin.buffer)
+    steps, ids, meshes, first = with_engine.read(sys.stdin.buffer)
     # It counts the cores when it is first used, and has to know of all four by then.
     crew.cores(4)
     ball = manifold3d.Manifold.sphere(1, 400)
@@ -422,15 +422,15 @@ def work():
     def say(*far):
         if time.monotonic() - last[0] > 0.3:
             last[0] = time.monotonic()
-            drawers.send(out, ("far", far))
+            with_engine.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first, lambda: here[0], had=True)
+        answer = "found", told(steps, ids, say, lambda some: with_engine.send(out, ("so far", some)), first, lambda: here[0], had=True)
     except OSError:
         return  # nobody listens any more
     except Exception:
         answer = "failed", traceback.format_exc()
-    drawers.send(out, answer)
+    with_engine.send(out, answer)
 
 
 # ---- kept on disk ----
