@@ -19,6 +19,14 @@ export NURB_QUEUED=none  # for a script that starts itself again through this on
 
 if [ -n "$queue" ] && [ -x "$queue" ]; then
   export NURB_QUEUED=yes
+  # Inside a job that has its turn, a quick one too, nothing waits for a second one. `slot` names itself in there.
+  case "$kind $*" in
+    test*--sim*) ;;
+    test*) if [ -n "${SLOT_HELD:-}" ] && kill -0 "$SLOT_HELD" 2> /dev/null; then
+      while [ "$1" = -m ]; do shift 2; done
+      exec "$@"
+    fi ;;
+  esac
   export JOBS="${JOBS:-4}"  # how many at once, for the scripts of ours that ask
   [ "$kind" != sim ] || exec "$queue" sim "$1"
   if [ "$kind" != release ] && [ "$1" != -m ]; then set -- -m "${NURB_QUEUE_MINUTES:-10}" "$@"; fi
