@@ -280,10 +280,14 @@ impl Drop for Watching {
 }
 
 /// The rows of one part's conversation, by the desktop's rule (projectChat.ts): the pieces of an
-/// assembly share one, and a part nobody wrote about yet shows the one it was made in.
+/// assembly share one, and a part nobody wrote about yet shows the one it was made in. The project's
+/// own id gives its own conversation, with what was said there before its parts had theirs.
 fn conversation<'a>(read: &'a Value, part: &str) -> Vec<&'a Value> {
     let parts = read["parts"].as_array().map(Vec::as_slice).unwrap_or_default();
     let all = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if read["id"] == part {
+        return all.iter().filter(|row| row["part"].is_null()).collect();
+    }
     let named = |name: &Value| parts.iter().find(|part| name.is_string() && part["name"] == *name);
     let owner = |name: &Value| named(name).map(|part| &named(&part["assembly"]).unwrap_or(part)["id"]);
     let Some(mut id) = parts.iter().find(|row| row["id"] == part || row["name"] == part).and_then(|row| owner(&row["name"])) else {
@@ -539,7 +543,7 @@ mod tests {
         let said = |seq: i64, part: Value, text: &str, scoped: bool| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": text, "part": part, "project_chat": part.is_null() && scoped });
         let made = |seq: i64, part: &str, id: &str| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "event", "content": null, "part": part, "payload": { "type": "part_written", "part_id": id } });
         json!({
-            "folder": true, "spec": { "summary": "the hook's" }, "measurements": [{ "name": "a" }, { "name": "b" }],
+            "id": "all", "folder": true, "spec": { "summary": "the hook's" }, "measurements": [{ "name": "a" }, { "name": "b" }],
             "parts": [
                 { "id": "box", "name": "box", "assembly": null }, { "id": "lid", "name": "lid", "assembly": "box" },
                 { "id": "hook", "name": "hook", "assembly": null }, { "id": "peg", "name": "peg", "assembly": null },
@@ -570,6 +574,7 @@ mod tests {
         }
         assert_eq!(ids(&of("peg")), ["1", "2", "6"], "nobody wrote about it yet, so it shows where it was made");
         assert!(ids(&of("bare")).is_empty() && ids(&of("gone")).is_empty());
+        assert_eq!(ids(&of("all")), ["5"], "the project's own, which is on no part's screen");
         // A size that is asked for belongs to one part too, and so does how far it is.
         assert_eq!((of("hook")["asks"].as_array().unwrap().len(), of("new")["asks"].as_array().unwrap().len()), (1, 0));
         assert_eq!((&of("hook")["planned"], &of("new")["planned"], &of("new")["sizes"]), (&json!(true), &json!(false), &json!(0)));

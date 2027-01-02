@@ -38,7 +38,7 @@ def night_light():
 
 **In the program** each part has a ready piece of the same name. Take it with `save_code(name="motion", source="ready")`, before your own program, and `import motion`. Never write another one for it, and don't change it: yours says when and what, and the pieces say how. A loose plug gives None. Of `button`, `motion` and `beeper` a CLUE's cable takes two and a Pico's all three. Two of the same part never go on one cable.
 
-Sound: a Pico hears with `microphone`, and a CLUE by itself. Nothing here sends anything through the air, see `electronics-start`.
+Sound: a Pico hears with `microphone`, and a CLUE by itself. Boards that talk to each other without a cable: topic `electronics-radio`.
 
 **Another board they own:** `read_guide(topic="electronics-parts/feather rp2040")`, by what they call it.
 

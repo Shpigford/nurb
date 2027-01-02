@@ -228,7 +228,7 @@ struct Alert {
 impl Alert {
     /// Whether a screen shows what this is about: a conversation, or `only` one part's of it.
     fn on(&self, chat: &str, only: Option<&str>) -> bool {
-        self.chat == chat && only.is_none_or(|part| self.about == part || self.about == chat)
+        self.chat == chat && only.is_none_or(|part| self.about == part)
     }
 }
 
@@ -831,8 +831,12 @@ impl Phones {
     }
 
     /// Where a message goes: the conversation it belongs to, and the part that is on the screen.
-    /// A part whose first message still waits for its turn is not in the library yet.
+    /// A part whose first message still waits for its turn is not in the library yet. The project's
+    /// own id in the place of a part is the project's own conversation.
     async fn goes_to(&self, project: &Project, id: &Id, part: Option<&str>) -> Result<(Option<String>, Option<String>), Trouble> {
+        if part == Some(id.as_str()) {
+            return Ok((part.map(str::to_owned), None));
+        }
         let found = self.part_chat(id, part).await;
         match part {
             Some(part) if found.is_err() && project.starts(part) => Ok((Some(part.into()), None)),

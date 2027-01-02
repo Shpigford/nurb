@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import type { WhatItTakes } from "./api"
 import PartView from "./PartView"
@@ -46,4 +46,30 @@ it("says under the list what it costs and that a computer is needed", () => {
   render(view({ needed: { ...needed, words: ["About $39 to buy, without shipping.", "You also need a computer with a USB port, once, to put the code on."] } }))
   expect(screen.getByText(/About \$39 to buy/)).toBeInTheDocument()
   expect(screen.getByText(/You also need a computer/)).toBeInTheDocument()
+})
+
+it("keeps a place for a product's photo, and nothing moves when it comes or doesn't", () => {
+  const probe = { name: "Debug probe", note: "Loads it" }
+  const list = (photo: { url: string; width: number; height: number } | null | undefined): WhatItTakes => ({
+    id: "m2",
+    groups: [{ title: "What it takes", things: [{ ...probe, ...(photo === undefined ? {} : { photo }) }, thing("Solder", "For the joints"), { name: "Odd thing", note: "No picture" }] }],
+  })
+  const order = () => screen.getAllByRole("listitem").map((one) => one.textContent)
+  const { rerender, container } = render(view({ needed: list(null) }))
+  const before = order()
+  expect(before).toEqual(["Debug probeLoads it", "SolderFor the joints", "Odd thingNo picture"])
+  rerender(view({ needed: list({ url: "/api/products/a.jpg?v=1", width: 124, height: 88 }) }))
+  const photo = container.querySelector("img[src*='/api/products/']")!
+  expect(photo.parentElement).toHaveClass("opacity-0")
+  fireEvent.load(photo)
+  expect(photo.parentElement).not.toHaveClass("opacity-0")
+  expect(order()).toEqual(before)
+  rerender(view({ needed: list(undefined) }))
+  expect(order()).toEqual(before)
+})
+
+it("puts what has no picture below the others, with its words alone", () => {
+  const { container } = render(view({ needed: { id: "m3", groups: [{ title: "What it takes", things: [{ name: "Odd thing", note: "No picture" }, thing("Solder", "For the joints")] }] } }))
+  expect(screen.getAllByRole("listitem").map((one) => one.textContent)).toEqual(["SolderFor the joints", "Odd thingNo picture"])
+  expect(container.querySelectorAll("li img")).toHaveLength(1)
 })

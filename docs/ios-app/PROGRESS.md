@@ -4,15 +4,6 @@
 
 Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and is on the App Store. Version 1.3.0 adds the hardware list and slicer settings to a part's checks, and hardware drawn in metal, and is on the App Store. Version 1.4.0 adds attaching files to a chat, pairing by a six-letter code and a lamp's bulb drawn in its shade, and is on the App Store. Version 1.5.0 adds printers with live status in the library and alerts when a print finishes or stops, and is on the App Store. Version 1.6.0 adds guided scanning with a size review, scan photos sent with the shape and pictures in measurement questions, and is on the App Store. Version 1.7.0 adds size, diameter and hole spacing estimates from a scan's photos, a warning for a missing tip and a list of what a public link includes, and is on the App Store. Its scan review has not been tried on a real phone. Version 1.7.1 went to App Review and was pulled before approval. Version 1.7.2 shows only what keeps a part from printing and sends a message from a part's screen to that part's own conversation, which needs nurb 1.43 on the computer, and is on the App Store. Version 1.8.0 is on the App Store: next-step buttons under the last reply, a rough sketch on the part's screen, what was said in the library chat, changes made by hand on the computer as a quiet line with no name, replies and the lines about the work signed nurb instead of the model (`Agent.speaker`; the model keeps its name when the app asks to send to it, when it starts, and for its sign-in, limits and errors), what to cut, order and buy under "What you'll need" for a part that isn't all printed, a demo with three parts GPT-6.3 Astra designed, new store pictures and a listing that says computer where Windows and Linux work too. It needs nurb 1.43 on the computer for the next steps, the sketch, the library chat and the changes by hand. Version 1.9.0 is on the App Store: the building steps, which need nurb 1.51.0 on the computer, and saved parts that stay when a firewall answers in the relay's place. Version 1.10.0 (build 202612292217) is on the App Store: messages from things somebody made (below), which need nurb 1.53.0 on the computer, and lighter edges on parts that are nearly black. Neither the messages nor the alert helper have been tried on a real iPhone. Version 1.11.0 is with App Review: systems and parts shown the way the computer shows them, which need nurb 1.60.0 on the computer, a chat that stays when a system gets its name, and Assemble in one place.
 
-### On the computer after 1.61: a part inside a project
-
-The computer lets a phone start a part in a project or a system that is there, as New part does in its own window (`relay/PROTOCOL.md`, Conversations). The phone's side comes with the version after 1.11.0.
-
-- A released phone notices nothing. `chat.send` without a part, `chat.history` without `part` and `chat.open` without `own` answer as before, and `phones_from_before_parts_in_projects_get_what_they_always_got` holds that: it passes on the code from before this too. So people with 1.11 still see the messages of the whole project on each of its parts.
-- A phone that asks for one part's conversation gets it by the desktop's rule (`projectChat.ts`), so every piece of an assembly shows the assembly's.
-- One thing is better for released phones too: an alert about a question in a project names the part that asked, so a tap opens that part and not the project's first one.
-- Whether a part can be started is on each project in `library.list` and not in `ops`, because it depends on the project (somebody else's code waits for a yes on the computer) and because a phone keeps the library, and so knows it offline.
-
 ### After 1.11.0: a part inside a project
 
 Needs nurb 1.62 on the computer. Nothing of it is in a released app yet.
@@ -25,6 +16,16 @@ Needs nurb 1.62 on the computer. Nothing of it is in a released app yet.
 - `ios/bin/e2e` has all of it under "A part inside a project".
 
 Until 1.11.0 is approved, a fix for it starts from the tag `ios-v1.11.0` and never goes through main.
+
+### On the computer after 1.61: a part inside a project
+
+The computer lets a phone start a part in a project or a system that is there, as New part does in its own window (`relay/PROTOCOL.md`, Conversations). The phone's side comes with the version after 1.11.0.
+
+- A released phone notices nothing. `chat.send` without a part, `chat.history` without `part` and `chat.open` without `own` answer as before, and `phones_from_before_parts_in_projects_get_what_they_always_got` holds that: it passes on the code from before this too. So people with 1.11 still see the messages of the whole project on each of its parts.
+- A phone that asks for one part's conversation gets it by the desktop's rule (`projectChat.ts`), so every piece of an assembly shows the assembly's.
+- The project's own chat, "Project chat" on the computer, is one of them too, by the project's id. A phone that shows one part at a time must show it, or nobody there can answer what nurb asks in it.
+- One thing is better for released phones too: an alert about a question in a project names the part that asked, so a tap opens that part and not the project's first one.
+- Whether a part can be started is on each project in `library.list` and not in `ops`, because it depends on the project (somebody else's code waits for a yes on the computer) and because a phone keeps the library, and so knows it offline.
 
 ### New in 1.11.0: shown as on the computer
 
