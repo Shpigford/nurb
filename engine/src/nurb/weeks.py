@@ -31,7 +31,7 @@ import time
 from . import board_arduino, board_book, board_tools, circuit, consent, crew, db, going_online, programs, rooms, sandbox, sketches
 from .board_finding import Trouble
 from .platform_support import kept_json, patiently
-from .week_run import CALCULATES, DRIES, LEFT, MOST_RUNS, POT, plans
+from .week_run import DRIES, LEFT, MOST_RUNS, POT, plans
 
 VERSION = 5  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
@@ -114,20 +114,7 @@ def held():
         return False
 
 
-AGAIN = 2  # times that a case is tried once more when its program seems to calculate for long
-
-
 def run(job, stop=None):
-    """One case, as `_case` tells it. How long a program calculates is measured, and a computer can stand still meanwhile: one of GitHub's, which share
-    a real one, now and then does so for longer than any program may take, and counts it as the program's own work. A pretend room is the same each time,
-    so a program that really calculates does it again, and one that was only held up doesn't."""
-    for _ in range(AGAIN):
-        if CALCULATES not in (said := _case(job, stop))["why"]:
-            return said
-    return _case(job, stop)
-
-
-def _case(job, stop):
     """One case. `job` is all the process gets. Returns what `clean` makes of its answer, or {"case", "ended": "stopped", "why"}.
     Only `week` may call this: it knows whose program it is."""
     gone = lambda why: {"case": job["case"], "ended": "stopped", "why": why}  # noqa: E731
