@@ -155,7 +155,7 @@ engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing 
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/native/                   the compiled part, `nurb._native`, in Rust: see "The compiled part" below
-engine/src/nurb/zbuffer.py       which triangle is in front in each pixel, for `raster.py` to draw (`_rasterize`), and how deep everything is in each pixel, for `between.py` and `step_moves.py` to measure (`depths`, many times as quick)
+engine/src/nurb/zbuffer.py       how deep everything is in each pixel, `depths`, for `between.py`, `shadows.py` and `step_moves.py` to measure. The loop is compiled (`native/src/depth.rs`), and the same to the last bit on every processor. Which triangle is in front is `raster._rasterize`
 engine/src/nurb/tints.py        the colors that pieces wear when nobody chose any, for pictures, steps, plates and phones: the biggest slate, the other big ones light gray, the small ones orange, worked out from the shape. A chosen color changes only its own piece, and what is bought has no say. The 3D views have the same rule in packages/ui/src/viewer/tints.ts, and tests/tints.json holds them together. A print file never names them
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
 engine/src/nurb/board_data/shapes.json  the size, holes, pins and larger parts of the most common boards, which scripts/shape_boards.py reads from their makers' board files or has from their drawings, each with its source; somebody looks at each one as nurb draws it
@@ -299,12 +299,12 @@ Scaffolders traditionally emit commented placeholder blocks. That is fine for hu
 
 To add a function:
 
-1. Write the loop in a file of its own in `native/src/`, as plain safe Rust on slices. An index past the end stops with an error in Python, so it can't read beside an array.
+1. Write the loop in a file of its own in `native/src/`, as plain safe Rust on slices. The file can't have the name of a Python function or class (`depths` is in `depth.rs`). An index past the end stops with an error in Python, so it can't read beside an array.
 2. Add it to `native/src/lib.rs`, a few lines: `border::shape` checks the sides, the types are in its signature, and the loop runs without the GIL, so threads of Python run side by side. All `unsafe` stays in `border.rs`. Check every index that comes from Python once against the length it points into, and say in the error which argument is wrong.
 3. Call it as `_native.<name>` from the module that needs it, with arrays in one piece (`np.ascontiguousarray`).
 4. Put what it must refuse into `tests/test_native.py`, and what it must answer beside the tests of that module.
 
-An answer of it that is kept on disk has to know which version it came from: `_native.SOURCES` names that, and `kept_answers.code` takes it in for every file that uses `_native`. It runs on each 64-bit processor nurb does, so anything beyond the basic instructions is chosen at run time (`is_x86_feature_detected!`). A new crate is a new dependency, with the same question as one of Python's.
+An answer of it that is kept on disk has to know which version it came from: `_native.SOURCES` names that, and `kept_answers.code` takes it in for every file that uses `_native`. It runs on each 64-bit processor nurb does, so anything beyond the basic instructions is chosen at run time (`is_x86_feature_detected!`). Everybody gets the same numbers: additions, multiplications, divisions, roots and roundings of 64-bit numbers are the same to the last bit on every processor as long as their order is written down, and Rust never changes it. Sines, arc cosines and powers come from the system and aren't, so keep them out of what is compared or kept. A test can hold a checksum of the answer, as `test_native.py` does for `depths`. A new crate is a new dependency, with the same question as one of Python's.
 
 ## What the package promises
 

@@ -5,6 +5,7 @@
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
 mod border;
+mod depth;
 mod front;
 mod lines;
 mod picture;
@@ -20,7 +21,7 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{border, front, lines, picture, skin, tone};
+    use crate::{border, depth, front, lines, picture, skin, tone};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -66,6 +67,41 @@ mod _native {
         let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
         let all = front::Triangles { at: &points, near: &near, faces, drawn: &drawn };
         py.detach(|| front::fill(&all, w, h, depth, first)).map_err(no_corner)
+    }
+
+    /// How deep triangles are in each pixel: writes the lowest and the highest into `low` and `high`, inf and -inf where
+    /// nothing is. `x`, `y` and `z` are their corners, (n, 3), and `pictures` has for each the rows and columns of the picture it
+    /// is drawn into and where in `low` and `high` that begins, (n, 3).
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn depths(
+        py: Python<'_>,
+        x: PyBuffer<f64>,
+        y: PyBuffer<f64>,
+        z: PyBuffer<f64>,
+        pictures: PyBuffer<i64>,
+        mut low: PyBuffer<f64>,
+        mut high: PyBuffer<f64>,
+    ) -> PyResult<()> {
+        let (x, y, z) = (border::rows::<f64, 3>(py, &x, "x")?, border::rows::<f64, 3>(py, &y, "y")?, border::rows::<f64, 3>(py, &z, "z")?);
+        let pictures = border::rows::<i64, 3>(py, &pictures, "pictures")?;
+        if [y.len(), z.len(), pictures.len()] != [x.len(); 3] {
+            return Err(PyValueError::new_err("x, y, z and pictures have a row for each triangle"));
+        }
+        let [size] = border::shape(&low, "low", [None])?;
+        border::shape(&high, "high", [Some(size)])?;
+        border::apart(&low, &high)?;
+        let pictures = pictures.into_iter().map(|[tall, wide, first]| {
+            let whole = |number: i64| usize::try_from(number).ok();
+            let (tall, wide, first) = (whole(tall)?, whole(wide)?, whole(first)?);
+            (tall.checked_mul(wide)?.checked_add(first)? <= size).then_some(depth::Picture { tall, wide, first })
+        });
+        let pictures = pictures
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| PyIndexError::new_err(format!("a picture doesn't lie in the {size} pixels")))?;
+        let (low, high) = (border::room(&mut low, "low")?, border::room(&mut high, "high")?);
+        py.detach(|| depth::depths(&x, &y, &z, &pictures, low, high));
+        Ok(())
     }
 
     /// The triangles of a picture as one skin: corners that lie on each other are one. `points` are the corners, (n, 3), and
