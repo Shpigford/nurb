@@ -481,7 +481,19 @@ pub fn library(read: &Value) -> Value {
             .iter()
             .filter(|part| !part["archived"].as_bool().unwrap_or(false))
             .map(entry)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>(),
+        "projects": read["projects"].as_array().into_iter().flatten().map(project).collect::<Vec<_>>(),
+    })
+}
+
+/// What a project's card shows: its main things, and for a system all of it in one picture.
+fn project(read: &Value) -> Value {
+    let (id, system) = (text(&read["id"]), &read["system"]);
+    let picture = |kind: &str| system["picture"].as_str().map(|key| format!("{kind}.{id}.system.{key}"));
+    json!({
+        "id": id,
+        "main": read["main"],
+        "system": system.is_object().then(|| json!({ "members": system["members"], "picture": picture("whole"), "picture_dark": picture("whole_dark") })),
     })
 }
 
@@ -704,11 +716,14 @@ fn entry(part: &Value) -> Value {
         // older nurb leaves this out: it may refuse once a change doesn't build.
         "steps": (build["stats"]["assembles"] == true && run.is_some()).then(|| part["not_saved"].is_null()),
         "place": part["place"],
+        // What a part of a system can't be used without, as a sentence.
+        "needs": part["needs"],
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
-        // A phone shows only the colors that the names in it say, so it gets the automatic ones written in.
-        "glb": blob("glb3", run),
+        // A phone shows only the colors that the names in it say, so it gets the automatic ones written in, and how the part
+        // stands when it is used. Its coordinates stay the design's, for the spots somebody points at.
+        "glb": blob("glb4", run),
         // Numbered as in `serve._thumbnail_url`: a phone keeps a picture by its name, so a new look needs a new one.
         "picture": blob("picture7", seen),
         "picture_dark": blob("picture7_dark", seen),
@@ -738,9 +753,11 @@ pub fn blob_path(blob: &str) -> Option<String> {
         return None;
     }
     match kind {
-        "glb3" => Some(format!("/glb/{project}/{slug}.glb?run={run}&colored=1")),
+        "glb4" => Some(format!("/glb/{project}/{slug}.glb?run={run}&colored=1")),
         "picture7" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
         "picture7_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        "whole" => Some(format!("/api/projects/{project}/whole.png?v={run}")),
+        "whole_dark" => Some(format!("/api/projects/{project}/whole.png?v={run}&theme=dark")),
         // Here they are the part's id, the name of its set of steps, and the picture in it.
         "step" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png")),
         "step_dark" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png?theme=dark")),
@@ -873,13 +890,30 @@ mod tests {
         let part = &said["parts"][0];
         assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("pass")));
         assert_eq!(part["checks"], 0);
-        assert_eq!(part["glb"], "glb3.a1.rail_bracket.r9");
+        assert_eq!(part["glb"], "glb4.a1.rail_bracket.r9");
         assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
         let draft = &said["parts"][1];
         assert_eq!((&draft["name"], &draft["state"], &draft["glb"]), (&json!("Coat hook"), &json!("draft"), &Value::Null));
         let failed = &said["parts"][2];
-        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb3.b3.lid.r1")));
+        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb4.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_project_says_what_its_card_shows_and_a_part_what_it_needs() {
+        let mut raw = read();
+        raw["parts"][0]["needs"] = json!("Needs 2 pins and 2 locking keys");
+        raw["projects"] = json!([{ "id": "a1", "main": ["p1"], "system": { "members": ["p1"], "picture": "5c6d" } }, { "id": "b2", "main": ["p2"] }]);
+        let said = library(&raw);
+        assert_eq!(said["projects"], json!([
+            { "id": "a1", "main": ["p1"], "system": { "members": ["p1"], "picture": "whole.a1.system.5c6d", "picture_dark": "whole_dark.a1.system.5c6d" } },
+            { "id": "b2", "main": ["p2"], "system": null },
+        ]));
+        assert_eq!((&said["parts"][0]["needs"], &said["parts"][1]["needs"]), (&json!("Needs 2 pins and 2 locking keys"), &Value::Null));
+        assert_eq!(part(&raw, "p1").unwrap()["needs"], "Needs 2 pins and 2 locking keys");
+        assert_eq!(blob_path("whole_dark.a1.system.5c6d").unwrap(), "/api/projects/a1/whole.png?v=5c6d&theme=dark");
+        // An engine on another computer can be older.
+        assert_eq!(library(&read())["projects"], json!([]));
     }
 
     #[test]
@@ -1005,7 +1039,7 @@ mod tests {
 
     #[test]
     fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
-        assert_eq!(blob_path("glb3.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9&colored=1");
+        assert_eq!(blob_path("glb4.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9&colored=1");
         assert_eq!(blob_path("picture7_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
         assert_eq!(blob_path("step_dark.p1.5c6d.3-0").unwrap(), "/api/parts/p1/steps/phone/5c6d/3-0.png?theme=dark");
         // A screw has a name of its own beside its picture's.

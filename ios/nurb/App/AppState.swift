@@ -439,9 +439,10 @@ final class AppState {
     private func savePictures(_ library: Library) async {
         let reading = connection
         let dark = UITraitCollection.current.userInterfaceStyle == .dark
-        for part in library.parts {
+        let systems = (library.projects ?? []).compactMap(\.system).map { dark ? $0.pictureDark : $0.picture }
+        for name in systems + library.parts.map({ dark ? $0.pictureDark : $0.picture }) {
             guard !stale, connection === reading else { return }
-            guard let name = dark ? part.pictureDark : part.picture else { continue }
+            guard let name else { continue }
             _ = try? await blob(name)
         }
     }

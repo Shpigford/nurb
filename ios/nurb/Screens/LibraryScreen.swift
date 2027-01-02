@@ -490,7 +490,7 @@ private struct ProjectCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Tile { if let first = parts.first { Picture(part: first) } }
+            Tile { pictures }
                 // Cards behind the first say there is more than one, above the row's own top.
                 .background(alignment: .top) {
                     RoundedRectangle(cornerRadius: Theme.radius)
@@ -508,7 +508,8 @@ private struct ProjectCard: View {
                 if state.working[project.id] != nil {
                     AtWork()
                 } else {
-                    Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
+                    let count = state.library?.count(of: project.id) ?? parts.count
+                    Text(count == 1 ? "1 part" : "\(count) parts")
                         .font(Theme.text(14, .footnote))
                         .foregroundStyle(Theme.onStageMuted)
                 }
@@ -517,6 +518,24 @@ private struct ProjectCard: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-\(project.name)")
+    }
+
+    /// A system in place, or else what the project makes. Things of which none is the main one share the card.
+    @ViewBuilder private var pictures: some View {
+        if let system = state.library?.face(of: project.id)?.system, let light = system.picture {
+            Picture(light: light, dark: system.pictureDark)
+        } else {
+            let main = state.library?.main(of: project.id) ?? Array(parts.prefix(1))
+            VStack(spacing: 4) {
+                ForEach([0, 2].filter { $0 < main.count }, id: \.self) { row in
+                    HStack(spacing: 4) {
+                        ForEach(main[row..<min(row + 2, main.count)]) { Picture(part: $0).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        // The third keeps its size.
+                        if row == 2, main.count == 3 { Color.clear }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -535,12 +554,16 @@ private struct Tile<Content: View>: View {
 
 /// The computer's own picture of the part.
 struct Picture: View {
-    let part: Part
+    let light: String?
+    let dark: String?
     @Environment(AppState.self) private var state
     @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
 
-    private var name: String? { scheme == .dark ? part.pictureDark : part.picture }
+    init(part: Part) { self.init(light: part.picture, dark: part.pictureDark) }
+    init(light: String?, dark: String?) { (self.light, self.dark) = (light, dark) }
+
+    private var name: String? { scheme == .dark ? dark : light }
 
     var body: some View {
         Group {

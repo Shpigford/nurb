@@ -413,6 +413,13 @@ struct PartScreen: View {
                     } else if let size = part?.size {
                         Text(size).font(Theme.measure(14, .subheadline)).foregroundStyle(Theme.inkSoft)
                             .accessibilityIdentifier("size")
+                        if let needs = part?.needs, !busy {
+                            Text(needs)
+                                .font(Theme.text(15, .subheadline))
+                                .foregroundStyle(Theme.inkSoft)
+                                .multilineTextAlignment(.leading)
+                                .accessibilityIdentifier("needs")
+                        }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
