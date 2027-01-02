@@ -17,7 +17,7 @@ where they go in the case.
 import contextvars
 from typing import Annotated
 
-from build123d import Compound, Pos, RectangleRounded, extrude, fillet
+from build123d import Compound, Pos, Rectangle, RectangleRounded, extrude, fillet
 
 from .registry import reject
 
@@ -79,6 +79,11 @@ def _parse(layout, param):
         reject(str(e), param=param)
 
 
+def _outline(width, depth, radius):
+    """The outside, seen from above. The kernel has no arc of radius 0 (NURB-DESKTOP-26), so square corners are a plain rectangle."""
+    return RectangleRounded(width, depth, radius) if radius > 0.001 else Rectangle(width, depth)
+
+
 def _pocket(width, depth, height, radius, scoop):
     """A pocket cutter on z=0, rounded at the corners, its floor edges filleted by `scoop`."""
     scoop = min(scoop, width / 2 - 0.01, depth / 2 - 0.01, height - 0.01)
@@ -95,9 +100,9 @@ def compartments(layout="AB/CD", width=120.0, depth=80.0, height=30.0, wall=1.6,
 
     Standing on the bed, centred on the origin, the back row of the layout at +Y. The
     outer wall is `wall` thick, the walls between compartments `divider`, the floor
-    `floor`. `radius` rounds the outside corners and, less the wall, the pockets'.
-    `scoop` fillets each pocket's floor into its walls so small parts slide out on a
-    fingertip; 0 leaves them square. Cells are equal: to make one compartment wider,
+    `floor`. `radius` rounds the outside corners and, less the wall, the pockets';
+    0 leaves the outside square. `scoop` fillets each pocket's floor into its walls so
+    small parts slide out on a fingertip; 0 leaves them square. Cells are equal: to make one compartment wider,
     give the layout more columns and let it span several.
     """
     cols, rows, spans = _parse(layout, "layout")
@@ -107,7 +112,12 @@ def compartments(layout="AB/CD", width=120.0, depth=80.0, height=30.0, wall=1.6,
         reject(f"{cols} by {rows} cells leaves pockets under 4mm across in a {width:g} by {depth:g} tray: use fewer cells or a bigger tray", param="layout")
     if floor >= height:
         reject(f"the floor ({floor:g}mm) has to be lower than the tray ({height:g}mm)", param="floor")
-    tray = extrude(RectangleRounded(width, depth, radius), height)
+    ends = [(c1 - c0, r1 - r0) for c0, r0, c1, r1 in spans.values() if (c0 == 0 or c1 == cols) and (r0 == 0 or r1 == rows)]
+    room = wall + min(min(c * pitch_x, r * pitch_y) - divider for c, r in ends) / 2
+    # Up to `room` a pocket in the corner follows the outside. Some 2.4 walls further it cuts through it.
+    if radius < 0 or radius > min(room + 2.4 * wall, min(width, depth) / 2 - 0.001):
+        reject(f"radius goes from 0, for square corners, to under {room:.4g}mm with these compartments, not {radius:g}mm", param="radius")
+    tray = extrude(_outline(width, depth, radius), height)
     inside = max(radius - wall, 0.5)
     sizes = {}
     for name, (c0, r0, c1, r1) in spans.items():
@@ -137,6 +147,8 @@ def compartment_bins(layout="AB/CD", cell_x=40.0, cell_y=40.0, height=40.0, clea
         reject(f"clearance is the space between bins, from 0 to under half a cell, not {clearance:g}mm", param="clearance")
     if floor >= height:
         reject(f"the floor ({floor:g}mm) has to be lower than the bin ({height:g}mm)", param="floor")
+    if radius < 0:
+        reject(f"radius is 0, for square corners, or more, not {radius:g}mm", param="radius")
     bins = []
     sizes = {}
     for name, (c0, r0, c1, r1) in spans.items():
@@ -147,7 +159,7 @@ def compartment_bins(layout="AB/CD", cell_x=40.0, cell_y=40.0, height=40.0, clea
         x = (c0 + (c1 - c0) / 2) * cell_x - cols * cell_x / 2
         y = rows * cell_y / 2 - (r0 + (r1 - r0) / 2) * cell_y
         r = min(radius, w / 2 - 0.01, d / 2 - 0.01)
-        shell = extrude(RectangleRounded(w, d, r), height)
+        shell = extrude(_outline(w, d, r), height)
         shell -= Pos(0, 0, floor) * _pocket(w - 2 * wall, d - 2 * wall, height, max(r - wall, 0.5), min(scoop, height - floor))
         bins.append(Pos(x, y, 0) * shell)
         sizes[name] = (w - 2 * wall, d - 2 * wall)
