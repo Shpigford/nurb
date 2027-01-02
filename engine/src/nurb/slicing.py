@@ -351,6 +351,8 @@ def _installed(name, registry=None, commands=_commands):
     if sys.platform == "win32":
         found = next((path for path in _windows_installs(name) if path.is_file()), None)
         return found if found is not None else _windows_registry_slicer(name, registry)
+    if sys.platform == "darwin":
+        return None  # the rest is for Linux, and looks through every file on PATH
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")

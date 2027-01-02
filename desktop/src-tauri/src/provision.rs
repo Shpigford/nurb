@@ -283,25 +283,38 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
     probe_version(node, paths.data(), NODE_VERSION, HEALTH_TIMEOUT)
         .map_err(|why| format!("the chat runtime check failed: {why}"))?;
 
-    // Only the adapter-hosted agents; Cursor and Grok are not provisioned.
-    for kind in &agents::ALL {
-        let Some(adapter_pin) = kind.adapter() else {
-            continue;
-        };
-        let script = paths.adapter_script(*kind);
-        if !script.is_file() {
-            return Err(format!("the {} adapter is missing", kind.label()));
+    // Side by side, because the library waits for all of them at each start.
+    std::thread::scope(|scope| {
+        // Only the adapter-hosted agents; Cursor and Grok are not provisioned.
+        let adapters: Vec<_> = agents::ALL
+            .iter()
+            .filter_map(|kind| Some((*kind, kind.adapter()?)))
+            .map(|(kind, adapter_pin)| {
+                scope.spawn(move || {
+                    let script = paths.adapter_script(kind);
+                    if !script.is_file() {
+                        return Err(format!("the {} adapter is missing", kind.label()));
+                    }
+                    let mut adapter = crate::process::command(paths.node_bin());
+                    adapter.arg(script).arg("--version");
+                    let version = adapter_pin.rsplit_once('@').unwrap().1;
+                    probe_version(adapter, paths.data(), version, HEALTH_TIMEOUT)
+                        .map_err(|why| format!("the {} adapter check failed: {why}", kind.label()))
+                })
+            })
+            .collect();
+        let codex = scope.spawn(|| codex_runs(paths));
+        for check in adapters {
+            check.join().unwrap()?;
         }
-        let mut adapter = crate::process::command(paths.node_bin());
-        adapter.arg(script).arg("--version");
-        let version = adapter_pin.rsplit_once('@').unwrap().1;
-        probe_version(adapter, paths.data(), version, HEALTH_TIMEOUT)
-            .map_err(|why| format!("the {} adapter check failed: {why}", kind.label()))?;
-    }
+        codex.join().unwrap()
+    })
+}
 
-    // Adapter --version never loads the native CLI supplied as an optional npm
-    // package. Exercise that platform-specific binary so a skipped package
-    // cannot be stamped healthy and surface later as a misleading auth error.
+/// Adapter --version never loads the native CLI supplied as an optional npm
+/// package. Exercise that platform-specific binary so a skipped package
+/// cannot be stamped healthy and surface later as a misleading auth error.
+fn codex_runs(paths: &Paths) -> Result<(), String> {
     let mut codex = if cfg!(windows) {
         crate::process::command(paths.codex_cli())
     } else {
@@ -383,7 +396,7 @@ fn probe_output(
             Ok(Some(status)) if status.success() => break Ok(()),
             Ok(Some(status)) => break Err(Some(status)),
             Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(5));
             }
             Ok(None) | Err(_) => {
                 crate::process::signal_tree(pgid, crate::process::KILL);

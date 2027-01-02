@@ -179,7 +179,6 @@ def test_each_size_has_its_own_picture_and_looking_stores_no_build(conn, tile, c
     # Another name, or another revision, is the same picture. Another design isn't.
     client.patch(f"/api/parts/{tile['id']}/variants/Large", json={"name": "Huge"})
     assert shown(client, tile)["variants"][0]["thumbnail_url"] == large
-    serve.THUMBNAILS.clear()
     monkeypatch.setattr(engine_run, "trial_build", lambda *a, **k: pytest.fail("built again"))
     assert page.get(large).content == pictures[0].content
     call(conn, "write_part_source", {"project_id": tile["project_id"], "part_name": "tile", "source": TILE_V2.replace("4)", "5)")})

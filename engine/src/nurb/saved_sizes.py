@@ -6,6 +6,7 @@ puts it in the history, and the print plate's row, which is kept by name.
 
 import contextlib
 import hashlib
+import itertools
 import json
 import os
 import threading
@@ -15,7 +16,9 @@ from . import checks, db, engine_run, materialize, plate, shared, trials, varian
 
 # A picture nobody asked for by hand may hold the build worker this long, going by the part's last build.
 QUICK = 5
-PICTURES = 1000
+# About 80 MB of them.
+PICTURES = 5000
+_written = itertools.count()
 _one = threading.Lock()
 _none = set()
 
@@ -120,6 +123,7 @@ def _file(key, dark):
 
 
 def kept(key, dark):
+    """A small picture that was drawn before, by what it is of: a saved size (`shape_key`), or a build by its id."""
     with contextlib.suppress(OSError):
         return _file(key, dark).read_bytes()
 
@@ -128,11 +132,12 @@ def keep(key, dark, png):
     file = _file(key, dark)
     with contextlib.suppress(OSError):  # a full disk costs the next visit its head start and nothing else
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        part = file.with_suffix(f".{os.getpid()}.part")
+        part = file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
         part.write_bytes(png)
         part.replace(file)
-        for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime)[PICTURES:]:
-            old.unlink()
+        if next(_written) % 256 == 0:
+            for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime)[PICTURES:]:
+                old.unlink()
 
 
 def shape(conn, project_id, name, key):

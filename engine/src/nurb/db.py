@@ -361,6 +361,9 @@ MIGRATIONS = [
     lambda conn: _add_printed_fits(conn),
     # Which system on nurb.app a project is, or makes parts for: see system_desk.py.
     lambda conn: _add_system_links(conn),
+    # A row of build_runs has the model and its picture in front of these, and SQLite walks through all of both to reach
+    # them. Listing a library of 1,000 parts read every model in it from the disk. Read by `_SUMMARY`.
+    "CREATE INDEX build_runs_behind_glb ON build_runs (id, started_at, finished_at, slice, fit_export);",
 ]
 
 
@@ -2223,6 +2226,14 @@ def done_by_person(conn, project_id, part, before, pieces=()):
     return [row["content"] for row in rows if row["part"] == part or row["part"] in pieces]
 
 
+# One build without its model and picture, and without passing through them either. SQLite would take the other index by itself.
+_SUMMARY = (
+    "SELECT run.id, run.revision_id, run.status, run.error, run.findings, run.stats, run.params, run.overrides,"
+    " behind.started_at, behind.finished_at, behind.slice, behind.fit_export"
+    " FROM build_runs run JOIN build_runs behind INDEXED BY build_runs_behind_glb ON behind.id = run.id WHERE run.id = "
+)
+
+
 def latest_run(conn, part_id, revision_id=None, *, summary=False):
     """The part's newest build attempt, whatever its status, across every revision.
 
@@ -2230,15 +2241,14 @@ def latest_run(conn, part_id, revision_id=None, *, summary=False):
     state needs that: a revision commits before its build runs, so an older revision's
     passing run would otherwise stand in for source that has since changed.
     """
-    columns = RUN_SUMMARY + ", slice, fit_export" if summary else "*"
+    read = _SUMMARY if summary else "SELECT * FROM build_runs WHERE id = "
     if revision_id is not None:
         return conn.execute(
-            f"SELECT {columns} FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1",
+            f"{read}(SELECT id FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1)",
             (revision_id,),
         ).fetchone()
     return conn.execute(
-        f"SELECT {columns} FROM build_runs WHERE id = ("
-        "SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        f"{read}(SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
         " WHERE r.part_id = ? ORDER BY b.started_at DESC LIMIT 1)",
         (part_id,),
     ).fetchone()
@@ -2303,7 +2313,7 @@ def shown_run(conn, part_id, revision):
     if move is None:
         return revision_run(conn, revision["id"])
     at = _run_at(_runs_by_sizes(conn, part_id), revision, move)
-    return conn.execute(f"SELECT {RUN_SUMMARY} FROM build_runs WHERE id = ?", (at,)).fetchone()
+    return conn.execute(f"{_SUMMARY}?", (at,)).fetchone()
 
 
 def default_slice(conn, revision_id):
