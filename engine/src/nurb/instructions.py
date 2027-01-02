@@ -1403,7 +1403,7 @@ def drawn(plan, title, number=1, done=lambda image: image):
         n, step = at
         return done(page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware", **({"wrong": " ".join(filter(None, [step["wrong"], step.get("ask")]))} if "wrong" in step else {})))
 
-    # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
+    # Threads, because drawing lets go of the GIL. Four, because laying out the words doesn't, and with eight a page comes hardly sooner.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         for n, one in enumerate(pool.map(draw, enumerate(plan, 1)), 1):
             progress.say("picturing", None, n, len(plan))

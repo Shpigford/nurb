@@ -382,7 +382,8 @@ impl Supervisor {
                 kill_tree(&child);
                 return Err(NotReady::TimedOut);
             }
-            thread::sleep(Duration::from_millis(100));
+            // A look costs a few microseconds, and somebody waits for this.
+            thread::sleep(Duration::from_millis(5));
         }
     }
 

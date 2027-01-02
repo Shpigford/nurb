@@ -17,7 +17,7 @@ BESIDE = {
     ("between", "zbuffer"): {"progress"},
     ("ropes", "way_in"): {"kept_answers"},
     step_moves.MADE_BY: {
-        "kept_answers", "progress", "crew", "drawers", "with_engine", "engine_run.*", "wiring_steps.Wire",
+        "kept_answers", "progress", "crew", "with_engine", "engine_run.*", "wiring_steps.Wire",
         "raster.Shot", "raster.eye", "raster._paint_of",  # the eyes are made anew each time, and the paint of each name is in `same`
         "instructions.recall", "instructions.remembered", "instructions.STEP_PICTURE", "instructions.SEVERAL",
         "instructions.FASTENS", "instructions.TAPE",  # in `same`

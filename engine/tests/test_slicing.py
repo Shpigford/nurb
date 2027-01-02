@@ -454,6 +454,7 @@ def test_flash_studio_on_path_finds_the_creator_5_pro(tmp_path, monkeypatch, com
     exe.touch()
     exe.chmod(0o755)
     monkeypatch.setenv("PATH", str(exe.parent))
+    monkeypatch.setattr(slicing.sys, "platform", "linux")
     machine = tmp_path / "resources" / "profiles" / "Flashforge" / "machine" / "Flashforge Creator 5 Pro 0.4 nozzle.json"
     machine.parent.mkdir(parents=True)
     machine.write_text("{}")

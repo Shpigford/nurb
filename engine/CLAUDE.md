@@ -153,7 +153,7 @@ engine/src/nurb/reading.py       words that stand on their head or are mirrored 
 engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found by family, one face copied out, judged before use
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
-engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder. What is there many times is a `Repeated`: a few shapes and where each of them stands, whose corners are joined once
+engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder. What is there many times is a `Repeated`: a few shapes and where each of them stands, whose corners are joined once. Draw it when somebody asks, and keep none in memory: only what needs a build or opens many files is kept on disk
 engine/native/                   the compiled part, `nurb._native`, in Rust: see "The compiled part" below
 engine/native/src/solid.rs       a closed shape with a tree over its triangles, `_native.Solid`: how deep a point is in it, in a microsecond, and what is shut in a hollow of it. Anything new that asks where shapes are to each other goes through this tree
 engine/native/src/locked.rs      the proof that a piece can never leave what stands round it, however it is turned and moved: its ball can't get out, a hole is too small for a disc in it, or it sits tight. A yes is a proof, and a no says only that nobody knows, so a change here has to keep `tests/test_locked.py` at no wrong yes, with many more seeds than it has. `inside.rs` is what of the piece it uses, `field.rs` how deep points are, `boxes.rs` where the middle of the piece can be
@@ -190,8 +190,7 @@ engine/src/nurb/when_used.py     what build123d and trimesh load that hardly a b
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   every part as its build left it, kept on disk with its triangles and findings, so a cold engine starts warm and a plate or an assembly begins with solids that are there
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how many of them, and of those that build whole parts, this computer has room for
-engine/src/nurb/with_engine.py   how every such process of nurb's own is started, so that it ends when the engine does, also in the middle of a cut that holds Python up. `start` or `run` it there, and never with `subprocess` alone
-engine/src/nurb/drawers.py       processes that only draw, for work with a hundred pictures like what somebody publishes: the threads that make its pages hand them over, and a picture nobody finished is drawn at home
+engine/src/nurb/with_engine.py   how every such process of nurb's own is started, so that it ends when the engine does, also in the middle of a cut that holds Python up. `start` or `run` it there, and never with `subprocess` alone. No process only draws: a picture takes some hundredths of a second, and a process longer than that to start
 engine/src/nurb/saved_beds.py    a part's Print view kept on disk, so a second visit is instant after a restart too
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
 engine/src/nurb/fine.py          the small pieces whose letters a finer nozzle draws cleanly, on a plate of their own with that nozzle's presets

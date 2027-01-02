@@ -2701,14 +2701,13 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
     from PIL import Image
     from starlette.testclient import TestClient
 
-    from nurb import db, engine_run, folder, serve
+    from nurb import db, engine_run, folder, raster, serve
 
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     conn = db.connect(check_same_thread=False)
     project_id, _ = folder.import_folder(conn, pathlib.Path(__file__).parents[1] / "examples" / "demo")
     part = conn.execute("SELECT id, name FROM parts WHERE kind = 'part'").fetchone()
     run_id, _ = engine_run.run_build(conn, part["id"])
-    serve.THUMBNAILS.clear()
 
     from starlette.applications import Starlette
 
@@ -2719,10 +2718,12 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
     image = Image.open(io.BytesIO(response.content)).convert("RGBA")
     assert image.size == (640, 480)
     assert image.getpixel((0, 0))[3] == 0
-    assert run_id in serve.THUMBNAILS
     dark = client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}&theme=dark")
     assert dark.status_code == 200 and dark.content != response.content
-    assert f"{run_id}:dark" in serve.THUMBNAILS
+    # Both are there from then on, also after the next start.
+    monkeypatch.setattr(raster, "render", lambda *a, **k: pytest.fail("drawn again"))
+    for theme, drawn in (("", response), ("&theme=dark", dark)):
+        assert client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}{theme}").content == drawn.content
     assert client.get(f"/thumbnail/{project_id}/{part['name']}.png?run=nope").status_code == 404
     conn.close()
 

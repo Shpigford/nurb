@@ -966,7 +966,7 @@ export default function PartView({
         setBuildError(null)
         return
       }
-      sendParams(partId, next, 75, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
+      sendParams(partId, next, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
     },
     [part?.id, part?.revision_id, sendParams, cancelBuild, setBuilding, setBuildError, values]
   )
