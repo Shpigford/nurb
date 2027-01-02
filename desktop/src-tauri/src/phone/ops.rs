@@ -54,6 +54,10 @@ pub enum Op {
         /// The part on the screen. In a project, each part has its own conversation and agent.
         #[serde(default)]
         part: Option<String>,
+        /// Only what goes on in that part's own conversation. Phones from before this get the
+        /// turn that runs in the project, whichever part it is about.
+        #[serde(default)]
+        own: bool,
     },
     #[serde(rename = "chat.close")]
     Close {},
@@ -65,6 +69,9 @@ pub enum Op {
         /// Messages the phone sent and has not seen here.
         #[serde(default)]
         sent: Vec<Id>,
+        /// Only this part's conversation, by its id or name. Without it, all of the project's.
+        #[serde(default)]
+        part: Option<String>,
     },
     #[serde(rename = "chat.send")]
     Send(Sent),
@@ -353,10 +360,11 @@ pub struct Sent {
     pub files: Vec<Id>,
     /// The agent the person agreed to send it to.
     pub agent: String,
-    /// Starts a part of its own.
+    /// Starts a part: one of its own, or with `part` one in the project that `chat` names.
     #[serde(default)]
     pub new: bool,
-    /// The part on the phone's screen, in a project that has several.
+    /// The part on the phone's screen, in a project that has several. With `new`, the id the
+    /// phone made for it.
     #[serde(default)]
     pub part: Option<String>,
 }
@@ -493,6 +501,8 @@ fn project(read: &Value) -> Value {
     json!({
         "id": id,
         "main": read["main"],
+        // Whether a phone can start a part in it. Somebody else's code waits for a yes on this computer first.
+        "new": if read["needs_approval"] == true { "trust" } else { "yes" },
         "system": system.is_object().then(|| json!({ "members": system["members"], "picture": picture("whole"), "picture_dark": picture("whole_dark") })),
     })
 }
@@ -649,7 +659,9 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
     let turn = rows.iter().rposition(|row| row["id"] == since).map_or(&[][..], |at| &rows[at..]);
     // The engine writes down every build, also for agents that do not say what they wrote.
     let built = turn.iter().rev().find(|row| row["payload"]["type"] == "build").and_then(|row| row["payload"]["build"]["part_name"].as_str());
-    let part = match built.or(on_stage) {
+    // A new part has no name when it is asked for, and its first message is filed under it.
+    let asked = turn.first().and_then(|row| row["part"].as_str());
+    let part = match built.or(on_stage).or(asked) {
         Some(slug) => all.iter().find(|part| part["name"] == slug),
         None => {
             let active: Vec<&Value> = all.iter().filter(|part| !part["archived"].as_bool().unwrap_or(false)).collect();
@@ -885,6 +897,17 @@ mod tests {
     }
 
     #[test]
+    fn what_came_of_a_new_part_names_that_part_and_not_its_project() {
+        let mut data = read();
+        data["parts"].as_array_mut().unwrap().push(json!({ "id": "p4", "name": "new_part_1", "project_id": "a1", "folder": true, "source": null }));
+        data["messages"] = json!([{ "id": "start", "role": "user", "part": "new_part_1" }]);
+        assert_eq!(ended(&data, "a1", "start", None), ("reply", "p4".to_string()));
+        // What is asked in the project's own chat is about no part.
+        data["messages"][0]["part"] = Value::Null;
+        assert_eq!(ended(&data, "a1", "start", None), ("reply", "a1".to_string()));
+    }
+
+    #[test]
     fn a_card_says_what_the_desktop_says_and_carries_no_source() {
         let said = library(&read());
         let part = &said["parts"][0];
@@ -906,9 +929,11 @@ mod tests {
         raw["projects"] = json!([{ "id": "a1", "main": ["p1"], "system": { "members": ["p1"], "picture": "5c6d" } }, { "id": "b2", "main": ["p2"] }]);
         let said = library(&raw);
         assert_eq!(said["projects"], json!([
-            { "id": "a1", "main": ["p1"], "system": { "members": ["p1"], "picture": "whole.a1.system.5c6d", "picture_dark": "whole_dark.a1.system.5c6d" } },
-            { "id": "b2", "main": ["p2"], "system": null },
+            { "id": "a1", "main": ["p1"], "new": "yes", "system": { "members": ["p1"], "picture": "whole.a1.system.5c6d", "picture_dark": "whole_dark.a1.system.5c6d" } },
+            { "id": "b2", "main": ["p2"], "new": "yes", "system": null },
         ]));
+        raw["projects"][1]["needs_approval"] = json!(true);
+        assert_eq!(library(&raw)["projects"][1]["new"], "trust");
         assert_eq!((&said["parts"][0]["needs"], &said["parts"][1]["needs"]), (&json!("Needs 2 pins and 2 locking keys"), &Value::Null));
         assert_eq!(part(&raw, "p1").unwrap()["needs"], "Needs 2 pins and 2 locking keys");
         assert_eq!(blob_path("whole_dark.a1.system.5c6d").unwrap(), "/api/projects/a1/whole.png?v=5c6d&theme=dark");
