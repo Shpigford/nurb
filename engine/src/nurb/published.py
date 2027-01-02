@@ -413,7 +413,7 @@ def look(kind, path, data):
 
 def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
-    from . import published_plan, published_system
+    from . import published_plan, published_system, share
 
     if "film.mp4" in files:
         if not published_plan.read(files["plan.json"]).get("steps"):
@@ -423,6 +423,10 @@ def agree(said, files):
     design = whole(files)
     if (design.get("fixed") is True) != (said["kind"] == "fixed"):
         raise Refused("design", "kind")
+    # A design in the project's own file would still be handed out once its own page is down.
+    many = (said.get("system") or {}).get("whole") == published_system.SET
+    if many != (design["format"] == share.MANY) or many and (design["source"] or any(design.get(key) for key in ("modules", "parts", "programs", "files", "measurements"))):
+        raise Refused("design", "design.json")
     programs = {f"code/{one['name']}.py": one["source"] for one in design.get("programs") or []}
     for one in said["files"]:
         if one["kind"] != "code":

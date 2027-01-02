@@ -39,9 +39,12 @@ LEATHER = 5
 # One that says how it goes together with others (`systems.py`), whatever else is in it. A nurb from before has no such words.
 # A published one can have meshes beside it too.
 FITTED = 6
+# The page of a whole project with many designs (`many_designs.py`). None of them is in it, each has a page of its own, so a nurb that
+# would open only this file has to say that it needs an update.
+MANY = 7
 # One with words that nurb's functions have since 1.62, whatever else is in it: a nurb from before fails on them in every build.
 # A published one can have meshes beside it too. A word that comes later needs a number of its own.
-WORDS_62 = 7
+WORDS_62 = 8
 NEW_WORDS = {"snap_arm": "opens", "snap_cover": "often", "snap_frame": "often"}
 NEWEST = WORDS_62
 WITH_MESHES = (LARGE, LEATHER, FITTED, WORDS_62)  # what can have files beside it
@@ -338,7 +341,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, WORDS_62):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, MANY, WORDS_62):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -439,6 +442,8 @@ def host():
 def land(conn, shared, origin=None, origins=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
     `db.add_origin`), and `origins` the same for parts of it that are from somewhere else, by their names. Returns (project id, part name)."""
+    if isinstance(shared, dict) and shared.get("format") == MANY:
+        raise ShareError("this project has many designs, and this link opens only one. Open it in the nurb app, under Find.")
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)

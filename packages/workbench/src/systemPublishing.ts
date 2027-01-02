@@ -40,7 +40,8 @@ export interface SystemDraft {
   title: string
   words: SystemWords
   found: Exposed[]
-  whole: "wall" | "drawer" | "desk" | "stack"
+  /** "set" is a project with many designs that don't fit one another. */
+  whole: "wall" | "drawer" | "desk" | "stack" | "set"
   facts: { name: string; say: string }[]
   invented?: Invented | null
   parts: SystemPart[]
@@ -66,6 +67,10 @@ export interface ReadyPart {
   fixed: string | null
   exposed: Exposed[]
   notes: number
+  /** What it takes to make it: "3D printer". */
+  tools: string[]
+  /** It is made from something that nobody may sell, so nobody may sell this either. */
+  nc: boolean
 }
 /** Cobble’s, Pegs’ */
 export const possessive = (name: string) => `${name}${name.endsWith("s") ? "’" : "’s"}`
@@ -164,13 +169,15 @@ export const allNew = (theirs: { title: string; name: string | null; own: string
 /** What is left of it once the site takes nothing new: a page that is up can still be looked at and taken down. */
 export const onlyItsPage = (at: SystemPublication | null): SystemPublication | null => (at?.project?.shown || at?.project?.state === "hidden" ? { ...at, new: [], changed: [], whole: false, fits: [] } : null)
 
-const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
-/** "Cobble and 8 parts" */
-export const withParts = (title: string, n: number) => (n ? `${title} and ${many(n, "part")}` : title)
+/** What one of them is called: a system has parts, and any other project has designs. */
+export type One = "part" | "design"
+export const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+/** "Cobble and 8 parts", "Mini building materials with 8 designs" */
+export const withParts = (title: string, n: number, one: One = "part") => (n ? `${title} ${one === "part" ? "and" : "with"} ${many(n, one)}` : title)
 
 /** What an update holds: "2 new parts and 1 changed part". */
-export function updateSaid(news: number, changed: number, whole: boolean): string {
-  const said = [news ? many(news, "new part") : "", changed ? many(changed, "changed part") : ""].filter(Boolean)
+export function updateSaid(news: number, changed: number, whole: boolean, one: One = "part"): string {
+  const said = [news ? many(news, `new ${one}`) : "", changed ? many(changed, `changed ${one}`) : ""].filter(Boolean)
   return said.join(" and ") || (whole ? "The page and its picture" : "")
 }
 
@@ -190,11 +197,11 @@ export function systemStanding(at: SystemPublication | null): SystemStanding {
 }
 
 /** The button in the header. */
-export function buttonSaid(at: SystemPublication | null): string {
+export function buttonSaid(at: SystemPublication | null, one: One = "part"): string {
   switch (systemStanding(at)) {
     case "going": return !at!.going!.left ? "Being checked…" : `Publishing, ${at!.going!.rows.filter((row) => row.state === "public").length} of ${at!.going!.rows.length}`
     case "stopped": return "Not everything went"
-    case "new": return `Publish ${many(at!.new.length, "new part")}…`
+    case "new": return `Publish ${many(at!.new.length, `new ${one}`)}…`
     case "changed": return "Update the page…"
     case "public": return "Public"
     case "checking": return "Being checked…"

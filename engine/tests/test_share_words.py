@@ -32,9 +32,9 @@ def test_an_older_nurb_asks_for_an_update(tmp_path, monkeypatch):
     run, told = engine_run.run_build(conn, part)
     assert told["error"] is None, told["error"]
     sent = json.loads(json.dumps(share.bundle(conn, db.parts_of(conn, project)[0], conn.execute("SELECT * FROM build_runs WHERE id = ?", (run,)).fetchone(), {})))
-    assert sent["format"] == 7 == share.NEWEST and share.WORDS_62 in share.WITH_MESHES
+    assert sent["format"] == 8 == share.NEWEST and share.WORDS_62 in share.WITH_MESHES
     assert share.checked(sent)[0] == "clip"
-    # What 1.61 knows is six formats.
+    # What 1.61 knows are formats 1 to 6.
     monkeypatch.setattr(share, "WORDS_62", 99)
     with pytest.raises(share.ShareError, match="Update nurb"):
         share.checked(sent)

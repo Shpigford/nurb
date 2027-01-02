@@ -6,7 +6,7 @@ remembers whose system it is (`system_desk.link`), so a part made there can go o
 import json
 import urllib.parse
 
-from . import db, others, pages, plain, private_line, published, share, system_desk, system_on, systems
+from . import db, others, pages, plain, private_line, published, published_system, raster, share, system_desk, system_on, systems
 
 MAKE, ALL, BASE = "make", "all", "base"
 MOST = 500
@@ -24,6 +24,46 @@ def _fetched(host, id, version, here):
     if (design.get("fixed") is True) != (listed["kind"] == "fixed"):
         raise published.Refused("design", "kind")
     return said, listed, design
+
+
+def _tried(host, row, here):
+    """The same for one part, or why it can't be had."""
+    try:
+        return _fetched(host, others._id(row["id"]), row["version"], here)
+    except (private_line.No, published.Refused) as why:
+        return why
+    finally:
+        here["parts"] += 1
+
+
+def _by_itself(design):
+    """A design that is only a shape, with a name of its own for the file it loads: in every such design it has the same."""
+    if design.get("fixed") is not True:
+        return design
+    (file,), path = design["files"], f"meshes/{design['name']}.stl"
+    return {key: value for key, value in design.items() if key != "fixed"} | {"source": design["source"].replace(file["path"], path), "files": [file | {"path": path}]}
+
+
+def _all_in_one(found):
+    """([(when it went up, a design, whose it is)] as one design, {part: whose}, the titles of those whose name another one has). They went up
+    at different times, and a file they share can have grown since, so the newest one counts."""
+    whole = found[0][1] | {"parts": []}
+    for key, by in (("modules", "name"), ("files", "path"), ("measurements", "name"), ("programs", "name")):
+        rows = {}
+        for _, design, _ in sorted(found, key=lambda one: one[0], reverse=True):
+            for row in design.get(key) or ():
+                rows.setdefault(str(row[by]).casefold(), row)
+        whole[key] = list(rows.values())
+    origins, left, there = {}, [], {}
+    for _, design, origin in found:
+        for one in [{key: design.get(key) for key in ("name", "title", "source", "card_md")}, *(design.get("parts") or ())]:
+            if one["name"] not in there:
+                there[one["name"]], origins[one["name"]] = one["source"], origin
+                whole["parts"] += [one] if one["name"] != whole["name"] else []
+            elif there[one["name"]] != one["source"] and one["name"] == design["name"]:
+                left.append(design["title"])
+        whole["format"] = max(whole["format"], design["format"])
+    return whole, origins, left
 
 
 def _origin(host, said, listed):
@@ -99,13 +139,23 @@ def take(library, about, coming):
             raise private_line.No(others.GONE, "gone")
         rows = parts_at(host, id) if how == ALL else []
         here["of"] = len(rows)
-        said, listed, whole = _fetched(host, id, core["version"], here)
-        if whole.get("fixed"):
+        if many := listed["system"]["whole"] == published_system.SET:
+            if how != ALL:
+                raise private_line.No("This project isn’t a system, so nothing can be made for it. Open it instead.", "refused")
+            said, whole = core, None  # its own file has none of the designs
+        else:
+            said, listed, whole = _fetched(host, id, core["version"], here)
+        if whole and whole.get("fixed"):
             raise private_line.No("Whoever made this system shares only its shapes, so nothing can be made for it in nurb.", "refused")
-        origins, left = {}, []
-        for row in rows:
+        origins, left, found = {}, [], []
+        for row, got in zip(rows, raster.side_by_side(lambda row: _tried(host, row, here), rows)):
             try:
-                its, about_it, design = _fetched(host, others._id(row["id"]), row["version"], here)
+                if isinstance(got, Exception):
+                    raise got
+                its, about_it, design = got
+                if many:
+                    found.append((str(row.get("at") or ""), _by_itself(design) | {"title": about_it["title"]}, _origin(host, its, about_it)))
+                    continue
                 if (brought := _join(whole, design, about_it)) is None:
                     left.append(about_it["title"])  # another one has its name here
                     continue
@@ -114,7 +164,11 @@ def take(library, about, coming):
                 if getattr(why, "code", None) == "offline":
                     raise
                 left.append(others._text(row.get("title")) or "A part")
-            here["parts"] += 1
+        if many:
+            if not found:
+                raise private_line.No("None of these designs could be opened. Try again later.", "gone")
+            whole, origins, lost = _all_in_one(found)
+            left += lost
         theirs = _origin(host, said, listed)
         # The words in the title are somebody else's, and a name for a project of one's own is made of them.
         called = {ALL: listed["title"], MAKE: f"My {listed['title']} parts", BASE: f"My system on {listed['title']}"}[how]
@@ -126,7 +180,8 @@ def take(library, about, coming):
         with library() as conn, db.transaction(conn):
             project_id, name = share.land(conn, whole, theirs, origins)
             db.promote_to_folder(conn, project_id, called[: db.NAME_LIMIT])
-            system_desk.link(conn, project_id, host, id, "base" if how == BASE else "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]} | kept_numbers(whole))
+            if not many:  # nobody but its owner adds to one with many designs, so there is no page to remember
+                system_desk.link(conn, project_id, host, id, "base" if how == BASE else "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]} | kept_numbers(whole))
             if at_once:
                 db.open_behind_walls(conn, project_id)
                 pages.allow_project(conn, project_id)

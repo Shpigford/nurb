@@ -509,7 +509,7 @@ def _public_scans(host, told):
 
 
 def _ours(conn, host):
-    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (host,))}
+    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ? ORDER BY rowid", (host,))}
 
 
 def _shown(host, id, address):
@@ -563,7 +563,9 @@ def answers(library):
                 return {}
             told = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]}
             marks = {ours[id]: {"project": one, "changed": _changed(conn, ours[id], about["host"], one)} for id, one in told.items() if id in ours}
-            return marks | system_desk.public_first(conn, about["host"], told)
+            # A project with many designs is public as a whole, also when some of them stay home.
+            whole = {row["project_id"]: {"project": one, "changed": False} for row in conn.execute("SELECT project_id, system FROM system_links WHERE host = ? AND made = 'own'", (about["host"],)) if (one := told.get(row["system"])) is not None and "set" in one and one["shown"]}
+            return marks | system_desk.public_first(conn, about["host"], told) | whole
 
     def page(about):
         """The person's own page: what they say about themselves, and each project that is public or on its way there. `part` is
@@ -571,13 +573,22 @@ def answers(library):
         host, projects = about["host"], []
         with library() as conn, _said():
             me, ours = packing._asked(private_line.ask, "GET", "/me"), _ours(conn, host)
-            for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]:
+            told = packing._asked(private_line.ask, "GET", "/me/projects")["projects"]
+            there = {one["id"] for one in told if one["shown"]}
+            here = {row["system"]: row["project_id"] for row in conn.execute("SELECT project_id, system FROM system_links WHERE host = ? AND made = 'own'", (host,)) if db.get_project(conn, row["project_id"])}
+            order = {id: n for n, id in enumerate(ours)}  # as they went up, which is how they stand on the page
+            on = lambda id: sorted((one for one in reversed(told) if one.get("of") == id and one["shown"] and one.get("picture")), key=lambda one: order.get(one["id"], len(order)))  # noqa: E731
+            for one in told:
+                if one.get("of") in there and one["shown"]:
+                    continue  # it stands on the page of its project, which has the one card
                 if one["state"] in ("down", "removed") or not (one["latest"] or one.get("waiting")):
                     continue
                 part = ours.get(one["id"])
                 projects.append({
                     "project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one),
                     "title": one.get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
+                    "designs": (one.get("set") or {}).get("designs"), "here": here.get(one["id"]),
+                    "pictures": [{"of": its["id"], "name": name} for its in on(one["id"])[:6] if (name := _shown(host, its["id"], its["picture"]))] if "set" in one else [],
                 })
         # The newest first, as on the page itself. What has no day yet stands before it.
         projects.sort(key=lambda one: one["on"] or "9", reverse=True)

@@ -173,6 +173,8 @@ class Site:
         if not who:
             no(401, "signed_out")
         self._may(who)
+        if "designs" in body:
+            return 200, {"ids": [self.new_project(who, {"design": one})[1]["id"] for one in body["designs"]]}
         old = body.get("old_link")
         if old:
             link = self.links.get(old["id"])
@@ -275,7 +277,11 @@ class Site:
     def take_down(self, who, body, id):
         project = self._own(who, id, change=False)
         if project["state"] not in ("down", "removed"):
+            core = self._system(self._public_list(project).get("for", {}).get("system")) if project["public"] else None
             self._end(project, "down")
+            # The last of many designs takes the project along.
+            if core and core["by"] == who and self._public_list(core)["system"]["whole"] == "set" and not self._parts(core["id"]):
+                self._end(core, "down")
         return 200, {"state": project["state"]}
 
     def _public_list(self, project):
@@ -299,7 +305,8 @@ class Site:
         return False
 
     def _parts(self, id):
-        return [one for one in self.projects.values() if self._seen(one) and "system" not in (said := self._public_list(one)) and said.get("for", {}).get("system") == id and one["id"] not in self.off.get(id, ())]
+        many = (core := self._system(id)) and self._public_list(core)["system"]["whole"] == "set"  # only its owner adds to one of those
+        return [one for one in self.projects.values() if (not many or one["by"] == core["by"]) and self._seen(one) and "system" not in (said := self._public_list(one)) and said.get("for", {}).get("system") == id and one["id"] not in self.off.get(id, ())]
 
     def _same(self, project):
         """The part of that system with the very same print files that was there first, or None."""
@@ -320,7 +327,7 @@ class Site:
 
         def told(one):
             said = self._public_list(one)
-            return {"id": one["id"], "address": f"https://nurb.app/@{one['by']}/{one['id']}", "title": said["title"], "version": one["public"], "say": said["for"].get("say"), "fits": said["for"]["fits"], "picture": None}
+            return {"id": one["id"], "address": f"https://nurb.app/@{one['by']}/{one['id']}", "title": said["title"], "version": one["public"], "at": f"2027-01-04T00:00:00.{self._when(one):03}Z", "say": said["for"].get("say"), "fits": said["for"]["fits"], "picture": None}
 
         parts, owner = self._parts(id), self.projects[id]["by"]
         others = [one for one in reversed(parts) if one["by"] != owner]
@@ -331,8 +338,12 @@ class Site:
             "others": [{**told(one), "by": {"name": one["by"], "shown": one["by"]}} for one in now], "next": now[-1]["id"] if at + len(now) < len(others) else None,
         }
 
+    def _when(self, one):
+        """Which of all versions this one was, because nothing here has a clock."""
+        return one["versions"][one["public"]].setdefault("nth", sum(len(project["versions"]) for project in self.projects.values()))
+
     def show_systems(self, who, body, page="1"):
-        found = [one for one in self.projects.values() if self._system(one["id"])]
+        found = [one for one in self.projects.values() if self._system(one["id"]) and self._public_list(one)["system"]["whole"] != "set"]
         cards = []
         for one in found[(int(page) - 1) * self.a_time : int(page) * self.a_time]:
             said, parts = self._public_list(one), self._parts(one["id"])
@@ -355,6 +366,8 @@ class Site:
 
     def drop_system(self, who, body, id):
         project = self._own(who, id, change=False)
+        if not project["public"]:
+            no(404, "unknown")  # it is one only once it was public
         for one in [project, *self.projects.values()]:
             last = one["versions"].get(max(one["versions"], default=0))
             if one["by"] == who and one["state"] not in ("down", "removed") and (one is project or last and last["read"].said.get("for", {}).get("system") == id):
@@ -538,11 +551,17 @@ class Site:
         if project["reason"]:
             out["reason"] = project["reason"]
         if self._system(project["id"]):
-            out["system"] = {"parts": len(parts := self._parts(project["id"])), "new": sum(one["by"] != project["by"] for one in parts)}
+            many = self._public_list(project)["system"]["whole"] == "set"
+            out |= {"set": {"designs": len(self._parts(project["id"]))}} if many else {}
+            out |= {} if many else {"system": {"parts": len(parts := self._parts(project["id"])), "new": sum(one["by"] != project["by"] for one in parts)}}
+        shown = out["shown"] = shown and out.get("set", {}).get("designs") != 0
         if shown:
             files = [one for one in project["versions"][project["public"]]["read"].said["files"] if one["kind"] in ("photo", "picture") and one["sha256"] not in project["hidden"]]
             first = min(files, key=lambda one: (one["kind"] != "photo", one["path"]), default=None)
             out |= {"title": self._title(project), "picture": first and f"https://files.example.com/p/{project['id']}/{first['sha256']}", "is_photo": bool(first) and first["kind"] == "photo", "on": "2027-01-04"}
+            of = (self._public_list(project).get("for") or {}).get("system")
+            if of in self.projects and self._seen(self.projects[of]) and self._public_list(self.projects[of]).get("system", {}).get("whole") == "set":
+                out["of"] = of
         return out
 
     def _public(self):
