@@ -13,8 +13,10 @@ measured it from the build direction would leave the agent reconciling two numbe
 one face, which is worse than not having it.
 """
 
+import functools
 from math import asin, degrees
 
+import numpy as np
 from build123d import Pos, Vector
 
 from . import checks, features
@@ -90,6 +92,19 @@ class _Row(dict):
         return self[key]
 
 
+class _Rows(list):
+    """All of a shape's faces, with what every finding is looked up by."""
+
+    @functools.cached_property
+    def centers(self):
+        return np.array([tuple(row["center"]) for row in self]).reshape(-1, 3)
+
+    @functools.cached_property
+    def boxes(self):
+        boxes = [checks._box(row["face"]) for row in self]
+        return tuple(np.array([tuple(getattr(box, end)) for box in boxes]).reshape(-1, 3) for end in ("min", "max"))
+
+
 def _faces(shape, up):
     bed, _ = checks._span(shape, up)
     rows = []
@@ -112,7 +127,7 @@ def _faces(shape, up):
             for face, (area, kind) in zip(faces, alone)
         ]
     rows.sort(key=lambda r: -r["area"])
-    return rows, bed
+    return _Rows(rows), bed
 
 
 # A `where` is rounded to two decimals before it is reported, so a point that really is
@@ -138,14 +153,15 @@ def _on_face(rows, where):
     if not where:
         return None
     point = Vector(*where)
-    for row in rows:
-        if (row["center"] - point).length <= ON_FACE:
-            return row
+    far = np.linalg.norm(rows.centers - np.array(where, dtype=float), axis=1)
+    if len(rows) and far.min() <= ON_FACE:
+        return rows[int(np.argmax(far <= ON_FACE))]
+    low, high = rows.boxes
     hits = []
-    for row in rows:
+    for i in np.flatnonzero(((low <= np.array(where) + ON_FACE) & (high >= np.array(where) - ON_FACE)).all(axis=1)):
         try:
-            if row["face"].distance_to(point) <= ON_FACE:
-                hits.append(row)
+            if rows[i]["face"].distance_to(point) <= ON_FACE:
+                hits.append(rows[i])
         except Exception:
             continue
     return max(hits, key=lambda r: r["area"]) if hits else None

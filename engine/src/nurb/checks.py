@@ -886,6 +886,7 @@ def _turn(edge, f1, f2):
     In the face's traversal direction, material lies to the left even around holes. A distance
     probe at every rim scans every other hole and can pick the wrong side on a densely
     perforated face."""
+    from build123d import GeomType
     from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d
     from nanocct.BRepGProp import BRepGProp_Face
     from nanocct.BRepTools import BRepTools
@@ -896,8 +897,11 @@ def _turn(edge, f1, f2):
     middle = (line.FirstParameter() + line.LastParameter()) / 2
     line.D1(middle, spot, ahead)
     for face in (f1, f2):
-        at, normal = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(middle), gp_Vec()
-        BRepGProp_Face(face.wrapped).Normal(at.X(), at.Y(), spot, normal)
+        if face.geom_type == GeomType.PLANE:
+            normal = gp_Vec(*_sample_normals(face)[0])
+        else:
+            at, normal = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(middle), gp_Vec()
+            BRepGProp_Face(face.wrapped).Normal(at.X(), at.Y(), spot, normal)
         normals.append(normal)
     relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
     across = normals[0].Crossed(ahead)

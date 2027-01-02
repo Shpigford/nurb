@@ -324,6 +324,15 @@ def test_a_film_of_long_thin_triangles_takes_no_time():
     assert way_in._holds(slant(film + manifold3d.Manifold.cube((0.3, 0.3, 0.6), True).translate((6, 80, 0))), way_in.SLIDES)
 
 
+def test_a_ball_fits_only_in_the_plastic_and_not_in_the_hole_of_a_ring():
+    rng, ring = np.random.default_rng(1), manifold3d.Manifold.cylinder(1, 4, 4, 180) - manifold3d.Manifold.cylinder(3, 3.9, 3.9, 180, True)
+    assert way_in._holds(ring, 0.08) and not way_in._holds(ring, 0.12)
+    corners = np.asarray(ring.to_mesh().vert_properties, dtype=float)[:, :3][np.asarray(ring.to_mesh().tri_verts)]
+    assert way_in._inside(np.array([3.95, 0, 0.5]), corners) and not way_in._inside(np.array([0, 0, 0.5]), corners)
+    near = [(way_in._nearest(at, corners), np.linalg.norm(trimesh.triangles.closest_point(corners, np.repeat(at[None], len(corners), axis=0)) - at, axis=1).min()) for at in rng.uniform(-5, 5, (20, 3))]
+    assert np.allclose(*zip(*near))
+
+
 def test_a_straight_move_misses_nothing_thin():
     """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
     cube = manifold3d.Manifold.cube((10, 10, 1), True)

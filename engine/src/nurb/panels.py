@@ -229,14 +229,20 @@ def _traced(wire, free):
 def _loop(wire):
     """A closed line as [[u, v]] corners, each with the round it turns through on the way to the
     next: [u, v, center u, center v, radius, way]. A curve that is no arc comes as several that are."""
+    import numpy as np
     from build123d import GeomType, Wire
 
     left = [e for e in (wire.edges() if isinstance(wire, Wire) else wire) if e.length > 1e-4]
     edges, spot = [], None
-    while left:
+    ends = [(e @ 0, e @ 1) for e in left]
+    points = np.array([[tuple(a), tuple(b)] for a, b in ends]).reshape(-1, 2, 3)
+    free = np.ones(len(left), dtype=bool)
+    while free.any():
         # Each edge runs its own way, and they come in no order: the next is the one that starts where the last ended.
-        e = left[0] if spot is None else min(left, key=lambda e: min((spot - e @ 0).length, (spot - e @ 1).length))
-        a, b = e @ 0, e @ 1
+        far = np.linalg.norm(points - tuple(spot), axis=2).min(axis=1) if spot is not None else np.arange(len(left))
+        n = int(np.argmin(np.where(free, far, np.inf)))
+        free[n] = False
+        e, (a, b) = left[n], ends[n]
         if spot is not None:
             if min((spot - a).length, (spot - b).length) > 1e-2:
                 raise _Cannot("its outline doesn't close")
@@ -244,7 +250,6 @@ def _loop(wire):
                 a, b = b, a
         edges.append((e, a, b))
         spot = b
-        left = [other for other in left if other is not e]
     if (spot - edges[0][1]).length > 1e-2:
         raise _Cannot("its outline doesn't close")
     out = []
