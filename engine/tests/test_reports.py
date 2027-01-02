@@ -181,7 +181,7 @@ def test_a_file_nurb_may_not_read_is_nurbs_fault_and_is_said_so(tmp_path, monkey
         return pathlib.Path(tmp_path / "gone" / "secret-name").stat()
 
     monkeypatch.setattr(engine_run, "_keep", refused)
-    result = [engine_run._build_in_process(tmp_path, "a", defer_render=True) for _ in range(2)][0]
+    result = [engine_run._build_in_process(tmp_path, "a") for _ in range(2)][0]
     assert failures.said(result["traceback"]) == failures.FAULT
     assert failures.OURS in result["traceback"], "the agent is told not to work around it"
     [one] = said(capfd)
@@ -192,7 +192,7 @@ def test_a_file_nurb_may_not_read_is_nurbs_fault_and_is_said_so(tmp_path, monkey
 def test_a_file_the_part_names_is_the_parts_own_mistake(tmp_path, capfd):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "a.py").write_text("from nurb import *\n\n@part\ndef a(size=10.0):\n    open('/nowhere/at/all')\n")
-    result = engine_run._build_in_process(tmp_path, "a", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "a")
     assert failures.said(result["traceback"]) == failures.MISTAKE
     assert said(capfd) == []
 

@@ -8,9 +8,9 @@ may give way, screw in or turn counts as coming out: `step_moves` looks for the 
 
 import numpy as np
 
-from . import _native, clashes, making, shadows, way_in
+from . import clashes, making, shadows, way_in
 
-RIGID = 1.0  # mm that may be in the way of a piece that sits tight. `shadows.GIVES` is for a catch that it is pulled past straight, and with that much on all sides at once a panel would come out of its groove
+RIGID = 1.0  # mm that may be in the way for that proof. `shadows.GIVES` is for a catch that a piece is pulled past straight. With that much on all sides at once a panel would come out of its groove, and a block through a hole that is 4 mm too small
 CLOSE = 20_000  # places and turns that the proof asks about before a piece that sits tight is too close to call
 # mm between two pieces that still touch, like a drawer on its slides, and how near the rest something has to hang to be a mistake
 # and not a second thing beside it, like a lid that is shown lifted.
@@ -143,16 +143,18 @@ def _apart(solids, stop):
 def _taken_out(solids, stop):
     table = _Table(solids)
     seen, rest = shadows.Shadows(solids, table.ways), set(range(len(solids)))
-    rest = _straight(seen, rest, [(i, k) for i in rest for k in table.of[i]], stop)
+    shut = [(i, j) for i in rest for j in rest if i != j and (seen.low[0, j] < seen.low[0, i]).all() and (seen.high[0, j] > seen.high[0, i]).all() and seen.shapes[j].holds(seen.shapes[i])]
+    inside = {i for pair in shut for i in pair}
+    rest = _straight(seen, rest, [(i, k) for i in rest - inside for k in table.of[i]], stop)
     # One comes out of another along the sides of either.
-    sides = sorted({k for i in rest for k in table.of[i]})
-    rest = _straight(seen, rest, [(i, k) for i in rest for k in sides], stop)
-    return sorted(_locked(seen, rest, sides, stop)) if rest else []
+    sides = sorted({k for i in rest - inside for k in table.of[i]})
+    rest = _straight(seen, rest, [(i, k) for i in rest - inside for k in sides], stop)
+    return sorted(_locked(seen, rest, shut, sides, stop) if sides else rest)
 
 
-def _locked(seen, rest, sides, stop):
+def _locked(seen, rest, shut, sides, stop):
     """Those of the rest that can never leave another one of them. What holds each other like that is one thing from there on, and may hold more.
-    Three that only hold together as three, like a puzzle, aren't found: there the answer is that nobody knows."""
+    Three that only hold together as three, like a puzzle, aren't found: there the answer is that nobody knows. `shut` are pairs that are known."""
     import manifold3d
 
     from .assembly import Interrupted
@@ -161,8 +163,16 @@ def _locked(seen, rest, sides, stop):
     things, new, made = [(i,) for i in sorted(rest)], set(rest), {}
     while new:
         holds = {thing: thing for thing in things}  # what each of them is held together with
+
+        def join(a, b):
+            one, other = holds[a], holds[b]
+            holds.update(dict.fromkeys([thing for thing, its in holds.items() if its in (one, other)], min(one, other)))
+
+        for i, j in shut:
+            join((i,), (j,))
+        known, shut = {i for i, _ in shut}, []
         size = {thing: float(sum(seen.volumes[i] for i in thing)) for thing in things}
-        for a in sorted(things, key=lambda thing: (size[thing], thing)):  # the smaller one of two is the one that is moved
+        for a in sorted((thing for thing in things if not known.issuperset(thing)), key=lambda thing: (size[thing], thing)):  # the smaller one of two is the one that is moved
             for b in _round(seen, a, [b for b in things if (size[b], b) > (size[a], a) and (new.issuperset(a) or new.issuperset(b))], sides):
                 if stop():
                     raise Interrupted
@@ -170,12 +180,10 @@ def _locked(seen, rest, sides, stop):
                 drawn_in = [seen.solids[j] for j in a for i in b if (seen.solids[i] ^ seen.solids[j]).volume() > 1e-4]
                 for thing, solid in ((a, whole(a)), (b, there)) if not drawn_in else ((a, whole(a)),):
                     if thing not in made:
-                        made[thing] = _native_solid(solid)
-                stands = _native_solid(there - manifold3d.Manifold.batch_boolean(drawn_in, manifold3d.OpType.Add)) if drawn_in else made[b]
-                gives = float(seen.most[np.ix_(a, b)].min())
-                if made[a].locked(stands, gives, min(gives, RIGID), CLOSE)[0]:
-                    one, other = holds[a], holds[b]
-                    holds.update(dict.fromkeys([thing for thing, its in holds.items() if its in (one, other)], min(one, other)))
+                        made[thing] = shadows.native(solid)
+                stands = shadows.native(there - manifold3d.Manifold.batch_boolean(drawn_in, manifold3d.OpType.Add)) if drawn_in else made[b]
+                if made[a].locked(stands, min(float(seen.most[np.ix_(a, b)].min()), RIGID), CLOSE)[0]:
+                    join(a, b)
                     break
         together = [tuple(sorted(i for thing in things if holds[thing] == its for i in thing)) for its in sorted(set(holds.values()))]
         new = {i for thing in together if thing not in things for i in thing}
@@ -187,11 +195,6 @@ def _round(seen, a, others, sides):
     """Which of these could be in the way of `a` on every side, as far as the boxes round them say? Whoever holds it is."""
     may = np.any([seen.boxes([i] * len(sides), sides) for i in a], axis=0)  # [side, other]
     return [b for b in others if may[:, list(b)].any(axis=1).all()]
-
-
-def _native_solid(solid):
-    mesh = solid.to_mesh()
-    return _native.Solid(np.array(mesh.vert_properties, dtype=np.float64, order="C")[:, :3].copy(), np.array(mesh.tri_verts, dtype=np.uint32, order="C"))
 
 
 def _straight(seen, rest, rows, stop):

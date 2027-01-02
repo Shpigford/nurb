@@ -28,3 +28,30 @@ fn mean(a: &[u8], b: &[u8]) -> [u8; 4] {
     let color = |i: usize| four.iter().map(|p| p[i] as f64 * (p[3] as f64 / 255.0)).sum::<f64>() / 4.0 / share;
     [color(0), color(1), color(2), alpha].map(|value| value.round_ties_even() as u8)
 }
+
+/// The colors of a picture and for each pixel the number of its own, when there are 256 at most.
+pub fn palette<const N: usize>(pixels: &[u8]) -> Option<(Vec<[u8; 4]>, Vec<u8>)> {
+    let (pixels, _) = pixels.as_chunks::<N>();
+    let whole = |pixel: &[u8; N]| -> [u8; 4] { std::array::from_fn(|i| if i < N { pixel[i] } else { 255 }) };
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    let mut slots = [u16::MAX; 1024];
+    let mut numbers = Vec::with_capacity(pixels.len());
+    for run in pixels.chunk_by(|a, b| a == b) {
+        let color = whole(&run[0]);
+        let mut slot = (u32::from_le_bytes(color).wrapping_mul(0x9E37_79B1) >> 22) as usize;
+        let number = loop {
+            match slots[slot] {
+                u16::MAX if colors.len() == 256 => return None,
+                u16::MAX => {
+                    slots[slot] = colors.len() as u16;
+                    colors.push(color);
+                    break slots[slot];
+                }
+                there if colors[there as usize] == color => break there,
+                _ => slot = (slot + 1) & 1023,
+            }
+        };
+        numbers.resize(numbers.len() + run.len(), number as u8);
+    }
+    Some((colors, numbers))
+}

@@ -7,7 +7,7 @@ import json
 import re
 import secrets
 
-from . import db, edit, engine_run, photo_readings, raster, requirements, spec
+from . import db, edit, engine_run, mcp_server, photo_readings, raster, requirements, spec
 
 _KEY = secrets.token_bytes()
 STALE = "The part changed during review. I left the newer version alone."
@@ -102,10 +102,7 @@ def review(conn, project, turn, name, sent):
         return {"note": "" if run and run["status"] == "error" else STALE}
     part, run, evidence, stamp = state
     if "stamp" not in sent:
-        png = run["render"]
-        if not png:
-            with engine_run.store_released():
-                png = raster.composite(run["glb"])
+        png = mcp_server._render_of(conn, run)
         return dict(stamp=stamp, evidence=evidence, png=base64.b64encode(png).decode("ascii"))
 
     verdict = sent.get("verdict")

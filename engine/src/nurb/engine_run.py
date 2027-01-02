@@ -32,7 +32,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import _native, answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
+from . import _native, answers, builder, checks, crew, db, edit, failures, fit_rooms, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, registry, reports, requirements, sandbox, systems, unsaid, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -142,7 +142,6 @@ def _build_in_process(
     tolerance=0.1,
     database_path=None,
     project_id=None,
-    defer_render=False,
     measure=False,
     comparison=False,
     check_mates=False,
@@ -578,29 +577,7 @@ def _build_in_process(
                 pass  # Nothing measured means nothing can be called unchanged, so the search stops there.
         return result
 
-    # Keep rendering in the killable worker. The same deadline now bounds geometry,
-    # checks and the picture instead of letting rasterization run after the timer.
-    try:
-        from . import meshpart, scan
-
-        glb = result["glb_bytes"]
-        if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
-            # The rasterizer is linear in triangles, and a downloaded mesh has far more
-            # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
-            preview = scan._thinned(shape.trimesh, scan.PICTURED)
-            if shape.sculpted:
-                preview.metadata["sculpted"] = True
-            glb = preview.export(file_type="glb")
-        elif defer_render:
-            # Slider runs display the GLB. The first look or render request makes
-            # and stores the composite. Keep the thinned mesh path above eager.
-            return result
-        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
-    except Exception as exc:
-        result["stats"] = {
-            **result["stats"],
-            "render_error": f"{type(exc).__name__}: {exc}",
-        }
+    # The picture for an agent is drawn from the stored model, once one asks: see `mcp_server._render_of`.
     return result
 
 
@@ -1741,6 +1718,10 @@ class TooLong(Unwanted):
 GRACE = 3
 
 
+# What the checks of nearly every part load, while nobody asks for anything yet.
+SOON = ("scipy.spatial", "nurb.walls", "nurb.skin", "nurb.probe", "nurb.standing", "nurb.reading", "nurb.dimensions", "nurb.known_parts")
+
+
 def _worker_main(connection):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
@@ -1754,6 +1735,10 @@ def _worker_main(connection):
     from .assembly import Interrupted, _built
     from nanocct.OSD import OSD_ThreadPool
 
+    for more in SOON:
+        if connection.poll():
+            break
+        importlib.import_module(more)
     gc.collect()
     gc.freeze()  # what was just loaded stays, so nobody looks through it again
     building = False  # only a build has an answer for being called off
@@ -2439,19 +2424,9 @@ _PARKED = collections.OrderedDict()  # room(str) -> _EngineWorker, least recent 
 _USED = {}  # room(str) -> monotonic time last in hand, for the idle reaper
 
 WARM_WORKERS = 3  # projects kept warm at once, counting the one in hand
-BIG_WORKER_BYTES = 1_100_000_000  # a warm worker over this, whose project is not in hand, stops first
-IDLE_SECONDS = 600  # a warm worker nobody has come back to in this long stops on its own
-
-
-def _rss_bytes(pid):
-    """How much memory a worker holds now, or 0 where that cannot be read (Windows)."""
-    if pid is None or os.name == "nt":
-        return 0
-    try:
-        out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
-        return int(out) * 1024 if out.isdigit() else 0
-    except Exception:
-        return 0
+# How long one waits for somebody to come back: two chats can build in two projects by turns. Longer buys little, because a
+# page that opens starts a worker ahead, which is there in half a second and finds every solid on disk.
+IDLE_SECONDS = 60
 
 
 def _request_room(request):
@@ -2473,13 +2448,8 @@ def _drop_worker(room):
         worker._stop()
 
 
-def _trim(keep):
-    """Hold the warm set to its limits: a big worker whose project is not in hand goes first,
-    then the oldest, until at most WARM_WORKERS remain (the one in hand included)."""
-    for room in [r for r in _PARKED if r != keep and not _busy(_PARKED[r])]:
-        worker = _PARKED.get(room)
-        if worker is not None and worker.process is not None and _rss_bytes(worker.process.pid) > BIG_WORKER_BYTES:
-            _drop_worker(room)
+def _trim():
+    """Drop the oldest of the warm ones, until at most WARM_WORKERS remain (the one in hand included)."""
     for room in [r for r in _PARKED if not _busy(_PARKED[r])][: max(0, len(_PARKED) + 1 - WARM_WORKERS)]:
         _drop_worker(room)
 
@@ -2516,7 +2486,7 @@ def _activate(room):
         if warm is not None:
             warm._stop()
         _WORKER = _EngineWorker()
-    _trim(room)
+    _trim()
 
 
 def _stop_all():
@@ -2547,7 +2517,7 @@ def _start_reaper():
 
 def _reap_idle():
     while True:
-        time.sleep(60)
+        time.sleep(IDLE_SECONDS / 4)
         if not _WORKER_LOCK.acquire(blocking=False):
             continue  # a build holds it; the workers are not idle, try again later
         try:
@@ -2864,7 +2834,7 @@ def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates
                 attempt=None, on_shape=None):
     """A pre-approved scratch copy. Time in the build queue counts against the trial. With `project_id` the page
     of that part hears how it goes. `attempt` and `on_shape` are as for a build."""
-    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
+    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure,
                    check_mates=check_mates, comparison=comparison, project_id=project_id, attempt=attempt,
                    early=on_shape is not None, on_shape=on_shape)
     tell = _telling(request)
@@ -3072,7 +3042,7 @@ def _build_as_now(conn, row, run, overrides, key, quiet=False):
     plan = requirements.snapshot(conn, row, overrides)
     result = _on_worker(dict(op="build", scratch_root=None, database_path=conn.execute("PRAGMA database_list").fetchone()["file"],
                              project_id=row["project_id"], part_name=row["name"], revision_id=row["current_revision_id"], overrides=overrides,
-                             defer_render=True, measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+                             measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
     if result.get("unwanted") or result["glb_bytes"] is None:
         return result, None
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
@@ -3408,7 +3378,6 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         # The store lock is let go while this waits for the worker, and an edit in
         # that window must not become the source this run is filed under.
         "revision_id": revision_id,
-        "defer_render": bool(overrides),
         "measure": measure,
         "part_name": part_name,
         "overrides": overrides,

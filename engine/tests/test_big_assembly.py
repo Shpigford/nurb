@@ -83,7 +83,7 @@ def rack(tmp_path):
 
 def outcome(root, overrides=None):
     """Everything a build and a print of the rack hand over."""
-    made = engine_run._build_in_process(root, "rack", overrides=overrides, defer_render=True)
+    made = engine_run._build_in_process(root, "rack", overrides=overrides)
     assert made["error"] is None
     bed = engine_run._print_in_process(root, "rack", overrides=overrides)
     stats = {k: v for k, v in made["stats"].items() if k != "ms"}
@@ -389,6 +389,26 @@ def test_a_part_that_may_read_another_is_built_again_with_it(rack, monkeypatch, 
     assert ("pin" in built) == builds
 
 
+@pytest.mark.parametrize("files, pin, builds", [
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "", False),  # a script of somebody's own beside the parts, which none of them names
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "from try_out import HERE\n", True),
+    ({"tools/__init__.py": "", "tools/more.py": "from tools.deep import X\n", "tools/deep.py": "X = 'plate'\n"}, "from tools.more import X\n", True),
+    ({"tools/__init__.py": "X = 'plate'\n"}, "import tools\n", True),
+])
+def test_a_shared_file_counts_for_the_parts_that_name_it(rack, monkeypatch, files, pin, builds):
+    for path, said in files.items():
+        (rack / path).parent.mkdir(exist_ok=True)
+        (rack / path).write_text(said)
+    path = rack / "parts/pin.py"
+    path.write_text(pin + path.read_text())
+    outcome(rack)
+    built = counted(monkeypatch)
+    plate = rack / "parts/plate.py"
+    plate.write_text(plate.read_text().replace("holes=4", "holes=3"))
+    outcome(rack)
+    assert ("pin" in built) == builds
+
+
 @pytest.fixture
 def stored(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
@@ -487,7 +507,7 @@ def test_a_shape_a_design_draws_anew_is_meshed_once(tmp_path, monkeypatch):
         "    path = Spline((0, 0, 20), (20, 10, 30), (40, 0, 20))\n"
         "    cable = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(2), path=path)\n"
         "    return [Box(wide, 40, 4), Pos(0, 0, 10) * cable]\n")
-    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide}, defer_render=True)  # noqa: E731
+    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide})  # noqa: E731
     meshed, mesh = [], builder._facet
     monkeypatch.setattr(builder, "_facet", lambda *a: meshed.append(1) or mesh(*a))
     forget()

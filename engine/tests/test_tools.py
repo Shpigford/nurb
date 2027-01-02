@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from nurb import db, folder, mcp_server, systems
+from nurb import db, engine_run, folder, mcp_server, systems
 
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
 BASE = "http://127.0.0.1:7373"
@@ -290,7 +290,27 @@ def test_a_failing_build_has_no_picture(conn):
     assert len(result.content) == 1
 
 
-def test_a_build_stores_its_render(conn):
+def test_a_picture_is_drawn_once_an_agent_asks_and_is_of_its_own_build(conn):
+    """Nobody else waits for it. An older build keeps the picture of its own shape."""
+    from nurb import raster
+
+    project_id = new_project(conn)
+    part = db.create_part(conn, project_id, "cube", CUBE)
+    pictures = lambda: [row["render"] for row in conn.execute("SELECT render FROM build_runs ORDER BY started_at")]  # noqa: E731
+    engine_run.run_build(conn, part)
+    assert pictures() == [None]
+    assert len(call(conn, "look", {"project_id": project_id, "part_name": "cube"}).content) > 1
+    first, = pictures()
+    db.add_revision(conn, part, CUBE.replace("Box(", "Pos(0, 0, 9) * Cylinder(4, 30) + Box("))
+    engine_run.run_build(conn, part)
+    assert pictures() == [first, None]
+    call(conn, "look", {"project_id": project_id, "part_name": "cube"})
+    runs = conn.execute("SELECT glb, render, stats FROM build_runs ORDER BY started_at").fetchall()
+    assert runs[0]["render"] == first != runs[1]["render"]
+    assert all(run["render"] == raster.composite(run["glb"], views=raster.views_of(json.loads(run["stats"]))) for run in runs)
+
+
+def test_a_build_an_agent_asks_for_stores_its_render(conn):
     project_id = new_project(conn)
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE})
     row = conn.execute("SELECT render FROM build_runs").fetchone()

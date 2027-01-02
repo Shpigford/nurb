@@ -18,6 +18,12 @@ DESIGNS = {
     # It has room to lie anywhere in there, and a slot that is too short for it.
     "a loose board in a box with a slot": ("[Box(84, 64, 44) - Box(74, 54, 34) - Box(30, 90, 6), made(Box(50, 40, 2), 'bought', 'Circuit board')]", ["no_way_in"]),
     "a loose board with parts on it": ("[Box(84, 64, 44) - Box(74, 54, 34) - Box(30, 90, 6), made(Box(50, 40, 2) + Pos(10, 5, 3) * Box(12, 12, 6) - Pos(20, 15, 0) * Cylinder(1.5, 9), 'bought', 'Circuit board')]", ["no_way_in"]),
+    # A disc as wide as the board has to lie in the hole, so nobody can turn it through.
+    "a loose board in a box with a square hole": ("[Box(84, 64, 44) - Box(74, 54, 34) - Box(24, 90, 24), made(Box(50, 40, 2), 'bought', 'Circuit board')]", ["no_way_in"]),
+    "a block in a case with a round hole": ("[Box(60, 60, 60) - Box(50, 50, 50) - Cylinder(8, 90), Box(20, 20, 20)]", ["no_way_in"]),
+    "a cylinder in a case with a hole for it": ("[Box(60, 60, 60) - Box(50, 50, 50) - Cylinder(8, 90), Rot(90, 0, 0) * Cylinder(7, 30)]", []),
+    "a shaft with two collars in one block": ("[Box(40, 20, 20) - Rot(0, 90, 0) * Cylinder(4.2, 90), Rot(0, 90, 0) * (Cylinder(4, 50) + Pos(0, 0, 23) * Cylinder(8, 4) + Pos(0, 0, -23) * Cylinder(8, 4))]", ["no_way_in"]),
+    "a board in a box with a slot that is just as wide": ("[Box(84, 64, 44) - Box(74, 54, 34) - Box(40, 90, 6), made(Box(50, 40, 2), 'bought', 'Circuit board')]", []),
     "a loose board in a box with a slot for it": ("[Box(84, 64, 44) - Box(74, 54, 34) - Box(56, 90, 6), made(Box(50, 40, 2), 'bought', 'Circuit board')]", []),
     # The same box in two halves, in an order that nobody has to find.
     "a board in a box of two": (f"[({BOX}) & Pos(0, 0, -10) * Box(90, 90, 20), ({BOX}) & Pos(0, 0, 10) * Box(90, 90, 20), made(Box(50, 40, 2) + Box(4, 4, 34), 'bought', 'Circuit board')]", []),
@@ -50,6 +56,15 @@ def test_a_large_design_is_looked_at_as_well(tmp_path):
     path.write_text(f"from nurb import *\n\n@assembly\ndef thing():\n    return [{BOX}, Box(50, 40, 2), *[Pos(100 + 30 * (n % 9), 30 * (n // 9), 0) * Box(20, 20, 40) for n in range(80)]]\n")
     [told] = [f for f in buildable.findings(builder.build(path)[0]) if f.rule == "no_way_in"]
     assert told.value == 2
+
+
+def test_many_loose_pieces_in_a_case_are_told_whatever_their_number(tmp_path):
+    """This took seconds, and then nothing was told."""
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "thing.py"
+    path.write_text("from nurb import *\n\n@assembly\ndef thing():\n    return [Box(120, 120, 120) - Box(110, 110, 110) - Pos(20, 0, 0) * Cylinder(6, 200), *[Pos(40 * x, 40 * y, 40 * z) * Box(20, 20, 20) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]]\n")
+    [told] = buildable.findings(builder.build(path)[0])
+    assert (told.rule, told.value) == ("no_way_in", 28)
 
 
 def test_clips_that_are_turned_in_are_no_alarm():

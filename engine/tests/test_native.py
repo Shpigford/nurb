@@ -44,3 +44,187 @@ def test_every_source_of_it_is_named_so_that_uv_builds_it_again():
     files = [f.relative_to(ENGINE).as_posix() for f in native.rglob("*") if f.suffix in (".rs", ".toml", ".lock") and f.name != "rustfmt.toml" and not f.is_relative_to(native / "target")]
     assert "native/src/lib.rs" in files
     assert not [f for f in files if not any(fnmatch.fnmatch(f, key.replace("**/", "")) for key in keys)]
+
+
+SQUARE = np.array([[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]], float), np.array([[0, 1, 2], [0, 2, 3]])
+
+
+# From straight above, a pixel for a mm.
+CAMERA = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]], float)
+
+
+def scene(body=None, rough=None, which=(0,), shifts=((0, 0, 0),), start=0, camera=CAMERA, skin=None):
+    shape = skin or _native.Skin(*SQUARE), body if body is None else np.array(body, np.int32), rough if rough is None else np.array(rough, np.uint8)
+    return _native.Scene([shape], np.array(which, np.int32), np.array(shifts, float), np.full(len(shifts), start, np.int32), camera, False)
+
+
+@pytest.mark.parametrize("points,faces", [
+    (SQUARE[0], [[0, 1, 4]]), (SQUARE[0], [[0, 1, -1]]), (SQUARE[0], [[0, 1, 2**40]]), (SQUARE[0][:0], [[0, 0, 0]]),
+    (SQUARE[0][:, :2], [[0, 1, 2]]), (SQUARE[0], [[0, 1]]), (SQUARE[0].astype(np.float32), [[0, 1, 2]]),
+])
+def test_triangles_on_corners_that_are_not_there_are_refused(points, faces):
+    faces = np.array(faces)
+    with pytest.raises((IndexError, ValueError, BufferError)):
+        _native.Skin(points, faces)
+    if points.shape[1:] == (3,) and points.dtype == float and faces.shape[1] == 3:
+        with pytest.raises(IndexError):
+            _native.fill(points[:, :2].copy(), points[:, 2].copy(), faces, np.ones(1, np.uint8), np.empty((9, 9)), np.empty((9, 9), np.int32))
+
+
+def test_numbers_that_are_none_and_places_far_away_draw_nothing_and_end():
+    for bad in (np.nan, np.inf, -np.inf, 1e300):
+        points = np.array([[0, 0, 0], [bad, 0, 0], [0, bad, bad]])
+        skin = _native.Skin(points, np.array([[0, 1, 2]]))
+        near, first = np.empty((20, 30)), np.empty((20, 30), np.int32)
+        for shift, where in (((0, 0, 0), CAMERA), ((bad, 0, 0), CAMERA), ((0, 0, 0), np.full((5, 3), bad))):
+            scene = _native.Scene([(skin, None, None)], np.zeros(1, np.int32), np.array([shift], float), np.zeros(1, np.int32), where, True)
+            scene.fill(near, first)
+            scene.stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 2.0, np.empty((20, 30), np.int16))
+
+
+def test_nothing_is_written_beside_or_over_an_answer():
+    points, near = SQUARE[0][:, :2].copy(), np.zeros(4)
+    call = lambda depth, first: _native.fill(points, near, SQUARE[1], np.ones(2, np.uint8), depth, first)  # noqa: E731
+    both = np.zeros((9, 9))
+    fixed = np.empty((9, 9))
+    fixed.flags.writeable = False
+    for depth, first in (
+        (np.empty((9, 9)), np.empty((9, 8), np.int32)), (np.empty((9, 9)), np.empty((9, 9), np.int64)), (fixed, np.empty((9, 9), np.int32)),
+        (np.empty((9, 18))[:, ::2], np.empty((9, 9), np.int32)), (both[:, :4], np.empty((9, 4), np.int32)),
+        (both[:4], both.view(np.int32)[:4, :9]),
+    ):
+        with pytest.raises((ValueError, BufferError)):
+            call(depth, first)
+
+
+def test_a_picture_that_names_a_triangle_a_body_or_a_line_that_is_not_there_is_refused():
+    color, tones, near = np.empty((3, 3, 4), np.uint8), np.zeros((1, 15), np.uint8), np.zeros((3, 3))
+    for first, body, start in ((2, None, 0), (0, [1, 0], 0), (0, [-1, 0], 0), (0, None, 1), (0, None, -1), (0, [2**31 - 1, 0], 2**31 - 1)):
+        with pytest.raises(IndexError):
+            scene(body, start=start).paint(np.full((3, 3), first, np.int32), tones, color)
+    for start in (1, -1):
+        with pytest.raises(IndexError):
+            scene(start=start, skin=_native.Skin(np.array([*SQUARE[0][:3], [0, 9, 9]]), SQUARE[1])).stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 2.0, np.empty((3, 3), np.int16))
+    for wrong in ({"body": [0]}, {"rough": [0]}, {"camera": CAMERA[:4]}, {"shifts": [[0, 0]]}, {"which": [0, 0]}):
+        with pytest.raises(ValueError):
+            scene(**wrong)
+    for which in (1, -1):
+        with pytest.raises(IndexError):
+            scene(which=[which])
+    with pytest.raises(IndexError):
+        _native.draw_lines(np.full((3, 3), 1, np.int16), np.zeros((3, 3)), np.zeros((1, 3), np.uint8), 4, 3, color)
+
+
+def test_corners_that_lie_on_each_other_are_one_and_edges_that_two_triangles_share_are_found():
+    points, faces = SQUARE
+    apart = points[faces].reshape(-1, 3)
+    skin = _native.Skin(np.vstack([apart, [[5, 5, 5]]]), np.arange(6).reshape(-1, 3))
+    assert np.frombuffer(skin.points).reshape(-1, 3).tolist() == points.tolist()
+
+
+def stroked(points, faces):
+    """How many pixels the edges of these take, seen from above."""
+    near, out = np.full((12, 12), -np.inf), np.empty((12, 12), np.int16)
+    scene(skin=_native.Skin(np.array(points, float), np.array(faces))).stroke(np.zeros(1, np.int16), near, 0.9, 1.0, 1.0, out)
+    return int((out >= 0).sum())
+
+
+def test_a_line_is_where_two_triangles_meet_at_an_angle_or_one_turns_away():
+    points, faces = SQUARE
+    assert stroked(points, faces) == 0, "flat, so no crease"
+    up = [*points[:3], [0, 9, 9]]
+    assert stroked(up, faces) > 8
+    assert stroked(points, [faces[0], faces[1][::-1]]) > 8, "one is seen and the other is not"
+    assert stroked([*up, [5, 5, -5]], [*faces, [0, 2, 4]]) == 0, "a third triangle on the same edge makes it none of two"
+
+
+def test_a_scene_is_the_same_to_the_last_bit_everywhere():
+    """Edges that end exactly between two pixels, too: no processor's rounding decides where a line goes."""
+    import hashlib
+
+    at = np.arange(1, 1201)
+    points = np.stack([at * step % 997 / 997 * 24 - 2 for step in (7919, 3571, 6007)], axis=1)
+    skin = _native.Skin(points, np.arange(1200).reshape(-1, 3))
+    view = np.array([[10, 10, 10], [5, 0, 1], [0.3, -5, 0], [0.1, 0.2, 0.9], [64, 48, 0]], float)
+    both = _native.Scene([(skin, None, None)], np.zeros(2, np.int32), np.array([[0, 0, 0], [3, 4, 5.0]]), np.array([0, 1], np.int32), view, False)
+    near, first, color, lines = np.empty((96, 128)), np.empty((96, 128), np.int32), np.empty((96, 128, 4), np.uint8), np.empty((96, 128), np.int16)
+    both.fill(near, first)
+    both.paint(first, np.arange(30, dtype=np.uint8).reshape(2, 15), color)
+    both.stroke(np.array([0, 1], np.int16), near, 0.9, 0.05, 2.0, lines)
+    assert (first >= 0).mean() > 0.5 and first.max() > 400 and {-1, 0, 1} == set(np.unique(lines))
+    said = b"".join(one.astype(kind).tobytes() for one, kind in ((near, "<f8"), (first, "<i4"), (color, "u1"), (lines, "<i2")))
+    assert hashlib.sha256(said).hexdigest() == "08d18768c7c1e541bf9d15c2c8b4790097ed3bf98894989bba0e45fb2351f0f3"
+
+
+@pytest.mark.parametrize("channels", [3, 4])
+def test_a_palette_gives_every_pixel_back(channels):
+    rng = np.random.default_rng(channels)
+    for h, w, many in ((1, 1, 1), (1, 900, 256), (70, 1, 3), (64, 90, 256), (0, 5, 1)):
+        colors = np.unique(rng.integers(0, 256, (many, channels), dtype=np.uint8), axis=0)
+        image = np.ascontiguousarray(colors[rng.integers(0, len(colors), (h, w))])
+        found, numbers = (np.frombuffer(part, np.uint8) for part in _native.palette(image))
+        found = found.reshape(-1, 4)
+        assert len(found) <= len(colors) and (channels == 4 or (found[:, 3] == 255).all())
+        assert (found[numbers.reshape(h, w)][..., :channels] == image).all()
+
+
+def test_more_colors_than_a_byte_counts_have_no_palette():
+    image = np.zeros((1, 257, 4), np.uint8)
+    image[0, :, 0], image[0, 256, 1] = np.arange(257) % 256, 1
+    assert _native.palette(image) is None and _native.palette(image[:, :256].copy())
+    for bad in (image[..., :2].copy(), image[0], image.astype(float), image[:, ::2]):
+        with pytest.raises((ValueError, BufferError)):
+            _native.palette(bad)
+
+
+def test_depths_stay_in_their_own_picture():
+    x, y, z = np.array([[0.0, 99, 0]]), np.array([[0.0, 0, 99]]), np.array([[1.0, 1, 1]])
+    call = lambda picture, size=40, x=x, high=None: _native.depths(x, y, z, np.array([picture]), low := np.empty(size), np.empty(size) if high is None else high) or low  # noqa: E731
+    low = call([4, 5, 10])
+    assert np.isinf(low[:10]).all() and (low[10:30] == 1).all() and np.isinf(low[30:]).all()
+    for picture in ([4, 5, 21], [4, 5, -1], [-4, 5, 0], [2**40, 2**40, 0], [41, 1, 0]):
+        with pytest.raises(IndexError):
+            call(picture)
+    for more in ({"x": x[:, :2]}, {"x": np.repeat(x, 2, axis=0)}, {"high": np.empty(39)}):
+        with pytest.raises(ValueError):
+            call([4, 5, 0], **more)
+    both = np.empty(40)
+    with pytest.raises(ValueError):
+        _native.depths(x, y, z, np.array([[4, 5, 0]]), both, both)
+    for bad in (np.nan, np.inf, 1e300):
+        assert len(call([4, 5, 0], x=np.array([[0.0, bad, 0]]))) == 40
+
+
+def test_depths_are_the_same_to_the_last_bit_everywhere():
+    """What is measured with them is kept and compared between computers, so every processor has to say the same."""
+    import hashlib
+
+    at = np.arange(1, 1801)
+    x, y, z = ((at * step % 9973 / 9973 * 140 - 10).reshape(-1, 3) for step in (7919, 3571, 6007))
+    low, high = np.empty(90 * 120), np.empty(90 * 120)
+    _native.depths(x, y, z, np.tile([90, 120, 0], (len(x), 1)), low, high)
+    assert np.isfinite(low).mean() > 0.9
+    assert hashlib.sha256(low.astype("<f8").tobytes() + high.astype("<f8").tobytes()).hexdigest() == "b9e51f55e47135f19f32bfd9babc6b15eb01c998201117ba1211333dfcfb5871"
+
+
+CUBE = np.array([[x, y, z] for x in (0, 9) for y in (0, 9) for z in (0, 9)], float), np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.uint32)
+
+
+@pytest.mark.parametrize("points,faces", [
+    (CUBE[0], CUBE[1] + np.uint32(1)), (CUBE[0], CUBE[1].astype(np.int64)), (CUBE[0], CUBE[1][:, :2]), (CUBE[0][:, :2], CUBE[1]), (CUBE[0] * np.nan, CUBE[1]), (CUBE[0] + np.inf, CUBE[1]), (CUBE[0] * 1e12, CUBE[1]),
+])
+def test_a_solid_of_something_else_is_refused(points, faces):
+    with pytest.raises((ValueError, TypeError, IndexError, BufferError)):
+        _native.Solid(points, faces)
+
+
+def test_a_question_about_a_piece_that_is_not_there_is_refused():
+    solid = _native.Solid(*CUBE)
+    right = dict(solids=[solid, solid], asks=np.array([[0, 1, 1, 0]]), frames=np.eye(3)[None], low=np.zeros((1, 2, 3)), high=np.full((1, 2, 3), 9.0), most=np.ones((2, 2)), volumes=np.full(2, 729.0), off=(0.0, 0.0, 0.0), rules=(0.05, 24, 4, 8.0))
+    assert _native.blocked(**right) == b"\x01"
+    wrong = [dict(asks=np.array([row])) for row in ([2, 1, 1, 0], [0, -1, 1, 0], [0, 1, 2, 0], [0, 1, 1, 1])]
+    wrong += [dict(solids=[solid]), dict(asks=np.zeros((1, 3), np.int64)), dict(low=np.zeros((1, 1, 3))), dict(high=np.zeros((2, 2, 3))), dict(most=np.zeros((2, 2))), dict(most=np.full((2, 2), np.nan)), dict(volumes=np.ones(3))]
+    wrong += [dict(frames=np.full((1, 3, 3), np.nan)), dict(off=(np.nan, 0.0, 0.0)), dict(rules=(0.05, 0, 4, 8.0)), dict(rules=(0.05, 24, 1, 8.0)), dict(rules=(0.05, 24, 4, np.inf))]
+    for one in wrong:
+        with pytest.raises((ValueError, IndexError, TypeError)):
+            _native.blocked(**{**right, **one})

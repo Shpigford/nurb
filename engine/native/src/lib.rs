@@ -5,22 +5,34 @@
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
 mod border;
+mod boxes;
+mod depth;
+mod field;
+mod front;
+mod hands;
+mod inside;
+mod lines;
 mod locked;
+mod order;
 mod picture;
+mod scene;
+mod shadows;
+mod skin;
 mod solid;
+mod tone;
 
 use pyo3::prelude::*;
 
 #[pymodule]
 mod _native {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use pyo3::buffer::PyBuffer;
-    use pyo3::exceptions::PyValueError;
+    use pyo3::exceptions::{PyIndexError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::PyByteArray;
 
-    use crate::{border, locked, picture, solid};
+    use crate::{border, depth, front, lines, locked, picture, scene, shadows, skin, solid};
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
     #[pymodule_export]
@@ -34,6 +46,242 @@ mod _native {
         border::bytes(py, (h / 2) * (w / 2) * 4, |out| picture::halve(pixels, w, out))
     }
 
+    /// Which triangle is in front in each pixel: writes how near it is into `depth` and its number into `first`, both (h, w).
+    #[pyfunction]
+    fn fill(
+        py: Python<'_>,
+        points: PyBuffer<f64>,
+        near: PyBuffer<f64>,
+        faces: PyBuffer<i64>,
+        drawn: PyBuffer<u8>,
+        mut depth: PyBuffer<f64>,
+        mut first: PyBuffer<i32>,
+    ) -> PyResult<()> {
+        let points = border::rows::<f64, 2>(py, &points, "points")?;
+        let near = border::list(py, &near, "near", points.len())?;
+        let faces = border::rows::<i64, 3>(py, &faces, "faces")?;
+        let drawn = border::list(py, &drawn, "drawn", faces.len())?;
+        if faces.len() > i32::MAX as usize {
+            return Err(PyValueError::new_err("more than two billion triangles"));
+        }
+        if let Some(face) = faces.iter().position(|face| face.iter().any(|at| !(0..points.len() as i64).contains(at))) {
+            return Err(no_corner(face));
+        }
+        let (w, h) = border::two(&depth, &first)?;
+        let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
+        let corner = |at: i64| [points[at as usize][0], points[at as usize][1], near[at as usize]];
+        let all = (0..faces.len() as u32).filter(|face| drawn[*face as usize] != 0);
+        let all = all.map(|face| front::Triangle { part: 0, triangle: face, number: face as i32 });
+        py.detach(|| front::fill(all, |_, face| faces[face as usize].map(corner), w, h, depth, first));
+        Ok(())
+    }
+
+    /// The colors of a picture, RGBA, and for each pixel the number of its own, or None when it has more than 256. The picture
+    /// is (h, w, 3) or (h, w, 4) bytes.
+    #[pyfunction]
+    #[allow(clippy::type_complexity)]
+    fn palette<'py>(py: Python<'py>, image: PyBuffer<u8>) -> PyResult<Option<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)>> {
+        let [_, _, channels] = border::shape(&image, "image", [None; 3])?;
+        let pixels = border::pixels(&image, "image")?;
+        let found = match channels {
+            3 => py.detach(|| picture::palette::<3>(pixels)),
+            4 => py.detach(|| picture::palette::<4>(pixels)),
+            _ => return Err(PyValueError::new_err(format!("image has {channels} channels and has to have 3 or 4"))),
+        };
+        Ok(found.map(|(colors, numbers)| (border::give(py, colors.as_flattened()), border::give(py, &numbers))))
+    }
+
+    /// How deep triangles are in each pixel: writes the lowest and the highest into `low` and `high`, inf and -inf where
+    /// nothing is. `x`, `y` and `z` are their corners, (n, 3), and `pictures` has for each the rows and columns of the picture it
+    /// is drawn into and where in `low` and `high` that begins, (n, 3).
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn depths(
+        py: Python<'_>,
+        x: PyBuffer<f64>,
+        y: PyBuffer<f64>,
+        z: PyBuffer<f64>,
+        pictures: PyBuffer<i64>,
+        mut low: PyBuffer<f64>,
+        mut high: PyBuffer<f64>,
+    ) -> PyResult<()> {
+        let (x, y, z) = (border::rows::<f64, 3>(py, &x, "x")?, border::rows::<f64, 3>(py, &y, "y")?, border::rows::<f64, 3>(py, &z, "z")?);
+        let pictures = border::rows::<i64, 3>(py, &pictures, "pictures")?;
+        if [y.len(), z.len(), pictures.len()] != [x.len(); 3] {
+            return Err(PyValueError::new_err("x, y, z and pictures have a row for each triangle"));
+        }
+        let [size] = border::shape(&low, "low", [None])?;
+        border::shape(&high, "high", [Some(size)])?;
+        border::apart(&low, &high)?;
+        let pictures = pictures.into_iter().map(|[tall, wide, first]| {
+            let whole = |number: i64| usize::try_from(number).ok();
+            let (tall, wide, first) = (whole(tall)?, whole(wide)?, whole(first)?);
+            (tall.checked_mul(wide)?.checked_add(first)? <= size).then_some(depth::Picture { tall, wide, first })
+        });
+        let pictures = pictures
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| PyIndexError::new_err(format!("a picture doesn't lie in the {size} pixels")))?;
+        let (low, high) = (border::room(&mut low, "low")?, border::room(&mut high, "high")?);
+        py.detach(|| depth::depths(&x, &y, &z, &pictures, low, high));
+        Ok(())
+    }
+
+    /// The triangles of a picture as one skin: corners that lie on each other are one. `points` are the corners, (n, 3), and
+    /// `faces` has three of them for each triangle, (m, 3). The triangles keep their order.
+    #[pyclass(frozen)]
+    struct Skin(Arc<skin::Skin>);
+
+    #[pymethods]
+    impl Skin {
+        #[new]
+        fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<i64>) -> PyResult<Self> {
+            let (points, faces) = (border::rows::<f64, 3>(py, &points, "points")?, border::rows::<i64, 3>(py, &faces, "faces")?);
+            py.detach(|| skin::Skin::new(&points, &faces)).map(|skin| Skin(Arc::new(skin))).map_err(|wrong| match wrong {
+                skin::Wrong::Corner(face) => no_corner(face),
+                skin::Wrong::TooMany => PyValueError::new_err("more than two billion corners or triangles"),
+            })
+        }
+
+        /// The corners that are left, float64.
+        #[getter]
+        fn points<'py>(&self, py: Python<'py>) -> Bound<'py, PyByteArray> {
+            border::give(py, self.0.points.as_flattened())
+        }
+
+        /// Three of those for each triangle, uint32.
+        #[getter]
+        fn faces<'py>(&self, py: Python<'py>) -> Bound<'py, PyByteArray> {
+            border::give(py, self.0.faces.as_flattened())
+        }
+
+        /// Which way each triangle faces, float64.
+        #[getter]
+        fn normals<'py>(&self, py: Python<'py>) -> Bound<'py, PyByteArray> {
+            border::give(py, self.0.normals.as_flattened())
+        }
+    }
+
+    /// Shapes as they are seen from one side, each at all the places where it is. Their triangles are numbered from place to
+    /// place.
+    #[pyclass(frozen)]
+    struct Scene(scene::Scene);
+
+    /// A skin, which body each triangle is of, and which are sculpted. Without the last two there is one body, and nothing is.
+    type Shape = (Py<Skin>, Option<PyBuffer<i32>>, Option<PyBuffer<u8>>);
+
+    #[pymethods]
+    impl Scene {
+        /// `which` of the shapes is at each place, how far from where its skin is it is there, (n, 3), and the number of its
+        /// first body. `camera` has five rows of three: a point of the world, how far a mm of it goes across and down on the
+        /// picture and towards the eye, and where on the picture that point is, across and down. Drawn are the triangles
+        /// that face the eye, or with `away` all others.
+        #[new]
+        fn new(
+            py: Python<'_>,
+            shapes: Vec<Shape>,
+            which: PyBuffer<i32>,
+            shifts: PyBuffer<f64>,
+            bodies: PyBuffer<i32>,
+            camera: PyBuffer<f64>,
+            away: bool,
+        ) -> PyResult<Self> {
+            let shapes = shapes.into_iter().map(|(skin, body, rough)| {
+                let skin = skin.get().0.clone();
+                let many = skin.faces.len();
+                let body = body.map(|body| border::list(py, &body, "body", many)).transpose()?;
+                let rough = rough.map(|rough| border::list(py, &rough, "sculpted", many)).transpose()?;
+                Ok(scene::Shape { skin, body, rough })
+            });
+            let shapes = shapes.collect::<PyResult<Vec<_>>>()?;
+            let shifts = border::rows::<f64, 3>(py, &shifts, "shifts")?;
+            let which = border::list(py, &which, "which", shifts.len())?;
+            let bodies = border::list(py, &bodies, "bodies", shifts.len())?;
+            let places = which.iter().zip(shifts).zip(bodies).map(|((which, shift), body)| {
+                let shape = usize::try_from(*which).ok().filter(|which| *which < shapes.len());
+                let shape = shape.ok_or_else(|| PyIndexError::new_err(format!("there is no shape {which}")))?;
+                Ok(scene::Place { shape, shift, body })
+            });
+            let places = places.collect::<PyResult<Vec<_>>>()?;
+            let all: usize = places.iter().map(|place| shapes[place.shape].skin.faces.len()).sum();
+            if all > i32::MAX as usize {
+                return Err(PyValueError::new_err("more than two billion triangles"));
+            }
+            border::shape(&camera, "camera", [Some(5), Some(3)])?;
+            let camera = border::rows::<f64, 3>(py, &camera, "camera")?;
+            let [middle, across, down, towards, [x, y, _]] = std::array::from_fn(|row| camera[row]);
+            let camera = scene::Camera { middle, across, down, towards, at: [x, y] };
+            Ok(Scene(py.detach(|| scene::Scene::new(shapes, places, &camera, away))))
+        }
+
+        /// As the function `fill`, for all its triangles.
+        fn fill(&self, py: Python<'_>, mut depth: PyBuffer<f64>, mut first: PyBuffer<i32>) -> PyResult<()> {
+            let (w, h) = border::two(&depth, &first)?;
+            let (depth, first) = (border::room(&mut depth, "depth")?, border::room(&mut first, "first")?);
+            py.detach(|| self.0.fill(w, h, depth, first));
+            Ok(())
+        }
+
+        /// Gives each pixel of `color`, (h, w, 4) bytes, the color of the triangle in front of it, and nothing where there is
+        /// none. `colors` has for each body its color in the five tones, (k, 15).
+        fn paint(&self, py: Python<'_>, first: PyBuffer<i32>, colors: PyBuffer<u8>, mut color: PyBuffer<u8>) -> PyResult<()> {
+            let [h, w] = border::shape(&first, "first", [None, None])?;
+            border::shape(&color, "color", [Some(h), Some(w), Some(4)])?;
+            border::apart(&first, &color)?;
+            let colors = border::rows::<u8, 15>(py, &colors, "colors")?;
+            let (first, color) = (border::pixels(&first, "first")?, border::room(&mut color, "color")?);
+            py.detach(|| self.0.paint(first, w, &colors, color))
+                .map_err(|face| PyIndexError::new_err(format!("triangle {face} isn't there, or its body has no color")))
+        }
+
+        /// Writes into `out`, (h, w) int16, which line is drawn in each pixel, and -1 beside them. `line` is that of each body.
+        /// A crease sharper than `sharp`, a cosine, has one, and where a surface turns away. What is farther than `depth` by
+        /// `slack` is hidden.
+        #[allow(clippy::too_many_arguments)]
+        fn stroke(
+            &self,
+            py: Python<'_>,
+            line: PyBuffer<i16>,
+            depth: PyBuffer<f64>,
+            sharp: f64,
+            slack: f64,
+            wide: f64,
+            mut out: PyBuffer<i16>,
+        ) -> PyResult<()> {
+            let (w, h) = border::two(&depth, &out)?;
+            let line = line.to_vec(py)?;
+            let (depth, out) = (border::pixels(&depth, "depth")?, border::room(&mut out, "out")?);
+            py.detach(|| self.0.stroke(&line, sharp, &lines::Pen { depth, w, h, slack, wide }, out))
+                .map_err(|body| PyIndexError::new_err(format!("body {body} has no line")))
+        }
+    }
+
+    fn no_corner(face: usize) -> PyErr {
+        PyIndexError::new_err(format!("triangle {face} has a corner that isn't there"))
+    }
+
+    /// Draws those lines on `color`, (h, w, 4) bytes, in their `tones`, fainter where they crowd in cells of `cell` pixels.
+    #[pyfunction]
+    fn draw_lines(
+        py: Python<'_>,
+        line: PyBuffer<i16>,
+        depth: PyBuffer<f64>,
+        tones: PyBuffer<u8>,
+        cell: usize,
+        edge: usize,
+        mut color: PyBuffer<u8>,
+    ) -> PyResult<()> {
+        let [h, w] = border::shape(&line, "line", [None, None])?;
+        border::shape(&depth, "depth", [Some(h), Some(w)])?;
+        border::shape(&color, "color", [Some(h), Some(w), Some(4)])?;
+        border::apart(&line, &color)?;
+        border::apart(&depth, &color)?;
+        let (line, depth) = (border::pixels(&line, "line")?, border::pixels(&depth, "depth")?);
+        let tones = border::rows::<u8, 3>(py, &tones, "tones")?;
+        let color = border::room(&mut color, "color")?;
+        py.detach(|| lines::draw(line, depth, w, h, &tones, cell, edge, color))
+            .map_err(|line| PyIndexError::new_err(format!("line {line} has no color")))
+    }
+
     /// A closed shape with a tree over its triangles, made once and asked often. `points` are (n, 3), and `faces` (m, 3) numbers of them.
     #[pyclass(frozen)]
     struct Solid {
@@ -45,40 +293,113 @@ mod _native {
     impl Solid {
         #[new]
         fn new(py: Python<'_>, points: PyBuffer<f64>, faces: PyBuffer<u32>) -> PyResult<Solid> {
-            let [many, _] = border::shape(&points, "points", [None, Some(3)])?;
-            border::shape(&faces, "faces", [None, Some(3)])?;
-            let (points, faces) = (border::pixels(&points, "points")?, border::pixels(&faces, "faces")?);
-            if let Some(wrong) = faces.iter().find(|n| **n as usize >= many) {
-                return Err(PyValueError::new_err(format!("faces has the number {wrong}, and there are {many} points")));
+            let points = border::rows::<f64, 3>(py, &points, "points")?;
+            let faces = border::rows::<u32, 3>(py, &faces, "faces")?;
+            if let Some(face) = faces.iter().position(|face| face.iter().any(|n| *n as usize >= points.len())) {
+                return Err(no_corner(face));
             }
-            if points.iter().any(|x| !(x.abs() < 1e9)) {
-                return Err(PyValueError::new_err("points has a number that no place in a design has"));
-            }
-            // `shape` has checked that both are rows of three.
-            let (points, faces) = (points.as_chunks().0, faces.as_chunks().0);
-            Ok(Solid { solid: py.detach(|| solid::Solid::new(points, faces)), halls: Mutex::default() })
+            places(points.as_flattened(), "points")?;
+            Ok(Solid { solid: py.detach(|| solid::Solid::new(&points, &faces)), halls: Mutex::default() })
         }
 
         /// How deep each of these points is in it, below zero how far outside: float64 in bytes.
         fn depths<'py>(&self, py: Python<'py>, points: PyBuffer<f64>) -> PyResult<Bound<'py, PyByteArray>> {
-            let [many, _] = border::shape(&points, "points", [None, Some(3)])?;
-            let points = border::pixels(&points, "points")?;
-            border::bytes(py, many * 8, |out| {
-                for (p, out) in points.chunks_exact(3).zip(out.chunks_exact_mut(8)) {
-                    out.copy_from_slice(&self.solid.depth([p[0], p[1], p[2]]).to_ne_bytes());
+            let points = border::rows::<f64, 3>(py, &points, "points")?;
+            border::bytes(py, points.len() * 8, |out| {
+                for (p, out) in points.iter().zip(out.chunks_exact_mut(8)) {
+                    out.copy_from_slice(&self.solid.depth(*p).to_ne_bytes());
                 }
             })
         }
 
-        /// The balls that stand for it in `locked`: [(x, y, z, r)].
-        fn balls(&self, py: Python<'_>, gives: f64) -> Vec<(f64, f64, f64, f64)> {
-            py.detach(|| locked::balls(&self.solid, gives).iter().map(|b| (b.at[0], b.at[1], b.at[2], b.r)).collect())
+        /// Whether all of `other` is in a hollow of this that has no opening.
+        fn holds(&self, py: Python<'_>, other: PyRef<'_, Solid>) -> bool {
+            let other = &other.solid;
+            py.detach(|| self.solid.holds(other))
         }
 
         /// Whether it is proven that this can't get out of `stands`: 0 is no, and else why. And how many ranges that took.
-        fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, rigid: f64, most: usize) -> (u8, usize) {
+        fn locked(&self, py: Python<'_>, stands: PyRef<'_, Solid>, gives: f64, most: usize) -> (u8, usize) {
             let stands = &*stands;
-            py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, rigid, most))
+            py.detach(|| locked::locked(&self.solid, &stands.solid, &stands.halls, gives, most))
+        }
+    }
+
+    /// For each of `asks`, rows of (piece, other, the shape of the other, way): is the other one in the way of the piece, when that goes out to the
+    /// end? One byte each. `solids` are the shapes, the pieces first. `frames` are (ways, 3, 3), `low` and `high` the boxes round each piece
+    /// along each way, (ways, pieces, 3), `most` how much may be in the way, (pieces, pieces), and `volumes` one number for each. `off` is how far the pieces were
+    /// moved before, and `rules` are what share has to be covered, and the pixels of the first picture, how much finer each next one is and how many are enough.
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn blocked<'py>(
+        py: Python<'py>,
+        solids: Vec<Py<Solid>>,
+        asks: PyBuffer<i64>,
+        frames: PyBuffer<f64>,
+        low: PyBuffer<f64>,
+        high: PyBuffer<f64>,
+        most: PyBuffer<f64>,
+        volumes: PyBuffer<f64>,
+        off: [f64; 3],
+        rules: (f64, usize, usize, f64),
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let asks = border::rows::<i64, 4>(py, &asks, "asks")?;
+        let [ways, _, _] = border::shape(&frames, "frames", [None, Some(3), Some(3)])?;
+        let [_, pieces, _] = border::shape(&low, "low", [Some(ways), None, Some(3)])?;
+        border::shape(&high, "high", [Some(ways), Some(pieces), Some(3)])?;
+        border::shape(&most, "most", [Some(pieces), Some(pieces)])?;
+        let (frames, low, high, most) = (frames.to_vec(py)?, low.to_vec(py)?, high.to_vec(py)?, most.to_vec(py)?);
+        let volumes = border::list(py, &volumes, "volumes", pieces)?;
+        for (numbers, name) in [(&frames, "frames"), (&low, "low"), (&high, "high"), (&volumes, "volumes"), (&off.to_vec(), "off")] {
+            places(numbers, name)?;
+        }
+        let (covers, first, finer, enough) = rules;
+        if !(1..=4096).contains(&first) || !(2..=64).contains(&finer) || !(enough > 0.0 && enough <= 64.0) || covers.is_nan() {
+            return Err(PyValueError::new_err("rules make no picture"));
+        }
+        let here = |at: &[i64; 4]| {
+            let within = |n: i64, many: usize| usize::try_from(n).ok().filter(|n| *n < many);
+            Some([within(at[0], pieces)?, within(at[1], pieces)?, within(at[2], solids.len())?, within(at[3], ways)?])
+        };
+        let solids: Vec<&solid::Solid> = solids.iter().map(|one| &one.get().solid).collect();
+        if solids.len() < pieces {
+            return Err(PyValueError::new_err(format!("{} solids for {pieces} pieces", solids.len())));
+        }
+        let three = |of: &[f64], at: usize| [of[at], of[at + 1], of[at + 2]];
+        let mut all = Vec::with_capacity(asks.len());
+        for (row, ask) in asks.iter().enumerate() {
+            let Some([piece, other, shape, way]) = here(ask) else {
+                return Err(PyIndexError::new_err(format!("row {row} of asks names something that isn't there")));
+            };
+            let most = most[piece * pieces + other];
+            // A picture gets as fine as this says, so it can't be nothing.
+            if !(1e-3..1e9).contains(&most) {
+                return Err(PyValueError::new_err(format!("{most} mm in the way is no number to ask for")));
+            }
+            let frame = [0, 1, 2].map(|k| three(&frames, (way * 3 + k) * 3));
+            let its = [piece, other].map(|n| (three(&low, (way * pieces + n) * 3), three(&high, (way * pieces + n) * 3)));
+            all.push(shadows::Ask {
+                piece: solids[piece],
+                other: solids[shape],
+                frame,
+                off: frame.map(|axis| solid::dot(axis, off)),
+                its,
+                most,
+                smaller: [piece, other]
+                    .into_iter()
+                    .zip(its)
+                    .map(|(n, (low, high))| volumes[n] / (high[2] - low[2]).max(1e-6))
+                    .fold(f64::INFINITY, f64::min),
+            });
+        }
+        border::bytes(py, all.len(), |out| shadows::blocked(&all, shadows::Rules { covers, first, finer, enough }, out))
+    }
+
+    /// Says no to a number that no place in a design has.
+    fn places(numbers: &[f64], name: &str) -> PyResult<()> {
+        match numbers.iter().find(|x| x.is_nan() || x.abs() > 1e9) {
+            Some(x) => Err(PyValueError::new_err(format!("{name} has {x}, and no place in a design does"))),
+            None => Ok(()),
         }
     }
 }

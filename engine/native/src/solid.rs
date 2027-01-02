@@ -77,16 +77,21 @@ impl Solid {
         if !corners.is_empty() {
             grow(&boxes, &mut order, 0, &mut nodes, 0);
         }
-        Solid { triangles: order.iter().map(|n| corners[*n as usize]).collect(), hollow: order.iter().map(|n| hollow[*n as usize]).collect(), nodes }
+        Solid {
+            triangles: order.iter().map(|n| corners[*n as usize]).collect(),
+            hollow: order.iter().map(|n| hollow[*n as usize]).collect(),
+            nodes,
+        }
     }
 
     pub fn ends(&self) -> (V, V) {
         self.nodes.first().map_or(NOTHING, |node| (node.low, node.high))
     }
 
-    /// How far it is from `p` to the surface, or `cap` when that is more.
-    pub fn nearest(&self, p: V, cap: f64) -> f64 {
-        self.find(p, cap * cap).0.sqrt()
+    /// The nearest point of the surface to `p`, or None when it is `cap` or farther.
+    pub fn nearest_point(&self, p: V, cap: f64) -> Option<V> {
+        let (_, which) = self.find(p, cap * cap);
+        self.triangles.get(which).map(|t| point_on(p, t))
     }
 
     /// (the square of how far it is to the surface, or `best` when that is more; which triangle that is)
@@ -128,6 +133,12 @@ impl Solid {
     /// the same numbers in the same order for both, so the line never slips between them.
     pub fn inside(&self, p: V) -> bool {
         self.round(p, |_| true) > 0
+    }
+
+    /// Whether all of another one is in a hollow of it.
+    pub fn holds(&self, other: &Solid) -> bool {
+        // Most things have none.
+        self.hollow.contains(&true) && !other.triangles.is_empty() && other.triangles.iter().flatten().all(|p| self.shut_in(*p))
     }
 
     /// Whether `p` is in a hollow of it that has no opening.
@@ -175,10 +186,14 @@ impl Solid {
         let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
         let across = cross(ab, ac);
         let size = dot(across, across);
-        // Straight over the middle of the nearest triangle, its side says it. At an edge or a corner that can be wrong.
+        // Straight over the nearest triangle, its side says it. Not at an edge or a corner, and not when it is a sliver: rounding its corners
+        // can have turned it round.
         let (v, w) = (dot(cross(ap, ac), across), dot(cross(ab, ap), across));
         let hair = 1e-9 * size;
-        let inside = if size > 1e-18 && far > 1e-12 && v > hair && w > hair && v + w < size - hair { dot(ap, across) < 0.0 } else { self.inside(p) };
+        let longest = dot(ab, ab).max(dot(ac, ac)).max(dot(sub(ac, ab), sub(ac, ab)));
+        let wide = size > 1e-4 * longest;
+        let inside =
+            if wide && far > 1e-12 && v > hair && w > hair && v + w < size - hair { dot(ap, across) < 0.0 } else { self.inside(p) };
         if inside { far.sqrt() } else { -far.sqrt() }
     }
 }
@@ -187,7 +202,8 @@ impl Solid {
 fn hollows(points: &[V], faces: &[[u32; 3]], corners: &[[V; 3]]) -> Vec<bool> {
     // Corners in one place are one corner.
     let mut same = std::collections::HashMap::new();
-    let mut parent: Vec<u32> = (0..points.len() as u32).map(|n| *same.entry(points[n as usize].map(|x| (x + 0.0).to_bits())).or_insert(n)).collect();
+    let mut parent: Vec<u32> =
+        (0..points.len() as u32).map(|n| *same.entry(points[n as usize].map(|x| (x + 0.0).to_bits())).or_insert(n)).collect();
     fn root(parent: &mut [u32], mut n: u32) -> u32 {
         while parent[n as usize] != n {
             parent[n as usize] = parent[parent[n as usize] as usize];
@@ -307,6 +323,32 @@ pub fn to_triangle(p: V, t: &[V; 3]) -> f64 {
         best = best.min(dot(left, left));
     }
     best
+}
+
+/// The nearest point of a triangle.
+pub fn point_on(p: V, t: &[V; 3]) -> V {
+    let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let across = cross(ab, ac);
+    let size = dot(across, across);
+    if size > 0.0 {
+        let v = dot(cross(ap, ac), across);
+        let w = dot(cross(ab, ap), across);
+        if v >= 0.0 && w >= 0.0 && v + w <= size {
+            return sub(p, by(across, dot(ap, across) / size));
+        }
+    }
+    let mut best = (f64::INFINITY, t[0]);
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        let along = sub(b, a);
+        let size = dot(along, along);
+        let on = if size > 0.0 { (dot(sub(p, a), along) / size).clamp(0.0, 1.0) } else { 0.0 };
+        let q = add(a, by(along, on));
+        let off = sub(p, q);
+        if dot(off, off) < best.0 {
+            best = (dot(off, off), q);
+        }
+    }
+    best.1
 }
 
 /// 1 when this triangle is over `p` and looks up, -1 when it looks down, else 0.

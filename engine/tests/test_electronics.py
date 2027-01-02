@@ -51,7 +51,7 @@ def project(tmp_path, **parts):
 
 
 def build(root, name):
-    return engine_run._build_in_process(root, name, {}, defer_render=True)
+    return engine_run._build_in_process(root, name, {})
 
 
 @pytest.fixture

@@ -224,39 +224,6 @@ def _digest_of_large(path, mtime, size):
     return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
 
 
-# Ways a file can be read whose name the source does not spell out.
-_UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|listdir\(|['\"/]parts['\"/]")
-
-
-@functools.lru_cache(maxsize=1024)
-def _mentions(source, names, table):
-    """The parts, of `names`, this source can read, or None when it does not say which. `table` is whether the code of the
-    project uses `SYSTEM`, which otherwise only nurb reads, as text."""
-    from .shared import _called
-
-    if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
-        return None
-    try:
-        said = " ".join(_says(ast.parse(source), table))
-    except SyntaxError:
-        said = source
-    return frozenset(names & set(re.findall(r"\w+", said.replace("-", "_"))))
-
-
-def _says(node, table):
-    """Every name and text in the code, without what is only there to be read by people."""
-    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-        return
-    if not table and isinstance(node, ast.Assign) and any(isinstance(to, ast.Name) and to.id == "SYSTEM" for to in node.targets):
-        return
-    for _, value in ast.iter_fields(node):
-        for one in value if isinstance(value, list) else [value]:
-            if isinstance(one, ast.AST):
-                yield from _says(one, table)
-            elif isinstance(one, (str, bytes)):
-                yield str(one)
-
-
 class _Look:
     """The files of a project as they are now: what each says, and the text of its code."""
 
@@ -278,9 +245,7 @@ class _Look:
             # what says the same is the same.
             part = file.stem if file.parent == root / "parts" and file.suffix in (".py", ".md") and file.stem in self.parts else None
             self.files.append((part, repr((file.relative_to(root).as_posix(), digest)).encode()))
-        self.names = frozenset(self.parts)
-        self.shared = [f for f in files if f.suffix == ".py" and f.parent != root / "parts"]
-        self.table = sum(len(re.findall(r"\bSYSTEM\b", one)) for one in self.text.values()) > 1
+        self.shared = {f.relative_to(root).as_posix(): self.text[f] for f in files if f.suffix == ".py" and f.parent != root / "parts"}
 
 
 _looks = None  # {root: its _Look}, inside `looking_once`
@@ -306,19 +271,12 @@ def _look(root):
 
 
 def _unread(look, path):
-    """The other parts whose files building `path` cannot read. A name counts wherever it turns up in the code, in a text
-    too, so what is left out is never something the build asks for."""
+    """The other parts whose files building `path` cannot read."""
+    from .shared import unread
+
     if path not in look.text:
         raise FileNotFoundError(path)
-    todo = [path, *look.shared]
-    read = {path.stem}
-    while todo:
-        found = _mentions(look.text[todo.pop()], look.names, look.table)
-        if found is None:
-            return ()
-        todo += [look.parts[name] for name in found - read]
-        read |= found
-    return look.names - read
+    return unread(path.stem, {name: look.text[file] for name, file in look.parts.items()}, look.shared)
 
 
 def _stamp(root, path=None):

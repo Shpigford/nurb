@@ -47,7 +47,7 @@ def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tm
     kind, plan = ways[tool]
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / f"{name}.py").write_text(starters.source(name), encoding="utf-8")
-    rows = json.dumps(engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"][kind])
+    rows = json.dumps(engine_run._build_in_process(tmp_path, name, {})["stats"][kind])
 
     def refused(**row):
         try:
@@ -211,7 +211,7 @@ def test_a_starter_lists_the_glue_it_needs_and_one_kind_of_screw_at_most(name, t
     (tmp_path / "parts").mkdir()
     for part, source in [(name, starters.source(name)), *((part, source) for part, _, source in starters.placed(name))]:
         (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
-    rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
+    rows = engine_run._build_in_process(tmp_path, name, {})["stats"]["making"]["rows"]
     assert [row["name"] for row in rows if "glue" in row["name"].lower()] == ([GLUED[name]] if name in GLUED else [])
     assert len([row for row in rows if row["how"] == "bought" and "screw" in row["name"]]) <= 1
 
