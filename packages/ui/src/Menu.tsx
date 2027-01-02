@@ -120,6 +120,8 @@ export default function Menu({
     }
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        // It only closes the menu: the page's own Escape would also leave what is on the stage.
+        e.preventDefault()
         setOpen(false)
         triggerRef.current?.focus()
       }
@@ -208,8 +210,10 @@ export default function Menu({
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
                       // Enter takes the first match, so a typed name is one keystroke from open.
-                      if (e.key === "Enter" && shown[0]) {
-                        shown[0].onSelect()
+                      // With nothing typed it takes none: the first row can be one that starts over.
+                      const first = needle && shown.find((item) => !item.disabled)
+                      if (e.key === "Enter" && first) {
+                        first.onSelect()
                         setOpen(false)
                       }
                     }}
@@ -278,7 +282,11 @@ export function useContextMenu() {
     const close = (e: Event) => {
       if (!menuRef.current?.contains(e.target as Node)) setAt(null)
     }
-    const onKeyDown = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setAt(null)
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.preventDefault()
+      setAt(null)
+    }
     const onBlur = () => setAt(null)
     document.addEventListener("pointerdown", close, true)
     document.addEventListener("keydown", onKeyDown)

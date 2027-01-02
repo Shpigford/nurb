@@ -56,6 +56,29 @@ describe("Menu", () => {
     expect(pick).toHaveBeenCalledWith("hinge")
   })
 
+  it("takes nothing on Enter in a find field nobody typed in, and never a row that is off", () => {
+    const pick = vi.fn()
+    const items = [{ label: "New conversation", disabled: true }, { label: "Newer model" }].map((item) => ({ ...item, onSelect: () => pick(item.label) }))
+    render(<Menu label="Model" filter="Find a model" items={items} />)
+    fireEvent.click(screen.getByRole("button", { name: "Model" }))
+    const find = screen.getByRole("textbox", { name: "Find a model" })
+    fireEvent.keyDown(find, { key: "Enter" })
+    expect(pick).not.toHaveBeenCalled()
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    fireEvent.change(find, { target: { value: "new" } })
+    fireEvent.keyDown(find, { key: "Enter" })
+    expect(pick).toHaveBeenCalledExactlyOnceWith("Newer model")
+  })
+
+  it("keeps the Escape that closes it from the page under it", () => {
+    render(<Menu label="View" items={[{ label: "Grid", onSelect: vi.fn() }]} />)
+    fireEvent.click(screen.getByRole("button", { name: "View" }))
+    // fireEvent says false when the event was prevented, which is what the stage looks at.
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true)
+  })
+
   it("leads Tab from the trigger into the menu, and out of it again", () => {
     render(<Menu label="View" items={["Grid", "Labels"].map((label) => ({ label, onSelect: vi.fn() }))} />)
     const trigger = screen.getByRole("button", { name: "View" })
