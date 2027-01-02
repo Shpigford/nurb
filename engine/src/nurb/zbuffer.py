@@ -5,6 +5,7 @@ import numpy as np
 
 BATCHED = (4, 8, 16, 32)
 BLOCK = 16
+AT_ONCE = 1 << 22  # covered pixels that `depths` works out in one go: a few hundred MB at most
 
 
 def _rasterize(pts, depth, faces, visible, w, h):
@@ -115,8 +116,6 @@ def _blocks(xs, ys, rows, left, top, right, bottom):
         reached &= best >= -1e-6 * (np.abs(dx) + np.abs(dy)) * BLOCK
     return pick[reached], x0[reached], y0[reached], x1[reached], y1[reached]
 
-
-AT_ONCE = 1 << 22  # covered pixels worked out in one go: a few hundred MB at most
 
 
 def depths(x, y, z, tall, wide, first=0, size=None):

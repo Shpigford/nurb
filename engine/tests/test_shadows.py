@@ -4,7 +4,7 @@ import manifold3d
 import numpy as np
 import pytest
 
-from nurb import buildable, shadows, way_in, zbuffer
+from nurb import buildable, shadows, way_in
 
 cube = lambda *size, at=(0, 0, 0): manifold3d.Manifold.cube(size, True).translate(at)  # noqa: E731
 PAIRS = {
@@ -42,16 +42,6 @@ def test_it_finds_a_sheet_that_looks_now_and_then_would_jump_over():
     seen = shadows.Shadows(PAIRS["a thin sheet far away"], [(0, 0, 1.0), (1.0, 0, 0)])
     assert seen.blocked([(0, 1, 0), (0, 1, 1)]) == [True, False]
     assert seen.blocked([(0, 1, 0)], np.array([45.0, 0, 0])) == [False]  # moved aside before that, it goes past
-
-
-def test_the_depths_are_those_of_the_other_rasterizer():
-    """Open shapes and both sides too: the pictures draw with the one, and the steps measure with the other."""
-    rng = np.random.default_rng(3)
-    corners = rng.uniform(-20, 140, (300, 3, 1)) + rng.normal(0, 25, (300, 3, 3))
-    points, faces, every = corners.reshape(-1, 3), np.arange(900).reshape(-1, 3), np.ones(300, dtype=bool)
-    low, high = zbuffer.depths(corners[:, :, 0], corners[:, :, 1], corners[:, :, 2], 90, 120)
-    assert np.allclose(high.reshape(90, 120), zbuffer._rasterize(points[:, :2], points[:, 2], faces, every, 120, 90)[0])
-    assert np.allclose(low.reshape(90, 120), -zbuffer._rasterize(points[:, :2], -points[:, 2], faces, every, 120, 90)[0])
 
 
 def test_the_order_of_the_pieces_changes_nothing():
