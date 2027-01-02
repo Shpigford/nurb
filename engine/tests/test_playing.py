@@ -127,6 +127,78 @@ def test_a_heavy_ball_rests_on_a_light_flap_and_never_sinks_into_it(heavy):
     assert ends[0][0][0][2] == pytest.approx(8, abs=0.3) and abs(ends[2][0]) < 0.02
 
 
+def test_a_motor_lifts_what_its_torque_lets_it_and_stops_where_it_cannot():
+    """A level arm of 20 g and 100 mm takes 9.81 N mm at its hinge, and less the higher it gets."""
+    arm = (*box((0, -5, -2), (100, 5, 2)), 20.0, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-math.pi, math.pi))
+    stage = _native.Stage(*NONE, [arm], None, *BIG)
+    here = [((5000.0, 0.0, 0.0), UP, (0.0, 0.0, 0.0), 0.0)], (0.0, 0.0, -9.81), (0.3, 0.3), 0.0, 0.0, 0.0, 1.0
+
+    def up(torque, degrees=-90):
+        return math.degrees(stage.run([(ball(1), 1.0)], [], here, (playing.STEP, 1.5, 4, 0.0, None, (0, math.radians(degrees), 0.5, torque)))[2][0])
+
+    assert up(10.4) == pytest.approx(-91.9, abs=0.6)  # its swing carries it on while the motor stops it
+    assert up(9.3) > 0  # the weak one is pushed down
+    # In balance it goes round more than once, and nine degrees on until it stands.
+    free = (*box((-50, -5, -2), (50, 5, 2)), 20.0, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-1e4, 1e4))
+    stage = _native.Stage(*NONE, [free], None, *BIG)
+    assert up(40, 800) == pytest.approx(809.3, abs=1.5)
+
+
+def test_a_stack_stands_as_far_over_as_a_book_says():
+    """A brick falls once half of it is over the edge, and of four each can be out by a half, a quarter and a sixth of a brick, no more."""
+    flat, brick, low = slope(0, across=10, wide=300), [("box", [20, 20, 5], [], (0.0, 0.0, 0.0), UP)], 5.02
+    for part, stands in ((0.94, True), (1.06, False)):
+        two = [(300, 0, low), (300 + 20 * part, 0, low + 10.02)]
+        four = [(300 + sum(20 * part / k for k in range(3, 3 - n, -1)), 0, low + 10.02 * n) for n in range(4)]
+        for bricks in (two, four):
+            ends = let(flat, brick, bricks, grip=0.4, seconds=2)[0]
+            assert (ends[-1][0][2] == pytest.approx(10 * len(bricks) - 5, abs=0.4)) == stands, (part, len(bricks))
+
+
+def test_ten_bricks_on_each_other_stay_and_hardly_give():
+    ends = let(slope(0, across=10, wide=300), [("box", [20, 20, 5], [], (0.0, 0.0, 0.0), UP)], [(300, 0, 5.02 + 10.02 * n) for n in range(10)], grip=0.4, seconds=2)[0]
+    assert all(end[1] == playing.STILL for end in ends) and ends[-1][0][2] == pytest.approx(95, abs=0.8)
+
+
+def test_three_rods_lie_in_a_heap_from_the_friction_a_book_says():
+    """The one on top pushes the two below apart, unless they hold each other with more than the tangent of 15 degrees, 0.268."""
+    flat, r = slope(0, across=10, wide=300), 7.0
+    heap = [(300 - r, 0, r + 0.01), (300 + r, 0, r + 0.01), (300, 0, r + r * math.sqrt(3) + 0.03)]
+    for grip, holds in ((0.24, False), (0.3, True)):
+        assert (let(flat, rod(r, 40), heap, ACROSS, grip=grip, seconds=2)[0][2][0][2] > 15) == holds
+
+
+def bin_with(hole, wide):
+    """A square bin, and in its floor a square hole."""
+    h, o = wide / 2, hole / 2
+    floor = [((-h - 4, -h - 4, -4), (-o, h + 4, 0)), ((o, -h - 4, -4), (h + 4, h + 4, 0)), ((-o, -h - 4, -4), (o, -o, 0)), ((-o, o, -4), (o, h + 4, 0))] if hole else [((-h - 4, -h - 4, -4), (h + 4, h + 4, 0))]
+    sides = [((-h - 4, -h - 4, 0), (-h, h + 4, 200)), ((h, -h - 4, 0), (h + 4, h + 4, 200)), ((-h, -h - 4, 0), (h, -h, 200)), ((-h, h, 0), (h, h + 4, 200))]
+    boxes = [box(*one) for one in [*floor, *sides]]
+    return _native.Stage(np.concatenate([points for points, _ in boxes]), np.concatenate([faces + 8 * n for n, (_, faces) in enumerate(boxes)]).astype(np.uint32), [], None, *BIG)
+
+
+def poured(stage, r, many, wide, seed=1):
+    """Where each of these balls ends that somebody pours in."""
+    rng = np.random.default_rng(seed)
+    starts = [((*rng.uniform(r - wide / 2, wide / 2 - r, 2).tolist(), 120.0), UP, (0.0, 0.0, 0.0), n * 0.05) for n in range(many)]
+    ends = stage.run([(ball(r), 10.0)] * many, [], (starts, (0.0, 0.0, -9.81), (0.3, 0.3), 0.2, 0.01, 0.0, 1.0), (playing.STEP, many * 0.05 + 1.5, 4, 0.0, None, None))[0]
+    return [end[0][2] for end in ends]
+
+
+def test_poured_balls_fill_as_much_room_as_loose_balls_do():
+    """Loose balls fill 55 to 60 percent of a wide jar, and less of one that is only four of them wide. None goes through a wall."""
+    for r, wide in ((5, 42), (4, 30)):
+        high = poured(bin_with(0, wide), r, 60, wide)
+        assert min(high) > r - 0.3
+        assert 0.49 < 60 * 4 / 3 * math.pi * r**3 / (wide**2 * 2 * np.mean(high)) < 0.6
+
+
+def test_a_hole_hardly_wider_than_a_ball_jams_and_a_wide_one_never_does():
+    for hole, out in ((11, lambda n: n < 20), (32, lambda n: n == 40)):
+        for seed in (1, 2):
+            assert out(sum(z < -5 for z in poured(bin_with(hole, 36), 5, 40, 36, seed))), hole
+
+
 # ---------------------------------------------------------------- the kind
 
 
@@ -199,7 +271,7 @@ def test_it_stops_when_it_is_told_to(cup):
 
 def test_every_third_of_what_nobody_knows_has_to_hold():
     """A slide that only fails on a slippery print works nine times in ten, and isn't good."""
-    plan = {"goals": [{"goal": "settles_in"}]}
+    plan = {"goals": [{"goal": "settles_in", "which": [0]}]}
     cases = playing.cases(plan, "last")
     outcome = lambda ok: {"goals": [{"ok": ok, "off": 0, "why": "x", "at": [0, 0, 0]}]}  # noqa: E731
     assert playing.judge(plan, cases, [outcome(True)] * 200)["holds"] is True
@@ -225,3 +297,62 @@ def test_what_cannot_be_said_honestly_is_refused_in_a_sentence(cup):
             wrong()
     with pytest.raises(TypeError):
         jobs.play(jobs.let_go(marble, at=(0, 0, 60)), must=jobs.settles_in(inside()), friction=0.3)
+
+
+def test_a_hand_gets_every_battery_out_of_a_chute_and_hears_where_they_jam():
+    """A chute one battery wide gives them one by one. Below a waist that is narrower than they are none ever comes."""
+    from build123d import Box, Pos
+
+    chute = Pos(0, 0, 60) * Box(24, 60, 120) - Pos(0, 0, 62) * Box(16, 53, 120)
+    cells, place = [jobs.battery("AA")] * 5, Pos(0, 0, 10) * Box(15, 50, 12)
+    for design, out in ((chute, 5), (chute + Pos(0, 0, 30) * (Box(16, 53, 4) - Box(12, 53, 4)), 0)):
+        stage, plan = planned(design, jobs.let_go(cells, at=(0, 0, 105), turned=(90, 0, 0), spread=(0.3, 0.5, 0.5), every=0.4), must=jobs.hands_out(place), seconds=3)
+        goal = playing.run(stage, plan, playing.cases(plan, "first")[:1], False)[0]["goals"][0]
+        assert goal["number"] == out and goal["ok"] == (out == 5)
+        assert out or "another battery" in goal["why"] or "the design" in goal["why"]
+
+
+def test_of_many_things_it_says_how_many_got_there_and_one_lost_now_and_then_is_no_failure(cup):
+    plan = {"goals": [{"goal": "settles_in", "which": list(range(20))}], "things": [{"called": "screw"}] * 20}
+    cases = playing.cases(plan, "last")
+    outcome = lambda got: {"goals": [{"name": "settles_in", "number": got, "ok": got >= 18, "off": 0, "why": "x", "at": [0, 0, 0], "each": [["stuck", [1, 2, 3]]] * (20 - got)}]}  # noqa: E731
+    said = playing.judge(plan, cases, [outcome(20 if n % 2 else 19) for n in range(200)])
+    assert said["holds"] is True and said["first"]["average"] == "19.5 of 20 screws" and said["first"]["worked"] == 200
+    assert said["first"]["wrong"] == [{"goal": "settles_in", "number": 1, "a run": 0.5, "why": "stuck", "at": [1.0, 2.0, 3.0]}]
+    assert playing.judge(plan, cases, [outcome(18)] * 200)["holds"] is False  # nine in ten, every time
+    assert playing.judge(plan, cases, [outcome(20 if case["grip"] > 0.3 else 18) for case in cases])["holds"] is False  # worse on a slippery print
+    # Named one by one, they are still one handful.
+    marbles = [jobs.ball(6) for _ in range(12)]
+    made = playing.plain(jobs.play(jobs.let_go(marbles, at=(0, 0, 60), every=0.1), must=[jobs.settles_in(one, inside()) for one in marbles]).said)
+    assert len(made["goals"]) == 1 and made["goals"][0]["which"] == list(range(12))
+
+
+def test_a_search_sees_one_more_thing_that_gets_there(cup):
+    marbles = [jobs.ball(8) for _ in range(6)]
+    offs = []
+    for inside_it in (0, 3, 6):
+        stage, plan = planned(cup, *[jobs.let_go(one, at=(0 if n < inside_it else 60, 0, 60), every=0.2) for n, one in enumerate(marbles)], must=jobs.settles_in(marbles, inside()))
+        offs.append(playing.run(stage, plan, playing.cases(plan, "first")[:1], False)[0]["goals"][0]["off"])
+    assert offs[0] > offs[1] + 1 and offs[1] > offs[2] + 1 and offs[2] == 0
+
+
+def test_a_servo_tips_what_it_can_carry_and_it_says_when_it_cannot():
+    from types import SimpleNamespace
+
+    from build123d import Axis, Box, Pos
+
+    def tried(grams):
+        arm = Pos(-40, 0, 0) * Box(80, 20, 20)
+        scene = SimpleNamespace(statics=[Pos(0, 0, -60) * Box(60, 60, 5)], hinges=[SimpleNamespace(solid=arm, axis=Axis.Y, lo=0, hi=90, at=0, name="arm")])
+        stone = jobs.block(12, 12, 12, grams=grams)
+        plan = playing.plain(jobs.play(jobs.let_go(stone, at=(-70, 0, 16.2), spread=(0.2, 0.2, 0)), must=jobs.swings("arm", 60), motor=jobs.turned_by("servo", "arm", 80), seconds=2).said)
+        made = playing.shape(job_runs.Build(SimpleNamespace(_nurb_scene=scene), None, {}), plan, False)
+        assert playing.worth(plan, made)["state"] == "run"
+        cases = playing.cases(plan, "first")
+        return playing.judge(plan, cases, playing.run(made, plan, cases, False))["first"]
+
+    assert tried(20)["worked"] == 12
+    heavy = tried(400)  # 275 N mm, 70 mm out, and the strongest of these servos has 245
+    assert heavy["worked"] == 0 and "couldn't push arm on" in heavy["wrong"][0]["why"]
+    with pytest.raises(ValueError, match="nurb knows how hard"):
+        jobs.turned_by("windmill", "arm", 90)
