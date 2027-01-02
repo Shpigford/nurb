@@ -301,10 +301,14 @@ def allow(text):
             _write(file, [*allowed, *sorted(new)][-5000:])
 
 
-<<<<<<< HEAD
+def may(link):
+    """Whether somebody here wrote this link, or said yes to it."""
+    return _named(link) in _load(_folder() / "allowed.json", [])
+
+
 def foreign(conn, project_id, link):
     """Whether this link stands in a design that nobody on this computer wrote or approved, and nobody here sent it."""
-    if _named(link) in _load(_folder() / "allowed.json", []):
+    if may(link):
         return False
     bare = re.split(r"[?#]", link)[0]
     texts = [row["source"] or "" for row in (*db.parts_of(conn, project_id), *(one for one in db.programs_of(conn, project_id) if db.came_in(conn, one["id"])))]
@@ -312,11 +316,6 @@ def foreign(conn, project_id, link):
     if not any(bare in text for text in texts):
         return False
     return conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND role = 'user' AND instr(content, ?) > 0", (project_id, bare)).fetchone() is None
-=======
-def may(link):
-    """Whether somebody here wrote this link, or said yes to it."""
-    return _named(link) in _load(_folder() / "allowed.json", [])
->>>>>>> origin/main
 
 
 def allow_project(conn, project_id):
