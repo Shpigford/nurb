@@ -3,7 +3,7 @@
 
 use crate::solid::{Solid, V};
 
-const SIDE: usize = 64; // cells along the longest side
+const SIDE: usize = 128; // cells along the longest side
 
 pub struct Cells {
     low: V,

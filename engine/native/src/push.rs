@@ -73,12 +73,10 @@ impl Piece<'_> {
         // The triangle that each spot was the nearest to, a round before.
         let mut lately = vec![u32::MAX; self.spots.len()];
         for _ in 0..rounds {
-            if self.fits(stands, &pose) {
-                return Some(pose);
-            }
             let found = self.found(stands, &pose, &mut lately);
             if found.is_empty() {
-                return None;
+                // What has a spot in something doesn't fit, so only here it has to be asked.
+                return self.fits(stands, &pose).then_some(pose);
             }
             // As little as it takes for all of them together: [way, lever about the middle] · step = far.
             let (mut m, mut want) = ([[0.0; 6]; 6], [0.0; 6]);
