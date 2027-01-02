@@ -6,6 +6,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import types
 
@@ -15,6 +16,14 @@ from nurb import builder, plain, published, sandbox
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
 HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 1, 1)\n\n\n"
+
+
+def test_the_names_are_known_without_the_kernel():
+    """Publishing asked nurb and build123d themselves, which loaded the CAD kernel into the process that serves the page."""
+    assert json.loads(plain.WORDS.read_text(encoding="utf-8")) == plain.words_now(), "run `npm run py -- scripts/plain_words.py`"
+    code = "import sys; from nurb import plain; print(plain.problems({'source': 'from nurb import *\\nfrom build123d import Mesher\\n@part\\ndef a(width=1.0):\\n    return Box(width, 1, 1)\\n', 'name': 'a'})); print('build123d' in sys.modules)"
+    said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert "Mesher" in said[0] and said[1] == "False"
 
 
 def design(folder):

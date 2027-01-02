@@ -960,7 +960,7 @@ def encode_png(array):
     """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
 
     Most pictures have at most 256 colors: five tones for each, and what the edges between two of them are mixed to. Those get
-    a palette, which loses nothing, and are a third smaller in a tenth of the time. One with more colors takes zlib's slowest
+    a palette, which loses nothing, and are a third smaller in a tenth of the time. With at most 16, two pixels share a byte. One with more colors takes zlib's slowest
     level, because it travels to nurb.app, to phones and to agents, and nothing quicker that was tried is as small.
 
     zlib and struct rather than an imaging library, because this module has to
@@ -970,15 +970,18 @@ def encode_png(array):
     if array.ndim != 3 or array.shape[2] not in (3, 4):
         raise ValueError(f"expected (h, w) with 3 or 4 channels, got {array.shape}")
     h, w, channels = array.shape
-    chunks, color_type, level = [], {3: 2, 4: 6}[channels], 9
+    chunks, color_type, level, bits = [], {3: 2, 4: 6}[channels], 9, 8
     if few := _native.palette(array):
         colors = np.frombuffer(few[0], dtype=np.uint8).reshape(-1, 4)
-        array, color_type, level = np.frombuffer(few[1], dtype=np.uint8), 3, 6
+        array, color_type, level = np.frombuffer(few[1], dtype=np.uint8).reshape(h, w), 3, 6
+        if len(colors) <= 16:
+            array, bits = np.pad(array, ((0, 0), (0, w % 2))), 4
+            array = array[:, ::2] << 4 | array[:, 1::2]
         chunks.append(_chunk(b"PLTE", colors[:, :3].tobytes()))
         # How opaque each is, up to the last that isn't quite.
         if len(clear := np.flatnonzero(colors[:, 3] < 255)):
             chunks.append(_chunk(b"tRNS", colors[: clear[-1] + 1, 3].tobytes()))
-    header = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", w, h, bits, color_type, 0, 0, 0)
     body = _deflated(_scanlines(array.reshape(h, -1)), level)
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + b"".join(chunks) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
 

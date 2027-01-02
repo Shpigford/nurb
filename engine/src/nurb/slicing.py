@@ -16,6 +16,7 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import contextlib
 import fnmatch
 import functools
 import glob
@@ -306,11 +307,20 @@ def _choose_app(candidates, custom, printer, nozzle, preferred):
 
 def _discover(names):
     # Scan only on a Windows miss, and only once for this set of slicers.
-    registry = functools.cache(_registry_paths)
-    return [(name, exe) for name in names if (exe := _installed(name, registry)) is not None]
+    registry, commands = functools.cache(_registry_paths), functools.cache(_commands)
+    return [(name, exe) for name in names if (exe := _installed(name, registry, commands)) is not None]
 
 
-def _installed(name, registry=None):
+def _commands():
+    """[(folder, the AppImages in it)] of everything on PATH."""
+    out = []
+    for folder in os.get_exec_path():
+        with contextlib.suppress(OSError):
+            out.append((folder, fnmatch.filter(os.listdir(folder), "*.AppImage")))
+    return out
+
+
+def _installed(name, registry=None, commands=_commands):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
@@ -343,11 +353,7 @@ def _installed(name, registry=None):
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
     if name == "FlashStudio":
         patterns += ("Flash.Studio*.AppImage",)
-    for folder in os.get_exec_path():
-        try:
-            there = os.listdir(folder)
-        except OSError:
-            continue
+    for folder, there in commands():
         for pattern in patterns:
             for found in sorted(fnmatch.filter(there, pattern)):
                 if (found := pathlib.Path(folder, found)).is_file() and os.access(found, os.X_OK):

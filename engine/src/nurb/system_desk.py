@@ -319,13 +319,14 @@ def ready(conn, project_id, part_id):
 
 def _little(glb):
     """A small picture of one thing, clear where nothing is drawn."""
+    import numpy as np
     from PIL import Image
+
+    from . import raster
 
     shot = Image.open(io.BytesIO(share.cutout(glb))).convert("RGBA")
     shot.thumbnail(SMALL)
-    out = io.BytesIO()
-    shot.save(out, "PNG", optimize=True)
-    return out.getvalue()
+    return raster.encode_png(np.asarray(shot))
 
 
 def bought(conn, project_id):
