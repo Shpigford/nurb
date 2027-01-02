@@ -39,7 +39,7 @@ def test_a_program_is_no_part_of_a_design(conn):
 
     def seen():
         return (
-            materialize.digest(conn, project), requirements.input_digest(conn, row), family.version(conn, project), saved_sizes._files(conn, project),
+            materialize.digest(conn, project), requirements.input_digest(conn, row), family.version(conn, project), saved_sizes._files(conn, project, row["name"]),
             engine_run._build_key(conn, row, {}, None, None, None), [r["name"] for r in db.parts_of(conn, project)],
         )
 
