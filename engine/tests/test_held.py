@@ -351,3 +351,19 @@ def thing():
 """, space)
     [loose] = held.look(space["thing"]())
     assert loose["open"] == ["up"]
+
+
+def test_screws_stay_in_their_posts_under_a_lid_that_snaps_in(tmp_path):
+    """They once hung in the air over the box, as far up as the opening is."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "box.py").write_text("""from nurb import *
+from nurb.electronics import *
+
+@part
+def box():
+    body = Pos(0, 0, 12.5) * Box(72, 80, 25) - Pos(0, 0, 15) * Box(67, 75, 25)
+    return snap_opening(hold_board(body, known("adafruit_feather_rp2040"), Pos(-4, 17, 6.4), wall="behind"), 57, 65, Pos(0, 0, 25))
+""", encoding="utf-8")
+    found = engine_run._build_in_process(tmp_path, "box", {})
+    assert found["error"] is None, found["traceback"]
+    assert "hole_moved" not in {f["rule"] for f in found["findings"]}
