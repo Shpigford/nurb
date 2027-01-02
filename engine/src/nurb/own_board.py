@@ -168,6 +168,7 @@ def loud(record):
         for (a, _), (b, _) in join["pairs"]:
             near.setdefault(a, set()).add(b)
             near.setdefault(b, set()).add(a)
+    needs = {row["called"] for row in own["rows"] if any(record["devices"][own["module"]]["pins"][to]["does"] == "need" for _, _, to in row["pins"] if to)}
     out = {}
     for row in own["rows"]:
         behind, todo = set(), [row["called"]]
@@ -175,8 +176,8 @@ def loud(record):
             if (one := todo.pop()) not in behind and one not in shut:
                 behind.add(one)
                 todo += near.get(one, ())
-        # What feeds the Pico carries what everything takes.
-        if any(record["devices"][own["module"]]["pins"][to]["does"] == "need" for _, _, to in row["pins"] if to) and any(it["does"] == "supply" for one in behind for it in record["devices"][one]["pins"].values()):
+        # What feeds the Pico carries what everything takes, also back by a wire of its own past a diode.
+        if behind & needs and any(it["does"] == "supply" for one in behind for it in record["devices"][one]["pins"].values()):
             behind = set(record["devices"])
         pins = [it for one in behind for it in record["devices"][one]["pins"].values()]
         takes = sum(it.get("takes", 0) for it in pins if it["does"] == "need")

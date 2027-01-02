@@ -1,11 +1,13 @@
 """A gadget on batteries: its cells and the cable for its code are on the list and never drawn, and its wire lies where it goes."""
 
+import re
+
 import pytest
 from build123d import Box, Cylinder, Pos, Rot
 
-from nurb import batteries, builder, circuit, instructions, wiring_steps
+from nurb import batteries, builder, circuit, inside, instructions, wiring_steps
 from nurb.assembly import assembly
-from nurb.electronics import device, known, looks, plug, runs, true_shape
+from nurb.electronics import device, known, looks, plug, runs, true_shape, wire
 from nurb.making import made
 
 CELL = "Rechargeable AA battery (NiMH)"
@@ -67,8 +69,6 @@ HERE = [("3 V", "printed on it")]
 
 def joined(board, pin, back, pack, plus="red", minus="black"):
     """The rules that fail for a battery on that pin of a board."""
-    from nurb.electronics import wire
-
     @assembly
     def thing():
         one, cells = device(board, Box(20, 20, 4), called="board"), device(pack, Pos(60, 0, 0) * Box(20, 20, 4), called="cells")
@@ -90,5 +90,57 @@ def test_no_battery_goes_where_a_usb_cable_could_charge_it():
     assert "battery_charged" in joined(xiao, "USB", "USB GND", three)
     assert "battery_charged" in joined(xiao, "3V", "GND", coin, "+", "-")
     assert "battery_charged" in joined(small, "BAT", "GND", coin, "+", "-")
-    assert "battery_charged" not in joined(known("pico_on_batteries", soldered=True), "VSYS", "GND", three)
+    assert "battery_charged" in joined(known("pico_on_batteries", soldered=True), "VSYS", "GND", three), "the plug's 5 V gets there too"
+    uno = component("Arduino Uno R3", pins={"VIN": need(9.0, low=7.0, high=12.0), "GND": ground()}, runs="arduino_uno", sources=HERE)
+    assert "battery_charged" in joined(uno, "VIN", "GND", component("Box with 6 AA batteries", pins={"red": supply(9.0, gives=1000, end="bare"), "black": ground(end="bare")}, sources=HERE))
     assert "battery_charged" not in joined(xiao, "USB", "USB GND", bank, "5V", "-")
+
+
+@pytest.fixture(scope="module")
+def through_a_diode():
+    @assembly
+    def thing():
+        board, pack = known("pico_on_batteries", soldered=True), known("batteries_with_wires")
+        shell, lid = Pos(0, 0, 20) * (Box(120, 110, 40) - Pos(0, 0, 3) * Box(114, 104, 40)), Pos(0, 0, 41.5) * Box(120, 110, 3)
+        shell.label, lid.label = "Shell", "Lid"
+        pico, cells = device(board, Pos(38, 15, 10) * true_shape(board), called="pico", front="+Z", top="+Y"), device(pack, Pos(-22, -5, 5) * true_shape(pack), called="batteries", front="+Z", top="+Y")
+        diode = device(known("diode"), called="diode")
+        wire((diode, "striped leg"), (pico, "VSYS"), "gray")
+        wire((cells, "red"), (diode, "plain leg"), "red", solder=True)
+        wire((cells, "black"), (pico, "GND"), "black")
+        runs(pico, "hello", says={"happy": "It smiles at you."}, tries=("Look.", "It smiles.", "happy"))
+        return [shell, pico, cells, lid]
+
+    shape = thing()
+    return shape, circuit.clean({**shape._nurb_scene.circuit, "looks": looks(shape._nurb_scene)})
+
+
+def test_a_pico_on_batteries_has_a_diode_with_a_step_and_a_place_on_the_list(through_a_diode):
+    _, record = through_a_diode
+    assert circuit.told(record)["findings"] == []
+    table = wiring_steps.Table(record)
+    assert "Schottky diode, like a 1N5819 (SparkFun COM-10926)" in dict(table.unseen())
+    steps = table.before({})
+    said = [step["text"] for step in steps]
+    look = said.index("Look for the stripe on the diode.")
+    assert said[look + 1] == "Striped leg of the diode: into VSYS on the Pico." and "Join the batteries’ red wire to the plain leg of the diode." in said[look:]
+    assert not [step["text"] for step in steps if re.search("gray", f"{step['text']} {step.get('more')} {step.get('says')}", re.I)], "a leg has no color"
+    assert all(picture[0].pixels(320, 200, dark) is not None for step in steps[look:look + 5] for picture in step["pictures"] for dark in (False, True))
+
+
+def test_the_wire_with_the_diode_lies_in_the_box_as_one(through_a_diode):
+    shape, record = through_a_diode
+    rows = inside.kept(record, builder.to_glb(shape))["cables"]
+    assert sorted(row["ends"] for row in rows) == [["batteries", "pico"]] * 2
+
+
+def test_a_diode_the_wrong_way_round_is_refused():
+    @assembly
+    def thing():
+        pico, cells, diode = device(known("pico_on_batteries", soldered=True), Box(21, 51, 1), called="pico"), device(known("batteries_with_wires"), Pos(80, 0, 0) * Box(63, 77, 20), called="cells"), device(known("diode"), called="diode")
+        wire((diode, "plain leg"), (pico, "VSYS"), "gray")
+        wire((cells, "red"), (diode, "striped leg"), "red", solder=True)
+        wire((cells, "black"), (pico, "GND"), "black")
+        return [pico, cells]
+
+    assert "two_supplies" in [row["rule"] for row in circuit.told(circuit.clean(thing()._nurb_scene.circuit))["findings"] if row["severity"] == "fail"]

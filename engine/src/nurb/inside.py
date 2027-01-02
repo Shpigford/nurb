@@ -1101,6 +1101,7 @@ def _wired(record):
                     there[d, p] = tuple(other)
     # The wire of a cable hangs on the pin of its plug.
     plugs = {(d, wire): pin for d, device in record["devices"].items() for pin, wire, _ in part_face.cable(device) or ()}
+    beyond = {(w.tail[0], legs[0]): w.head for ws in map_.wires.values() for w in ws if (legs := circuit.diode(record, w.tail[0]))}  # a diode hangs in its wire
     out = []
     # A cable with a plug at both ends, in a design that has a step for each of them.
     for d, device in record["devices"].items():
@@ -1118,8 +1119,10 @@ def _wired(record):
                     out.append(({"kind": "plug", "color": part_face.color_in(tail[1]) or "gray", "pairs": [[list(tail), list(head)]]}, [tuple(tail), tuple(head)]))
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
+            if circuit.diode(record, wire.tail[0]):
+                continue  # its leg, which the wire on its other leg goes on through
             join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again
-            out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else end for end in (wire.tail, wire.head)]))
+            out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else beyond.get(end, end) for end in (wire.tail, wire.head)]))
     return out
 
 
