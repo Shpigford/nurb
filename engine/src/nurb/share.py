@@ -196,17 +196,15 @@ def _has_leather(source):
 
 def picture(glb):
     """The link preview: the part on the stage color, wide like every link card."""
+    import numpy as np
     from PIL import Image
 
     from . import raster
 
-    png = raster.render(glb, width=1200, height=630, view="iso", shadow=raster.SHADOW)
-    shot = Image.open(io.BytesIO(png)).convert("RGBA")
+    shot = Image.fromarray(raster.frame(glb, "iso", 1200, 630, ghost=False, shadow=raster.SHADOW, scene=True))
     ground = Image.new("RGBA", shot.size, (0xE5, 0xF0, 0xFB, 255))
     ground.alpha_composite(shot)
-    out = io.BytesIO()
-    ground.convert("RGB").save(out, "PNG", optimize=True)
-    return out.getvalue()
+    return raster.encode_png(np.asarray(ground.convert("RGB")))
 
 
 LONG = 1600  # pixels of a cutout's longer side, at least

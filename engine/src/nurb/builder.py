@@ -614,6 +614,7 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 COARSE = 0.1  # mm, what the page is drawn at
 FILE = 0.01  # mm, and a 3MF
+STL_ANGLE = 0.2  # rad, and a 3MF has 0.1
 
 def drawn_as(shape, points, faces):
     """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
@@ -1262,8 +1263,11 @@ def write_stl(shape, target):
     4.7MB, and the slicer turned the micro-segments into constant braking along the
     walls. A 0.01mm chord error is invisible at FDM scale and cuts the mesh to a
     fraction.
+
+    The triangles are the ones nurb keeps, so a part that was read back from disk
+    gives the same file as the one that was just built, on every processor.
     """
-    from build123d import export_stl
+    import trimesh
 
     from .meshpart import Mesh
 
@@ -1272,7 +1276,8 @@ def write_stl(shape, target):
     if isinstance(shape, Mesh):
         shape.trimesh.export(str(target), file_type="stl")
         return
-    export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.2)
+    points, faces, _ = _triangulate(shape, FILE, (0, 0, 1), STL_ANGLE)
+    trimesh.Trimesh(np.array(points), np.array(faces), process=False).export(str(target), file_type="stl")
 
 
 def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
@@ -1558,6 +1563,14 @@ def by_material(plate, materials):
     return out, colors, kinds
 
 
+@functools.cache
+def _lib3mf():
+    """The library that writes them, as build123d's `Mesher` loads it, but once: looking up its 650 functions takes longer than a small file."""
+    import lib3mf
+
+    return lib3mf.Wrapper(str(pathlib.Path(lib3mf.__file__).with_name("lib3mf")))
+
+
 def write_3mf(shape, target, colors=None, pauses=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
@@ -1584,7 +1597,6 @@ def write_3mf(shape, target, colors=None, pauses=None):
     from xml.sax.saxutils import quoteattr
 
     import lib3mf
-    from build123d import Mesher
 
     target = pathlib.Path(target)
     # A list is a plate of separate parts (see print_set), and each one stays its own
@@ -1605,18 +1617,16 @@ def write_3mf(shape, target, colors=None, pauses=None):
     if not plate:
         target.unlink(missing_ok=True)
         raise BuildError(f"{target.stem} has no geometry to export; the build's findings say why")
-    # Mesher is still what owns the lib3mf handle, the millimetre unit and the write,
-    # so the platform's library layout stays build123d's problem. Only its meshing and
-    # its validity gate are skipped.
-    mesher = Mesher()
-    model, identity = mesher.model, mesher.wrapper.GetIdentityTransform()
+    wrapper = _lib3mf()
+    model, identity = wrapper.CreateModel(), wrapper.GetIdentityTransform()
+    model.SetUnit(lib3mf.ModelUnit.MilliMeter)
     palette = {}
     if colors:
         materials = model.AddBaseMaterialGroup()
         material_id = materials.GetResourceID()
         for slot, color in enumerate(colors, start=1):
             if color is not None:
-                rgba = mesher.wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
+                rgba = wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
                 palette[slot] = materials.AddMaterial(color, rgba)
     config = []
     for name, meshes in plate:
@@ -1672,7 +1682,7 @@ def write_3mf(shape, target, colors=None, pauses=None):
     # written later without naming an encoding would then be ASCII.
     language = locale.setlocale(locale.LC_ALL)
     try:
-        mesher.write(str(target))
+        model.QueryWriter("3mf").WriteToFile(str(target))
     finally:
         locale.setlocale(locale.LC_ALL, language)
 

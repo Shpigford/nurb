@@ -283,7 +283,7 @@ def composite(glb_bytes, tile=TILE, cut=None, views=PART):
         return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
 
     # Side by side, as `turntable` does it: every build of an agent waits for this picture.
-    pictures = _side_by_side(draw, [VIEWS[name] for name in views])
+    pictures = side_by_side(draw, [VIEWS[name] for name in views])
     for i, (name, picture) in enumerate(zip(views, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
@@ -326,7 +326,7 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
 
     # Threads, because nearly all of a frame is numpy on whole images, which lets go of
     # the GIL: a turn draws in a fraction of the time one frame after another takes.
-    return _side_by_side(draw, range(frames))
+    return side_by_side(draw, range(frames))
 
 
 def _check_names(names):
@@ -478,6 +478,7 @@ class Solid:
         self.points, self.corners = np.ascontiguousarray(points, dtype=np.float64), np.ascontiguousarray(corners, dtype=np.int64)
         self.paint, self.body, self.sculpted, self.share, self.edged = paint, body, sculpted, share, edged
         self.glass, self.sheets, self.around = [], [], None
+        self.pieces = []  # the same as several Solids, each with lines of its own where two touch, see `_split`
 
     @functools.cached_property
     def skin(self):
@@ -507,6 +508,8 @@ class Solid:
 
     def seen(self, camera, away=False):
         """It from one side, for filling, painting and stroking: see `_native.Scene` and `_camera`."""
+        if self.pieces:
+            return Repeated(self.pieces, [(n, (0, 0, 0), 0) for n in range(len(self.pieces))], self.paint).seen(camera, away)
         return _native.Scene([self._shape()], np.zeros(1, dtype=np.int32), np.zeros((1, 3)), np.zeros(1, dtype=np.int32), camera, away)
 
     def _shape(self):
@@ -523,7 +526,7 @@ class Repeated(Solid):
 
     def seen(self, camera, away=False):
         which, shifts, bodies = zip(*self.places, strict=True)
-        _side_by_side(lambda shape: shape.skin, self.shapes)
+        side_by_side(lambda shape: shape.skin, self.shapes)
         return _native.Scene(
             [shape._shape() for shape in self.shapes], np.array(which, dtype=np.int32), np.array(shifts, dtype=np.float64).reshape(-1, 3), np.array(bodies, dtype=np.int32), camera, away
         )
@@ -567,19 +570,12 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     _draw_lines(color, _stroke_lines(seen, kind, depth_px, stroke_width, scale), tones, depth_px, sharp)
     _lay(color, mesh.sheets, project, view, depth_px, scale)
     for clear, tint in mesh.glass:
-        color = _ghost_over(color, clear, project, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
+        _ghost_over(color, clear, project, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
     if ghost is not None:
-        color = _ghost_over(color, ghost, project, depth_px, stroke_width, scale, ghost_edge)
+        _ghost_over(color, ghost, project, depth_px, stroke_width, scale, ghost_edge)
 
     if pool is not None:
-        gpts, _ = project(pool)
-        under = np.zeros_like(color)
-        _fill_polygon(under, gpts[:, 0], gpts[:, 1], shadow)
-        if ghost is None:
-            # The solid, its strokes and the shadow are all opaque until the box filter.
-            np.copyto(color, under, where=color[..., 3:4] == 0)
-        else:
-            color = _over(color, under)
+        _native.under(color, project(pool)[0], tuple(shadow))
 
     return _halve(color) if ss > 1 else color
 
@@ -598,15 +594,8 @@ def _cap(color, backs, depth_px, face_px, cap_normal):
 
 def _over(src, dst):
     """Source-over of two straight-alpha RGBA arrays."""
-    s, d = src.astype(np.float64), dst.astype(np.float64)
-    sa, da = s[..., 3:4] / 255.0, d[..., 3:4] / 255.0
-    out_a = sa + da * (1 - sa)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    rgb = (s[..., :3] * sa + d[..., :3] * da * (1 - sa)) / safe
-    out = np.empty_like(src)
-    out[..., :3] = np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
-    out[..., 3] = np.clip(np.rint(out_a[..., 0] * 255), 0, 255).astype(np.uint8)
-    return out
+    src, dst = (np.ascontiguousarray(one, dtype=np.uint8) for one in (src, dst))
+    return np.frombuffer(_native.over(src, dst), dtype=np.uint8).reshape(src.shape)
 
 
 def _halve(image):
@@ -617,31 +606,7 @@ def _halve(image):
 
 def _flatten(image, ground=PAPER):
     """RGBA down to RGB on an opaque ground."""
-    a = image[..., 3:4].astype(np.float64) / 255.0
-    rgb = image[..., :3].astype(np.float64) * a + np.array(ground, dtype=np.float64) * (1 - a)
-    return np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
-
-
-def _fill_polygon(canvas, xs, ys, color):
-    """Even-odd scanline fill, the one polygon this renderer draws."""
-    h, w = canvas.shape[:2]
-    y0 = max(int(np.floor(ys.min())), 0)
-    y1 = min(int(np.ceil(ys.max())), h - 1)
-    ax, ay = xs, ys
-    bx, by = np.roll(xs, -1), np.roll(ys, -1)
-    for py in range(y0, y1 + 1):
-        yc = py + 0.5
-        crosses = ((ay <= yc) & (by > yc)) | ((by <= yc) & (ay > yc))
-        if not crosses.any():
-            continue
-        t = (yc - ay[crosses]) / (by[crosses] - ay[crosses])
-        hits = np.sort(ax[crosses] + t * (bx[crosses] - ax[crosses]))
-        for left, right in zip(hits[0::2], hits[1::2]):
-            ia = max(int(np.ceil(left - 0.5)), 0)
-            ib = min(int(np.floor(right - 0.5)), w - 1)
-            if ib >= ia:
-                canvas[py, ia : ib + 1, :3] = color
-                canvas[py, ia : ib + 1, 3] = 255
+    return np.frombuffer(_native.flat(np.ascontiguousarray(image, dtype=np.uint8), tuple(int(part) for part in ground)), dtype=np.uint8).reshape(*image.shape[:2], 3)
 
 
 def _ghost_over(color, ghost, project, part_depth, stroke_width, scale, stroke, tint=None):
@@ -653,28 +618,11 @@ def _ghost_over(color, ghost, project, part_depth, stroke_width, scale, stroke, 
     above it. Its own silhouette and creases get a darker stroke, because a
     round object reads as round by its outline.
     """
-    h, w = part_depth.shape
     seen = ghost.seen(project.rows)
-    depth_px, face_px = _front(seen, w, h)
-    painted = face_px >= 0
-    if not painted.any():
-        return color
-    edge = (_stroke_lines(seen, np.zeros(1, dtype=np.int16), depth_px, stroke_width, scale) >= 0) & painted
-    # Only the pixels it covers: a glass of water is a tenth of its picture, and everything else stays as it is.
-    at = np.flatnonzero(painted)
-    nearer, edge = depth_px.reshape(-1)[at] > part_depth.reshape(-1)[at], edge.reshape(-1)[at]
-    alpha = np.where(nearer, ghost.share or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
-    alpha = np.where(edge & ghost.edged, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
-    src = np.where((edge & ghost.edged)[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
-    out = color.copy()
-    dst = out.reshape(-1, 4)[at].astype(np.float64)
-    dst_a = dst[:, 3:4] / 255.0
-    out_a = alpha + dst_a * (1 - alpha)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    dst[:, :3] = (src * alpha + dst[:, :3] * dst_a * (1 - alpha)) / safe
-    dst[:, 3] = out_a[:, 0] * 255
-    out.reshape(-1, 4)[at] = np.clip(np.rint(dst), 0, 255).astype(np.uint8)
-    return out
+    near, first = _front(seen, *part_depth.shape[::-1])
+    lines = _stroke_lines(seen, np.zeros(1, dtype=np.int16), near, stroke_width, scale) if ghost.edged else np.full(near.shape, -1, dtype=np.int16)
+    face, edge = (ghost.share or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0), (0.85, 0.35 if tint is None else 0.0)
+    _native.glaze(color, part_depth, near, first, lines, np.array([GHOST if tint is None else tint, stroke], dtype=np.float64), np.array([face, edge]))
 
 
 def _draw_lines(color, lines, tones, depth_px, sharp=1):
@@ -755,10 +703,11 @@ def _split(glb_bytes, scene=False):
 
     if isinstance(glb_bytes, Shot) and isinstance(glb_bytes.meshes, Repeated):
         return glb_bytes.meshes, None
-    parts, context, paint, sculpted, glass, sheets, around = [], [], [], [], [], [], []
+    parts, context, paint, sculpted, glass, sheets, around, whose = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
 
-    def add(points, faces, wears, rough=False, only_shown=False):
+    def add(name, points, faces, wears, rough=False, only_shown=False):
+        whose.append(name.partition("@")[2])  # the piece of an assembly that it belongs to
         parts.append((points, faces))
         paint.append(wears)
         sculpted.append(rough)
@@ -777,7 +726,7 @@ def _split(glb_bytes, scene=False):
                 glass.append((through, _hex(in_use.PATCH if beside == "place" else in_use.GRAY)))
                 continue
             # As a GLB would hold them, so the picture is the same either way.
-            add(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, _paint_of(name), bool(mesh.metadata.get("sculpted")))
+            add(name, np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, _paint_of(name), bool(mesh.metadata.get("sculpted")))
     elif isinstance(loaded, trimesh.Scene):
         worn = tints.worn(tints.surfaces(loaded))
         for node in loaded.graph.nodes_geometry:
@@ -795,13 +744,13 @@ def _split(glb_bytes, scene=False):
                 clear = Solid(*its, sculpted=np.ones(len(geom.faces), dtype=bool) if rough is True else None, share=look.get("share"), edged=about.get("beside") != "place")
                 glass.append((clear, _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
             elif look:
-                add(*its, _hex(look["color"]), only_shown=True)
+                add(geom_name, *its, _hex(look["color"]), only_shown=True)
             elif geom_name.split("@")[0] == "context":
                 context.append(its)
             else:
-                add(*its, _paint_of(worn.get(geom_name, geom_name)), bool(rough))
+                add(geom_name, *its, _paint_of(worn.get(geom_name, geom_name)), bool(rough))
     elif isinstance(loaded, trimesh.Trimesh):
-        add(loaded.vertices, loaded.faces, np.array([OWN] * 3))
+        add("", loaded.vertices, loaded.faces, np.array([OWN] * 3))
     if not parts and glass:
         mesh = glass.pop(0)[0]
     elif not parts:
@@ -810,14 +759,29 @@ def _split(glb_bytes, scene=False):
         many = [len(faces) for _, faces in parts]
         each = lambda values, kind: np.repeat(np.array(values, dtype=kind), many)  # noqa: E731
         mesh = Solid(*_joined(parts))
-        if any((wears != OWN).any() for wears in paint):
+        if any((wears != OWN).any() for wears in paint) or len(set(whose)) > 1:
             mesh.paint, mesh.body = np.array(paint), each(range(len(parts)), np.int32)
         if any(sculpted):
             mesh.sculpted = each(sculpted, bool)
+        if len(set(whose)) > 1:
+            mesh.pieces = _pieces(parts, whose, sculpted)
         if any(around):  # which faces are only shown, for the side it is looked at from
             mesh.around = each(around, bool)
     mesh.glass, mesh.sheets = glass, sheets
     return mesh, Solid(*_joined(context)) if context else None
+
+
+def _pieces(parts, whose, sculpted):
+    """The pieces of an assembly as shapes of their own. What is painted on one or set into it stays one with it."""
+    own = {}
+    for n, piece in enumerate(whose):
+        own.setdefault(piece, []).append(n)
+    out = []
+    for rows in own.values():
+        shape = one([parts[n] for n in rows], [sculpted[n] for n in rows])
+        shape.body = np.repeat(np.array(rows, dtype=np.int32), [len(parts[n][1]) for n in rows])
+        out.append(shape)
+    return out
 
 
 def _joined(meshes):
@@ -985,9 +949,10 @@ def _text(strip, message, x, y, color=LABEL):
 def encode_png(array):
     """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
 
-    Most pictures have at most 256 colors: five tones for each, and what the edges between two of them are mixed to. Those get
-    a palette, which loses nothing, and are a third smaller in a tenth of the time. One with more colors takes zlib's slowest
-    level, because it travels to nurb.app, to phones and to agents, and nothing quicker that was tried is as small.
+    Nearly every picture has a few dozen flat colors and what the edges between them are mixed to. Those get a palette of 256, in which a
+    rare mixture can be a hair another one (`_native.palette`), and are less than two thirds as large. With at most 16, two pixels share a
+    byte. What is left, like one with a photo in it, keeps every color. All of it takes zlib's slowest level, because pictures travel to
+    nurb.app, to phones and to agents, and nothing quicker that was tried is as small.
 
     zlib and struct rather than an imaging library, because this module has to
     stay importable without OCCT or Pillow in the environment.
@@ -996,36 +961,39 @@ def encode_png(array):
     if array.ndim != 3 or array.shape[2] not in (3, 4):
         raise ValueError(f"expected (h, w) with 3 or 4 channels, got {array.shape}")
     h, w, channels = array.shape
-    chunks, color_type, level = [], {3: 2, 4: 6}[channels], 9
+    chunks, color_type, bits = [], {3: 2, 4: 6}[channels], 8
     if few := _native.palette(array):
         colors = np.frombuffer(few[0], dtype=np.uint8).reshape(-1, 4)
-        array, color_type, level = np.frombuffer(few[1], dtype=np.uint8), 3, 6
+        array, color_type = np.frombuffer(few[1], dtype=np.uint8).reshape(h, w), 3
+        if len(colors) <= 16:
+            array, bits = np.pad(array, ((0, 0), (0, w % 2))), 4
+            array = array[:, ::2] << 4 | array[:, 1::2]
         chunks.append(_chunk(b"PLTE", colors[:, :3].tobytes()))
         # How opaque each is, up to the last that isn't quite.
         if len(clear := np.flatnonzero(colors[:, 3] < 255)):
             chunks.append(_chunk(b"tRNS", colors[: clear[-1] + 1, 3].tobytes()))
-    header = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
-    body = _deflated(_scanlines(array.reshape(h, -1)), level)
+    header = struct.pack(">IIBBBBB", w, h, bits, color_type, 0, 0, 0)
+    body = _deflated(_scanlines(array.reshape(h, -1)))
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + b"".join(chunks) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
 
 
 PIECE = 1 << 18
 
 
-def _deflated(data, level):
-    """What `zlib.compress` says, in pieces that several cores work on. Each begins with what came before it at hand, so together they are as
+def _deflated(data):
+    """What `zlib.compress` says at its slowest level, in pieces that several cores work on. Each begins with what came before it at hand, so together they are as
     small as one, and how large a piece is never depends on the computer, so neither do the bytes."""
     starts = range(0, max(len(data), 1), PIECE)
 
     def one(at):
         more = {"zdict": data[max(0, at - (1 << 15)) : at]} if at else {}
-        press = zlib.compressobj(level, zlib.DEFLATED, -15, **more)
+        press = zlib.compressobj(9, zlib.DEFLATED, -15, **more)
         return press.compress(data[at : at + PIECE]) + press.flush(zlib.Z_FINISH if at == starts[-1] else zlib.Z_SYNC_FLUSH)
 
-    return b"\x78\xda" + b"".join(_side_by_side(one, starts)) + struct.pack(">I", zlib.adler32(data))
+    return b"\x78\xda" + b"".join(side_by_side(one, starts)) + struct.pack(">I", zlib.adler32(data))
 
 
-def _side_by_side(work, items):
+def side_by_side(work, items):
     """What `work` says of each. For what lets go of the GIL, as zlib, the compiled part and large numpy arrays do."""
     hands = min(8, len(items), os.cpu_count() or 1)
     if hands < 2:

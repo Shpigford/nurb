@@ -18,6 +18,7 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
+import { EdgeMaterial } from "./lines"
 import { bodyColor, nearBlack, stencilWriters } from "./scene"
 
 export interface Section {
@@ -119,7 +120,7 @@ export class SectionCut {
         for (const writer of stencilWriters(mesh, this.plane)) this.follow(writer, mesh, order)
         this.follow(new Mesh(mesh.geometry, new MeshBasicMaterial({ color, opacity: GHOST_FACE, ...ghost })), mesh, 3)
         const outline = mesh.children.find((o) => o instanceof LineSegments2)
-        if (outline) this.follow(new LineSegments2(outline.geometry, new LineMaterial({ color: outline.material.color, linewidth: 1, opacity: GHOST_EDGE, ...ghost })), mesh, 3)
+        if (outline) this.follow(new LineSegments2(outline.geometry, new EdgeMaterial({ color: outline.material.color, linewidth: 1, opacity: GHOST_EDGE, ...ghost })), mesh, 3)
       }
       const cap = hatchedCap(color, order + 0.005, turn)
       this.caps.push(cap)

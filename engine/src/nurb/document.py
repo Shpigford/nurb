@@ -74,12 +74,22 @@ def _mark(canvas, draw):
 
 def _wrap(draw, text, font, width):
     """Lines that fit `width`, breaking at spaces and keeping the writer's own breaks."""
-    lines = []
+    # Letters next to a space can move a little closer, so the words added up are only nearly as long as the line.
+    lines, known, space = [], {}, _long(draw, " ", font)
+
+    def fits(trial):
+        about = -space
+        for word in trial.split():
+            if word not in known:
+                known[word] = _long(draw, word, font)
+            about += known[word] + space
+        return about <= width if abs(about - width) > 2 * space else _long(draw, trial, font) <= width
+
     for paragraph in text.split("\n"):
         line = ""
         for word in paragraph.split():
             trial = f"{line} {word}".strip()
-            if line and _long(draw, trial, font) > width:
+            if line and not fits(trial):
                 lines.append(line)
                 line = word
             else:
@@ -230,20 +240,30 @@ def _cut(draw, text, font, width):
 LONG, QUALITY, TIGHTER = 100, 75, 35
 
 
+def quality_of(count):
+    return TIGHTER if count > LONG else QUALITY
+
+
+def pack(image, quality):
+    """(a page as a PDF holds it, its size in pixels), for whoever draws many at once."""
+    packed = io.BytesIO()
+    image.save(packed, "JPEG", quality=quality, optimize=True)
+    return packed.getvalue(), image.size
+
+
 def pdf(images, count=None):
-    """The pages as one PDF, with the mark on each a link. `count` says how many come, when `images` makes them one by one: a page
+    """The pages as one PDF, with the mark on each a link. `images` can be packed ones too. `count` says how many come, when `images` makes them one by one: a page
     takes 6 MB until it is packed, so hundreds of them at once are too much for a small computer."""
     import pypdfium2
 
-    quality = TIGHTER if (count or len(images)) > LONG else QUALITY
+    quality = quality_of(count or len(images))
     corner = [at * 72 / DPI for at in CORNER]
     with pypdfium2.PdfDocument.new() as doc:
         for image in images:
-            packed = io.BytesIO()
-            image.save(packed, "JPEG", quality=quality, optimize=True)
+            packed, pixels = image if isinstance(image, tuple) else pack(image, quality)
             picture = pypdfium2.PdfImage.new(doc)
-            picture.load_jpeg(packed, inline=True)
-            size = [side * 72 / DPI for side in image.size]
+            picture.load_jpeg(io.BytesIO(packed), inline=True)
+            size = [side * 72 / DPI for side in pixels]
             picture.set_matrix(pypdfium2.PdfMatrix().scale(*size))
             page = doc.new_page(*size)
             page.insert_obj(picture)

@@ -37,6 +37,7 @@ import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import type { Severity } from "../types"
 import { edgesOf } from "./edges"
+import { EdgeGeometry, EdgeMaterial } from "./lines"
 import { raycastInChunks } from "./raycast"
 import { isDark } from "../theme"
 
@@ -332,7 +333,7 @@ export const bodyColor = (mesh: Object3D): number => mesh.userData.color as numb
 
 /** Lines a hair over a pixel wide in CSS terms: WebGL's own are one device pixel, which a sharp screen all but loses. */
 const EDGE_WIDTH = 1.15
-const outlineOf = (geometry: BufferGeometry) => new LineSegmentsGeometry().setPositions(edgesOf(geometry, EDGE_ANGLE))
+const outlineOf = (geometry: BufferGeometry) => new EdgeGeometry().setPositions(edgesOf(geometry, EDGE_ANGLE))
 
 /** Whether a color is so dark that a darker line on it would not be seen. */
 export const nearBlack = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l < 0.2
@@ -359,7 +360,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
   const tints = bodyTints(nodes)
   const group = new Group()
   // A plate of copies draws one mesh many times, so its outline is worked out once.
-  const outlines = new Map<BufferGeometry, LineSegmentsGeometry>()
+  const outlines = new Map<BufferGeometry, EdgeGeometry>()
   for (const [i, src] of found.entries()) {
     const { paint, piece } = nodes[i]
     const geometry = src.geometry
@@ -393,7 +394,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     group.add(mesh)
     const outline = (color: Color) => {
       if (!outlines.has(geometry)) outlines.set(geometry, outlineOf(geometry))
-      mesh.add(new LineSegments2(outlines.get(geometry)!, new LineMaterial({ color, linewidth: EDGE_WIDTH, clippingPlanes: [plane], toneMapped: false })))
+      mesh.add(new LineSegments2(outlines.get(geometry)!, new EdgeMaterial({ color, linewidth: EDGE_WIDTH, clippingPlanes: [plane], toneMapped: false })))
     }
     if (isHardware(paint)) {
       const bulb = paint === "hardware-bulb"

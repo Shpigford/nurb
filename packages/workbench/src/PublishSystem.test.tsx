@@ -80,6 +80,28 @@ test("one tick is for all parts, and what is out is neither made ready nor asked
   expect(screen.getByText("2 of 3 parts")).toBeTruthy()
 })
 
+test("two parts are made ready at a time, and after a new build both are asked for again", async () => {
+  const slow: (() => void)[] = []
+  const answer = globalThis.fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const got = await answer(url, init)
+    if (url.endsWith("/ready")) await new Promise<void>((done) => slow.push(done))
+    return got
+  })
+  const made = () => asked.filter(({ path }) => path === "/ready").map(({ body }) => body.part)
+  const at = (state: string) => <PublishSystem projectId="p" state={state} by="Maya" publication={null} thumb={() => null} onAsk={async () => {}} onAgent={() => {}} onLeave={() => {}} />
+  const { rerender } = render(at("1"))
+  await waitFor(() => expect(made()).toEqual(["Tile", "Cup"]))
+  rerender(at("2"))
+  await waitFor(() => expect(made()).toEqual(["Tile", "Cup", "Tile", "Cup"]))
+  await waitFor(() => expect(slow.length).toBe(4))
+  slow.slice(0, 2).forEach((done) => done())
+  await new Promise((done) => setTimeout(done, 30))
+  expect(made().length, "the old answers count for nothing").toBe(4)
+  slow.slice(2).forEach((done) => done())
+  await waitFor(() => expect(made()).toEqual(["Tile", "Cup", "Tile", "Cup", "Tray"]))
+})
+
 test("a part that can't be made ready stays here, and the others go", async () => {
   lost = { Cup: "This part doesn’t build any more." }
   const onAsk = open(null)
