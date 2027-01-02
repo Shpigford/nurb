@@ -5,6 +5,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyByteArray;
 
+use crate::dense;
+
 /// The shape of an array, when it has as many sides as `wanted` and those with a number are that long.
 pub fn shape<T: Element, const N: usize>(array: &PyBuffer<T>, name: &str, wanted: [Option<usize>; N]) -> PyResult<[usize; N]> {
     let sides: Option<[usize; N]> = array.shape().try_into().ok();
@@ -78,4 +80,14 @@ pub fn two<A: Element, B: Element>(a: &PyBuffer<A>, b: &PyBuffer<B>) -> PyResult
     shape(b, "the second picture", [Some(h), Some(w)])?;
     apart(a, b)?;
     Ok((w, h))
+}
+
+/// `dense::take_out`, as wide as this processor can.
+pub fn take_out(a: &mut [f64], n: usize, square: &mut [f64], least: f64, room: &mut dense::Room) -> Result<(), usize> {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        // SAFETY: this processor has both.
+        return unsafe { dense::take_out_wide(a, n, square, least, room) };
+    }
+    dense::take_out(a, n, square, least, room)
 }

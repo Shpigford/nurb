@@ -529,6 +529,12 @@ impl Project {
         !matches!(self.live().status.phase, Phase::Idle | Phase::Restoring)
     }
 
+    /// Whether the message that starts this part is here, waiting or just sent.
+    pub(crate) fn starts(&self, part: &str) -> bool {
+        let live = self.live();
+        live.status.queue.iter().chain(&live.status.current).any(|message| message.new_part && message.chat_id.as_deref() == Some(part))
+    }
+
     pub(crate) fn waiting(&self) -> usize {
         self.live().status.queue.len()
     }

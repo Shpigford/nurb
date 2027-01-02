@@ -5,13 +5,20 @@
 //! `engine/tests/test_native.py` tries to break the border. `engine/CLAUDE.md` says what else belongs to it.
 
 mod apart;
+mod bend;
 mod blend;
 mod border;
+mod bows;
 mod boxes;
 mod cells;
+mod cut;
+mod dense;
 mod depth;
 mod field;
+mod filling;
 mod front;
+mod grid;
+mod halves;
 mod hands;
 mod inside;
 mod lines;
@@ -28,6 +35,8 @@ mod shadows;
 mod shared;
 mod skin;
 mod solid;
+mod stiff;
+mod surface;
 mod tone;
 mod words;
 
@@ -43,7 +52,8 @@ mod _native {
     use pyo3::types::PyByteArray;
 
     use crate::{
-        apart, blend, border, depth, front, lines, locked, moves, near, picture, play, push, scene, shadows, shared, skin, solid, words,
+        apart, bend, blend, border, depth, filling, front, lines, locked, moves, near, picture, play, push, scene, shadows, shared, skin,
+        solid, stiff, surface, words,
     };
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
@@ -681,6 +691,167 @@ mod _native {
         let (stretches, one, other) = py.detach(|| near::turns(&moving, &still, low, high));
         let bytes = |some: Vec<bool>| border::give(py, &some.into_iter().map(u8::from).collect::<Vec<u8>>());
         Ok((stretches, bytes(one), bytes(other)))
+    }
+
+    const MOST_CELLS: usize = 1_000_000;
+
+    /// A shape cut into cells, ready to be held and pulled.
+    #[pyclass(frozen)]
+    struct Cells {
+        shape: bend::Shape,
+    }
+
+    #[pymethods]
+    impl Cells {
+        /// `low` is the corner of the first cell, `size` how wide each is and `many` how many there are along each axis. `plastic` is how stiff
+        /// it is along its layers in N/mm2, which share of that it has across them, and how much it gets thinner when it is pulled. `loose` says that
+        /// only a skin of it is solid: how thick that is at the sides and above and below, and how stiff the rest is as a share of it.
+        #[new]
+        fn new(
+            py: Python<'_>,
+            points: PyBuffer<f64>,
+            faces: PyBuffer<u32>,
+            low: [f64; 3],
+            size: f64,
+            many: [usize; 3],
+            plastic: [f64; 3],
+            loose: Option<[f64; 3]>,
+        ) -> PyResult<Cells> {
+            let (points, faces) = corners(py, &points, &faces)?;
+            // What is inside is told from what lies above each triangle, and that needs all of them.
+            let same = solid::places(&points);
+            if !solid::closes(&faces.iter().map(|face| face.map(|n| same[n as usize])).collect::<Vec<_>>()) {
+                return Err(PyValueError::new_err("the surface doesn't close"));
+            }
+            let [stiff, across, thin] = plastic;
+            if !(stiff > 0.0 && stiff < 1e9 && across > 0.0 && across <= 2.0 && (0.0..0.45).contains(&thin)) {
+                return Err(PyValueError::new_err(format!("no plastic is like {plastic:?}")));
+            }
+            if many.contains(&0)
+                || many.iter().try_fold(1usize, |all, n| all.checked_mul(*n)).is_none_or(|all| all > MOST_CELLS)
+                || !(size > 1e-3 && size < 1e6)
+            {
+                return Err(PyValueError::new_err(format!("{many:?} cells of {size} mm can't be worked with")));
+            }
+            places(&low, "low")?;
+            if let Some(loose) = loose
+                && !(loose[0] > 0.0 && loose[1] > 0.0 && loose[2] > 0.0 && loose.iter().all(|x| *x < 1e6))
+            {
+                return Err(PyValueError::new_err(format!("no print has a skin like {loose:?}")));
+            }
+            let plastic = stiff::Plastic::new(stiff, across, thin);
+            let filling = loose.map(|[side, top, share]| filling::Filling { side, top, share });
+            Ok(Cells { shape: py.detach(|| bend::Shape::new(&points, &faces, low, size, many, plastic, filling)) })
+        }
+
+        /// Cells, unknowns, sums to solve it, and the plastic in mm3, and how much of that is filling.
+        #[getter]
+        fn size(&self) -> (usize, usize, f64, f64, f64) {
+            self.shape.size()
+        }
+
+        /// How far the places `ask` move, (loads, places, 3), how hard they are pulled, (loads, places, 6) as xx yy zz xy yz zx, which springs push,
+        /// (loads, springs), if `bows` how many times each load it takes until something bows out, and how many rounds it took. `springs` are their places, ways, stiffness in N/mm, and whether they only push.
+        /// `pulls` are places, forces in N, and which load each belongs to. `hands` is how many cores may work on it, which changes no number.
+        #[allow(clippy::type_complexity)]
+        fn bend<'py>(
+            &self,
+            py: Python<'py>,
+            springs: (PyBuffer<f64>, PyBuffer<f64>, PyBuffer<f64>, PyBuffer<u8>),
+            pulls: (PyBuffer<f64>, PyBuffer<f64>, PyBuffer<i64>),
+            loads: usize,
+            ask: PyBuffer<f64>,
+            hands: usize,
+            bows: bool,
+        ) -> PyResult<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>, Bound<'py, PyByteArray>, Vec<f64>, usize)> {
+            let at = border::rows::<f64, 3>(py, &springs.0, "springs")?;
+            let ways = border::rows::<f64, 3>(py, &springs.1, "ways")?;
+            let stiff = border::list(py, &springs.2, "stiffness", at.len())?;
+            let pushes = border::list(py, &springs.3, "pushes", at.len())?;
+            let on = border::rows::<f64, 3>(py, &pulls.0, "pulls")?;
+            let forces = border::rows::<f64, 3>(py, &pulls.1, "forces")?;
+            let which = border::list(py, &pulls.2, "loads", on.len())?;
+            let ask = border::rows::<f64, 3>(py, &ask, "ask")?;
+            if ways.len() != at.len() || forces.len() != on.len() {
+                return Err(PyValueError::new_err("each spring needs a way, and each pull a force"));
+            }
+            if stiff.iter().any(|stiff| !(*stiff >= 0.0 && *stiff < 1e12)) {
+                return Err(PyValueError::new_err("no spring is as stiff as that"));
+            }
+            for (numbers, name) in [(&at, "springs"), (&ways, "ways"), (&on, "pulls"), (&forces, "forces"), (&ask, "ask")] {
+                places(numbers.as_flattened(), name)?;
+            }
+            let springs: Vec<bend::Spring> =
+                (0..at.len()).map(|n| bend::Spring { at: at[n], way: ways[n], stiff: stiff[n], pushes: pushes[n] != 0 }).collect();
+            let mut all = vec![Vec::new(); loads];
+            for ((at, force), load) in on.iter().zip(&forces).zip(&which) {
+                let Some(load) = usize::try_from(*load).ok().and_then(|load| all.get_mut(load)) else {
+                    return Err(PyIndexError::new_err(format!("load {load} isn't one of {loads}")));
+                };
+                load.push((*at, *force));
+            }
+            let bent = py.detach(|| self.shape.bend(&springs, &all, &ask, hands, bows)).map_err(PyValueError::new_err)?;
+            Ok((
+                border::give(py, bent.moves.as_flattened()),
+                border::give(py, bent.pulls.as_flattened()),
+                border::give(py, &bent.push.iter().map(|on| u8::from(*on)).collect::<Vec<_>>()),
+                bent.bows,
+                bent.rounds,
+            ))
+        }
+    }
+
+    /// Places all over a surface, about one for each `step` mm each way: where (n, 3), how much of it (n) and which way it looks (n, 3).
+    #[pyfunction]
+    #[allow(clippy::type_complexity)]
+    fn spots<'py>(
+        py: Python<'py>,
+        points: PyBuffer<f64>,
+        faces: PyBuffer<u32>,
+        step: f64,
+    ) -> PyResult<(Bound<'py, PyByteArray>, Bound<'py, PyByteArray>, Bound<'py, PyByteArray>)> {
+        let (points, faces) = corners(py, &points, &faces)?;
+        if !(step >= 0.05 && step < 1e6) {
+            return Err(PyValueError::new_err(format!("a place for each {step} mm is too much")));
+        }
+        let all = py.detach(|| surface::over(&points, &faces, step));
+        let (at, way): (Vec<_>, Vec<_>) = all.iter().map(|spot| (spot.at, spot.way)).unzip();
+        let area: Vec<f64> = all.iter().map(|spot| spot.area).collect();
+        Ok((border::give(py, at.as_flattened()), border::give(py, &area), border::give(py, way.as_flattened())))
+    }
+
+    /// How hard the plastic is pulled apart at places with these pulls, (n, 6) as xx yy zz xy yz zx, when it takes `weak` as much across its
+    /// layers as along them.
+    #[pyfunction]
+    fn tensions<'py>(py: Python<'py>, pulls: PyBuffer<f64>, weak: f64) -> PyResult<Bound<'py, PyByteArray>> {
+        let pulls = border::rows::<f64, 6>(py, &pulls, "pulls")?;
+        if !(weak > 0.01 && weak <= 1.0) {
+            return Err(PyValueError::new_err(format!("{weak} isn't a share of its strength")));
+        }
+        Ok(border::give(py, &pulls.iter().map(|pulls| surface::tension(pulls, weak)).collect::<Vec<_>>()))
+    }
+
+    /// For each of these places the mean of its `values`, (n, any), over the surface within `reach` mm that looks about the same way.
+    #[pyfunction]
+    fn round_about<'py>(
+        py: Python<'py>,
+        at: PyBuffer<f64>,
+        area: PyBuffer<f64>,
+        ways: PyBuffer<f64>,
+        values: PyBuffer<f64>,
+        reach: f64,
+    ) -> PyResult<Bound<'py, PyByteArray>> {
+        let at = border::rows::<f64, 3>(py, &at, "at")?;
+        let area = border::list(py, &area, "area", at.len())?;
+        let ways = border::rows::<f64, 3>(py, &ways, "ways")?;
+        let [_, many] = border::shape(&values, "values", [Some(at.len()), None])?;
+        let values = values.to_vec(py)?;
+        places(at.as_flattened(), "at")?;
+        if ways.len() != at.len() || !(reach > 1e-3 && reach < 1e6) {
+            return Err(PyValueError::new_err("each place needs a way, and a reach above nothing"));
+        }
+        let all: Vec<surface::Spot> = (0..at.len()).map(|n| surface::Spot { at: at[n], area: area[n], way: ways[n] }).collect();
+        Ok(border::give(py, &py.detach(|| surface::round(&all, &values, many, reach))))
     }
 
     /// Boxes from `low` to `high`, as many of the one as of the other.
