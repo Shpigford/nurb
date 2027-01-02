@@ -10,6 +10,7 @@ The computer lets a phone start a part in a project or a system that is there, a
 
 - A released phone notices nothing. `chat.send` without a part, `chat.history` without `part` and `chat.open` without `own` answer as before, and `phones_from_before_parts_in_projects_get_what_they_always_got` holds that: it passes on the code from before this too. So people with 1.11 still see the messages of the whole project on each of its parts.
 - A phone that asks for one part's conversation gets it by the desktop's rule (`projectChat.ts`), so every piece of an assembly shows the assembly's.
+- The project's own chat, "Project chat" on the computer, is one of them too, by the project's id. A phone that shows one part at a time must show it, or nobody there can answer what nurb asks in it.
 - One thing is better for released phones too: an alert about a question in a project names the part that asked, so a tap opens that part and not the project's first one.
 - Whether a part can be started is on each project in `library.list` and not in `ops`, because it depends on the project (somebody else's code waits for a yes on the computer) and because a phone keeps the library, and so knows it offline.
 

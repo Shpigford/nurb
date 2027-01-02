@@ -242,7 +242,8 @@ impl People {
     /// Makes a request of the engine's with the session, which it never sees. Projects, and what
     /// others made from them. Of who somebody is, it hears only what their page shows of them.
     ///
-    /// A file on its way ends when the modal closes: "Not now" is also for one that takes minutes.
+    /// A file on its way ends when the modal closes: "Not now" is also for one that takes minutes. One that goes up
+    /// after the yes says `"modal": false` and goes on.
     async fn relay(&self, asks: &Value) -> Option<(u16, Value)> {
         let path = asks["path"].as_str()?;
         if !may_ask(asks["method"].as_str()?, path) {
@@ -277,6 +278,7 @@ impl People {
     async fn send_file(&self, request: reqwest::RequestBuilder, data: Vec<u8>, about: &Value) -> Option<(u16, Value)> {
         let (long, moved) = (data.len() as u64, Arc::new(AtomicU64::new(0)));
         let counted = about["round"].is_string();
+        let asked = about["modal"] != false;
         if counted {
             let mut far = self.far.lock().unwrap();
             if far.round != about["round"] {
@@ -309,7 +311,7 @@ impl People {
         };
         let said = tokio::select! {
             said = answered(request) => said,
-            () = self.closed.notified() => None,
+            () = self.closed.notified(), if asked => None,
             () = stuck => None,
         };
         if said.is_none() && counted {

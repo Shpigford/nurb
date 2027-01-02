@@ -29,6 +29,7 @@ mod near;
 mod order;
 mod picture;
 mod play;
+mod pools;
 mod push;
 mod scene;
 mod shadows;
@@ -52,8 +53,8 @@ mod _native {
     use pyo3::types::PyByteArray;
 
     use crate::{
-        apart, bend, blend, border, depth, filling, front, lines, locked, moves, near, picture, play, push, scene, shadows, shared, skin,
-        solid, stiff, surface, words,
+        apart, bend, blend, border, depth, filling, front, lines, locked, moves, near, picture, play, pools, push, scene, shadows, shared,
+        skin, solid, stiff, surface, words,
     };
 
     /// What this was built from. Whatever keeps an answer of this module on disk names it.
@@ -206,6 +207,24 @@ mod _native {
             .ok_or_else(|| PyIndexError::new_err(format!("a picture doesn't lie in the {size} pixels")))?;
         let (low, high) = (border::room(&mut low, "low")?, border::room(&mut high, "high")?);
         py.detach(|| depth::depths(&x, &y, &z, &pictures, low, high));
+        Ok(())
+    }
+
+    /// The level that water gets to on a map of heights, (tall, wide), before it runs over somewhere, written into `level`. `ground` is NaN where there is none, and
+    /// there `holds` says how high water stands over the edge before it goes down. inf where no water gets away.
+    #[pyfunction]
+    fn water_levels(py: Python<'_>, ground: PyBuffer<f64>, holds: PyBuffer<f64>, mut level: PyBuffer<f64>) -> PyResult<()> {
+        let [tall, wide] = border::shape(&ground, "ground", [None, None])?;
+        border::shape(&holds, "holds", [Some(tall), Some(wide)])?;
+        border::shape(&level, "level", [Some(tall * wide)])?;
+        border::apart(&ground, &level)?;
+        border::apart(&holds, &level)?;
+        let (ground, holds) = (border::pixels(&ground, "ground")?, border::pixels(&holds, "holds")?);
+        if holds.iter().any(|one| one.is_nan()) {
+            return Err(PyValueError::new_err("holds has a NaN"));
+        }
+        let level = border::room(&mut level, "level")?;
+        py.detach(|| pools::levels(ground, holds, tall, wide, level));
         Ok(())
     }
 
