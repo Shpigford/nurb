@@ -6853,9 +6853,7 @@ def load_kernel(home):
     this serve, and the next one loads it first: then the app hears why the engine doesn't start, and repairs it."""
     LIBRARY_SHOWN.wait(3)
     try:
-        import trimesh  # noqa: F401
-
-        from . import vocabulary  # noqa: F401
+        from . import vocabulary  # noqa: F401  -- and trimesh with it
     except Exception:
         traceback.print_exc()
         with contextlib.suppress(OSError):

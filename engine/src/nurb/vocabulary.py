@@ -2,9 +2,12 @@
 
 from typing import Annotated, Literal  # noqa: F401  -- a choice parameter: style: Literal["a", "b"] = "a"
 
+from . import when_used as _when_used
 from .platform_support import import_build123d as _import_build123d
 
-_b3d = _import_build123d()
+with _when_used.loading():
+    _b3d = _import_build123d()
+    import trimesh as _trimesh  # noqa: F401  -- it takes from the same packages
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import Artwork, add_artwork, artwork  # noqa: E402

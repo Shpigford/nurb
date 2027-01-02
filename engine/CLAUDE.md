@@ -184,6 +184,7 @@ engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own 
 engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
 engine/src/nurb/wifi_words.py    what nurb's modal says when a thing goes on somebody's Wi-Fi, one screen for each case, and only what a board can know
 engine/src/nurb/board_online.py  those screens in their turn, from the window onto the board and off it again: what a press is for as one whole, and the only way to a program with private words
+engine/src/nurb/when_used.py     what build123d and trimesh load that hardly a build needs, kept out of the start: a stand-in for scipy, IPython, ezdxf and the kernel's file formats, which fetches the real one the first time it is used. A new one goes in its two lists
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   every part as its build left it, kept on disk with its triangles and findings, so a cold engine starts warm and a plate or an assembly begins with solids that are there
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how many of them, and of those that build whole parts, this computer has room for
