@@ -697,6 +697,11 @@
         "maxLength": 400,
         "description": "The words with the number, letter by letter as they stand there. A number without one counts as not known."
        },
+       "page": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
+       },
        "about": {
         "type": "array",
         "maxItems": 100,
@@ -869,6 +874,56 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 120000
+  }
+ },
+ {
+  "name": "read_page",
+  "title": "Read a datasheet or a page",
+  "description": "Open a datasheet or a maker's page and see its drawings: pinouts, sizes, circuits. With only a link: what is on which page. find: the pages with these words. page: that page as a picture, with its words. area: a part of it, larger. Your own web tool gives you words alone, so before you say that you can't read something, look at it here.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "link"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "Leave it out where there is no project, like in the library chat."
+    },
+    "link": {
+     "type": "string",
+     "maxLength": 800,
+     "description": "An https link to a PDF, a page or a picture, or the attached:... of a PDF from the chat."
+    },
+    "find": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Like \"pin definition\" or \"dimensions\"."
+    },
+    "page": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "area": {
+     "type": "array",
+     "minItems": 4,
+     "maxItems": 4,
+     "items": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "description": "[left, top, right, bottom] as parts of the page, from its left top corner."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  },
+  "_meta": {
+   "anthropic/maxResultSizeChars": 149000
   }
  },
  {
@@ -2742,6 +2797,11 @@
             "minLength": 1,
             "maxLength": 400,
             "description": "The words with the number, letter by letter as they stand on that page. nurb opens it and looks. The summary of a search is not the page."
+           },
+           "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
            }
             }
            }
