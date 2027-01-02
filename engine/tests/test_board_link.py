@@ -558,3 +558,8 @@ def test_two_designs_of_one_project_each_get_their_own_board(desk, library):
         assert time.monotonic() < end + 8
         time.sleep(0.05)
     assert look("box.clue")["other"] == "tag"
+
+
+def test_a_design_from_before_with_two_boards_still_loads(desk, library):
+    library[3]["findings"] = [{"rule": "one_board_each", "severity": "fail", "plain": "Two boards."}]
+    assert desk.load(library[1], "person")["stopped"] is None

@@ -154,11 +154,12 @@ def wants(conn, project, device=None):
 
 def _wrong(told, program, code, board):
     """What keeps this code off the board, in a sentence, or None. The keyboard is a question for the person, and consent asks it.
+    A design from before that runs two boards still gets the code of its first one.
     A maker's page that says something else today is for who designs it: the wires on the desk are the same as yesterday."""
     from . import programs
 
     found = programs.check(program["code"], code, program["signals"], board, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"), program.get("motors", ()))
-    return next((f["plain"] for f in (*told["findings"], *found) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")), None)
+    return next((f["plain"] for f in (*told["findings"], *found) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source", "one_board_each")), None)
 
 
 def _asks_for(files, talks_to):
