@@ -15,8 +15,6 @@ Needs nurb 1.62 on the computer. Nothing of it is in a released app yet.
 - A message names a part by its id and no longer by its name, because a new part changes its name with its first version.
 - `ios/bin/e2e` has all of it under "A part inside a project".
 
-Until 1.11.0 is approved, a fix for it starts from the tag `ios-v1.11.0` and never goes through main.
-
 ### On the computer after 1.61: a part inside a project
 
 The computer lets a phone start a part in a project or a system that is there, as New part does in its own window (`relay/PROTOCOL.md`, Conversations). The phone's side comes with the version after 1.11.0.
