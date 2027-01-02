@@ -454,6 +454,7 @@ def test_flash_studio_on_path_finds_the_creator_5_pro(tmp_path, monkeypatch, com
     exe.touch()
     exe.chmod(0o755)
     monkeypatch.setenv("PATH", str(exe.parent))
+    monkeypatch.setattr(slicing.sys, "platform", "linux")
     machine = tmp_path / "resources" / "profiles" / "Flashforge" / "machine" / "Flashforge Creator 5 Pro 0.4 nozzle.json"
     machine.parent.mkdir(parents=True)
     machine.write_text("{}")
@@ -693,9 +694,25 @@ def test_the_overrides_land_in_the_process_profile_alone(tmp_path):
     slicing._preset_args(out, machine, process, filament, settings={"sparse_infill_pattern": "gyroid"})
     written = json.loads((out / "process.json").read_text())
     assert written["sparse_infill_pattern"] == "gyroid"
-    assert written["different_settings_to_system"] == ["sparse_infill_pattern"]
+    assert written["different_settings_to_system"] == ["sparse_infill_pattern", "", ""]
     assert "sparse_infill_pattern" not in json.loads((out / "machine.json").read_text())
     assert "sparse_infill_pattern" not in json.loads((out / "filament.json").read_text())
+
+
+@pytest.mark.parametrize("saved, settings, colors, expected", [
+    (None, None, None, None),  # nothing changed, so nothing to say
+    (None, {"wall_loops": "2"}, [None, "#FF0000"], ["wall_loops", "", "", ""]),
+    (["brim_type"], {"wall_loops": "2"}, None, ["brim_type;wall_loops", "", ""]),
+    (["brim_type"], None, [None, "#FF0000"], ["brim_type", "", "", ""]),
+    ([], None, None, ["", "", ""]),
+])
+def test_the_changed_settings_have_a_slot_for_each_preset(tmp_path, saved, settings, colors, expected):
+    """OrcaSlicer reads one for the process, one for each filament and one for the printer, and a
+    list that ends sooner ends the slicer with exit code 134 (#1529)."""
+    for name in ("machine", "process", "filament"):
+        (tmp_path / f"my {name}.json").write_text(json.dumps({"different_settings_to_system": saved} if name == "process" and saved is not None else {}))
+    slicing._preset_args(tmp_path, *(tmp_path / f"my {name}.json" for name in ("machine", "process", "filament")), settings, colors)
+    assert json.loads((tmp_path / "process.json").read_text()).get("different_settings_to_system") == expected
 
 
 def test_the_kit_says_what_a_bare_3mf_is_missing(tmp_path, monkeypatch):

@@ -14,7 +14,7 @@ import once
 import pytest
 import trimesh
 
-from nurb import circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
+from nurb import between, circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 FOUND = {"rule": "screw_shut", "severity": "warn", "where": [], "plain": "No screwdriver gets to the screw at the lid: the box is in the way when it goes in."}
@@ -172,9 +172,9 @@ def cube(at):
 
 
 def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
-    measured, gap = [], instructions._gap
+    measured, gap = [], between._gap
     monkeypatch.setattr(instructions, "_measured", {})
-    monkeypatch.setattr(instructions, "_gap", lambda one, other: measured.append(1) or gap(one, other))
+    monkeypatch.setattr(between, "_gap", lambda one, other: measured.append(1) or gap(one, other))
     near = lambda x: instructions._gap_between(cube((0, 0, 0)), cube((x, 0, 0)))  # noqa: E731
     first = near(10.5)
     assert abs(first - 0.5) < 1e-3 and near(10.5) == first and len(measured) == 1
@@ -201,7 +201,7 @@ def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the
 
 
 def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():
-    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {}, defer_render=True)
+    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {})
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Desk button", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]

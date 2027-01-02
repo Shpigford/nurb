@@ -9,6 +9,7 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/workflows/engine.yml"
   workflow_dispatch:
   pull_request:
@@ -19,6 +20,7 @@ on:
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
+      - "ios/bin/e2e"
       - ".github/**"
 
 # Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
@@ -37,13 +39,13 @@ env:
 # repositories of the owner share 40 machines, 5 of them Macs.
 jobs:
   quick:
-    if: github.event.action != 'closed' && !(github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
+    if: &changes github.event.action != 'closed' && !(github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
+    permissions: &reads
       contents: read
       pull-requests: read
-    steps:
+    steps: &quick
       # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
       - &checkout
         id: checkout
@@ -72,26 +74,54 @@ jobs:
         timeout-minutes: 3
         with: *uv
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      # The libraries under the engine's compiled part. Without them it takes half a minute longer, on Windows nearly a whole one.
+      - &native
+        uses: actions/cache@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: engine/native/target
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/native/Cargo.*') }}
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - name: Test what changed
-        env:
+        run: .github/scripts/quick.sh ${{ matrix.part || 0 }}
+        env: &changed
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR: ${{ github.event.pull_request.number }}
           PYTHONUTF8: "1"
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            since=${{ github.event.before }}
-            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/${{ github.event.before }}...$GITHUB_SHA" --jq '.files[].filename')
-          else
-            since=${{ github.event.pull_request.base.sha }}
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
-          fi
-          git fetch -q --depth=1 origin "$since"
-          export NURB_TEST_ONLY="$RUNNER_TEMP/only.json"
-          tests=$(python3 .github/scripts/quick_tests.py "$since" "$NURB_TEST_ONLY" <<<"$files")
-          echo "$tests"
-          cd engine && uv run pytest -q -n logical --dist worksteal $tests
+
+  # A change that touches very much picks more tests than one machine gets through. This says how many it takes besides the first,
+  # which starts at once and waits for nothing, so a small change is through as soon as ever.
+  pick:
+    if: *changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: *reads
+    outputs:
+      others: ${{ steps.pick.outputs.others }}
+    steps:
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: pick
+        run: .github/scripts/quick.sh pick
+        env: *changed
+
+  quick-more:
+    needs: pick
+    if: needs.pick.outputs.others != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: *reads
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.pick.outputs.others) }}
+    steps: *quick
 
   test:
     if: &full github.event.action != 'closed' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round')))
@@ -122,7 +152,9 @@ jobs:
         timeout-minutes: 3
         with: *uv2
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - *native
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       # The `/` route test wants the real page, not the "not built" branch of it, and shares.py gives it to the first part.
@@ -146,10 +178,10 @@ jobs:
         if: matrix.part == 0 && runner.os == 'Linux'
 
       # `auto` counts the two real cores of these machines and leaves half of each idle, so `logical`, which is four.
-      # `loadgroup` hands out the tests one by one in their order, longest first. One that takes four minutes hangs: its
+      # `loadgroup` hands out the tests one by one in their order, longest first. One that takes six minutes hangs: its
       # process ends with every thread's place in the code, and the log names the test.
-      - run: uv run pytest -q -n logical --dist loadgroup --no-loadscope-reorder --durations=15 -o faulthandler_timeout=240 -o faulthandler_exit_on_timeout=true
-        timeout-minutes: 8  # also when it hangs between two tests: the record below then says which are missing
+      - run: uv run pytest -q -n logical --dist loadgroup --no-loadscope-reorder --durations=15 -o faulthandler_timeout=360 -o faulthandler_exit_on_timeout=true
+        timeout-minutes: 10  # also when it hangs between two tests: the record below then says which are missing
         working-directory: engine
         env:
           PYTHONUTF8: "1"
@@ -218,7 +250,9 @@ jobs:
         timeout-minutes: 3
         with: *uv3
 
-      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
+      - *native
+
+      - run: python3 ../.github/scripts/again.py 180 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n auto --durations=10 ${{ matrix.tests }}

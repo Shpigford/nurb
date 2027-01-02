@@ -1,10 +1,13 @@
 """The store itself: schema, pragmas, and the few row helpers everything else uses."""
 
+import contextlib
 import json
 import os
 import pathlib
+import shutil
 import sqlite3
 import stat
+import time
 
 import pytest
 
@@ -50,6 +53,49 @@ def test_migrating_twice_is_a_no_op(tmp_path):
         assert "projects" in tables(conn)
     finally:
         conn.close()
+
+
+def test_an_update_keeps_the_library_as_the_older_nurb_left_it(tmp_path, monkeypatch):
+    """An older nurb can't open a library that a newer one has changed, so the copy is the only way back."""
+    file, last = tmp_path / "nurb.db", db.MIGRATIONS[-1]
+    copies = lambda: sorted(tmp_path.glob("library-before-*"))  # noqa: E731
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+    old = db.connect(file)
+    db.create_project(old, "Garage")
+    assert copies() == [], "a new library has nothing to keep"
+    before = old.execute("PRAGMA user_version").fetchone()[0]
+    monkeypatch.setattr(db, "MIGRATIONS", [*db.MIGRATIONS, last])
+    # The older one is still open, so its last words are only in the WAL.
+    db.connect(file).close()
+    old.close()
+    [kept] = copies()
+    with contextlib.closing(sqlite3.connect(kept)) as copy:
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == before
+        assert copy.execute("SELECT name FROM projects").fetchall() == [("Garage",)] and copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    stamp = kept.stat().st_mtime_ns
+    db.connect(file).close()
+    assert copies() == [kept] and kept.stat().st_mtime_ns == stamp
+
+
+def test_the_last_two_copies_stay_and_a_full_disk_never_keeps_anybody_out(tmp_path, monkeypatch):
+    file, last = tmp_path / "nurb.db", db.MIGRATIONS[-1]
+    for n, name in enumerate(("1.0.0", "1.1.0")):
+        (tmp_path / f"library-before-{name}.db").write_text("x")
+        os.utime(tmp_path / f"library-before-{name}.db", (n, n))
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+    db.connect(file).close()
+    monkeypatch.setattr(db, "MIGRATIONS", [*db.MIGRATIONS, last])
+    replace = os.replace
+    monkeypatch.setattr(db.os, "replace", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+    probe = tmp_path / "full"
+    probe.mkdir()
+    shutil.copy(file, probe / "nurb.db")
+    with contextlib.closing(db.connect(probe / "nurb.db")) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
+    assert [f.name for f in probe.glob("library-before-*")] == []
+    monkeypatch.setattr(db.os, "replace", replace)
+    db.connect(file).close()
+    assert len(list(tmp_path.glob("library-before-*"))) == 2 and not (tmp_path / "library-before-1.0.0.db").exists()
 
 
 def test_a_newer_schema_is_refused(tmp_path):
@@ -631,6 +677,76 @@ def test_moving_a_loose_part_takes_its_whole_chat_and_its_measurements(tmp_path)
         conn.close()
 
 
+def test_moving_an_assembly_takes_its_parts_and_leaves_the_others_what_they_need(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home, target = (db.create_project(conn, name, folder=True) for name in ("home", "target"))
+        source = "from nurb import *\n\n@{}\ndef {}():\n    return {}\n".format
+        ids = {}
+        for name, kind, returned in (
+            ("screw", "part", "Box(1, 1, measured('long'))"), ("lid", "part", "Box(9, 9, 1)"), ("hinge", "assembly", "[use('screw')]"),
+            ("chest", "assembly", "[use('lid'), use('hinge')]"), ("shelf", "assembly", "[use('screw')]"), ("spare", "part", "Box(1, 1, 1)"),
+        ):
+            ids[name] = db.create_part(conn, home, name, source(kind, name, returned))
+        db.set_measurement(conn, home, "long", 12, "calipers")
+
+        # A part of that name is there already, so nothing moves at all.
+        taken = db.create_part(conn, target, "screw", source("part", "screw", "Box(2, 2, 2)"))
+        with pytest.raises(ValueError, match="already has a part called screw"):
+            db.move_design(conn, ids["chest"], target)
+        assert {row["name"]: row["id"] for row in db.parts_of(conn, home)} == ids
+        assert [row["id"] for row in db.parts_of(conn, target)] == [taken]
+        db.delete_part(conn, taken)
+
+        copies = db.move_design(conn, ids["chest"], target)
+
+        there = {row["name"]: row["id"] for row in db.parts_of(conn, target)}
+        assert set(there) == {"chest", "lid", "hinge", "screw"}
+        # The shelf still needs its screw, so the chest got one of its own.
+        assert {row["name"]: row["id"] for row in db.parts_of(conn, home)} == {name: ids[name] for name in ("screw", "shelf", "spare")}
+        assert copies == {ids["screw"]: there["screw"]} and (there["chest"], there["lid"]) == (ids["chest"], ids["lid"])
+        assert [row["name"] for row in db.measurements_of(conn, target)] == ["long"]
+    finally:
+        conn.close()
+
+
+def test_a_moved_assembly_keeps_its_conversation_its_shared_files_its_fit_tests_and_its_credit(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home, target, other = (db.create_project(conn, name, folder=True) for name in ("home", "target", "other"))
+        source = "from nurb import *\n{}\n@{}\ndef {}():\n    return {}\n".format
+        for project, wall in ((home, 2), (other, 3)):
+            db.create_part(conn, project, "sizes", f"from more import x\nwall = {wall}\nlong = measured('long')\n", kind="module")
+        db.create_part(conn, home, "more", "x = 1\n", kind="module")
+        db.set_measurement(conn, home, "long", 12, "calipers")
+        ids = {name: db.create_part(conn, home, name, source(top, kind, name, returned)) for name, kind, top, returned in (
+            ("pin", "part", "", "Box(1, 1, 5)"), ("lid", "part", "from sizes import wall", "Box(9, 9, wall)"),
+            ("lid_fit_test", "part", "", "cut_from('lid', Box(5, 5, 5))"), ("chest", "assembly", "", "[use('lid'), use('pin')]"),
+            ("shelf", "assembly", "", "[use('pin')]"),
+        )}
+        db.add_origin(conn, ids["pin"], {"host": "nurb.app", "id": "abc", "name": "Tom"})
+        db.add_message(conn, target, "user", "before", {})
+        for text, part in (("1", "chest"), ("2", "lid"), ("3", "shelf"), ("4", "chest"), ("5", "lid")):
+            db.add_message(conn, home, "user", text, {}, part=part)
+
+        def said(project):
+            return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE project_id = ? ORDER BY sequence_number", (project,))]
+
+        # The other project's file of that name says something else, so the lid would come out thicker there.
+        with pytest.raises(ValueError, match="different shared file called sizes"):
+            db.move_design(conn, ids["chest"], other)
+        assert said(home) == ["1", "2", "3", "4", "5"] and len(db.parts_of(conn, home)) == 7
+
+        copies = db.move_design(conn, ids["chest"], target)
+        assert said(target) == ["before", "1", "2", "4", "5"] and said(home) == ["3"]
+        assert {row["name"] for row in db.parts_of(conn, target)} == {"chest", "lid", "lid_fit_test", "pin", "sizes", "more"}
+        assert {row["name"] for row in db.parts_of(conn, home)} == {"pin", "shelf", "sizes", "more"}
+        assert [row["name"] for row in db.measurements_of(conn, target)] == ["long"]
+        assert db.origin_of(conn, copies[ids["pin"]])["name"] == "Tom"
+    finally:
+        conn.close()
+
+
 def test_moving_a_part_out_of_a_folder_takes_the_measurements_it_reads(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:
@@ -854,6 +970,24 @@ def test_moving_a_part_carries_the_artwork_it_reads(tmp_path):
         conn.close()
 
 
+def test_the_index_behind_the_models_is_no_new_version(tmp_path):
+    """An older nurb refuses a library of a newer version, and an index is no reason for that."""
+    file = tmp_path / "x.db"
+    with contextlib.closing(db.connect(file)) as conn:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        conn.execute("DROP INDEX build_runs_behind_glb")  # as an older nurb leaves it
+    with contextlib.closing(db.connect(file)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version == len(db.MIGRATIONS)
+        plan = " ".join(row["detail"] for row in conn.execute(f"EXPLAIN QUERY PLAN {db._SUMMARY}?", ("run",)))
+        assert "COVERING INDEX build_runs_behind_glb" in plan
+        # Somebody else is writing. Opening a library that has the index doesn't wait for them.
+        conn.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        db.connect(file).close()
+        assert time.monotonic() - began < 2  # a lock would take the whole busy_timeout, and then fail
+        conn.execute("ROLLBACK")
+
+
 def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path):
     """OCCT 8 shapes some parts differently, so a 0.11 run must not stand in for a 0.15 build."""
     conn = db.connect(tmp_path / "x.db")
@@ -875,8 +1009,13 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         conn.execute("DROP TABLE own_boards")
         conn.execute("DROP TABLE places")
         conn.execute("DROP TABLE on_hand")
-        # Eight migrations that add tables and one that only changes data came since, so roll back past all nine.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 9}")
+        conn.execute("DROP TABLE fit_versions")
+        conn.execute("DROP TABLE found")
+        conn.execute("DROP TABLE rooms")
+        conn.execute("DROP TABLE printed_fits")
+        conn.execute("DROP TABLE system_links")
+        # Thirteen migrations that add tables and one that only changes data came since, so roll back past all fourteen.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 14}")
         conn.commit()
     finally:
         conn.close()
@@ -885,5 +1024,48 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
     try:
         assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_a_project_is_written_out_anew_without_taking_its_folders_away(tmp_path):
+    """Windows deletes no folder that anything has open. So the ones that are needed again stay, and nothing else does."""
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        part = db.create_part(conn, project, "shelf", "one")
+        db.add_project_file(conn, project, "art/logos/a.svg", b"<svg/>")
+        root = materialize.materialize(conn, project, into=tmp_path / "scratch")
+        folders = [root / "parts", root / "art", root / "art" / "logos"]
+        (root / "parts" / "gone.py").write_text("old")
+        (root / "parts" / "__pycache__").mkdir()
+        (root / "parts" / "__pycache__" / "shelf.pyc").write_text("old")
+        (root / "art" / "old").mkdir()
+        (root / "art" / "old" / "b.svg").write_text("old")
+        (root / "left.toml").write_text("old")
+        before = [f.stat().st_ino for f in folders]
+        db.add_revision(conn, part, "two")
+        materialize.materialize(conn, project, into=root)
+        assert [f.stat().st_ino for f in folders] == before
+        assert {f.relative_to(root).as_posix() for f in root.rglob("*")} == {"parts", "parts/shelf.py", "art", "art/logos", "art/logos/a.svg", "measurements.toml"}
+        assert (root / "parts" / "shelf.py").read_text() == "two"
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="an ordinary account makes no links there")
+def test_a_link_in_place_of_a_folder_is_taken_away_and_never_followed(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        db.create_part(conn, project, "shelf", "one")
+        theirs = tmp_path / "theirs"
+        theirs.mkdir()
+        (theirs / "mine.py").write_text("keep")
+        root = tmp_path / "scratch"
+        root.mkdir()
+        (root / "parts").symlink_to(theirs)
+        materialize.materialize(conn, project, into=root)
+        assert not (root / "parts").is_symlink() and [f.name for f in theirs.iterdir()] == ["mine.py"]
     finally:
         conn.close()

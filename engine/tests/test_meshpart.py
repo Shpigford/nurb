@@ -7,7 +7,7 @@ import pytest
 import trimesh
 from build123d import Box, Cylinder, Pos, Rot
 
-from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, scan
+from nurb import Mesh, checks, db, engine_run, import_stl, load_mesh, mcp_server, meshpart, scan, skadis_pegs
 from nurb.meshpart import ROOT
 
 
@@ -61,11 +61,19 @@ def test_a_relative_path_reads_from_the_project_being_built(tmp_path):
 def test_an_open_surface_is_refused_and_an_inverted_one_is_turned_right(tmp_path):
     box = trimesh.creation.box([10, 10, 10])
     torn = trimesh.Trimesh(box.vertices, box.faces[2:])
-    with pytest.raises(ValueError, match="torn.stl is not closed"):
+    with pytest.raises(ValueError, match="torn.stl has an opening"):
         load_mesh(written(tmp_path, torn, "torn.stl"))
     inverted = box.copy()
     inverted.invert()
     assert load_mesh(written(tmp_path, inverted, "inside_out.stl")).volume == pytest.approx(1000)
+
+
+def test_a_mesh_is_scaled_before_its_pegboard_hooks_and_not_after():
+    hooked = Mesh(Pos(0, 0, 60) * Box(100, 20, 120))
+    hooked = skadis_pegs(hooked.scaled(1.1), at=(0, 11, 60))
+    assert hooked.pegboards and hooked.scaled(1).pegboards == hooked.pegboards
+    with pytest.raises(ValueError, match="scale the mesh before its pegboard hooks"):
+        hooked.scaled(0.9)
 
 
 def test_meshes_apart_are_two_pieces_and_a_sealed_cavity_is_not_one():
@@ -83,22 +91,20 @@ def test_meshes_apart_are_two_pieces_and_a_sealed_cavity_is_not_one():
     assert "solids" not in [f.rule for f in checks.run(hollow, checks.Context())]
 
 
-def test_wall_rays_only_test_opposing_surfaces(monkeypatch):
-    import numpy as np
-    from nurb import meshpart
-
-    hits = meshpart._ray_hits
-    tested = []
-
-    def cast(tri, origins, directions, faces):
-        assert np.all(np.einsum("ij,ij->i", tri.face_normals[faces], directions) > 0.9)
-        tested.append(len(faces))
-        return hits(tri, origins, directions, faces)
-
-    monkeypatch.setattr(meshpart, "_ray_hits", cast)
-    wall = Mesh(Box(10, 10, 0.4))
-    finding, = checks.run(wall, only=["min_wall"])
-    assert tested and finding.value == pytest.approx(0.4)
+@pytest.mark.parametrize("gap", [0, 1])
+def test_one_thin_spot_in_a_fine_mesh_is_found(gap):
+    """Two triangles of 200,000, which a sample of them would miss most of the time. With a gap the mesh is open."""
+    body = trimesh.creation.box((40, 40, 10))
+    for _ in range(7):
+        body = body.subdivide()
+    points = body.vertices.copy()
+    pit = (abs(points[:, :2] - 5.15) < 0.2).all(axis=1) & (points[:, 2] > 4)
+    assert pit.sum() == 4
+    points[pit, 2] = -4.7
+    wall = Mesh(trimesh.Trimesh(points, body.faces[gap:], process=False))
+    finding, = meshpart._thin(wall, checks.Context())
+    assert finding.value == pytest.approx(0.3, abs=0.001)
+    assert finding.where[:2] == pytest.approx((5.15, 5.15), abs=0.2)
 
 
 def test_a_mesh_part_is_judged_on_fit_and_overhang():
@@ -244,6 +250,18 @@ def hoisted(gap=1.0):
     shape, _, _ = builder.build(path)
     assert shape.bounding_box().size.X == pytest.approx(19)
     assert shape.bounding_box().center().X == pytest.approx(4.5)
+
+
+def test_a_solid_from_a_file_says_what_was_fixed_in_it_too(conn, tmp_path):
+    project_id = json.loads(mcp_server.dispatch(conn, "create_project", {}, "http://x").content[0].text)["id"]
+    box = trimesh.creation.box([30, 20, 10])
+    box.faces[3] = box.faces[3][::-1].copy()
+    db.add_project_file(conn, project_id, "meshes/box.stl", written(tmp_path, box, "box.stl").read_bytes())
+    source = "from nurb import *\n\n\n@part\ndef block(hole=4.0):\n    return import_stl('meshes/box.stl') - Cylinder(hole / 2, 30)\n"
+    wrote = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": "block", "source": source}, "http://x")
+    built = json.loads(wrote.content[0].text)
+    assert built["status"] == "ok", built
+    assert built["stats"]["meshes"] == [{"path": "meshes/box.stl", "mended": "One triangle turned the right way.", "solid": True}]
 
 
 def test_an_assembly_refuses_a_mesh_part_in_words(tmp_path):

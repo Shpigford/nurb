@@ -243,7 +243,8 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
                             key={found.model}
                             model={found.model}
                             tag={tagFor(found)}
-                            blocked={!!found.blocked}
+                            // Whoever works with it already keeps it, and its tag says what it lacks.
+                            blocked={!!found.blocked && !(setup.current?.source === source && setup.current.model === found.model)}
                             chosen={choice?.source === source && choice.model === found.model}
                             onChoose={() => setChoice({ source, model: found.model })}
                           />
@@ -252,6 +253,11 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
                   </Group>
                 ) : null,
               )}
+              {setup.ollama?.length ? (
+                <p className="text-[13px] leading-[18px] text-muted">
+                  In Ollama's settings, move Context length to 128K or more. Otherwise a model that could hold that much gets less, and loses track before a design is done.
+                </p>
+              ) : null}
               <p className="text-[13px] leading-[18px] text-muted">
                 {smallMac
                   ? `Models on this computer need 48 GB of memory or more to finish a part, and this one has ${setup.memoryGb} GB. OpenRouter runs the same models for you.`

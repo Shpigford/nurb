@@ -26,9 +26,9 @@ depending on who made the socket. So a ring fitter's hole is always a measuremen
 import math
 
 import numpy as np
-from build123d import Align, Axis, Box, Cone, Cylinder, Location, Polyline, Pos, Rot, make_face, revolve
+from build123d import Align, Axis, Box, Cone, Cylinder, Polyline, Pos, Rot, make_face, revolve
 
-from .holes import HARDWARE
+from .holes import HARDWARE, _placed
 
 _SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
 
@@ -109,8 +109,7 @@ def lamp_socket(at, bulb="A19", socket=None, depth=20.0, clearance=0.4):
         raise ValueError(f"depth must be positive, got {depth:g}")
     if not 0 <= clearance <= 2:
         raise ValueError(f"clearance is a gap from 0 to 2 mm, got {clearance:g}")
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "lamp_socket()")
     s = SOCKETS[socket]
     across = PIPES[s["pipe"]] + clearance
     placed = HARDWARE.get()
@@ -129,8 +128,7 @@ def lamp_bulb(at, bulb="A19", socket=None):
     not listed in the hardware, since the base that holds the socket lists it.
     """
     _, socket = _bulb(bulb, socket)
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "lamp_bulb()")
     placed = HARDWARE.get()
     if placed is not None:
         placed.append((dict(kind="bulb", size=bulb, socket=socket, listed=False), at))
@@ -147,8 +145,7 @@ def lamp_puck(at, kind="bambu-lamp-kit", slack=0.4, cable=6.0):
     """
     if kind not in PUCKS:
         raise ValueError(f"no puck {kind!r}. Known: {', '.join(PUCKS)}. For another, cut its pocket from measured() sizes.")
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "lamp_puck()")
     p = PUCKS[kind]
     deep = p["thick"] + 0.2
     pocket = Pos(0, 0, -deep) * Cylinder((p["dia"] + slack) / 2, deep + 1.0, align=_SEATED)

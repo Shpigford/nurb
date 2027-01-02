@@ -1,9 +1,9 @@
 import clsx from "clsx"
-import { Fragment, type ReactNode } from "react"
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
 import type { Doing } from "./progress"
-import { fileRows } from "./publishing"
+import { fileRows, filesSaid } from "./publishing"
 import ToolPicture from "./ToolPicture"
 
 const TOOLS: Record<string, string> = { saw: "circular-saw", drill: "drill", printer: "3d-printer", laser: "laser-cutter", cnc: "cnc-machine", cutter: "cricut" }
@@ -18,8 +18,8 @@ const and = (words: string[]) => (words.length < 2 ? words.join("") : `${words.s
 const lower = (word: string) => (/^[A-Z][a-z]/.test(word) ? word[0].toLowerCase() + word.slice(1) : word)
 
 /** The project's page on nurb.app, as others would see it: from the same build and the same words that would be sent. It is a
- *  picture of the page, so nothing on it can be pressed. */
-export default function PublishedPage({ partId, wide, words, by, face, ready, plan, doing, picture, unit }: {
+ *  picture of the page, so only the video on it can be played. */
+export default function PublishedPage({ partId, wide, words, by, face, ready, plan, doing, picture, video, unit }: {
   partId: string
   wide: boolean
   words: PublishWords
@@ -32,6 +32,8 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   doing: Doing | null
   /** The design, until there is a photo. */
   picture: ReactNode
+  /** Plays over the picture when somebody asks for it, as on the page. */
+  video?: { light: string; dark: string } | null
   unit: "in" | "mm"
 }) {
   const dark = useIsDark()
@@ -43,23 +45,37 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   }
   const from = ready?.sources.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
   const rows = ready ? fileRows(ready.files) : []
-  const pdfs = ready?.files.filter((file) => file.path.endsWith(".pdf") && file.paper !== "a4").length ?? 0
-  const photo = words.photos?.[0]
+  const messages = plan?.need?.some(({ name }) => name.startsWith("Phone with the nurb app"))
   const top = (
-    <div className={clsx("flex flex-col bg-stage", wide ? "w-[400px] shrink-0 px-12 pb-12" : "px-5 pb-8")}>
+    <div className={clsx("flex flex-col bg-stage", wide ? "w-[467px] shrink-0 px-10 pb-12" : "px-5 pb-8")}>
+      <div>
       <h1 className={clsx("font-display font-bold tracking-[-0.03em] break-words text-ink", wide ? "mt-4 text-[44px] leading-[50px]" : "mt-3 text-[42px] leading-[46px]")}>{words.title?.trim() || "Its name"}</h1>
       <p className="mt-3 flex items-center gap-2.5 text-[16px] leading-6 text-ink-soft">
         {by && face ? face : <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>}
         Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
       </p>
       {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
-      <div className="my-6 grid min-h-[200px] place-items-center">{photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
+      </div>
+      <Thing key={video ? (dark ? video.dark : video.light) : "picture"} picture={picture} video={video ? (dark ? video.dark : video.light) : null} wide={wide} />
+      <div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
+      {ready?.needs?.length ? (
+        <div className="mt-6 flex flex-col gap-3 border-y border-stage-line pt-4 pb-[18px]">
+          <p className="text-[18px] leading-[26px] font-semibold text-pretty text-ink">Print these too. It can’t be used without them.</p>
+          {ready.needs.map((need, n) => (
+            <div key={n} className="flex flex-col gap-1">
+              {need.sizes ? <p className="text-[15px] leading-[22px] text-ink-soft">{`For ${and(need.sizes.map((path) => ready.files.find((file) => file.path === path)?.label?.split(", ").slice(1).join(", ") || "this size"))}`}</p> : null}
+              {need.parts.map((one) => <p key={one.name} className="text-[17px] leading-6 text-ink">{one.count} × <span className="underline underline-offset-4">{one.name}</span></p>)}
+            </div>
+          ))}
+          <p className="text-[16px] leading-6 text-ink-soft">They’re in the download.</p>
+        </div>
+      ) : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
-        <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
-        <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
-        <p className="text-[14px] leading-5 text-ink-soft">{pdfs ? `${pdfs === 1 ? "One PDF" : `${pdfs} PDFs`} to print. ` : ""}Free, and no account.</p>
-        <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "As a fixed shape, in a free app for your computer." : "To change it first, in a free app for your computer."}</p>
+        <span inert className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
+        <span inert className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
+        <p className="text-[14px] leading-5 text-ink-soft">{filesSaid(ready?.files ?? [])}</p>
+        <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "In a free app for your computer. Its size can’t be changed." : `${messages ? "To change it, and to get its messages on your phone." : "To change the size first."} nurb is a free app for your computer.`}</p>
       </div>
       {ready?.size_mm ? (
         <dl className="mt-6 flex gap-6 border-t border-stage-line pt-3 text-[15px] leading-[22px]">
@@ -72,10 +88,11 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
           {words.license === "CC-BY-4.0" ? "You can use it, change it and sell what you make." : "You can use it and change it, but not sell it."} Name {by ?? "the designer"} when you do.
         </p>
       ) : null}
+      </div>
     </div>
   )
   const body = (
-    <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-12" : "px-5")}>
+    <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-11" : "px-5")}>
       {plan ? (
         <PlanSections plan={plan} buy={ready?.buy ?? []} shot={shot} wide={wide} />
       ) : (
@@ -101,12 +118,24 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
           </ul>
         </Section>
       ) : null}
+      {words.photos?.length ? (
+        <Section title="People who built it">
+          <div className={clsx("grid gap-x-7 gap-y-8", wide && "grid-cols-2")}>
+            {words.photos.map((name) => (
+              <figure key={name}>
+                <img src={publishPhoto(partId, name)} alt="" className="aspect-4/3 w-full rounded-[6px] object-cover" />
+                <figcaption className="mt-3.5 text-[15px] leading-[22px] font-medium text-ink-soft">{by ?? "Your name"}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </Section>
+      ) : null}
       <div className="h-10" />
     </div>
   )
   return (
-    <div inert className="@container flex min-h-full flex-col bg-ground select-none">
-      <div className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-12" : "h-16 px-5")}>
+    <div className="@container flex min-h-full flex-col bg-ground" style={{ "--color-stage": dark ? "#141a22" : "#e5f0fb" } as CSSProperties /* the site's, and the video's ground */}>
+      <div inert className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-10" : "h-16 px-5")}>
         <Lockup />
         <span className="flex items-center gap-4">
           <span className="grid h-10 place-items-center rounded-[4px] bg-ink px-3.5 text-[14px] font-semibold text-ground">Get nurb</span>
@@ -114,6 +143,46 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
         </span>
       </div>
       <div className={clsx("flex flex-1", wide ? "flex-row" : "flex-col")}>{top}{body}</div>
+    </div>
+  )
+}
+
+/** The thing at the top of the page, and its video over it: once, without a loop, and only when somebody presses the button. Places and sizes are the site's (`.shape` in its style.css). On the site the picture can be turned. */
+function Thing({ picture, video, wide }: { picture: ReactNode; video: string | null; wide: boolean }) {
+  const [on, setOn] = useState(false)
+  const [plays, setPlays] = useState(false)
+  const [lost, setLost] = useState(false)
+  // It fades before it goes.
+  const [here, setHere] = useState(false)
+  useEffect(() => {
+    if (on) return setHere(true)
+    setPlays(false)
+    const timer = setTimeout(() => setHere(false), 300)
+    return () => clearTimeout(timer)
+  }, [on])
+  const fades = "transition-opacity duration-300 motion-reduce:transition-none"
+  return (
+    <div className={clsx("relative my-6", video ? "aspect-square" : wide ? "h-[398px]" : "h-[278px]")}>
+      <div className={clsx("absolute inset-x-0 top-0 bottom-12 grid place-items-center", fades, plays && "opacity-0")}>{picture}</div>
+      {video && (on || here) ? (
+        <video
+          src={video}
+          autoPlay
+          muted
+          playsInline
+          ref={(video) => void (video && !on && video.pause())}
+          onPlaying={() => setPlays(true)}
+          onEnded={() => setOn(false)}
+          onError={() => { setOn(false); setLost(true) }}
+          className={clsx("absolute inset-0 size-full", fades, !plays && "opacity-0")}
+        />
+      ) : null}
+      {video ? (
+        <button type="button" onClick={() => { setLost(false); setOn(!on) }} className="chrome absolute right-0 bottom-0 flex h-11 items-center gap-[9px] rounded-[4px] border border-panel-edge bg-ground px-3.5 text-[14px] leading-5 font-semibold text-ink hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+          {on ? <Icon name="xmark" /> : <svg viewBox="0 0 12 12" className="size-3" fill="currentColor" aria-hidden="true"><path d="M2 1.4v9.2a.7.7 0 0 0 1.07.6l7.3-4.6a.7.7 0 0 0 0-1.2l-7.3-4.6A.7.7 0 0 0 2 1.4Z" /></svg>}
+          {on ? "Stop" : lost ? "It didn’t load. Try again" : "Watch it go together"}
+        </button>
+      ) : null}
     </div>
   )
 }

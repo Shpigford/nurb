@@ -457,12 +457,14 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     here = {}
     for piece in sheet["pieces"]:
         here[piece["letter"]] = here.get(piece["letter"], 0) + 1
-    end = _table(ink, plan, here, wide - MARGIN - across, y + 4, across, pages, high)
+    warned = _warned(plan, here, sheet is plan["sheets"][0])
+    end = _table(ink, plan, here, wide - MARGIN - across, y + 4, across, pages, high, warned)
     lines = steps(plan, sheet, pages)
-    top = max(under + 24, end + 14) if len(here) < 12 else under + 24
+    # The steps keep the room under both, unless a list with much to say takes it.
+    top = max(under + 24, end + 14) if len(here) < 12 and not (warned and end > high - 190) else under + 24
     room = wide - 2 * MARGIN if top > end else left
     _steps(ink, lines, MARGIN, top, room, high - 50)
-    if sheet is plan["sheets"][0] and not stock.get("differs") and not sheet["notes"]:
+    if sheet is plan["sheets"][0] and not stock.get("differs") and not sheet["notes"] and not warned:
         _coffee(ink, wide - MARGIN - across / 2, end, top)
     _foot(ink, "If your thickness, blade or sheet is different, don't cut from this page. Change it in nurb and print it again.", sheet["number"], of)
 
@@ -489,14 +491,50 @@ def _table_width(ink, plan):
     return min(300.0, max(205.0, 40 + min(names, 120) + 24 + sizes + 34))
 
 
-def _table(ink, plan, here, x, y, wide, pages, high):
+def _warned(plan, here, first_):
+    """({a letter on this sheet, or None for what is on no sheet: what to know before that piece is cut}, every letter it is about). Each is told once, at the first piece."""
+    at, about = {}, set()
+    for text, places in plan.get("warned", {}).items():
+        letters = [p["letter"] for p in plan["panels"] if places & set(p["pieces"])]
+        mine = [letter for letter in letters if letter in here]
+        if mine or not letters and first_:
+            at.setdefault(mine[0] if mine else None, []).append(text)
+            about.update(mine)
+    return (at, about) if at else None
+
+
+SMALL = 8.5  # the type of what stands under a piece
+
+
+def _sign(ink, x, base, size):
+    """A warning sign as tall as the letters beside it."""
+    ink.path([(x, base), (x + size / 2, base - size * 0.9), (x + size, base)], close=True, line=0.8)
+    ink.path([(x + size / 2, base - size * 0.58), (x + size / 2, base - size * 0.3)], line=0.9)
+    ink.path([(x + size / 2, base - size * 0.19), (x + size / 2, base - size * 0.1)], line=0.9)
+
+
+def _table(ink, plan, here, x, y, wide, pages, high, warned=None):
     ink.text(x, y, "Panel", 9, ink=SOFT)
     ink.text(x + wide - 30, y, "Along grain × across", 9, ink=SOFT, align="right")
     ink.text(x + wide, y, "Page", 9, ink=SOFT, align="right")
     ink.path([(x, y + 5), (x + wide, y + 5)], line=1.1)
     rows = [p for p in plan["panels"] if p["letter"] in here]
-    step = min(19.0, (high - 70 - y) / max(len(rows), 1))
+    at, about = warned or ({}, set())
+    line = SMALL * 1.3
+    under = {letter: [ink.wrap(text, wide - 34, SMALL) for text in texts] for letter, texts in at.items()}
+    step = min(19.0, (high - 70 - y - sum(len(lines) * line + 6 for texts in under.values() for lines in texts)) / max(len(rows), 1))
     size = min(10.0, step * 0.62)
+
+    def say(y, letter):
+        for lines in under.get(letter, ()):
+            y += 2
+            _sign(ink, x + 19, y + line - 1, 9)
+            for text in lines:
+                y += line
+                ink.text(x + 34, y - 1, text, SMALL)
+            y += 4
+        return y
+
     y += 5
     for p in rows:
         y += step
@@ -506,12 +544,13 @@ def _table(ink, plan, here, x, y, wide, pages, high):
         sizes = _both(plan, *along_across(p))
         every = len(p["pieces"])
         many = f" ×{here[p['letter']]}{f' of {every}' if every > here[p['letter']] else ''}" if every > 1 else ""
-        ink.text(x + 34, base, _cut(ink, printable(p["name"], "Panel"), wide - 34 - 34 - 10 - ink.width(sizes, size, True) - ink.width(many, size), size) + many, size)
+        ink.text(x + 34, base, _cut(ink, printable(p["name"], "Panel"), wide - 34 - 34 - 10 - ink.width(sizes, size, True) - ink.width(many, size), size) + many, size, bold=p["letter"] in about)
         ink.text(x + wide - 30, base, sizes, size, True, align="right")
         if p["letter"] in pages:
             ink.text(x + wide, base, str(pages[p["letter"]]), size, ink=SOFT, align="right")
+        y = say(y, p["letter"])
         ink.path([(x, y + 1), (x + wide, y + 1)], line=0.4, ink=RULE)
-    return y
+    return say(y + 2, None) if None in under else y
 
 
 def _cut(ink, text, width, size, bold=False):
@@ -641,7 +680,8 @@ def printable(name, instead):
     plain = unicodedata.normalize("NFC", name)
     if any(ch.isalpha() and (not letterhead.has(ch) or unicodedata.bidirectional(ch) in ("R", "AL")) for ch in plain):
         return instead
-    return re.sub(r"(\s*[×x]\s*\d+)+$", "", plain).strip() or instead
+    # The x of "Box 2" belongs to its word.
+    return re.sub(r"(\s*(?:×|(?<![^\W_])x)\s*\d+)+$", "", plain).strip() or instead
 
 
 def _panel_page(ink, plan, p, title, page, of):
@@ -746,7 +786,9 @@ def read(data):
                 table = {}
                 # The table is everything from its own heading to the right, whatever the layout has on the same line.
                 edge = next(x for row in rows for x, word in row if word == "Panel")
-                for line in (" ".join(word for x, word in row if x > edge - 1) for row in rows):
+                # A piece starts at its letter. What stands under one starts further in, and can have sizes of its own.
+                beside = ([cell for cell in row if cell[0] > edge - 1] for row in rows)
+                for line in (" ".join(word for _, word in row) for row in beside if row and abs(row[0][0] - edge - 15) < SAME):
                     if row := re.fullmatch(rf"([A-Z]{{1,2}}) (\S.*?)(?: ×(\d+)(?: of \d+)?)? ({SIZE}) × ({SIZE})(?: \d+)?", line):
                         table[row[1]] = (int(row[3] or 1), row[4], row[5])
                 for letter, (n, a, b) in table.items():

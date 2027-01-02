@@ -765,7 +765,7 @@ wheels = [
 
 [[package]]
 name = "nurb"
-version = "1.53.1"
+version = "1.61.0"
 source = { editable = "." }
 dependencies = [
     { name = "build123d" },
@@ -792,7 +792,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = ">=0.15.0" },
-    { name = "manifold3d", specifier = ">=3.0" },
+    { name = "manifold3d", specifier = ">=3.5.5" },
     { name = "mcp", specifier = ">=2.2.0" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "pypdfium2", specifier = ">=5,<6" },

@@ -353,8 +353,12 @@ def _plane(face):
     Looking at the face from outside, text reads left to right with its tops toward
     +Z, or toward +Y on a face that looks straight up or down.
     """
-    from build123d import GeomType, Plane, Vector
+    from build123d import GeomType, Plane, Shape, Vector
 
+    if not isinstance(face, Shape):
+        raise ValueError(f"face= is one flat face of the part, like part.faces().sort_by(Axis.Z)[-1], not a {type(face).__name__}")
+    if face.is_empty:
+        raise ValueError("face= is empty: the face to write on isn't there any more")
     if face.geom_type != GeomType.PLANE:
         raise ValueError("text goes on a flat face, and this one is curved")
     normal = face.normal_at(face.center())

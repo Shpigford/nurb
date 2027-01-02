@@ -20,7 +20,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use crate::agents;
-use crate::engine_files::{patiently, FileFault};
+use crate::engine_files::{clear, FileFault};
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 
 #[cfg(windows)]
@@ -157,6 +157,7 @@ fn resources(app: &tauri::AppHandle) -> Result<Resources, String> {
             .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path()),
+        &app.package_info().version.to_string(),
     )
     .ok_or_else(|| format!("no nurb wheel bundled in {}", dir.display()))?;
     let wheel_hash = file_hash(&wheel, "wheel")?;
@@ -283,25 +284,38 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
     probe_version(node, paths.data(), NODE_VERSION, HEALTH_TIMEOUT)
         .map_err(|why| format!("the chat runtime check failed: {why}"))?;
 
-    // Only the adapter-hosted agents; Cursor and Grok are not provisioned.
-    for kind in &agents::ALL {
-        let Some(adapter_pin) = kind.adapter() else {
-            continue;
-        };
-        let script = paths.adapter_script(*kind);
-        if !script.is_file() {
-            return Err(format!("the {} adapter is missing", kind.label()));
+    // Side by side, because the library waits for all of them at each start.
+    std::thread::scope(|scope| {
+        // Only the adapter-hosted agents; Cursor and Grok are not provisioned.
+        let adapters: Vec<_> = agents::ALL
+            .iter()
+            .filter_map(|kind| Some((*kind, kind.adapter()?)))
+            .map(|(kind, adapter_pin)| {
+                scope.spawn(move || {
+                    let script = paths.adapter_script(kind);
+                    if !script.is_file() {
+                        return Err(format!("the {} adapter is missing", kind.label()));
+                    }
+                    let mut adapter = crate::process::command(paths.node_bin());
+                    adapter.arg(script).arg("--version");
+                    let version = adapter_pin.rsplit_once('@').unwrap().1;
+                    probe_version(adapter, paths.data(), version, HEALTH_TIMEOUT)
+                        .map_err(|why| format!("the {} adapter check failed: {why}", kind.label()))
+                })
+            })
+            .collect();
+        let codex = scope.spawn(|| codex_runs(paths));
+        for check in adapters {
+            check.join().unwrap()?;
         }
-        let mut adapter = crate::process::command(paths.node_bin());
-        adapter.arg(script).arg("--version");
-        let version = adapter_pin.rsplit_once('@').unwrap().1;
-        probe_version(adapter, paths.data(), version, HEALTH_TIMEOUT)
-            .map_err(|why| format!("the {} adapter check failed: {why}", kind.label()))?;
-    }
+        codex.join().unwrap()
+    })
+}
 
-    // Adapter --version never loads the native CLI supplied as an optional npm
-    // package. Exercise that platform-specific binary so a skipped package
-    // cannot be stamped healthy and surface later as a misleading auth error.
+/// Adapter --version never loads the native CLI supplied as an optional npm
+/// package. Exercise that platform-specific binary so a skipped package
+/// cannot be stamped healthy and surface later as a misleading auth error.
+fn codex_runs(paths: &Paths) -> Result<(), String> {
     let mut codex = if cfg!(windows) {
         crate::process::command(paths.codex_cli())
     } else {
@@ -383,7 +397,7 @@ fn probe_output(
             Ok(Some(status)) if status.success() => break Ok(()),
             Ok(Some(status)) => break Err(Some(status)),
             Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(5));
             }
             Ok(None) | Err(_) => {
                 crate::process::signal_tree(pgid, crate::process::KILL);
@@ -453,17 +467,24 @@ fn wheel_version(name: &str) -> Option<&str> {
 /// the older name wins every time: the app reports its own new version while the
 /// serve answers with the version the stale wheel carried.
 ///
-/// So the choice is by version, not by order. Comparing the numbers rather than
-/// the filenames matters: `1.10.0` sorts below `1.9.0` as text.
-fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+/// Going back to an older nurb leaves a newer wheel behind in the same way, and the
+/// older app then asked for the newer one's CAD engine (NURB-DESKTOP-25).
+///
+/// So the app takes the wheel of its own version, and without one the newest.
+/// Comparing the numbers rather than the filenames matters: `1.10.0` sorts below
+/// `1.9.0` as text.
+fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>, app_version: &str) -> Option<PathBuf> {
     paths
         .into_iter()
         .filter_map(|path| {
             let version = wheel_version(path.file_name()?.to_str()?)?;
             let numbers: Vec<u64> = version.split('.').filter_map(|part| part.parse().ok()).collect();
-            (numbers.len() == version.split('.').count()).then_some((numbers, path))
+            (numbers.len() == version.split('.').count()).then(|| (version == app_version, numbers, path.clone()))
         })
-        .max_by(|(left, _), (right, _)| {
+        .max_by(|(left_own, left, _), (right_own, right, _)| {
+            if left_own != right_own {
+                return left_own.cmp(right_own);
+            }
             let len = left.len().max(right.len());
             for i in 0..len {
                 let a = left.get(i).copied().unwrap_or(0);
@@ -474,7 +495,7 @@ fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
             }
             std::cmp::Ordering::Equal
         })
-        .map(|(_, path)| path)
+        .map(|(_, _, path)| path)
 }
 
 /// The OCCT version behind the pinned kernel bindings: nanocct's version starts with
@@ -507,11 +528,12 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
         .resource_dir()
         .map_err(|e| format!("no resource dir: {e}"))?
         .join("resources");
-    let nurb_version = std::fs::read_dir(&dir)
+    let wheels = std::fs::read_dir(&dir)
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
         .filter_map(|entry| entry.ok())
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
-        .find_map(|name| wheel_version(&name).map(str::to_string))
+        .map(|entry| entry.path());
+    let nurb_version = pick_wheel(wheels, &app_version)
+        .and_then(|wheel| wheel_version(wheel.file_name()?.to_str()?).map(str::to_string))
         .ok_or_else(|| format!("no nurb wheel bundled in {}", dir.display()))?;
     let occt_version = std::fs::read_to_string(dir.join("requirements.lock"))
         .ok()
@@ -724,6 +746,9 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         .env("UV_CACHE_DIR", paths.uv_cache())
         .env("UV_NO_CONFIG", "1")
         .env("UV_NO_PROGRESS", "1")
+        // Either one forbids the download that this is for. An index or a mirror of a company stays.
+        .env_remove("UV_OFFLINE")
+        .env_remove("UV_PYTHON_DOWNLOADS")
         // uv's defaults (30 s per read, 3 retries) fail a first launch on a slow
         // or congested connection, mid-download of ~500 MB (#503).
         .env("UV_HTTP_TIMEOUT", "120")
@@ -769,7 +794,7 @@ fn provision_parts(
     stage(channel, "python");
     if for_other_mac(&paths.venv_python()) && paths.python_dir().exists() {
         // uv would find that one and could take it again.
-        patiently(|| std::fs::remove_dir_all(paths.python_dir()))
+        clear(&paths.python_dir())
             .map_err(|e| format!("could not clear the old Python: {e}"))?;
     }
     let mut install = uv(paths)?;
@@ -802,7 +827,7 @@ fn clear_env(paths: &Paths, stamp: &mut Stamp) -> Result<(), String> {
     stamp.wheel.clear();
     write_stamp(paths, stamp)?;
     if paths.venv().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.venv()))
+        clear(&paths.venv())
             .map_err(|e| format!("could not clear the old environment: {e}"))?;
     }
     Ok(())
@@ -882,7 +907,7 @@ fn provision_chat(
         return Err("the chat runtime download did not match its checksum".into());
     }
     if paths.node_dir().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.node_dir()))
+        clear(&paths.node_dir())
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
@@ -897,7 +922,7 @@ fn provision_chat(
     let _ = std::fs::remove_file(&tarball);
 
     if paths.adapters().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.adapters()))
+        clear(&paths.adapters())
             .map_err(|e| format!("could not clear the old agents: {e}"))?;
     }
     std::fs::create_dir_all(paths.adapters())
@@ -964,7 +989,7 @@ fn run_step(
         let _ = channel.send(ProvisionEvent::Detail { line: line.into() });
     }
     let forward = say.is_none();
-    let tail = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    let tail = Arc::new(Mutex::new(Tail::default()));
     let readers = [
         child.stdout.take().map(|out| {
             stream_lines(
@@ -995,14 +1020,46 @@ fn run_step(
         Err("app is shutting down".into())
     } else {
         let tail = tail.lock().unwrap();
-        let lines: Vec<&str> = tail.iter().map(|l| l.trim()).collect();
-        Err(failure_message(what, &lines.join(" / ")))
+        let lines: Vec<&str> = tail.last.iter().map(|l| l.trim()).collect();
+        Err(failure_message(what, &lines.join(" / "), tail.cause.as_deref()))
     }
 }
 
+/// What a step said last, and its own word for why it failed, which npm says long before its last line.
+#[derive(Default)]
+struct Tail {
+    last: VecDeque<String>,
+    cause: Option<String>,
+}
+
+/// "ECONNRESET" from npm, "curl 35" from curl, and "disk full" from all of them. Never anything else of what they said,
+/// because this goes in a report.
+fn cause(line: &str) -> Option<String> {
+    let full = ["ENOSPC", "No space left", "os error 28)", "os error 112)", "not enough space on the disk"];
+    if full.iter().any(|sign| line.contains(sign)) {
+        return Some("disk full".into());
+    }
+    let word = |text: &str, end: char| text.split(end).next().map(str::trim).filter(|w| !w.is_empty() && w.len() < 40).map(str::to_owned);
+    if let Some(code) = line.trim().strip_prefix("npm error code ") {
+        return word(code, ' ').filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    }
+    let code = word(line.trim().strip_prefix("curl: (")?, ')')?;
+    code.parse::<u32>().is_ok().then(|| format!("curl {code}"))
+}
+
+/// The causes that are the connection's, and pass when it is back.
+const CONNECTION: &[&str] = &[
+    "ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "EHOSTUNREACH", "ERR_SOCKET_TIMEOUT",
+    // No address, no connection, HTTP/2 broken, cut short, timed out, no secure connection, nothing came, sending and receiving failed.
+    "curl 5", "curl 6", "curl 7", "curl 16", "curl 18", "curl 28", "curl 35", "curl 52", "curl 55", "curl 56", "curl 92",
+];
+
 /// A download that dropped is the common first-launch failure, and the tool's
 /// own error chain does not tell a hobbyist that retrying is the fix.
-fn failure_message(what: &str, output: &str) -> String {
+fn failure_message(what: &str, output: &str, cause: Option<&str>) -> String {
+    if cause == Some("disk full") {
+        return format!("This computer is full, so nurb could not finish {what}. Make some room, then Try again. ({output})");
+    }
     // Only the last four lines survive, so match the causes deep in the chain.
     let network = [
         "Failed to fetch",
@@ -1014,18 +1071,20 @@ fn failure_message(what: &str, output: &str) -> String {
         "Could not resolve host",
     ]
     .iter()
-    .any(|sign| output.contains(sign));
+    .any(|sign| output.contains(sign))
+        || cause.is_some_and(|cause| CONNECTION.contains(&cause));
     if network {
         format!("Could not reach the internet for {what}. Check your connection, then Try again. ({output})")
     } else {
-        format!("{what} failed: {output}")
+        let cause = cause.map(|cause| format!(" ({cause})")).unwrap_or_default();
+        format!("{what} failed{cause}: {output}")
     }
 }
 
 fn stream_lines(
     reader: Box<dyn std::io::Read + Send>,
     channel: Channel<ProvisionEvent>,
-    tail: Arc<Mutex<VecDeque<String>>>,
+    tail: Arc<Mutex<Tail>>,
     forward: bool,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
@@ -1037,10 +1096,15 @@ fn stream_lines(
                 continue;
             }
             let mut tail = tail.lock().unwrap();
-            if tail.len() >= 4 {
-                tail.pop_front();
+            if tail.last.len() >= 4 {
+                tail.last.pop_front();
             }
-            tail.push_back(line.clone());
+            tail.last.push_back(line.clone());
+            // The first one is the reason, and what follows comes from it. A full disk explains all the others.
+            match cause(&line) {
+                Some(found) if tail.cause.is_none() || found == "disk full" => tail.cause = Some(found),
+                _ => {}
+            }
             drop(tail);
             if forward {
                 let _ = channel.send(ProvisionEvent::Detail { line });
@@ -1112,7 +1176,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
+        cause, chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
         for_other_mac, install_nurb, occt_version, other_chip, parts_import, parts_ok, pick_wheel, probe_version, read_stamp, uv,
         wheel_version, write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID,
         PYTHON_VERSION, WARMUP_IMPORT,
@@ -1138,17 +1202,33 @@ mod tests {
     #[test]
     fn a_dropped_download_says_to_try_again() {
         let output = "  Caused by: Failed to fetch: `https://pypi.org/simple/starlette/` /   Caused by: operation timed out";
-        let message = failure_message("the CAD engine download", output);
+        let message = failure_message("the CAD engine download", output, None);
         assert!(message.starts_with(
             "Could not reach the internet for the CAD engine download. Check your connection, then Try again."
         ));
         assert!(message.contains("operation timed out"));
         let offline = "  Caused by: client error (Connect) /   Caused by: dns error /   Caused by: failed to lookup address information";
-        assert!(failure_message("the Python download", offline).contains("Try again"));
+        assert!(failure_message("the Python download", offline, None).contains("Try again"));
         assert_eq!(
-            failure_message("the nurb install", "no such file"),
+            failure_message("the nurb install", "no such file", None),
             "the nurb install failed: no such file"
         );
+    }
+
+    /// npm says why it stopped some twenty lines before its last one, and those last ones name only a log file.
+    #[test]
+    fn a_step_says_why_it_stopped() {
+        assert_eq!(cause("npm error code ECONNRESET").as_deref(), Some("ECONNRESET"));
+        assert_eq!(cause("curl: (7) Failed to connect to 127.0.0.1 port 9").as_deref(), Some("curl 7"));
+        assert_eq!(cause("npm error path /Users/ada/x"), None);
+        assert_eq!(cause("npm error code /Users/ada/x"), None);
+        let last = "npm error A complete log of this run can be found in: x";
+        for connection in ["ECONNRESET", "curl 7"] {
+            assert!(failure_message("the agent install", last, Some(connection)).starts_with("Could not reach the internet for the agent install."));
+        }
+        assert!(failure_message("the agent install", last, Some("EACCES")).starts_with("the agent install failed (EACCES): npm error"));
+        let full = cause("npm error ENOSPC: no space left on device, write");
+        assert!(failure_message("the agent install", last, full.as_deref()).starts_with("This computer is full"));
     }
 
     #[test]
@@ -1170,9 +1250,18 @@ mod tests {
         let older = PathBuf::from("resources/nurb-1.13.0-py3-none-any.whl");
         let newer = PathBuf::from("resources/nurb-1.14.1-py3-none-any.whl");
         // Listed old-first, which is the order NTFS actually returns.
-        assert_eq!(pick_wheel(vec![older.clone(), newer.clone()]), Some(newer.clone()));
+        assert_eq!(pick_wheel(vec![older.clone(), newer.clone()], "1.14.1"), Some(newer.clone()));
         // And the choice does not depend on the order the folder happened to give.
-        assert_eq!(pick_wheel(vec![newer.clone(), older.clone()]), Some(newer));
+        assert_eq!(pick_wheel(vec![newer.clone(), older.clone()], "1.14.1"), Some(newer));
+    }
+
+    /// Going back to an older nurb leaves the newer one's wheel, and then the app asked
+    /// for a CAD engine that is not its own (NURB-DESKTOP-25).
+    #[test]
+    fn a_leftover_newer_wheel_does_not_win_over_the_apps_own() {
+        let own = PathBuf::from("resources/nurb-1.58.0-py3-none-any.whl");
+        let newer = PathBuf::from("resources/nurb-1.59.0-py3-none-any.whl");
+        assert_eq!(pick_wheel(vec![own.clone(), newer.clone()], "1.58.0"), Some(own));
     }
 
     /// Two-digit components sort wrong as text, so the comparison is numeric:
@@ -1181,14 +1270,14 @@ mod tests {
     fn wheel_versions_compare_as_numbers_not_strings() {
         let ten = PathBuf::from("resources/nurb-1.10.0-py3-none-any.whl");
         let nine = PathBuf::from("resources/nurb-1.9.0-py3-none-any.whl");
-        assert_eq!(pick_wheel(vec![nine, ten.clone()]), Some(ten));
+        assert_eq!(pick_wheel(vec![nine, ten.clone()], "1.11.0"), Some(ten));
     }
 
     #[test]
     fn a_folder_with_no_usable_wheel_has_no_pick() {
         let none: Option<PathBuf> = None;
-        assert_eq!(pick_wheel(vec![PathBuf::from("resources/requirements.lock")]), none);
-        assert_eq!(pick_wheel(Vec::new()), none);
+        assert_eq!(pick_wheel(vec![PathBuf::from("resources/requirements.lock")], "1.0.0"), none);
+        assert_eq!(pick_wheel(Vec::new(), "1.0.0"), none);
     }
 
     #[test]

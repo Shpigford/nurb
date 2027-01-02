@@ -31,7 +31,7 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
 }
 
 /** What is not printed and not from a shop: what to cut, what to order and what nobody has said how to make. */
-export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser", "cutter", "ordered", "loose"] }: { making: Making; count?: number; ways?: MadeRow["how"][] }) {
+export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser", "cutter", "leather", "ordered", "loose"] }: { making: Making; count?: number; ways?: MadeRow["how"][] }) {
   const unit = useUnit()
   return (
     <>
@@ -39,10 +39,10 @@ export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser
         const rows = making.rows.filter((row) => row.how === how)
         if (!rows.length) return null
         const one = rows.length === 1 && rows[0].count * count === 1
-        const title = { sheet: "Cut", cnc: "Cut on your CNC", laser: "Laser-cut", cutter: "Cut on your machine", ordered: "Order", bought: "Buy", loose: "" }[how]
+        const title = { sheet: "Cut", cnc: "Cut on your CNC", laser: "Laser-cut", cutter: "Cut on your machine", leather: "Cut from leather", ordered: "Order", bought: "Buy", loose: "" }[how]
         return (
           <section key={how} aria-label={title || "Other pieces"} className={section}>
-            <h2 className={heading}>{how === "cutter" || how === "cnc" ? title : title ? `${title} ${one ? "this" : "these"}` : "Other pieces"}</h2>
+            <h2 className={heading}>{how === "cutter" || how === "cnc" || how === "leather" ? title : title ? `${title} ${one ? "this" : "these"}` : "Other pieces"}</h2>
             {how === "loose" ? <p className="text-xs leading-4 text-muted">nurb doesn’t know yet how these are made. Ask in the chat.</p> : null}
             {[...new Set(rows.map((row) => stock(row, unit)))].map((from) => (
               <div key={from} className="flex flex-col gap-1.5">
@@ -122,7 +122,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
               The last change did not build. This list is for the design before it.
             </p>
           ) : null}
-          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} /> : null}
+          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} looking={making.looking} /> : null}
           <MadeSections making={making} ways={connected ? ["loose"] : ["bought", "loose"]} />
           {making.check ? <p className="border-b border-line-soft px-4 py-3 text-[13px] leading-[18px] text-ink last:border-b-0">{making.check}</p> : null}
           {hardware.length && !connected ? (

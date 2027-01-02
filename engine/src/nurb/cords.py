@@ -14,6 +14,8 @@ a cable reads it there: the pictures and steps, and whoever works out whether th
     stiff         how much of that, from the port on, is the plug and can't bend
     held          the places the design holds it at, on that way
     floor         how high the ground is that it lies on
+    tight         only where there is less room than BEND: the "room" in mm of radius, the "turn" of that corner in radians, and where it is "at",
+                  and how far the first of those places is "beside" the line straight out of the port when that is what makes it tight
     lies          from which point on it lies there, or null when it never does
 """
 
@@ -29,6 +31,7 @@ PLUGS = {"usb-micro": (10.8, 6.4, 17.6, 8.0), "usb-c": (12.35, 6.5, 27.0, 8.0), 
 TIP = {"usb-micro": 5.0, "usb-c": 6.65, "usb-b": 8.0, "barrel": 12.0}  # and of its metal, which goes in
 THICK = {"usb-micro": 1.8, "usb-c": 2.0, "usb-b": 2.2, "barrel": 1.8}  # half of it
 WEIGHT = {"usb-micro": 30.0, "usb-c": 34.0, "usb-b": 37.0, "barrel": 30.0}  # grams a meter, between the two that a maker has weighed
+LEAST = 3.0  # mm: the tightest bend that can still be drawn, where a design leaves less room than a cable needs
 BEND, SOFT = 22.0, 36.0  # mm: six times as wide as it is thick, the least a maker allows, and ten times, as others say, where there is room
 STEP = 2.0
 NAMES = ("The USB cable", "The power cable")  # what a picture calls it
@@ -47,7 +50,8 @@ def port(solid, record, pin):
 
     if (paint := board_paint.of(solid)) is None or "face" not in record:
         return None
-    face = part_face.of(record)
+    # Its shape says what it shows, and on a board of its own the record has another face for it, seen with the plug to the left.
+    face = part_face._drawn(paint.recipe)
     if pin in PORTS.get(record["name"], {}):
         (x, y), (ox, oy), z = PORTS[record["name"]][pin]
         z += face.thick
@@ -65,12 +69,36 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def corners(start, out, stiff, via, floor, r, away, lies=LIES):
-    """The corners of the way: straight out of the port, over the places it is held at, down to the ground and on along it."""
-    if via and np.linalg.norm(np.cross(via[0] - start, out)) < 0.5 and (via[0] - start) @ out > stiff:
+def laid(start, out, stiff, via, floor, r, away):
+    """(its way as `rounded` has it, where that is tight or None, the places it is held at). A design from before can leave a cable a little less room than it
+    needs. That is a finding, and no reason for its owner to see nothing at all."""
+    tries = []
+    for first in ("wide", "near") if via else ("wide",):
+        tries.append(rounded(corners(start, out, stiff, via, floor, r, away, first), stiff))
+        if tries[-1][1] is None:
+            return *tries[-1], via
+    held = via
+    pieces, tight = max(tries, key=lambda one: (one[0] is not None, one[1]["room"]))
+    if pieces is None and via and _unit(via[0] - start) @ out > 0.87:
+        # An opening right behind the plug, a few mm beside it: drawn straight there, out of the plug a little to its side.
+        pieces, _ = rounded(corners(start, out, stiff, via, floor, r, away, "straight"), 0.0)
+    if pieces is None and via:
+        pieces, _ = rounded(corners(start, out, stiff, via[1:], floor, r, away), stiff)  # past that place
+        held = via[1:]
+    if pieces is None:
+        raise ValueError(f"power_cable(): {_tight(tight)}")
+    if via and (via[0] - start) @ out > 0 and 0.5 <= (beside := float(np.linalg.norm(np.cross(via[0] - start, out)))) < 10:
+        tight["beside"] = round(beside, 1)
+    return pieces, tight, held
+
+
+def corners(start, out, stiff, via, floor, r, away, first="wide", lies=LIES):
+    """The corners of the way: straight out of the port, over the places it is held at, down to the ground and on along it. `first` is how it
+    gets to the first of them: in a wide turn, with a small one right behind the plug, or straight from the port."""
+    if first == "straight" or via and np.linalg.norm(np.cross(via[0] - start, out)) < 0.5 and (via[0] - start) @ out > stiff:
         way = [start]  # it is held right behind the plug
     else:
-        far = BEND
+        far = 0.1 if first == "near" else BEND
         for _ in range(20 if via else 0):  # a place that lies back beside the plug takes a wider turn before it
             if np.linalg.norm(on := via[0] - start - out * (stiff + far)) > 1e-6:
                 far = min(BEND * math.tan(math.acos(float(np.clip(_unit(on) @ out, -1, 1))) / 2), 4 * BEND) + 0.1
@@ -93,22 +121,31 @@ def corners(start, out, stiff, via, floor, r, away, lies=LIES):
 
 
 def rounded(way, stiff):
-    """[("line", a, b) or ("arc", a, middle, b, center, radius)] with every corner in as wide a bend as there is room for."""
+    """([("line", a, b) or ("arc", a, middle, b, center, radius)] with every corner in as wide a bend as there is room for, or None
+    when it can't be drawn, and `tight` of the row or None)."""
     legs = [float(np.linalg.norm(b - a)) for a, b in zip(way, way[1:])]
     ways = [_unit(b - a) for a, b in zip(way, way[1:])]
     turns = [0.0, *(math.acos(float(np.clip(a @ b, -1, 1))) for a, b in zip(ways, ways[1:])), 0.0]
     # What each corner needs of the stretch on either side of it. What is left over is shared, and the plug doesn't bend.
-    needs = [stiff, *(BEND * math.tan(turn / 2) for turn in turns[1:-1]), 0.0]
+    cuts = [math.tan(turn / 2) for turn in turns]
+    needs = [stiff, *(BEND * cut for cut in cuts[1:-1]), 0.0]
     spare = [(leg - a - b) / (2 if 0 < n < len(legs) - 1 else 1) for n, (leg, a, b) in enumerate(zip(legs, needs, needs[1:]))]
-    out, at = [], way[0]
+    # Where that is too much, the corners of a stretch share what there is.
+    rooms = [BEND * max(0.0, leg - (0 if n else stiff)) / max(needs[n + 1] + (needs[n] if n else 0), 1e-9) for n, leg in enumerate(legs)]
+    out, at, wides, tight = [], way[0], [0.0], None
     for n, corner in enumerate(way[1:-1], 1):
-        before, after, turn = ways[n - 1], ways[n], turns[n]
-        room, cut = needs[n] + min(spare[n - 1], spare[n]), math.tan(turn / 2)
-        wide = min(SOFT, room / cut) if cut > 1e-6 else SOFT
-        if wide < BEND - 0.05:
-            spot = ", ".join(f"{v:.0f}" for v in corner)
-            what = f"To turn back down it needs {2 * BEND:g} mm to the side: name a place at least that far from the plug" if turn > 1.7 else f"Leave at least {BEND * cut:.0f} mm of straight way on both sides of that corner, with a place of via= moved or left out"
-            raise ValueError(f"power_cable(): the cable can't bend that tightly at ({spot}). It needs a radius of {BEND:g} mm, and there is only room for {max(0, wide):.0f}. {what}")
+        room, wide = min(rooms[n - 1], rooms[n]), min(SOFT, (needs[n] + max(0.0, min(spare[n - 1], spare[n]))) / max(cuts[n], 1e-6))
+        if room < BEND:
+            wide = max(room, LEAST)
+            if room < BEND - 0.05 and (tight is None or room < tight["room"]):
+                tight = {"room": round(room, 1), "turn": round(turns[n], 3), "at": [round(float(v), 2) for v in corner]}
+        wides.append(wide)
+    # Then the plug gives way in the drawing, and there has to be room for the tightest bend.
+    for leg, a, b in zip(legs, range(len(legs)), range(1, len(legs) + 1)):
+        if sum(wides[n] * cuts[n] for n in (a, b) if 0 < n < len(legs)) > leg + 1e-6:
+            return None, tight
+    for n, corner in enumerate(way[1:-1], 1):
+        before, after, turn, wide, cut = ways[n - 1], ways[n], turns[n], wides[n], cuts[n]
         a, b = corner - before * wide * cut, corner + after * wide * cut
         center = corner + _unit(after - before) * wide / math.cos(turn / 2)
         middle = center + _unit(corner - center) * wide
@@ -118,7 +155,19 @@ def rounded(way, stiff):
         at = b
     if np.linalg.norm(way[-1] - at) > 1e-3:
         out.append(("line", at, way[-1]))
-    return out
+    return out, tight
+
+
+def _tight(one):
+    """That there is too little room for a bend, with the numbers and what helps."""
+    spot = ", ".join(f"{v:.0f}" for v in one["at"])
+    if "beside" in one:
+        what = f"The first place of via= is {one['beside']:g} mm beside the line straight out of the port. Put it on that line, and the opening or the clip with it, or move the board"
+    elif one["turn"] > 1.7:
+        what = f"To turn back down it needs {2 * BEND:g} mm to the side: name a place at least that far from the plug"
+    else:
+        what = f"Leave at least {BEND * math.tan(one['turn'] / 2):.0f} mm of straight way on both sides of that corner, with a place of via= moved or left out, or the board moved"
+    return f"the cable has {int(one['room'])} mm for its bend at ({spot}) and needs {BEND:g}. {what}."
 
 
 def sampled(pieces):
@@ -164,7 +213,9 @@ def clean(row, need, devices):
     need(isinstance(row.get("points"), list) and 1 < len(row["points"]) <= MOST_POINTS and all(map(spot, row["points"])))
     need(isinstance(row.get("held"), list) and len(row["held"]) <= 50 and all(map(spot, row["held"])))
     need(row.get("lies") is None or type(row["lies"]) is int and 0 <= row["lies"] < len(row["points"]))
-    return {**{k: row[k] for k in ("from", "pin", "power", "kind", "r", "bend", "weight", "long", "stiff", "floor", "lies")}, "points": [list(at) for at in row["points"]], "held": [list(at) for at in row["held"]]}
+    tight = row.get("tight")
+    need(tight is None or isinstance(tight, dict) and finite(tight.get("room"), BEND) and tight["room"] >= 0 and finite(tight.get("turn"), 3.15) and tight["turn"] >= 0 and spot(tight.get("at")) and finite(tight.get("beside", 0), 10))
+    return {**{k: row[k] for k in ("from", "pin", "power", "kind", "r", "bend", "weight", "long", "stiff", "floor", "lies")}, **({"tight": {**{k: tight[k] for k in ("room", "turn", "beside") if k in tight}, "at": list(tight["at"])}} if tight else {}), "points": [list(at) for at in row["points"]], "held": [list(at) for at in row["held"]]}
 
 
 def turned(row, location):
@@ -174,8 +225,8 @@ def turned(row, location):
     at = np.array(_matrix(location))
     moved = lambda points: [[round(float(v), 3) for v in at[:3, :3] @ np.array(p) + at[:3, 3]] for p in points]  # noqa: E731
     points = moved(row["points"])
-    floor = min(p[2] for p in points) - row["r"] if row["lies"] is not None else row["floor"] + float(at[2, 3])
-    return {**row, "points": points, "held": moved(row["held"]), "floor": round(floor, 3)}
+    floor = points[-1][2] - row["r"] if row["lies"] is not None else row["floor"] + float(at[2, 3])
+    return {**row, "points": points, "held": moved(row["held"]), "floor": round(floor, 3), **({"tight": {**row["tight"], "at": moved([row["tight"]["at"]])[0]}} if row.get("tight") else {})}
 
 
 def blocked(record, glb):
@@ -188,6 +239,15 @@ def blocked(record, glb):
     placed, out = _pieces(glb)[0], []
     for row in record["cords"]:
         points = np.array(row["points"])
+        if tight := row.get("tight"):
+            # A little too tight only wears it. Under half of what it needs no cable goes that way.
+            out.append({"rule": "cable_blocked", "label": "cable bends tightly", "severity": "warn" if tight["room"] >= BEND / 2 else "fail", "where": tight["at"], "face": None, "message": f"T{_tight(tight)[1:]}"})
+        low = points[int(np.argmin(points[:, 2]))]
+        # A place below the table is meant: the cable goes through a hole in it.
+        if (deep := row["floor"] + row["r"] - low[2]) > 1 and all(at[2] > row["floor"] for at in row["held"]):
+            out.append({"rule": "cable_blocked", "label": "cable blocked", "severity": "fail", "where": low.round(2).tolist(), "face": None,
+                        "message": f"The cable goes {deep:.0f} mm into what the design stands on, at ({low[0]:.0f}, {low[1]:.0f}). A port that looks straight down needs {row['stiff'] + BEND + row['r']:.0f} mm below it "
+                                   "for the plug and the bend. Lift the board, lean it so that the plug looks down and to the back, or turn it so that the port looks to the back."})
         bits = manifold3d.Manifold.compose([manifold3d.Manifold.cube((0.2,) * 3, True).translate(tuple(p)) for p in points.tolist()])
         for place, piece in placed.items():
             if place == record["devices"][row["from"]].get("piece") or (solid := _closed(_meshes(piece))) is None:

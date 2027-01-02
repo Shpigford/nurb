@@ -7,6 +7,8 @@ Say only what is here, by the name it has here. When somebody doesn't see it, do
 
 **When they see cards and "Make this project",** or a chat called "Project chat", they are on the page of the whole project. The design is one click away: click its card. **Design**, **Print** and **Assemble** are at the top right only once a design is open.
 
+[systems]**When they see "Your first set",** they are on the page of a system that is new. **Print the test first** at the top right opens its test print, and each card opens its part. Once a file of the test was saved, the page of that part asks **Which one fits?**, with a button for each number on it, **All too tight** and **All too loose**. The first set goes away when that is answered, and all parts are on the project's page then.
+[systems]
 At the top, on an open design:
 
 - **Design**, then **Print**, or **Make** when something in it is cut, ordered or bought, then **Assemble**: three words side by side at the top right. **Assemble** is there only when there is something to put together: several pieces, screws, or a board with wires. A single piece out of several has none: they first click the whole thing by its name in the strip over the design, then **Assemble**. It has the steps with pictures, the wiring, "Put it on the board" for the code, and **Download PDF**.

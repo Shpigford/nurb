@@ -24,6 +24,8 @@ export interface PartCardPart {
         says: string;
         seen: boolean;
     };
+    /** In a system: whether they have it. The footer says that alone. */
+    printed?: boolean;
     /** Some of it is cut, ordered or bought instead of printed. */
     mixed?: boolean;
 }

@@ -178,7 +178,7 @@ class World:
         self.end = job["days"] * DAY
         self.nvm = bytearray(b"\xff" * PAGE * job["pages"])
         self.invalid, self.hung = "", False
-        self.thought = _fine()
+        self.fine, self.ours = _fine(), 0.0  # ours: what the pretend parts computed, which is no thinking of the program's
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
         self.soil, self.glass, self.at = 0.30, LEFT if job["case"] in ("empty", "refilled") else 300.0, 0.0
@@ -288,6 +288,10 @@ class World:
             motor["by"].add(pin.name) if on else motor["by"].discard(pin.name)
             self._turn(motor, bool(motor["by"]))
         self.pass_time(OPERATION)
+
+    def thought(self):
+        """Seconds of the computer's time that the program itself has used."""
+        return self.fine() - self.ours
 
     def _turn(self, motor, on):
         if on == motor["on"]:
@@ -889,10 +893,12 @@ def board_modules(w):
         def record(self, into, many):
             self._there()
             w.alive()
+            began = w.fine()
             for n in range(many):
                 now = w.t + n / self.rate
                 loud = 9000 if any(at <= now < at + 0.08 for at in w.CLAPS) else 30
                 into[n] = int(32768 + loud * chance.uniform(-1, 1))
+            w.ours += w.fine() - began
             w.pass_time(many / self.rate)
             return many
 
@@ -1064,6 +1070,8 @@ def board_modules(w):
         "collections": module("collections", namedtuple=collections.namedtuple, OrderedDict=collections.OrderedDict, deque=collections.deque),
         "math": math, "struct": struct, "json": module("json", loads=json.loads, dumps=json.dumps), "array": module("array", array=array.array),
         "binascii": module("binascii", hexlify=binascii.hexlify, unhexlify=binascii.unhexlify, crc32=binascii.crc32),
+        # Nobody else is near: what comes through the air may not decide about a motor, so this has to be enough.
+        "_bleio": module("_bleio", adapter=types.SimpleNamespace(enabled=False, start_scan=lambda *_, **__: (), stop_scan=lambda: None, start_advertising=lambda *_, **__: None, stop_advertising=lambda: None)),
         "errno": errno, "re": module("re", compile=re.compile, match=re.match, search=re.search, sub=re.sub),
         "traceback": module("traceback", print_exception=lambda *_, **__: None),
         **{name: Silent(name) for name in ("displayio", "vectorio", "fourwire", "busdisplay", "i2cdisplaybus", "bitmaptools", "fontio", "neopixel_write", "paralleldisplaybus")},

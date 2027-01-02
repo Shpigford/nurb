@@ -59,6 +59,17 @@ def footprint(pid):
         return None
 
 
+def begun(pid):
+    """Whether this process is the program that it was started for. Where several are started at once, Linux shows one for a moment as a copy of whoever
+    started it, and then all that nurb holds would count as the program's own."""
+    if sys.platform != "linux":
+        return True
+    try:
+        return pathlib.Path(f"/proc/{pid}/cmdline").read_bytes() != pathlib.Path("/proc/self/cmdline").read_bytes()
+    except OSError:
+        return True  # it is over
+
+
 def _job(process):
     """On Windows: hold this process to its memory and to no other process, and end it when nurb ends. Returns the handle
     that holds it, or raises OSError."""
@@ -159,7 +170,7 @@ def run(job, stop=None):
             pass  # it is gone, which the loop below sees
 
     listener, teller = threading.Thread(target=listen, daemon=True), threading.Thread(target=tell, daemon=True)
-    ends, blind, watcher = time.monotonic() + PATIENCE, 0, None
+    ends, blind, watcher, itself = time.monotonic() + PATIENCE, 0, None, False
     try:
         crew.lower(process)
         if sys.platform == "win32" and not contained:
@@ -176,7 +187,8 @@ def run(job, stop=None):
                 return gone("it said too much")
             if time.monotonic() > ends:
                 return gone("it took too long")
-            if sys.platform != "win32":
+            itself = itself or begun(process.pid)
+            if itself and sys.platform != "win32":
                 has = footprint(process.pid)
                 blind = blind + 1 if has is None else 0
                 if blind > 20:
@@ -720,9 +732,11 @@ def _want(who, project_id, key, jobs):
     global _worker
     with _lock:
         now = _queue.get(who)
-        if now is None or now["key"] != key:
+        if now is None and (ran := _kept(key, jobs)):
+            now = {"ran": ran}  # it came to its end since somebody looked, and isn't run again
+        elif now is None or now["key"] != key:
             now = _queue[who] = {"key": key, "project": project_id, "jobs": jobs, "ran": [], "stop": threading.Event()}
-        if _worker is None:
+        if _queue and _worker is None:
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])

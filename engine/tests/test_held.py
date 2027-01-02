@@ -1,6 +1,7 @@
 """What holds it: a thing that can get out or tip is said once with all of its sides, and each has a twin that stays put."""
 
 import pytest
+from build123d import Box, Pos, Vector
 
 from nurb import checks, engine_run, held
 
@@ -33,9 +34,26 @@ CASES = {
 def told(tmp_path, source):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "thing.py").write_text(source, encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, "thing", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "thing", {})
     assert found["error"] is None, found["traceback"]
     return [f["message"] for f in found["findings"] if f["rule"] == "held"]
+
+
+def test_the_last_of_many_things_is_looked_at_too():
+    """Only the first forty were, and nobody heard of the others."""
+    space = {}
+    exec("""from nurb import *
+
+@assembly
+def thing():
+    at = [(60 * (n % 7), 60 * (n // 7)) for n in range(45)]
+    plate = Pos(180, 180, 5) * Box(460, 460, 10)
+    for n, (x, y) in enumerate(at):
+        plate -= Pos(x, y, 8.5) * Cylinder(5.3 if n == 44 else 5.05, 3.001)
+    return plate, *[made(Pos(x, y, 8.5) * Cylinder(5, 3), 'bought', 'Round magnet, 10 x 3 mm') for x, y in at]
+""", space)
+    [loose] = held.look(space["thing"]())
+    assert loose["where"][:2] == (120.0, 360.0) and loose["open"] == ["up"]
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -100,7 +118,7 @@ def test_a_ready_made_seat_holds_the_board(tmp_path, what):
         lid = f', use("lid", what="{what}")' if closed else ""
         (tmp_path / "parts" / "thing.py").write_text(
             f'from nurb import *\nfrom nurb.electronics import *\n\n@assembly\ndef thing():\n    kind = known("{what}")\n    return use("box", what="{what}"), device(kind, true_shape(kind), called="it", front="+Z"){lid}\n', encoding="utf-8")
-        found = engine_run._build_in_process(tmp_path, "thing", {}, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, "thing", {})
         assert found["error"] is None, found["error"]
         said = {f["rule"] for f in found["findings"]}
         assert "pieces_overlap" not in said and ("held" in said) == (not closed and what != "co2"), found["findings"]
@@ -150,11 +168,37 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
         "open": f"@assembly\ndef open():\n    return {turn}use('body'), device(K, true_shape(K), called='it', front='+Z')\n",
     }.items():
         (tmp_path / "parts" / f"{name}.py").write_text(head + text, encoding="utf-8")
-    found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("body", "closes", "whole", "open")}
+    found = {name: engine_run._build_in_process(tmp_path, name, {}) for name in ("body", "closes", "whole", "open")}
     assert all(one["error"] is None for one in found.values()), [one["error"] for one in found.values()]
     assert not [f for name in ("body", "closes", "whole") for f in found[name]["findings"]]
     assert found["whole"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
     assert [f["rule"] for f in found["open"]["findings"]] == ["held"]
+
+
+@pytest.mark.parametrize("way", BOTH)
+def test_the_two_sides_of_a_holder_never_share_any_plastic(way):
+    """A frame's skirt once ran into the posts that carry the board, so it never went all the way in."""
+    body, closes, place = BOTH[way]
+    space = {}
+    exec("from nurb import *\nfrom nurb.electronics import *\nK = known('clue')\n" + f"def body():\n    {body}\n\ndef closes():\n    return {place}({closes.removeprefix('return ')})\n", space)
+    turn = {"cover": "Rot(180, 0, 0)", "slide": "Rot(-90, 0, 0)"}.get(way, "Pos(0, 0, 0)")
+    both = eval(f"({turn} * body()) & closes()", space)
+    assert (getattr(both, "volume", 0) or 0) < 0.02
+
+
+def test_a_frame_goes_into_a_body_from_1_53_1():
+    """Its posts had square corners, which the frame of that version ran into. A new frame is enough."""
+    from nurb import Pos, seats
+    from nurb.electronics import known, snap_frame
+
+    for name in ("clue", "screen"):
+        board, (_, _, frame) = seats._Board(known(name), "a test"), snap_frame(known(name))
+        half = seats.POST / 2
+        for x, y in seats._spots(board.w, board.h, [seats._wider(box, 0.5) for box, _ in board.after]):
+            post = board.block((x - half, x + half, y - half, y + half), -8, 0)
+            for high in (0, 2, 4):
+                assert (getattr(post & (Pos(0, 0, high) * frame), "volume", 0) or 0) < 0.001, (name, x, y, high)
+        assert len(frame.solids()) == 1
 
 
 def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
@@ -165,10 +209,49 @@ def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
     assert len(snap_frame(known("pico_on_batteries"))) == 3, "that one is a Pico"
 
 
-def test_what_springs_in_a_holder_stays_within_what_pla_takes_often():
+def test_what_springs_in_a_holder_stays_within_what_pla_takes():
+    """Now and then for an ordinary frame, cover or stopper, and again and again for one that says so."""
     from nurb import seats, snaps
 
-    assert max(seats.BOW_STRAIN, seats.ARM_STRAIN) < snaps.strain_limit("pla", often=True)[0] * 1.03
+    assert max(seats.BOW_STRAIN, seats.ARM_STRAIN) < snaps.strain_limit("pla")[0]
+    assert seats.bow_strain(*seats.OFTEN) < snaps.strain_limit("pla", often=True)[0]
+    # A bump with no length is the beam of the textbooks: 12 x depth x thickness / length².
+    assert seats.bow_strain(1, 0) == pytest.approx(12 * (seats.HOOK - seats.SLACK) / seats.BOW_LONG**2)
+
+
+def test_a_cover_opened_often_fits_the_same_opening():
+    from nurb import seats
+
+    plain, often = seats.snap_cover(40, 50), seats.snap_cover(40, 50, often=True)
+    room, _ = seats._snapped(41, 51, 3.0)
+    for cover in (plain, often):
+        assert len(cover.solids()) == 1 and (getattr(cover - room, "volume", 0) or 0) < 0.001
+        cover._nurb_seat_hooks = {("bow", 8.0), ("bow", 3.0)}
+    told = lambda one: [(row["long"], row["thick"]) for row in seats.springs(one)]  # noqa: E731
+    assert told(plain) == [(28.0, 1.0)] * 2 and told(often) == [(28.0, 0.9)] * 2
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_an_opening_with_square_corners_takes_its_cover(down):
+    from nurb import seats
+
+    body = Pos(0, 0, -17) * Box(90, 110, 34) - Pos(0, 0, -17) * Box(85, 105, 28)
+    hair, square = (seats.snap_opening(body, 56, 76, Pos(0, 0, 0), corner=corner, down=down) for corner in (0.05, 0))
+    assert square.is_valid and len(square.solids()) == 1 and square.volume == pytest.approx(hair.volume, abs=30)
+    if not down:
+        assert not square.is_inside(Vector(27.95, 37.95, -9.5)), "the corner itself is open"
+    assert (getattr(square & seats.snap_cover(56, 76, corner=0), "volume", 0) or 0) < 0.001
+
+
+@pytest.mark.parametrize("corner", [-1, 28])
+def test_a_corner_that_cant_be_is_refused(corner):
+    from nurb import seats
+    from nurb.registry import Rejected
+
+    for make in (lambda: seats.snap_opening(Box(90, 110, 34), 56, 76, Pos(0, 0, 17), corner=corner), lambda: seats.snap_cover(56, 76, corner=corner)):
+        with pytest.raises(Rejected, match="0, for square corners") as refused:
+            make()
+        assert refused.value.param == "corner"
 
 
 def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
@@ -189,7 +272,7 @@ def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
         f"{head}@assembly\ndef gadget():\n    charger = device(known('charger'), called='charger')\n{body}    plug(charger, clue, {{'USB': 'USB', 'GND': 'USB GND'}})\n"
         "    return figure, clue, frame, cable, obstacle(Pos(0, 0, -5) * Box(300, 300, 10), 'Your desk')\n", encoding="utf-8")
     for name in ("figure", "frame", "gadget"):
-        found = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, name, {})
         assert found["error"] is None and found["findings"] == [], (name, found["error"], found["findings"])
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     assert found["stats"]["held"] == {"stays": ["Adafruit CLUE"]} and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]
@@ -234,7 +317,7 @@ def test_a_cover_finds_the_walls_and_lets_the_cable_out_below_it(tmp_path):
     for name in ("case", "cover", "gadget"):
         head, *blocks = CASE.split("\n@")
         (tmp_path / "parts" / f"{name}.py").write_text(head + "\n@" + next(one for one in blocks if f"def {name}(" in one), encoding="utf-8")
-    found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("case", "cover", "gadget")}
+    found = {name: engine_run._build_in_process(tmp_path, name, {}) for name in ("case", "cover", "gadget")}
     assert [one["error"] for one in found.values()] == [None] * 3
     assert [f for one in found.values() for f in one["findings"] if f["rule"] != "dead_space"] == [], "it prints without supports, and nothing collides"
     assert found["gadget"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
@@ -264,10 +347,10 @@ def test_an_opening_in_a_front_prints_face_down(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "front.py").write_text(
         "from nurb import *\n\n@part\ndef front():\n    body = Pos(0, 0, 15) * Box(80, 70, 30) - Pos(0, 0, 17.5) * Box(75, 65, 30)\n    return snap_opening(body, 53, 35, Rot(180, 0, 0), down=True)\n", encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "front", {})
     assert found["error"] is None and found["findings"] == []
     (tmp_path / "parts" / "front.py").write_text("from nurb import *\n\n@part\ndef front():\n    return true_shape(known('clue'))\n", encoding="utf-8")
-    assert "from nurb.electronics import *" in engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)["traceback"]
+    assert "from nurb.electronics import *" in engine_run._build_in_process(tmp_path, "front", {})["traceback"]
 
 
 def test_four_screws_hold_a_board_with_twelve_holes():
@@ -289,3 +372,38 @@ def test_a_wall_on_the_other_side_of_the_board_is_said():
         hold_board(Pos(0, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
     with pytest.raises(ValueError, match="Check at"):
         hold_board(Pos(300, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
+
+
+def test_screws_stay_in_their_posts_under_a_lid_that_snaps_in(tmp_path):
+    """They once hung in the air over the box, as far up as the opening is."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "box.py").write_text("""from nurb import *
+from nurb.electronics import *
+
+@part
+def box():
+    body = Pos(0, 0, 12.5) * Box(72, 80, 25) - Pos(0, 0, 15) * Box(67, 75, 25)
+    return snap_opening(hold_board(body, known("adafruit_feather_rp2040"), Pos(-4, 17, 6.4), wall="behind"), 57, 65, Pos(0, 0, 25))
+""", encoding="utf-8")
+    found = engine_run._build_in_process(tmp_path, "box", {})
+    assert found["error"] is None, found["traceback"]
+    assert "hole_moved" not in {f["rule"] for f in found["findings"]}
+
+
+def test_a_battery_with_a_plug_in_its_name_is_held_like_any_other(monkeypatch):
+    """Plugs and cables are left alone by their names, and a loose battery once went with them."""
+    from nurb import battery_kinds
+
+    monkeypatch.setattr(battery_kinds, "OPEN", True)
+    space = {}
+    exec("""from nurb import *
+from nurb.electronics import *
+
+CELL = component("Lithium battery with a plug", pins={"red": supply(4.2, gives=500), "black": ground()}, sources=[("test", "test")], battery={"kind": "lithium", "charge": 500, "protected": True})
+
+@assembly
+def thing():
+    return device(CELL, Pos(0, 0, 2.5) * Box(29, 36, 5), called="cell"), Pos(0, 0, 3) * Box(40, 50, 10) - Pos(0, 0, 8) * Box(29.6, 36.6, 16)
+""", space)
+    [loose] = held.look(space["thing"]())
+    assert loose["open"] == ["up"]

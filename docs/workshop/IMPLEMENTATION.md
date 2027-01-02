@@ -303,7 +303,7 @@ A Moonraker reader under `engine/src/nurb/`, the status module, `slicing.py`, `s
 ## Post-Implementation
 - [ ] Changelog entry per release that ships a phase (`/changelog`).
 - [ ] Update `CLAUDE.md`: the layout list for the new modules, and the stale `ProjectsRail.tsx` reference.
-- [ ] One full `uv run pytest`, `npm test`, `cargo test` and `ios/bin/e2e` run before the last PR.
+- [ ] One complete round on GitHub (the label `full-round`) and one `ios/bin/e2e` run before the last PR.
 - [ ] Check the serve's idle cost with two connected printers: CPU and reconnect behavior over an hour.
 - [ ] Marketing: a site mention only after phases 4 and 5 ship. No "offline" claims.
 

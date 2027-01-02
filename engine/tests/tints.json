@@ -1,11 +1,103 @@
 [
-  {"what": "pieces that differ", "nodes": {"part@bowl@0": "ff5230", "part@plug@1": "e6e1d8", "part@sieve@2": "4f8a83"}},
-  {"what": "copies of a piece are alike, and what is bought or only shown has no say", "nodes": {"part@leg@1": "ff5230", "part@leg@3": "ff5230", "part@top@2": "e6e1d8", "context": null, "context@@7": null, "hardware-steel": null}},
-  {"what": "more pieces than colors", "nodes": {"part@a@0": "ff5230", "part@b@1": "e6e1d8", "part@c@2": "4f8a83", "part@d@3": "8c6a9e", "part@e@4": "5b6b80", "part@f@5": "b98a6a", "part@g@10": "ff5230"}},
-  {"what": "nothing but copies", "nodes": {"part@bin@0": "ff5230", "part@bin@1": "e6e1d8", "part@bin@2": "ff5230"}},
-  {"what": "a piece without a name", "nodes": {"part@@0": "ff5230", "part@@1": "e6e1d8"}},
-  {"what": "somebody chose a color", "nodes": {"color-2f6fed-0@bowl@0": "2f6fed", "part@sieve@1": "ff5230"}},
-  {"what": "bodies that print together", "nodes": {"body-0-0": "ff5230", "body-1-1": "e6e1d8", "body-2-0": "ff5230"}},
-  {"what": "cut to fit the bed", "nodes": {"piece-0-0": "ff5230", "piece-1-1": "b93a1e"}},
-  {"what": "a single piece", "nodes": {"part": "ff5230"}}
+  {"what": "the biggest, another big one and small ones", "nodes": {
+    "part@case@0": {"surface": 6000, "color": "6f7b8b"},
+    "part@lid@1": {"surface": 3000, "color": "d5dae0"},
+    "part@knob@2": {"surface": 900, "color": "ff5230"},
+    "part@foot@3": {"surface": 300, "color": "ff5230"}
+  }},
+  {"what": "the order of the pieces has no say", "nodes": {
+    "part@knob@0": {"surface": 900, "color": "ff5230"},
+    "part@lid@1": {"surface": 3000, "color": "d5dae0"},
+    "part@case@2": {"surface": 6000, "color": "6f7b8b"}
+  }},
+  {"what": "big starts at 30% of the biggest", "nodes": {
+    "part@case@0": {"surface": 6000, "color": "6f7b8b"},
+    "part@over@1": {"surface": 1860, "color": "d5dae0"},
+    "part@under@2": {"surface": 1740, "color": "ff5230"}
+  }},
+  {"what": "nothing small, so the smallest stands out", "nodes": {
+    "part@box@0": {"surface": 6000, "color": "6f7b8b"},
+    "part@tray@1": {"surface": 4500, "color": "d5dae0"},
+    "part@lid@2": {"surface": 3000, "color": "ff5230"}
+  }},
+  {"what": "two different pieces of one size", "nodes": {
+    "part@left@0": {"surface": 6000, "color": "6f7b8b"},
+    "part@right@1": {"surface": 6000, "color": "ff5230"}
+  }},
+  {"what": "copies of a piece are alike, and count by the surface of one", "nodes": {
+    "part@leg@1": {"surface": 1200, "color": "ff5230"},
+    "part@leg@3": {"surface": 1200, "color": "ff5230"},
+    "part@leg@4": {"surface": 1200, "color": "ff5230"},
+    "part@top@2": {"surface": 6000, "color": "6f7b8b"}
+  }},
+  {"what": "what is bought or only shown has no say", "nodes": {
+    "part@box@0": {"surface": 3000, "color": "6f7b8b"},
+    "part@lid@1": {"surface": 1500, "color": "ff5230"},
+    "color-8e9299-2@motor@2": {"surface": 9000, "color": "8e9299", "bought": true},
+    "color-cc2222-paint@motor@2": {"surface": 9000, "color": "cc2222", "bought": true},
+    "context": {"surface": 20000, "color": null},
+    "context@@7": {"surface": 20000, "color": null},
+    "hardware-steel": {"surface": 20000, "color": null}
+  }},
+  {"what": "one print and what is bought for it", "nodes": {
+    "part@stand@0": {"surface": 3000, "color": "ff5230"},
+    "color-8e9299-1@lamp@1": {"surface": 9000, "color": "8e9299", "bought": true}
+  }},
+  {"what": "a panel of wood is made, so it counts, in its own color", "nodes": {
+    "color-dcb582-0@shelf@0": {"surface": 9000, "color": "dcb582"},
+    "part@bracket@1": {"surface": 1200, "color": "ff5230"},
+    "part@rail@2": {"surface": 4500, "color": "d5dae0"}
+  }},
+  {"what": "nothing but copies", "nodes": {
+    "part@bin@0": {"surface": 3000, "color": "ff5230"},
+    "part@bin@1": {"surface": 3000, "color": "d5dae0"},
+    "part@bin@2": {"surface": 3000, "color": "ff5230"}
+  }},
+  {"what": "copies take turns around what is bought", "nodes": {
+    "part@link@0": {"surface": 3000, "color": "ff5230"},
+    "color-8e9299-1@pin@1": {"surface": 600, "color": "8e9299", "bought": true},
+    "part@link@2": {"surface": 3000, "color": "d5dae0"}
+  }},
+  {"what": "pieces without a name are copies when they are one size", "nodes": {
+    "part@@0": {"surface": 3000, "color": "ff5230"},
+    "part@@1": {"surface": 3000, "color": "d5dae0"}
+  }},
+  {"what": "pieces without a name that differ", "nodes": {
+    "part@@0": {"surface": 3000, "color": "6f7b8b"},
+    "part@@1": {"surface": 600, "color": "ff5230"},
+    "part@@2": {"surface": 600, "color": "ff5230"}
+  }},
+  {"what": "a chosen color changes its own piece and no other", "nodes": {
+    "part@case@0": {"surface": 6000, "color": "6f7b8b"},
+    "color-2f6fed-1@lid@1": {"surface": 3000, "color": "2f6fed"},
+    "part@knob@2": {"surface": 900, "color": "ff5230"},
+    "part@tray@3": {"surface": 4500, "color": "d5dae0"}
+  }},
+  {"what": "the biggest in a chosen color", "nodes": {
+    "color-2f6fed-0@case@0": {"surface": 6000, "color": "2f6fed"},
+    "part@lid@1": {"surface": 3000, "color": "d5dae0"},
+    "part@knob@2": {"surface": 900, "color": "ff5230"}
+  }},
+  {"what": "a piece with a region in a chosen color", "nodes": {
+    "part@case@0": {"surface": 3000, "color": "6f7b8b"},
+    "color-2f6fed-1@case@0": {"surface": 3000, "color": "2f6fed"},
+    "part@lid@1": {"surface": 3000, "color": "ff5230"}
+  }},
+  {"what": "bodies that print together", "nodes": {
+    "body-0-0": {"surface": 6000, "color": "6f7b8b"},
+    "body-1-1": {"surface": 3000, "color": "d5dae0"},
+    "body-2-2": {"surface": 600, "color": "ff5230"}
+  }},
+  {"what": "bodies that are copies", "nodes": {
+    "body-0-0": {"surface": 3000, "color": "ff5230"},
+    "body-1-1": {"surface": 3000, "color": "d5dae0"},
+    "body-2-0": {"surface": 3000, "color": "ff5230"}
+  }},
+  {"what": "cut to fit the bed", "nodes": {
+    "piece-0-0": {"surface": 3000, "color": "ff5230"},
+    "piece-1-1": {"surface": 600, "color": "b93a1e"}
+  }},
+  {"what": "a single piece", "nodes": {
+    "part": {"surface": 3000, "color": "ff5230"}
+  }}
 ]

@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "engine/tests"))
 
 from pretend_board import BUILT_IN, Board, fill  # noqa: E402
+from people_site import through_the_app  # noqa: E402
 from pretend_parts import Pretend  # noqa: E402
 
 from nurb import board_finding, board_link, board_wire, db, on_hand, private_line, serve  # noqa: E402
@@ -127,6 +128,7 @@ class Shell:
             return self.waits.pop(back).append(said)
         asks = said["ask"]
         status, answer = self.ask(asks["method"], asks["path"], pathlib.Path(asks["file"]).read_bytes() if "file" in asks else asks.get("json"), asks.get("key"))
+        status, answer = through_the_app(asks["path"], status, answer, answer.get("email"))
         self.here.answer(json.dumps({"what": "answer", "n": said["n"], "status": status, "answer": answer}))
 
     def people_now(self, kind, about=None):
@@ -145,10 +147,23 @@ class Shell:
         if self.site is None:
             return None
         if not self.session:
-            return {"email": None, "offers": True}
+            return {"email": None, "offers": True, "systems": True}
         me = self.ask("GET", "/me")[1]
         name = me["name"]
-        return {"email": me["email"], "name": name, "shown": me["shown"], "address": name and f"{self.site.removeprefix('http://')}/@{name}", "page": name and f"{self.site}/@{name}", "offers": True}
+        return {"email": me["email"], "name": name, "shown": me["shown"], "address": name and f"{self.site.removeprefix('http://')}/@{name}", "page": name and f"{self.site}/@{name}", "offers": True, "systems": True}
+
+    def people_ask(self, kind, about):
+        """The app asks in its modal first. Here the yes is taken for granted, to see what comes after it."""
+        me, said = self.people_state(), []
+        for step in ({"what": "look", "kind": kind, "about": {**about, "host": self.site, "shown": me["shown"] or me["name"], "page": me["address"]}}, {"what": "do", "act": "yes", "words": {}}):
+            back = f"look{time.time_ns()}"
+            self.waits[back] = answer = []
+            self.line().answer(json.dumps({**step, "back": back, **({"ticket": said[0]["ticket"]} if said else {})}))
+            said = answer
+            if not said or "no" in said[0]:
+                raise private_line.No(said[0]["no"] if said else private_line.FAILED, said[0].get("code") if said else "other")
+            if said[0].get("shows"):
+                print(json.dumps({key: said[0]["shows"].get(key) for key in ("title", "before")}, ensure_ascii=False), flush=True)
 
     def people_say(self, **news):
         return self.ask("PATCH", "/me", {key: said for key, said in news.items() if said is not None})[1]
@@ -184,10 +199,14 @@ class Shell:
     def platform_info(self):
         return {"os": "macos", "agentSandbox": "seatbelt", "workerSandbox": "seatbelt", "selfUpdates": False}
 
+    def write_texts(self, agent, input):
+        """A pretend answer, so that the screen has something to show. It costs nobody anything."""
+        return {name: f"{said['title']}: what it holds, how that goes in, and which size to pick." for name, said in json.loads(input).items()}
+
     def invoke(self, command, args):
         if command in self.QUIET:
             return self.QUIET[command]
-        if command not in ("people_now", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "on_hand_keep", "on_hand_take_off", "on_hand_undo", "on_hand_bring", "serve_info", "about_info", "platform_info"):
+        if command not in ("people_now", "people_ask", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "on_hand_keep", "on_hand_take_off", "on_hand_undo", "on_hand_bring", "serve_info", "about_info", "platform_info", "write_texts"):
             print(f"the page asked its shell for {command}, which npm run look doesn't have", file=sys.stderr, flush=True)
             raise private_line.No(f"npm run look has no {command}: that is the shell's own.")
         return getattr(self, command)(**args)

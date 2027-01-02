@@ -20,8 +20,10 @@ struct Orbit: Equatable {
     }
 
     /// The whole part in view, from the first angle. `aspect` is width over height.
-    mutating func fit(_ box: Bounds, aspect: Float) {
+    /// `from` is the side a wall mount is seen from, which goes round to where its front is.
+    mutating func fit(_ box: Bounds, aspect: Float, from: [Float]? = nil) {
         self = Orbit()
+        if let from, from.count == 3 { yaw = atan2(from[1] > 0 ? -sin(yaw) : sin(yaw), from[0] < 0 ? -cos(yaw) : cos(yaw)) }
         target = box.center
         radius = max(box.radius, 1)
         distance = radius * Self.reach(aspect)
@@ -41,10 +43,10 @@ struct Orbit: Equatable {
 
     /// The part changed under the same view. Only one so different that the old view
     /// would show nothing useful is framed again.
-    mutating func follow(_ box: Bounds, aspect: Float) {
+    mutating func follow(_ box: Bounds, aspect: Float, from: [Float]? = nil) {
         let moved = simd_distance(box.center, target)
         if moved > radius * 2 || box.radius > radius * 2 || box.radius < radius / 2 {
-            fit(box, aspect: aspect)
+            fit(box, aspect: aspect, from: from)
         } else {
             radius = max(box.radius, 1)
         }
@@ -83,6 +85,18 @@ struct Bounds: Equatable, Sendable {
             }
         }
         if low.x > high.x { (low, high) = (.zero, .zero) }
+    }
+
+    /// With what the part is shown with, as far as the part stays large. The numbers are `aroundMade`'s on the desktop.
+    func reaching(_ bodies: [Body]) -> Bounds {
+        let room = (high - low).max() * 0.6
+        var out = self
+        for point in bodies.filter({ isBesideThePart($0.name) }).flatMap(\.positions) {
+            out.low = min(out.low, point)
+            out.high = max(out.high, point)
+        }
+        (out.low, out.high) = (max(out.low, low - room), min(out.high, high + room))
+        return out
     }
 
     var center: SIMD3<Float> { (low + high) / 2 }

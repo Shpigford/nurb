@@ -6,16 +6,19 @@ puts it in the history, and the print plate's row, which is kept by name.
 
 import contextlib
 import hashlib
+import itertools
 import json
 import os
 import threading
 import time
 
-from . import checks, db, engine_run, materialize, plate, trials, variants
+from . import checks, db, engine_run, materialize, plate, shared, trials, variants
 
 # A picture nobody asked for by hand may hold the build worker this long, going by the part's last build.
 QUICK = 5
-PICTURES = 1000
+# About 80 MB of them.
+PICTURES = 5000
+_written = itertools.count()
 _one = threading.Lock()
 _none = set()
 
@@ -73,25 +76,34 @@ def quick(conn, part):
 
 
 def shape_key(conn, part, params, values):
-    """What a picture of the part at `values` depends on: its design and files, not its card or its revision."""
+    """What a picture of the part at `values` depends on: its design and the files it can read, not its card or its
+    revision. Not another part either: each changed size would have every saved size of every part built and drawn again."""
     own = {p["name"]: p.get("default") for p in params}
     moved = sorted((k, float(v) if type(v) is int else v) for k, v in values.items() if k in own and v != own[k])
-    said = [engine_run._engine(), part["id"], moved, _files(conn, part["project_id"]), checks.settings_digest()]
+    said = [engine_run._engine(), part["id"], moved, _files(conn, part["project_id"], part["name"]), checks.settings_digest()]
     return hashlib.blake2b(json.dumps(said).encode(), digest_size=16).hexdigest()
 
 
 _read = {}
 
 
-def _files(conn, project_id):
+def _files(conn, project_id, name):
     # A page asks this for every part of a project at once.
     at = (id(conn), conn.total_changes, conn.execute("PRAGMA data_version").fetchone()[0])
     if _read.get("at") != at:
         _read.clear()
         _read["at"] = at
     if project_id not in _read:
-        _read[project_id] = materialize.digest(conn, project_id, cards=False)
-    return _read[project_id]
+        rows = db.parts_of(conn, project_id)
+        files = {row["path"]: bytes(row["content"]).decode(errors="replace") for row in db.project_files_of(conn, project_id) if row["path"].endswith(".py")}
+        _read[project_id] = (
+            materialize.says(conn, project_id, cards=False), {row["name"]: row["source"] or "" for row in rows if row["kind"] != "module"},
+            {**{f"{row['name']}.py": row["source"] or "" for row in rows if row["kind"] == "module"}, **files}, {})
+    said, parts, others, known = _read[project_id]
+    if name not in known:
+        left = shared.unread(name, parts, others) if name in parts else ()
+        known[name] = materialize.together(one for (kind, which), one in said.items() if kind != "part" or which not in left)
+    return known[name]
 
 
 def with_pictures(conn, part, params):
@@ -101,29 +113,35 @@ def with_pictures(conn, part, params):
         return {"variants": found}
 
     def url(values):
-        return f"/thumbnail/{part['project_id']}/{part['name']}.png?sizes={shape_key(conn, part, params, values)}&from=5"  # see `serve._thumbnail_url`
+        return f"/thumbnail/{part['project_id']}/{part['name']}.png?sizes={shape_key(conn, part, params, values)}&from=8"  # see `serve._thumbnail_url`
 
     return {"variants": [{**v, "thumbnail_url": url(v["values"])} for v in found], "own_thumbnail_url": url({})}
 
 
 def _file(key, dark):
-    return db.home() / "pictures" / f"{key}{'-dark' if dark else ''}-5.png"  # what `raster` draws changed
+    return db.home() / "pictures" / f"{key}{'-dark' if dark else ''}-8.png"  # what `raster` draws changed
 
 
 def kept(key, dark):
+    """A small picture that was drawn before, by what it is of: a saved size (`shape_key`), or a build by its id."""
     with contextlib.suppress(OSError):
         return _file(key, dark).read_bytes()
 
 
-def keep(key, dark, png):
+def keep(key, dark, png, instead=None):
+    """Keep it. `instead` is how the names begin of those it takes the place of."""
     file = _file(key, dark)
     with contextlib.suppress(OSError):  # a full disk costs the next visit its head start and nothing else
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        part = file.with_suffix(f".{os.getpid()}.part")
+        part = file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
         part.write_bytes(png)
         part.replace(file)
-        for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime)[PICTURES:]:
-            old.unlink()
+        for old in file.parent.glob(f"{instead}-*") if instead else ():
+            if old != file and old.stem.endswith("-dark-8") == dark and old.suffix == ".png":
+                old.unlink(missing_ok=True)
+        if next(_written) % 256 == 0:
+            for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime)[PICTURES:]:
+                old.unlink()
 
 
 def shape(conn, project_id, name, key):

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import test from "node:test";
-import { identifier, INSTALLED, withIdentity } from "./tauri.mjs";
+import { identifier, INSTALLED, scratch, withIdentity } from "./tauri.mjs";
 
 const config = (args) => JSON.parse(args[args.indexOf("--config") + 1]);
 
@@ -22,6 +23,12 @@ test("a release and every other command stay as they are", () => {
   for (const args of [["build"], ["build", "--target", "aarch64-apple-darwin"], ["dev", "--release"], ["signer", "sign", "--", "-f", "key"], ["build", "--", "--debug"]]) {
     assert.deepEqual(withIdentity(args, "/work/moab"), args);
   }
+});
+
+test("tauri dev never sees the person's settings or library, unless they say so", () => {
+  const data = resolve("/work/moab/.context/tmp/dev/desktop"); // with a drive on Windows
+  assert.deepEqual(scratch(["dev"], "/work/moab", { CONDUCTOR_PORT: "1" }), { NURB_DESKTOP_DATA: data, NURB_HOME: join(data, "home"), XDG_CONFIG_HOME: join(data, "config") });
+  for (const args of [["dev", "--own-settings"], ["build", "--debug"], ["dev", "--release"]]) assert.deepEqual(scratch(args, "/work/moab", {}), {});
 });
 
 test("the installed app's identifier is the same in all three places", async () => {

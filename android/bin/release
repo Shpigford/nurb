@@ -6,6 +6,6 @@ cd "$(dirname "$0")/.."
 export NURB_ANDROID_KEYSTORE="$HOME/.android/nurb-upload.jks"
 NURB_ANDROID_KEY_PASSWORD="$(security find-generic-password -s nurb-android-upload -w)"
 export NURB_ANDROID_KEY_PASSWORD
-./gradlew --no-daemon bundleRelease assembleRelease "$@"
+../scripts/queue.sh build -m 40 ./gradlew --no-daemon bundleRelease assembleRelease "$@"
 echo "app/build/outputs/bundle/release/app-release.aab"
 echo "app/build/outputs/apk/release/app-release.apk"

@@ -112,7 +112,7 @@ def forget():
 
 
 def build(root, name="stool", **values):
-    found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+    found = engine_run._build_in_process(root, name, overrides=values or None)
     assert found["error"] is None, found["traceback"]
     return found
 
@@ -179,7 +179,7 @@ def test_nobody_drills_a_hole_that_the_printer_made(root, wood, hole, cap, foot)
 
 @pytest.mark.parametrize("call, said", [
     ('made(Box(9, 9, 9), "printed", "Lid")', "leave out made()"),
-    ('made(Box(9, 9, 9), "glued", "Lid")', '"sheet", "cnc", "laser", "cutter", "bought" or "ordered"'),
+    ('made(Box(9, 9, 9), "glued", "Lid")', '"sheet", "cnc", "laser", "cutter", "leather", "bought" or "ordered"'),
     ('made(Box(9, 9, 9), "sheet", "Lid")', "needs its material"),
     ('made(Box(9, 9, 9), "bought", "Lid", material="steel")', "has no material"),
     ('made(Box(9, 9, 9), "bought", " ")', "needs the name"),
@@ -218,14 +218,14 @@ def test_a_piece_changed_after_its_mark_is_refused_and_never_guessed_at(root, af
     assert len(engine_run._print_in_process(root, "cap")["pieces"]) == 1
 
 
-def test_a_print_cut_after_use_is_not_counted_as_the_part_that_prints(root):
+def test_a_print_cut_after_use_prints_with_its_hole(root):
     write(root, "cut", """    screw = Cylinder(2, 60)
     return [use("foot") - screw, made(screw, "bought", "M4 screw"), Pos(0, 0, 40) * use("ledge")]
 """, "assembly")
     found = build(root, "cut")
-    assert found["stats"]["making"]["printed"] == 1 == len(engine_run._print_in_process(root, "cut")["pieces"])
-    assert ("loose", "Foot") in [(r["how"], r["name"]) for r in found["stats"]["making"]["rows"]]
-    assert any(f["rule"] == "how_made" and "Foot" in f["message"] for f in found["findings"])
+    assert found["stats"]["making"]["printed"] == 2 == len(engine_run._print_in_process(root, "cut")["pieces"])
+    assert [(r["how"], r["name"]) for r in found["stats"]["making"]["rows"]] == [("bought", "M4 screw")]
+    assert not {"how_made", "not_printed"} & {f["rule"] for f in found["findings"]}
 
 
 def test_a_mesh_can_be_ordered(root):
@@ -543,3 +543,38 @@ def test_an_assembly_says_how_many_prints_it_places(library):
     run, _ = engine_run.run_build(conn, pair)
     stats = json.loads(conn.execute("SELECT stats FROM build_runs WHERE id = ?", (run,)).fetchone()["stats"])
     assert stats["prints"] == 3 and "making" not in stats
+
+
+UNSAID = {
+    "a plywood shelf": ('@part\ndef thing(length=600.0, plywood=18.0):\n    return Box(length, 200, plywood)\n', "Thing"),
+    "a short one, as thick as its plywood": ('@part\ndef thing(ply=18.0):\n    return Box(200, 150, ply)\n', "Thing"),
+    "a stool": ('@assembly\ndef thing(ply=18.0):\n    top = Pos(0, 0, 100) * Box(200, 200, ply)\n    top.label = "Top"\n    screw = Pos(0, 0, 140) * Cylinder(2, 40)\n    screw.label = "wood screw"\n    return [top, screw]\n', "Top, Wood screw"),
+    "a thick one that only says it in words": ('@part\ndef thing():\n    """A small shelf made of 3/4 in plywood."""\n    return Box(200, 150, 18)\n', "Thing"),
+    "one inline board": ('@assembly\ndef thing(plywood=18.0):\n    board = Box(200, 150, plywood)\n    board.label = "Seat"\n    return board\n', "Seat"),
+    "a drilling guide": ('@part\ndef thing(plywood=18.0):\n    """A drilling guide for plywood, 3/4 in thick."""\n    return Box(150, 60, 12)\n', None),
+    "a clip for plywood": ('@part\ndef thing(plywood=18.0):\n    """With wood screws under a plywood desk."""\n    return Box(30, plywood + 6, 20) - Pos(5, 0, 0) * Box(30, plywood, 20)\n', None),
+    "a spacer": ('@part\ndef thing(plywood=18.0):\n    return Box(60, 30, plywood)\n', None),
+    "an ornament": ('@part\ndef thing():\n    """A maple leaf with wood grain, for the pine tree."""\n    return Box(180, 70, 3)\n', None),
+    "a key": ('@assembly\ndef thing():\n    key = Box(30, 5, 5)\n    key.label = "key"\n    return [key, Pos(0, 0, 50) * Box(20, 20, 20)]\n', None),
+}
+
+
+@pytest.mark.parametrize("what", UNSAID)
+def test_wood_and_screws_without_made_are_named_and_prints_hear_nothing(tmp_path, what):
+    source, named = UNSAID[what]
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "thing.py").write_text("from nurb import *\n\n" + source)
+    found = [f["message"] for f in engine_run._build_in_process(tmp_path, "thing")["findings"] if f["rule"] == "how_made"]
+    assert found == ([f"nurb doesn't know how these are made yet: {named}"] if named else [])
+
+
+def test_a_loose_screw_is_one_thing_to_do_for_an_agent_and_still_told_above_the_plate(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "base.py").write_text("from nurb import *\n\n@part\ndef base():\n    return Box(40, 40, 10) - Cylinder(2.2, 20)\n")
+    (tmp_path / "parts" / "rig.py").write_text(
+        'from nurb import *\n\n@assembly\ndef rig():\n    bolt = Cylinder(2, 20)\n    bolt.label = "M4 x 20 bolt"\n    phone = Pos(60, 0, 0) * Box(30, 30, 8)\n    phone.label = "Phone"\n    return [use("base"), bolt, phone]\n')
+    found = engine_run._build_in_process(tmp_path, "rig")
+    said = [(f["message"].split(".")[0], f.get("for_person", False)) for f in found["findings"] if f["rule"] == "not_printed"]
+    assert said == [("Only shown, not printed: M4 x 20 bolt", True), ("Only shown, not printed: Phone", False)]
+    told = "\n".join(found["inspect"])
+    assert told.count("drawn in the assembly itself") == 1 and "M4 x 20 bolt: this is on no list" in told and "Phone: drawn in the assembly itself" in told

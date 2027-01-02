@@ -39,6 +39,8 @@ class App:
         body = pathlib.Path(asks["file"]).read_bytes() if "file" in asks else asks.get("json", b"")
         key = f"{'&' if '?' in asks['path'] else '?'}key={asks['key']}" if asks["key"] else ""
         status, answer = (None, None) if self.offline else self.site.ask("laptop", f"{asks['method']} {asks['path']}{key}", body)
+        if not self.offline:
+            status, answer = people_site.through_the_app(asks["path"], status, answer, self.site.sessions.get("laptop"))
         # The site's answer comes in on another thread, as the app's does.
         threading.Thread(target=self.line.answer, args=(json.dumps({"what": "answer", "n": said["n"], "status": status, "answer": answer}),)).start()
 
@@ -245,7 +247,7 @@ def test_their_page_has_what_is_public_or_on_its_way_and_what_others_made(conn, 
     app.press(app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)))
     project = db.publication_of(conn, part, HOST)
     (waits,) = app.now("page")["said"]["projects"]
-    assert waits["part"] == part and waits["project"]["waiting"]["state"] == "checking" and waits["title"] is None
+    assert waits["part"] == part and waits["project"]["waiting"]["state"] == "checking" and waits["title"] == "Coat hook" and waits["own"].startswith("data:image/png;base64,")
     app.site.look(project, 1, "fine")
     (shown,) = app.now("page")["said"]["projects"]
     assert shown["project"]["shown"] and shown["title"] == "Coat hook" and not shown["changed"]
@@ -351,3 +353,164 @@ def test_a_design_the_newer_nurb_can_not_build_says_why_and_keeps_its_build(conn
     with pytest.raises(project_files.Refused) as why:
         publish_desk.ready(conn, part, run)
     assert "changed" not in str(why.value) and db.latest_run(conn, part["id"])["id"] == run["id"]
+
+
+BENCH = pathlib.Path(__file__).parents[2] / "docs/people/fixtures/bench"
+
+
+def filmed(conn, title="Coat hook"):  # noqa: F811
+    """A design with a plan that has steps, and both videos of it."""
+    part, run = opened(conn)
+    gathered = publish_desk.held(part, run).gathered
+    publish_desk.page(part, run)
+    said = json.loads((BENCH / "list.json").read_text("utf-8"))
+    ours = {"plan", "step"}
+    gathered.entries[:] = [one for one in gathered.entries if one[0]["kind"] not in ours] + [({"path": one["path"], "kind": one["kind"]}, (BENCH / one["path"]).read_bytes()) for one in said["files"] if one["kind"] in ours]
+    gathered.tools = []  # the hook's printer isn't in the bench's plan
+    gathered.plan = json.loads((BENCH / "plan.json").read_text("utf-8"))
+    for path in publish_desk.FILMS:
+        publish_desk.add_film(part, run, path, title, (BENCH / path).read_bytes())
+    return part, run
+
+
+def lines(seen):
+    return json.dumps(seen["shows"]["before"], ensure_ascii=False)
+
+
+def kinds(part, run):
+    return [one["path"] for one in published.read(publish_desk.held(part, run).packed.raw).said["files"] if one["kind"] == "film"]
+
+
+def test_both_videos_go_along_unless_left_out_or_with_another_name(conn, app):  # noqa: F811
+    part, run = filmed(conn)
+    row = conn.execute("SELECT * FROM parts WHERE id = ?", (part,)).fetchone()
+    assert publish_desk.ready(conn, row, db.latest_ok_run(conn, part))["video"] == "Coat hook"
+    mark = publish_desk.pack(conn, part, run)
+    assert kinds(part, run) == ["film.mp4", "film-dark.mp4"]
+    seen = app.look("publish", part=part, mark=mark)
+    assert "video" not in lines(seen) and app.press(seen) == {"done": True}
+    # Their own wish needs no words.
+    publish_desk.keep(part, WORDS | {"video": False})
+    publish_desk.pack(conn, part, run, without="late")
+    assert not kinds(part, run) and publish_desk.held(part, run).without is None
+    publish_desk.keep(part, WORDS | {"title": "Hook"})
+    publish_desk.pack(conn, part, run, without="late")
+    assert not kinds(part, run)
+
+
+@pytest.mark.parametrize("why,says", [("late", "isn’t done yet"), ("failed", "couldn’t make the video"), ("slow", "would take long")])
+def test_without_a_video_it_is_published_all_the_same_and_said(conn, app, why, says):  # noqa: F811
+    part, run = opened(conn)
+    seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run, without=why))
+    assert says in lines(seen) and app.press(seen) == {"done": True}
+
+
+def test_a_video_that_is_not_nurbs_is_not_kept(conn):  # noqa: F811
+    part, run = opened(conn)
+    for path, data in (("film.mp4", b"no video"), ("view.mp4", (BENCH / "film.mp4").read_bytes())):
+        with pytest.raises(published.Refused):
+            publish_desk.add_film(part, run, path, "Coat hook", data)
+    assert publish_desk.film(part, run, "film.mp4") is None
+
+
+def test_a_site_that_does_not_know_videos_gets_the_rest(conn, app, monkeypatch):  # noqa: F811
+    part, run = filmed(conn)
+    ask = app.site.ask
+    monkeypatch.setattr(app.site, "ask", lambda who, what, body=b"": (422, {"error": "no", "code": "kind", "where": "files[3]"}) if "/versions?" in what and b'"kind":"film"' in body else ask(who, what, body))
+    mark = publish_desk.pack(conn, part, run)
+    for _ in range(2):  # asked again about the same screen, it is the same question
+        seen = app.look("publish", part=part, mark=mark)
+        assert "The site can’t take it yet" in lines(seen)
+    assert app.press(seen) == {"done": True} and not kinds(part, run)
+
+
+def test_a_refused_video_can_stay_behind_right_there(conn, app, monkeypatch):  # noqa: F811
+    part, run = filmed(conn)
+    ask, bad = app.site.ask, published.fingerprint((BENCH / "film.mp4").read_bytes())
+    monkeypatch.setattr(app.site, "ask", lambda who, what, body=b"": (422, {"error": "The video isn't one that nurb made.", "code": "film", "where": "film.mp4"}) if what.startswith("PUT") and bad in what else ask(who, what, body))
+    seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run))
+    assert app.ask(what="behind", ticket=seen["ticket"]) == {"done": True}
+    then = app.press(seen)
+    assert "didn’t take the video" in lines(then) and app.site.projects[db.publication_of(conn, part, HOST)]["state"] == "new"
+    assert app.press(then) == {"done": True} and not kinds(part, run)
+
+
+# --- a scan somebody made -----------------------------------------------------
+
+AROUND = """from nurb import *
+
+
+@part
+def coat_hook():
+    return show_with(Box(60, 60, 5), Pos(0, 0, 20) * scanned("mug"))
+"""
+
+
+def scanned(conn, source=AROUND, step=False):  # noqa: F811
+    import trimesh
+
+    project = db.create_project(conn, "Mug")
+    db.set_project_file(conn, project, "objects/mug.stl", trimesh.creation.cylinder(20, 30).export(file_type="stl"))
+    if step:
+        db.set_project_file(conn, project, "objects/mug.step", b"ISO-10303-21;")
+    return built(conn, db.create_part(conn, project, "coat_hook", source))
+
+
+def sent(part, run):
+    files = publish_desk.held(part["id"], run["id"]).packed.files
+    return json.loads(files["design.json"]), files
+
+
+def test_a_scan_stays_here_unless_it_is_left_in(conn):  # noqa: F811
+    part, run = scanned(conn)
+    publish_desk.keep(part["id"], WORDS)
+    told = publish_desk.ready(conn, part, run, "out")
+    assert told["scan"] == {"names": ["mug"], "paths": ["objects/mug.stl"], "needed": False, "in": False}
+    assert (told["kind"], told["fixed"]) == ("fixed", "They can print it, but not change it") and told["help"] is None
+    assert publish_desk.scan(conn, part["id"], run["id"])[:4] == b"\x89PNG"
+    publish_desk.pack(conn, part["id"], run["id"])
+    design, files = sent(part, run)
+    assert [one["path"] for one in design["files"]] == ["meshes/snapshot.stl"] and not any(b"mug" in data for data in files.values())
+
+    told = publish_desk.ready(conn, part, run, "in")
+    assert (told["kind"], told["fixed"], told["scan"]["in"]) == ("whole", None, True)
+    publish_desk.pack(conn, part["id"], run["id"])
+    assert [one["path"] for one in sent(part, run)[0]["files"]] == ["objects/mug.stl"]
+
+
+def test_a_model_from_a_maker_is_no_scan(conn):  # noqa: F811
+    told = publish_desk.ready(conn, *scanned(conn, step=True))
+    assert told["scan"] is None and told["kind"] == "whole"
+
+
+def test_a_design_with_wood_needs_its_scan_and_goes_only_after_a_yes(conn):  # noqa: F811
+    part, run = scanned(conn, """from nurb import *
+
+
+@assembly
+def coat_hook():
+    board = made(Box(200, 100, 12), "sheet", "Board", material="birch plywood")
+    scanned("mug")
+    return [board]
+""")
+    publish_desk.keep(part["id"], WORDS)
+    told = publish_desk.ready(conn, part, run)
+    assert told["kind"] == "whole" and told["scan"]["needed"] and not told["scan"]["in"]
+    with pytest.raises(project_files.Refused, match="needs your scan"):
+        publish_desk.pack(conn, part["id"], run["id"])
+    publish_desk.ready(conn, part, run, "in")
+    assert publish_desk.pack(conn, part["id"], run["id"])
+
+
+def test_the_page_says_which_scans_it_has_and_a_left_out_one_can_follow(conn, app, monkeypatch):  # noqa: F811
+    part, run = scanned(conn)
+    monkeypatch.setattr(publish_desk.others, "_project", lambda host, id: ({"version": version}, published.read(publish_desk.held(part["id"], run["id"]).packed.raw).said))
+    monkeypatch.setattr(publish_desk.others, "_file", lambda host, said, entry: sent(part, run)[1][entry["path"]])
+    for version, choice in enumerate(("out", "in"), 1):
+        publish_desk.keep(part["id"], {**WORDS, "scan": choice})
+        publish_desk.ready(conn, part, run, choice)
+        app.press(app.look("publish", part=part["id"], mark=publish_desk.pack(conn, part["id"], run["id"])))
+        app.site.look(db.publication_of(conn, part["id"], HOST), version, "fine")
+        said = app.now("state", part=part["id"])["said"]
+        assert said["scans"] == (["objects/mug.stl"] if choice == "in" else []) and said.get("left_scan", False) == (choice == "out")
+        assert "scan" not in publish_desk.draft(part["id"]), "the next update starts on what the page has"

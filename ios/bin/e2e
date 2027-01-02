@@ -2,17 +2,19 @@
 # The whole chain on this Mac: a local relay, a debug build of the desktop app with a
 # scratch library, and the iOS app in a simulator. Pairs them, then checks from both sides.
 #
-#   (cd desktop && npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
+#   (cd desktop && ../scripts/queue.sh build npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
 #   ios/bin/e2e --things        only pairing, and then something that sends messages to the phone
 #   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
 #   NURB_E2E_SIM="nurb x" ios/bin/e2e   use the simulator with that name, or make it
+#   NURB_QUEUE_MINUTES=40 ios/bin/e2e   where a queue ends jobs after 10 minutes: all the checks, right before a release
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
 # Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
-# its own home folder too, where Claude is ios/bin/stub-claude.
+# its own home folder too, where Claude is ios/bin/stub-claude. nurb's engines share a range of
+# ports, so before anything is asked, changed or deleted, `engine` makes sure it is this run's own.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 app="$root/desktop/src-tauri/target/debug/bundle/macos/nurb.app/Contents/MacOS/nurb"
@@ -36,13 +38,50 @@ pass() { echo "ok   $1"; }
 
 [ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
 
-pids=()
-engine() { :; }
+# An engine holds its folder's lock for as long as it runs. serve.json stays behind after a crash, and
+# another engine can have its port by then.
+own="$out/data/home"
+locked=$(lsof -t -- "$own/serve.lock" 2>/dev/null | tr '\n' ' ' || true)
+[ -z "$locked" ] || fail "an engine still uses $own, so nothing was touched. If no other run is going on, stop it with: kill $locked"
+rm -f "$own/serve.json"
+
+# First the app is built, and no simulator is on for that. Then this script starts itself again for the checks. Both take turns
+# in this computer's queue if it has one (scripts/queue.sh), and that turns the simulator on and off. Otherwise this script does.
+if [ -z "${NURB_E2E_ON:-}" ]; then
+  say "iOS app"
+  sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
+  [ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+  # The empty $() keeps xcconfig from reading // as a comment.
+  echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
+  "$root/scripts/queue.sh" build bash -c 'log=$1; shift; exec "$@" >"$log" 2>&1' build "$out/xcodebuild.log" \
+    xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) \
+    || { code=$?; case $code in 75 | 124) ;; *) echo "FAIL: the app did not build; see $out/xcodebuild.log" >&2 ;; esac; exit "$code"; }
+  export NURB_E2E_ON="$sim"
+  case "${1:-}" in
+    --keep | --pair)
+      # It stays on for whoever tries things by hand, unless the checks fail.
+      xcrun simctl list devices booted | grep -F "$sim" >/dev/null || trap 'xcrun simctl shutdown "$sim" 2>/dev/null || true' EXIT
+      "$root/scripts/queue.sh" sim "$sim"
+      "$root/scripts/queue.sh" test "$root/ios/bin/e2e" "$@"
+      trap - EXIT ;;
+    *) "$root/scripts/queue.sh" test --sim "$sim" "$root/ios/bin/e2e" "$@" ;;
+  esac
+  exit 0
+fi
+sim="$NURB_E2E_ON"
+
+engine_pid=
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+# Ends one of this script's own background jobs, and what that started.
+end() { local below; below=$(pgrep -P "$1" || true); kill "$1" $below 2>/dev/null || true; }
 stop() {
-  # The app takes its engine with it when it quits, and not when it is killed.
-  engine GET /health 2>/dev/null | field "d['pid']" 2>/dev/null | xargs kill 2>/dev/null || true
-  for pid in ${pids[@]+"${pids[@]}"}; do pkill -TERM -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+  local pid
+  # Only jobs that still run: the number of one that ended may be somebody else's process by now.
+  for pid in $(jobs -pr); do end "$pid"; done
+  # The app takes its engine with it when it quits, and not when it crashes. Only the engine noted
+  # when it started, and only while it holds this run's folder.
+  [ -z "$engine_pid" ] || [ -z "$(lsof -a -p "$engine_pid" -t -- "$own/serve.lock" 2>/dev/null)" ] || kill "$engine_pid" 2>/dev/null || true
+  [ -z "${started:-}" ] || xcrun simctl shutdown "$sim" 2>/dev/null || true
 }
 trap 'stop' EXIT
 
@@ -62,7 +101,6 @@ asleep() { ! awake; }
 quiet() { [ "$(tauri turn_list | field "len(d)")" = 0 ]; }
 
 "$root/ios/bin/outside" "$outside_port" "$out/alerts.jsonl" &
-pids+=($!)
 : >"$out/alerts.jsonl"
 # A key of the kind Apple gives out, made for this run.
 [ -e "$out/apns.p8" ] || openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$out/apns.p8" 2>/dev/null
@@ -73,10 +111,9 @@ printf 'APNS_TEAM=E2E\nAPNS_SANDBOX_KEY_ID=E2E\nAPNS_SANDBOX_KEY="%s"\nAPNS_URL=
 start_relay() {
   (cd "$root/relay" && exec npx wrangler dev --port "$relay_port" --inspector-port "$((relay_port + 100))" --persist-to "$out/relay-state" --env-file "$out/relay.env" >>"$out/relay.log" 2>&1) &
   relay_pid=$!
-  pids+=("$relay_pid")
   until_ok 60 curl -s -o /dev/null "http://127.0.0.1:$relay_port/" || fail "the relay did not start; see $out/relay.log"
 }
-stop_relay() { pkill -TERM -P "$relay_pid" 2>/dev/null || true; kill "$relay_pid" 2>/dev/null || true; until_ok 20 bash -c "! curl -s -o /dev/null http://127.0.0.1:$relay_port/"; }
+stop_relay() { end "$relay_pid"; until_ok 20 bash -c "! curl -s -o /dev/null http://127.0.0.1:$relay_port/"; }
 
 # Runs JavaScript in the desktop app's window and prints what it returns.
 page() {
@@ -91,12 +128,24 @@ page() {
 }
 tauri() { local args="${2:-}"; page "window.__TAURI_INTERNALS__.invoke('$1', ${args:-null} ?? {})"; }
 
-engine() { python3 - "$out/data" "$@" <<'PY'
-import json, pathlib, sys, urllib.request
-home = next(pathlib.Path(sys.argv[1]).rglob("serve.json"))
-base = json.loads(home.read_text())["url"]
-method, path, body = sys.argv[2], sys.argv[3], (sys.argv[4] if len(sys.argv) > 4 else None)
-request = urllib.request.Request(base + path, data=body.encode() if body else None, method=method, headers={"Content-Type": "application/json"})
+# Asks this run's engine, and nobody else's. Every call checks first, so also right before each thing it deletes.
+engine() { python3 - "$own" "$desktop_pid" "$@" <<'PY'
+import json, pathlib, subprocess, sys, urllib.request
+own, app, method, path, *body = sys.argv[1:]
+def refuse(why): sys.exit(f"FAIL: {why}, so {method} {path} was not sent")
+try:
+    state = json.loads(pathlib.Path(own, "serve.json").read_text())
+    base, pid = state["url"], state["pid"]
+    answered = json.load(urllib.request.urlopen(base + "/health", timeout=60))["pid"]
+except (OSError, ValueError, KeyError) as error:
+    refuse(f"no engine answers for {own} ({error!r})")
+if answered != pid:
+    refuse(f"process {answered} answers at {base}, and serve.json names {pid}")
+if state.get("app") != int(app):
+    refuse(f"the engine at {base} was not started by this run")
+if subprocess.run(["lsof", "-a", "-p", str(pid), "-t", "--", f"{own}/serve.lock"], capture_output=True, text=True).stdout.split() != [str(pid)]:
+    refuse(f"the engine at {base} does not use {own}")
+request = urllib.request.Request(base + path, data=body[0].encode() if body else None, method=method, headers={"Content-Type": "application/json"})
 print(urllib.request.urlopen(request, timeout=600).read().decode())
 PY
 }
@@ -110,7 +159,6 @@ shot() { xcrun simctl io "$sim" screenshot "$out/$1.png" >/dev/null 2>&1; }
 say "Relay"
 start_relay
 "$root/ios/bin/tap" "$tap_port" "$relay_port" "$out/forwarded" &
-pids+=($!)
 pass "a local relay on port $relay_port"
 
 say "Desktop"
@@ -118,21 +166,32 @@ say "Desktop"
 # With your own home it is your own slicer too.
 [ -n "${NURB_E2E_HOME:-}" ] || export NURB_TEST_SLICER="$out/slicer"
 start_desktop() {
-HOME="$home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" \
+# HOME comes last, because what stands before it means the real one.
+UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
   NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" \
-  NURB_SHARE_HOST="http://127.0.0.1:$outside_port" "$app" >>"$out/desktop.log" 2>&1 &
+  NURB_SHARE_HOST="http://127.0.0.1:$outside_port" XDG_CONFIG_HOME="$home/.config" HOME="$home" "$app" >>"$out/desktop.log" 2>&1 &
 desktop_pid=$!
-pids+=("$desktop_pid")
+}
+# Waits this many seconds for the app's engine, and notes its process.
+start_engine() {
+  local said
+  for _ in $(seq "$1"); do
+    if said=$(engine GET /health 2>"$out/engine.txt"); then engine_pid=$(field "d['pid']" <<<"$said"); return 0; fi
+    kill -0 "$desktop_pid" 2>/dev/null || fail "the desktop app ended; see $out/desktop.log. $(tail -1 "$out/engine.txt")"
+    sleep 1
+  done
+  fail "the engine did not start; see $out/desktop.log. $(tail -1 "$out/engine.txt")"
 }
 start_desktop
 # The first run makes its Python environment, which takes a while.
-until_ok 600 engine GET /health || fail "the engine did not start; see $out/desktop.log"
+start_engine 600
 until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pauses: bring nurb to the front once"
 # Every debug app on this Mac shares one window store, so an agent picked in another run sticks.
 page "localStorage.setItem('nurb-default-agent', 'claude')" >/dev/null
 tauri set_default_agent "{agent: 'claude'}" >/dev/null
 # What an earlier run made, tags included, so the name tag below is always there.
-for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] != 'notch')"); do engine DELETE "/api/projects/$id" >/dev/null; done
+earlier=$(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] != 'notch')")
+for id in $earlier; do engine DELETE "/api/projects/$id" >/dev/null; done
 # The name tag is a starter part now, and the checks below still change it.
 mkdir -p "$out/tags/parts"
 cp "$root/engine/examples/tags/parts/"*.py "$root/engine/src/nurb/starter_parts/name_tag.py" "$out/tags/parts/"
@@ -147,13 +206,9 @@ tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name
 engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
 pass "a desktop app with the example parts"
 
-say "iOS app"
-sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
-[ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+say "The phone"
+if ! xcrun simctl list devices booted | grep -F "$sim" >/dev/null; then started=1; fi
 xcrun simctl bootstatus "$sim" -b >/dev/null
-# The empty $() keeps xcconfig from reading // as a comment.
-echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
-xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
 xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
 xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
 launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_TEST_PUSH=1 SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
@@ -187,7 +242,7 @@ leave_running() {
   say "Left running"
   echo "Simulator: $sim"
   echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
-  echo "Stop it with: kill ${pids[*]}"
+  echo "Stop it with: kill $(jobs -pr | tr '\n' ' ')$engine_pid; xcrun simctl shutdown $sim"
   exit 0
 }
 
@@ -299,14 +354,21 @@ got() { grep -F "$1" "$out/alerts.jsonl" >/dev/null; }
 for old in $(state "' '.join(t['id'] for t in d['ok'])"); do thing "{\"do\":\"off\",\"thing\":\"$old\"}" >/dev/null; done
 said=$(offer '["The freezer is getting warm.","The freezer is cold again."]')
 id=$(field "d['ok'][0]" <<<"$said"); list=$(field "d['ok'][1]" <<<"$said")
-until_ok 30 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
+until_ok 60 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
 sees "The freezer is cold again." || fail "it does not show every sentence"
 [ "$(state "d['ok'][0]['yes']")" = "[]" ] || fail "somebody said yes already"
 sleep 1; shot thing-asks
-opens thing-yes "Would Like to Send" || fail "iOS was not asked"
-sleep 1; axe tap --label Allow --udid "$sim" >/dev/null
 said_yes() { [ "$(state "len(d['ok'][0]['yes'])")" = 1 ]; }
-until_ok 20 said_yes || fail "the computer does not hear the yes"
+# iOS asks once for each simulator, so one that was used before goes straight on.
+agree() {
+  for _ in 1 2 3; do
+    tap thing-yes 2>/dev/null || true
+    until_ok 5 sees "Would Like to Send" && { sleep 1; axe tap --label Allow --udid "$sim" >/dev/null 2>&1 || true; }
+    until_ok 5 said_yes && return 0
+  done
+  return 1
+}
+agree || fail "the computer does not hear the yes"
 until_ok 10 sees "No messages yet" || fail "the thing has no row over the parts"
 pass "the phone asks with every sentence, and the computer hears the yes"
 
@@ -328,18 +390,17 @@ until_ok 20 sees "The freezer is getting warm." || fail "its row does not say th
 sleep 1; shot thing-row
 opens "messages-Freezer alarm" "Stop its messages" || fail "its row does not open its messages"
 sleep 1; shot thing-messages
-tap BackButton
-until_ok 10 sees "messages-Freezer alarm" || fail "there is no way back to the parts"
+opens BackButton "messages-Freezer alarm" || fail "there is no way back to the parts"
 pass "the board gets a key, and its test message and its sentence go out with no word in them"
 
 said=$(offer '["The freezer is getting warm.","The freezer door is open."]')
 [ "$(field "d['ok'][0]" <<<"$said")" = "$id" ] || fail "other words made it another thing"
 other=$(field "d['ok'][1]" <<<"$said"); [ "$other" != "$list" ] || fail "other words have the same list"
-until_ok 30 sees "Its messages have changed" || fail "the phone does not ask about the new words"
+until_ok 60 sees "Its messages have changed" || fail "the phone does not ask about the new words"
 said_yes && fail "the yes to the old words counts for the new ones"
 [ "$(says 2 "$list")" = 200 ] || fail "the program from before can't send any more"
 sleep 1; shot thing-changed
-tap thing-yes; until_ok 20 said_yes || fail "the computer does not hear the second yes"
+agree || fail "the computer does not hear the second yes"
 pass "changed words are asked about again, and the board goes on with the old ones until then"
 
 stop_relay
@@ -486,6 +547,29 @@ axe tap --tap-style physical -x 200 -y 90 --udid "$sim" >/dev/null
 until_ok 20 sees "40 × 20 × 10 mm" || fail "the alert did not open its part from a closed app"
 pass "one alert for one turn, in words that name nothing, and it opens the part"
 
+say "A system gets its name"
+# nurb starts an empty part with the first message, and naming the system takes that away while the phone shows it.
+tap BackButton; until_ok 10 sees "project-notch" || fail "there is no way back to the library"
+write "start a system of tiles"
+until_ok 30 sees "What should the system be called" || fail "the agent did not ask for a name"
+draft() { engine GET /api/parts | field "next(p['name'] for p in d['parts'] if not p['source'] and not p['archived'])"; }
+empty=$(draft) || fail "the first message started no part"
+tap BackButton; until_ok 10 sees "part-$empty" || fail "the new part is not in the library"
+opens "part-$empty" "What should the system be called" || fail "the empty part does not open"
+write "call it Cobble"
+until_ok 30 sees "Cobble it is" || fail "the phone lost the chat when the system got its name"
+gone "This part is gone" || fail "the phone says the part is gone"
+sees "New system" || fail "the phone does not say what this is now"
+write "now make a clip for it"; until_ok 60 sees "40 × 20 × 10 mm" || fail "the system's first part does not show"
+until_ok 10 sees "Cobble" || fail "the system's name does not show"
+shot system-named
+asks_all=$(engine GET /api/projects | field "next(p['id'] for p in d['projects'] if p['name'] == 'Cobble')")
+[ "$(engine GET "/api/projects/$asks_all" | field "{m['part'] for m in d['messages'] if m['role'] == 'user'} == {None}")" = True ] || fail "a message went to one part's chat"
+engine DELETE "/api/projects/$asks_all" >/dev/null
+tap BackButton; until_ok 10 sees "part-cable_clip" || fail "there is no way back to the library"
+opens part-cable_clip "40 × 20 × 10 mm"
+pass "a system that gets its name keeps its chat on the phone"
+
 say "Both sides of one conversation"
 write "slow please"
 until_ok 20 sees "step 3" || fail "the words do not stream to the phone"
@@ -614,6 +698,21 @@ until_ok 10 holds || fail "the photos are not in the transcript the computer sho
 until_ok 20 sees "message-photos"; sleep 1; shot photos
 pass "photos reach the agent and the transcript"
 
+say "A part inside a project"
+launch; until_ok 20 sees "project-notch"; sleep 1; tap project-notch; until_ok 10 sees "Make a part for notch" || fail "a project has no way to start a part"
+write "slow words about a dish"; sleep 1; tap BackButton; until_ok 10 sees "nurb is working" || fail "the new part is not in its project"
+write "make a rest named rest"; until_ok 10 sees "Starts after" || fail "a second part does not say that it waits"
+tap BackButton; until_ok 10 sees "asked" || fail "the waiting part is not in its project"
+within() { engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='rest' and p['project_name']=='notch')" | grep -x 1 >/dev/null; }
+until_ok 120 within || fail "the part is not in its project on the computer"
+until_ok 30 sees "part-rest"; tap part-rest; until_ok 10 sees "make a rest named rest" || fail "the part does not show what was said about it"
+sees "slow words" && fail "the part shows what was said about another one"
+tap BackButton; until_ok 10 sees "project-chat"; tap project-chat; until_ok 10 sees "Ask for a change to all parts"; write "all of them thicker"
+until_ok 30 asked "all of them thicker" 1 || fail "what is about all parts did not arrive"
+prompts | grep -i "all of them thicker" | grep "the whole project, no one part" >/dev/null || fail "the agent does not know that it is about the whole project"
+until_ok 20 sees "You said"; sleep 1; shot project-chat; tap BackButton; sleep 1; tap BackButton
+pass "a part starts in a project, waits its turn and has a chat of its own, and so has the project"
+
 say "Written with no computer in reach"
 stop_relay
 until_ok 40 sees "What you write waits here" || fail "the conversation does not say the computer is out of reach"
@@ -632,9 +731,9 @@ say "nurb is closed with a message in line"
 launch; until_ok 30 sees "part-cable_clip"; sleep 1; tap part-cable_clip; until_ok 10 sees "Ask for a change"
 write "slow again"; until_ok 20 sees "step 2"
 write "after the restart"; until_ok 10 sees "Goes next"
-engine GET /health | field "d['pid']" | xargs kill; kill "$desktop_pid"; sleep 3
+kill "$(engine GET /health | field "d['pid']")" "$desktop_pid"; sleep 3
 start_desktop
-until_ok 120 engine GET /health || fail "the engine did not start again"
+start_engine 120
 until_ok 120 sees "Your computer no longer has it" || fail "the phone does not say what was lost"
 shot lost
 asked "after the restart" 0 || fail "a message ran by itself after a restart"

@@ -30,6 +30,21 @@ fn helper_executable() -> std::path::PathBuf {
     exe
 }
 
+/// Takes out of nurb's own environment what would break the programs it starts, so that every one
+/// of them, started in whatever way, inherits it clean. Call before any thread starts.
+pub fn clean_environment() {
+    // Some programs set this for the whole computer, to a file only they may open. Python then fails at
+    // every secure connection, and with it the engine (#1444). It holds the keys of those connections.
+    std::env::remove_var("SSLKEYLOGFILE");
+    // Companies need these, so they stay, unless nothing is there any more: curl and uv then trust nobody.
+    for name in ["SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE"] {
+        let gone = |value: std::ffi::OsString| std::env::split_paths(&value).all(|path| matches!(path.try_exists(), Ok(false)));
+        if std::env::var_os(name).is_some_and(gone) {
+            std::env::remove_var(name);
+        }
+    }
+}
+
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[cfg(windows)]
     {
@@ -113,7 +128,10 @@ pub fn outside_appimage() -> &'static [(String, Option<String>)] {
     static RESTORED: std::sync::OnceLock<Vec<(String, Option<String>)>> = std::sync::OnceLock::new();
     RESTORED.get_or_init(|| match std::env::var("APPDIR") {
         Ok(appdir) if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() => {
-            restored(&appdir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
+            let mut own = restored(&appdir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))));
+            // `linux::use_system_videos` gives the web view a list of plugins of its own, and no other program may write in it.
+            own.push(("GST_REGISTRY_1_0".into(), std::env::var("GST_REGISTRY_1_0").ok()));
+            own
         }
         _ => Vec::new(),
     })

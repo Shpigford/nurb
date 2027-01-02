@@ -6,7 +6,7 @@ import pathlib
 import pytest
 from build123d import Align, Axis, Box, Cylinder, GeomType, Pos, Rot
 
-from nurb import builder, checks, thread, thread_depth, thread_pitch
+from nurb import builder, checks, thread, thread_depth, thread_pitch, walls
 from nurb.gears import TEETH, Teeth
 from nurb.registry import Rejected
 
@@ -141,6 +141,6 @@ def test_a_probe_never_starts_in_the_hole_of_a_ring():
     """A ring's centre and its inner grid points can be in the hole, where a probe measures across it."""
     for hole, count in ((4.2, 0), (2.0, 4)):
         ring = (Cylinder(8, 12, align=BASE) - Cylinder(hole, 12, align=BASE)).faces().sort_by(Axis.Z)[-1]
-        probes = checks._probes(ring)
+        probes, _ = walls.probes([ring])
         assert len(probes) == count
-        assert all(math.hypot(p.X, p.Y) >= hole for p, _ in probes)
+        assert all(math.hypot(x, y) >= hole for x, y, _ in probes)

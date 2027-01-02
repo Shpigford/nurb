@@ -78,3 +78,4 @@ def test_a_size_and_a_standard_alone_are_a_bolt():
     names = {name: made(Box(1, 1, 1), "bought", name).label for name in ("M8 x 150 DIN 931", "M3 × 8 mm", "M8 × 80 mm hex bolt", "M8 x 1000 DIN 975", "M8 nut")}
     assert names == {"M8 x 150 DIN 931": "M8 x 150 DIN 931 bolt", "M3 × 8 mm": "M3 × 8 mm bolt", **{same: same for same in ("M8 × 80 mm hex bolt", "M8 x 1000 DIN 975", "M8 nut")}}
     assert instructions._noun("M8 x 150 DIN 931 bolt") == "bolt"
+    assert instructions._noun("Smooth steel rod 3 mm x 60 mm") == "Smooth steel rod"  # and never "2 rod mms"

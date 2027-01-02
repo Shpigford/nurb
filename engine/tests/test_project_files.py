@@ -98,7 +98,8 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     assert plan["prints"]["rows"][0]["count"] == 4 and "No supports." in plan["prints"]["rows"][0]["say"]
     assert len(plan["steps"]) == sum(s["heading"].isdigit() or s["heading"] == "Done" for s in design.steps()) and plan["steps"][-1]["careful"]
     assert size < 200_000
-    with Image.open(io.BytesIO(share.cutout(run["glb"]))) as shot:
+    with Image.open(io.BytesIO(share.cutout(run["glb"]))) as png:
+        shot = png.convert("RGBA")
         assert 1600 <= max(shot.size) < 1800 and shot.getpixel((0, 0))[3] == 0, "nothing behind it"
         assert shot.getchannel("A").getbbox() == (0, 0, *shot.size), "and no empty room round it"
     # The same file as the button in Make gives, for both papers.

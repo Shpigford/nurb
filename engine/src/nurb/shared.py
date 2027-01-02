@@ -134,6 +134,17 @@ class Modules:
         return self.items == other.items
 
 
+def imported(source):
+    """The files a source imports, by name."""
+    out = []
+    for node in ast.walk(_tree(source)):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out.append(node.module)
+        elif isinstance(node, ast.Import):
+            out += [alias.name for alias in node.names]
+    return out
+
+
 def _tree(source):
     try:
         return ast.parse(source or "")
@@ -349,6 +360,13 @@ def owners(part_sources):
     return top
 
 
+def owners_of(rows):
+    """`owners` of a project's rows. The oldest assembly keeps the parts it places when a newer one places them too,
+    because the conversation about them is filed with them and may not move while somebody is in it."""
+    rows = sorted((r for r in rows if r["kind"] == "part" and not r["archived"]), key=lambda r: r["created_at"])
+    return owners({r["name"]: r["source"] for r in rows})
+
+
 def repeats(part_sources, limit=5):
     """What sibling parts say twice, from their sources: [{parts, statements, sites}],
     longest first, where sites are (part, first line, last line) and `source` is the
@@ -380,3 +398,57 @@ def repeats(part_sources, limit=5):
                 }
             )
         return out
+
+
+# Ways a file can be read whose name the source does not spell out.
+_UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|listdir\(|['\"/]parts['\"/]")
+
+
+@functools.lru_cache(maxsize=1024)
+def _mentions(source, names, table):
+    """The parts, of `names`, this source can read, or None when it does not say which. `table` is whether the code of the
+    project uses `SYSTEM`, which otherwise only nurb reads, as text."""
+    if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
+        return None
+    try:
+        said = " ".join(_says(ast.parse(source), table))
+    except SyntaxError:
+        said = source
+    return frozenset(names & set(re.findall(r"\w+", said.replace("-", "_"))))
+
+
+def _says(node, table):
+    """Every name and text in the code, without what is only there to be read by people."""
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+        return
+    if not table and isinstance(node, ast.Assign) and any(isinstance(to, ast.Name) and to.id == "SYSTEM" for to in node.targets):
+        return
+    for _, value in ast.iter_fields(node):
+        for one in value if isinstance(value, list) else [value]:
+            if isinstance(one, ast.AST):
+                yield from _says(one, table)
+            elif isinstance(one, (str, bytes)):
+                yield str(one)
+
+
+def unread(name, parts, shared):
+    """The parts, of `parts` as {name: code}, whose files building `name` cannot read. `shared` is {path in the project: code}
+    of all other files, which are followed from where they are named: a script beside the parts is no part's. A name counts
+    wherever it turns up in the code, in a text too, so what is left out is never something the build asks for."""
+    table = sum(len(re.findall(r"\bSYSTEM\b", one)) for one in (*parts.values(), *shared.values())) > 1
+    called = {}  # a file goes by its own name and those of the folders it is in
+    for path in shared:
+        for word in re.findall(r"\w+", path.removesuffix(".py").replace("-", "_")):
+            called.setdefault(word, []).append(path)
+    names = frozenset((*parts, *called))
+    todo, read = [parts[name]], {("part", name)}
+    while todo:
+        found = _mentions(todo.pop(), names, table)
+        if found is None:
+            return frozenset()
+        for word in found:
+            for one in ([("part", word)] if word in parts else []) + [("file", path) for path in called.get(word, ())]:
+                if one not in read:
+                    read.add(one)
+                    todo.append(parts[word] if one[0] == "part" else shared[one[1]])
+    return frozenset(parts) - {which for kind, which in read if kind == "part"}

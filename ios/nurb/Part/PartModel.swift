@@ -14,12 +14,27 @@ struct Solid: Sendable {
         let outline: [SIMD3<Float>]
     }
 
+    /// The way the part is used, which for a part that hangs on a wall is not the way it is drawn and printed.
     let pieces: [Piece]
     let box: Bounds
+    /// What the first view shows: the part, and as much of what it holds as leaves the part large.
+    let frame: Bounds
+    let stands: Stands?
+    /// From the design's own coordinates to how it stands here.
+    let turn: simd_float3x3
 
     init(_ data: Data) throws {
-        let bodies = try readGLB(data)
+        var bodies = try readGLB(data)
+        stands = Stands(glb: data)
+        turn = stands?.rotation ?? matrix_identity_float3x3
+        if stands != nil {
+            for i in bodies.indices {
+                bodies[i].positions = bodies[i].positions.map { [turn] in turn * $0 }
+                bodies[i].normals = bodies[i].normals.map { [turn] in turn * $0 }
+            }
+        }
         box = Bounds(bodies)
+        frame = stands == nil ? box : box.reaching(bodies)
         // Thin enough to read as a drawn line on a whole part, at any size of part.
         let width = max(box.radius, 1) * 0.0034
         pieces = bodies.map { body in
@@ -69,9 +84,10 @@ enum PartModel {
     static func entity(_ shape: Solid) throws -> Entity {
         let root = Entity()
         for piece in shape.pieces where !piece.positions.isEmpty {
-            let paint = paint(piece.name, piece.look)
+            let paint = paint(piece.name, piece.look, shape.stands)
+            let held = shape.stands != nil && piece.look == nil && isBesideThePart(piece.name)
             let mesh = try mesh(piece.positions, piece.normals, [piece.plain, piece.tinted], shape.box)
-            root.addChild(try ModelEntity(mesh: mesh, materials: [lit(paint.face, tint: paint.dim), lit(paint.face, tint: paint.dim * bridge)]))
+            root.addChild(try ModelEntity(mesh: mesh, materials: [lit(paint.face, tint: paint.dim, held: held), lit(paint.face, tint: paint.dim * bridge)]))
             guard !piece.outline.isEmpty else { continue }
             var line = UnlitMaterial(color: paint.edge, applyPostProcessToneMap: false)
             line.faceCulling = .none
@@ -79,11 +95,24 @@ enum PartModel {
                 piece.outline, piece.outline, [Array(0..<UInt32(piece.outline.count))], shape.box)
             root.addChild(ModelEntity(mesh: lines, materials: [line]))
         }
+        if let patch = shape.stands?.patch, let place = try? self.place(patch, shape.turn, shape.box) { root.addChild(place) }
         return root
     }
 
+    /// The bit of wall or desk. Flat and unlit, and nothing from behind, so it never hides the part.
+    private static func place(_ patch: Stands.Patch, _ turn: simd_float3x3, _ box: Bounds) throws -> Entity {
+        let points = patch.points.filter { $0.count == 3 }.map { turn * SIMD3($0[0], $0[1], $0[2]) }
+        let corners = patch.faces.flatMap { $0 }
+        guard points.count == patch.points.count, corners.count % 3 == 0, corners.allSatisfy({ $0 < points.count }) else { throw GLBError(what: "a wall that does not add up") }
+        let color = linear(UIColor(hex: UInt32(patch.color.dropFirst(), radix: 16) ?? 0x64748b))
+        let seen = { encoded(through($0, patch.share)) }
+        var paint = UnlitMaterial(color: UIColor(red: seen(color.x), green: seen(color.y), blue: seen(color.z), alpha: 1), applyPostProcessToneMap: false)
+        paint.blending = .transparent(opacity: .init(floatLiteral: patch.share))
+        return ModelEntity(mesh: try mesh(points, points, [corners], box), materials: [paint])
+    }
+
     /// A body's color, which the engine writes as the node's name.
-    private static func paint(_ node: String, _ look: Body.Look?) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
+    private static func paint(_ node: String, _ look: Body.Look?, _ stands: Stands?) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
         // An assembly's piece names its part after the paint: text@sign@2.
         let name = String(node.prefix { $0 != "@" })
         let whole = SIMD3<Float>.one
@@ -92,6 +121,8 @@ enum PartModel {
         if name == "context", let look, look.color != nil || look.clear {
             return (UIColor(hex: look.color ?? 0x78818d, alpha: look.clear ? 0.35 : 1), .clear, whole * 0.4)
         }
+        // The hammer in its holder, in the gray of the pictures.
+        if name == "context", let stands { return (UIColor(hex: 0xa8b2c0, alpha: stands.clear ? 0.4 : 1), .clear, whole * 0.6) }
         if name == "context" { return (UIColor(hex: 0x78818d, alpha: 0.3), .clear, whole) }
         // The screws and inserts, in the desktop viewer's metals.
         if name == "hardware-brass" { return (UIColor(hex: 0x9a6f22), .clear, whole) }
@@ -135,8 +166,22 @@ enum PartModel {
         return SIMD3(open(r), open(g), open(b))
     }
 
-    private static func lit(_ color: UIColor, tint: SIMD3<Float>) throws -> UnlitMaterial {
+    private static func encoded(_ value: Float) -> CGFloat {
+        let v = min(max(value, 0), 1)
+        return CGFloat(v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055)
+    }
+
+    /// RealityKit mixes what is see-through as light, and iOS lays that on the page as a color, which comes out far too
+    /// bright. This is the light that ends up as the color meant.
+    private static func through(_ value: Float, _ alpha: Float) -> Float {
+        let meant = Float(encoded(value)) * alpha
+        return (meant <= 0.04045 ? meant / 12.92 : pow((meant + 0.055) / 1.055, 2.4)) / alpha
+    }
+
+    /// `held` is for what a part holds, which is often see-through with only the page behind it.
+    private static func lit(_ color: UIColor, tint: SIMD3<Float>, held: Bool = false) throws -> UnlitMaterial {
         let albedo = linear(color) * tint
+        let alpha = color.cgColor.alpha
         var pixels: [UInt8] = []
         pixels.reserveCapacity(Light.size * Light.size * 4)
         for y in 0..<Light.size {
@@ -147,8 +192,7 @@ enum PartModel {
                 let light = (mix(Light.ground, Light.sky, t: up) + Light.strength * across) / .pi
                 let color = albedo * light
                 for value in [color.x, color.y, color.z] {
-                    let v = min(max(value, 0), 1)
-                    pixels.append(UInt8((v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255 + 0.5))
+                    pixels.append(UInt8(encoded(held && alpha < 1 ? through(value, Float(alpha)) : value) * 255 + 0.5))
                 }
                 pixels.append(255)
             }
@@ -163,7 +207,6 @@ enum PartModel {
         let picture = try TextureResource(image: image, options: .init(semantic: .color, mipmapsMode: .none))
         var material = UnlitMaterial(applyPostProcessToneMap: false)
         material.color = .init(texture: .init(picture))
-        let alpha = color.cgColor.alpha
         if alpha < 1 { material.blending = .transparent(opacity: .init(floatLiteral: Float(alpha))) }
         return material
     }

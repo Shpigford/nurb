@@ -9,6 +9,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import queued
 import shutil
 import subprocess
 import sys
@@ -99,6 +100,9 @@ def main():
     if not files and not failed:
         print("Nothing changed since the last green run.")
         return 0
+    if not said.list:
+        queued.again()
+        queued.engine()
 
     steps, left, only = pages(files), [], None
     if failed or any(f.startswith(("engine/", "site/", ".github/", "docs/", "desktop/", "packages/", "functions/", "scripts/")) or "/" not in f for f in files):

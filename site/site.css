@@ -178,8 +178,11 @@ button.btn { border: 0; cursor: pointer; }
 .site-foot nav a { white-space: nowrap; }
 .site-foot nav a, .site-foot .left-over { font-size: 15px; line-height: 22px; color: var(--muted); }
 .site-foot nav a:hover { color: var(--ink); }
+/* The words after the name are its title where the links stand in one row, and show where there is room for them. */
+.site-foot .maker span { display: none; }
 .site-foot .left-over { display: flex; align-items: center; gap: 10px; flex: none; }
 .site-foot .left-over img { width: 40px; height: 30px; }
+.site-foot .left-over button { padding: 0; border: 0; background: none; cursor: pointer; }
 
 
 /* ---- the name of the visitor's own system ---- */
@@ -218,6 +221,8 @@ html.win .on-mac, html.win .on-linux, html.linux .on-mac, html.linux .on-win { d
   .site-head nav { top: 64px; }
   .site-foot .wrap { flex-direction: column; align-items: flex-start; padding-top: 36px; padding-bottom: 36px; }
   .site-foot nav a { padding: 9px 0; }
+  .site-foot nav .maker { white-space: normal; }
+  .site-foot .maker span { display: inline; }
 }
 
 @media (max-width: 900px) {

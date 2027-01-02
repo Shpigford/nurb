@@ -27,6 +27,11 @@ hinged solid is rotated through its declared range and intersected against every
 else, and the finding reports the angle where it jams and the coordinates of the
 contact. The printability rules still run where they belong, on the individual parts.
 
+An assembly says where its pieces are by running, so it runs again for each position, and the
+kernel's work in it is done once (`recall`). Pieces are only moved, never meshed again
+(`_Travel`), and two that are clear of each other at one position and at the next are clear
+all the way between, or the place where they are not is checked too.
+
 Collision is measured as intersection volume, so two faces that merely kiss at zero
 volume are not a jam. They are not clear either: in plastic a zero-clearance pass is
 already a bind. So the sweep also measures the distance between every pair it walks,
@@ -41,6 +46,7 @@ that ends it: a door resting on it, or the approach to a jam the sweep already r
 
 import ast
 import atexit
+import contextlib
 import copy
 import functools
 import hashlib
@@ -49,7 +55,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import making, progress, robot_stand
+from . import changed, gaps, making, progress, recall, robot_stand
 from .inplace import MOVING
 from .platform_support import portable_component
 from .registry import PartDef, declared, param_docs, parameter_controls
@@ -93,7 +99,6 @@ class Drive:
     # The assembly's solids at another value of the parameter, in the order returned.
     repose: object = field(default=None, repr=False)
     rest: list = field(default_factory=list, repr=False)  # the solids at `at`
-    posed: dict = field(default_factory=dict, repr=False)  # what `_stand_ins` looked at, for the sweep to start from
     pairs: list = field(default_factory=list, repr=False)  # the places in `rest` that move against each other, once the sweep has looked
 
 
@@ -120,7 +125,11 @@ class Scene:
     tabs: bool = False  # and that where they touch in small spots, those break off
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
+    cut: dict = field(default_factory=dict, repr=False)  # id(a part's solid) -> its pieces for the bed: see `pieces.apply`
+    unshown: tuple = ()  # what show_with() asked for and an assembly can't do, in words
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
+    name: str = ""  # the assembly's own, for what it draws and nobody named
+    alone: str = ""  # the same when its one piece is drawn in it and prints, which is called that then
     stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
@@ -141,6 +150,9 @@ class PrintInstance:
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
     ctx: object = field(default=None, compare=False, repr=False)  # an assembly printed in place says its own side
+    changed: int = 0  # a number of its own when the assembly changed it after use(): see changed.py
+    piece: str = ""  # which piece of its part it is, when that comes in several
+    cut: bool = False  # and that it was cut for the bed, so it lies as it was cut
 
 
 @dataclass
@@ -149,6 +161,8 @@ class _Recorder:
     hinges: dict = field(default_factory=dict)  # id(solid) -> Hinge
     drive: tuple | None = None  # (param, lo, hi, step) as drive() declared it
     obstacles: dict = field(default_factory=dict)  # id(solid) -> name
+    beside: list = field(default_factory=list)  # what show_with() put beside a piece in the assembly itself
+    unshown: list = field(default_factory=list)  # (rule's sentence for the agent, for the person) about what is not shown or not checked
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
@@ -206,39 +220,63 @@ _in_use = set()  # what the build in hand has placed, however much that is
 
 
 @functools.lru_cache(maxsize=512)
-def _digest(path, mtime, size):
+def _digest_of_large(path, mtime, size):
     return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
 
 
-# Ways a file can be read whose name the source does not spell out.
-_UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|listdir\(|['\"/]parts['\"/]")
+class _Look:
+    """The files of a project as they are now: what each says, and the text of its code."""
+
+    def __init__(self, root):
+        files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+        self.parts = {f.stem: f for f in files if f.parent == root / "parts" and f.suffix == ".py"}
+        self.files, self.text = [], {}
+        for file in files:
+            stat = file.stat()
+            if stat.st_size > 1_000_000 and file.suffix != ".py":  # a mesh, which takes a while to read
+                digest = _digest_of_large(str(file), stat.st_mtime_ns, stat.st_size)
+            else:
+                # Never by its time: two versions saved in one tick of a slow clock can be of one length.
+                said = file.read_bytes()
+                digest = hashlib.blake2b(said, digest_size=16).digest()
+                if file.suffix == ".py":
+                    self.text[file] = said.decode("utf-8", errors="replace")
+            # With the part it belongs to, and by its place in the project: a size is checked in a copy of the folder, and
+            # what says the same is the same.
+            part = file.stem if file.parent == root / "parts" and file.suffix in (".py", ".md") and file.stem in self.parts else None
+            self.files.append((part, repr((file.relative_to(root).as_posix(), digest)).encode()))
+        self.shared = {f.relative_to(root).as_posix(): self.text[f] for f in files if f.suffix == ".py" and f.parent != root / "parts"}
 
 
-@functools.lru_cache(maxsize=1024)
-def _mentions(source, names):
-    """The parts, of `names`, this source can read, or None when it does not say which."""
-    from .shared import _called
-
-    if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
-        return None
-    said = set(re.findall(r"\w+", source.replace("-", "_")))
-    return frozenset(names & said)
+_looks = None  # {root: its _Look}, inside `looking_once`
 
 
-def _unread(root, path):
-    """The other parts' files that building `path` cannot read. A name counts wherever it
-    turns up, in a comment too, so what is left out is never something the build asks for."""
-    parts = {f.stem: f for f in (root / "parts").glob("*.py")}
-    names = frozenset(parts)
-    todo = [path, *(f for f in root.rglob("*.py") if f.parent != root / "parts" and "__pycache__" not in f.parts)]
-    read = {path.stem}
-    while todo:
-        found = _mentions(todo.pop().read_text(encoding="utf-8", errors="replace"), names)
-        if found is None:
-            return set()
-        todo += [parts[name] for name in found - read]
-        read |= found
-    return {file.with_suffix(end) for name, file in parts.items() if name not in read for end in (".py", ".md")}
+@contextlib.contextmanager
+def looking_once():
+    """For work on many parts of a project that nobody writes meanwhile: its files are read once, and not for each part."""
+    global _looks
+    before, _looks = _looks, {} if _looks is None else _looks
+    try:
+        yield
+    finally:
+        _looks = before
+
+
+def _look(root):
+    if _looks is None:
+        return _Look(root)
+    if root not in _looks:
+        _looks[root] = _Look(root)
+    return _looks[root]
+
+
+def _unread(look, path):
+    """The other parts whose files building `path` cannot read."""
+    from .shared import unread
+
+    if path not in look.text:
+        raise FileNotFoundError(path)
+    return unread(path.stem, {name: look.text[file] for name, file in look.parts.items()}, look.shared)
 
 
 def _stamp(root, path=None):
@@ -255,13 +293,12 @@ def _stamp(root, path=None):
     from .checks import settings_digest
     from .grille import PLATE_WALL
 
-    unread = _unread(root, path) if path is not None else ()
-    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f not in unread]
+    look = _look(root)
+    unread = _unread(look, path) if path is not None else ()
     out = hashlib.blake2b(repr((PLATE_WALL.get(), settings_digest())).encode(), digest_size=16)
-    for file in files:
-        stat = file.stat()
-        # By its place in the project: a size is checked in a copy of the folder, and what says the same is the same.
-        out.update(repr((file.relative_to(root).as_posix(), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
+    for part, says in look.files:
+        if part not in unread:
+            out.update(says)
     return out.hexdigest()
 
 
@@ -329,7 +366,11 @@ def _build(root, path, overrides, draft, count=(None, None)):
     if not _active:
         _next_build()
     # `1`, `1.0` and `True` are equal and can still make three different parts.
-    made_of = (path.stem, _stamp(root, path), tuple((k, type(v).__name__, v) for k, v in sorted(overrides.items())), draft)
+    asked = tuple((k, type(v).__name__, v) for k, v in sorted(overrides.items()))
+    had, known = recall.parts(), (str(path), asked, draft)
+    if recall.posing() and had is not None and known in had:
+        return had[known]  # the files are the ones of a moment ago
+    made_of = (path.stem, _stamp(root, path), asked, draft)
     # An assembly names the files it placed, and a scan is read from its file later, so those stay with their folder.
     key = next((k for k in ((*made_of, None), (*made_of, str(root))) if k in _built), None)
     rec = drawing()
@@ -354,16 +395,24 @@ def _build(root, path, overrides, draft, count=(None, None)):
             token = measurements.READ.set(read)
             _active.append(None)
             try:
-                shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
+                with recall.apart():
+                    shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
             finally:
                 _active.pop()
                 measurements.READ.reset(token)
             held = shape, read
             if getattr(shape, "_nurb_scene", None) is None and getattr(shape, "_nurb_shown", None) is None:
                 key = (*made_of, None)
+        if recall.posing() and getattr(held[0], "_nurb_scene", None) is not None:
+            # It only says where its pieces are: see `recall.posing`. A build needs the rest of it too.
+            if had is not None:
+                had[known] = held[0]
+            return held[0]
         _built[key] = held
     _in_use.add(key)
     shape, read = _built[key] = _built.pop(key)  # the last one used is the last one dropped
+    if had is not None:
+        had[known] = shape
     # The assembly read these too, built just now or not, or its fit would never go stale.
     used = measurements.READ.get()
     if used is not None:
@@ -515,11 +564,11 @@ def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
     checked against the card. Positive angles follow the right hand rule about the
     axis direction, so the axis is also how you pick which way is opening.
 
-    `step` is the coarse sweep resolution; the jam angle itself is bisected to a tenth
-    of a degree regardless. It is also the sweep's price: every step is a kernel
-    boolean against the scene, so a full circle at the default 3.0 walks 120 poses and
-    can take seconds on real geometry. A free spinner that only needs a gross clearance
-    audit should declare a larger step; the 3-degree walk is for doors hunting a jam.
+    `step` is how far apart the positions are that Move shows and that are measured; the
+    jam angle itself is bisected to a tenth of a degree regardless. What is clear of
+    everything at two of them can't hit a thing between them unnoticed, however thin.
+    Only pieces closer than 0.3 mm the whole way, like teeth in mesh, are judged at the
+    steps alone. The default is right for doors and lids.
     """
     rec = _recorder("hinge()")
     lo, hi = float(through[0]), float(through[1])
@@ -553,9 +602,9 @@ def drive(param, through, step=3.0):
     catches teeth that grind at one angle and clear at the next.
 
     `step` is in the parameter's own units, degrees for a turn and mm for a slide.
-    One step's motion should be smaller than a tooth's width or the sweep can step
-    over a clash, so a train that turns 60 degrees for a tooth wants a step of a few
-    degrees. The viewer's slider spans exactly `through`.
+    For teeth in mesh one step's motion should be smaller than a tooth's width or the
+    sweep can step over a clash, so a train that turns 60 degrees for a tooth wants a
+    step of a few degrees. What is clear at two steps is also checked between them. The viewer's slider spans exactly `through`.
     """
     rec = _recorder("drive()")
     if rec.drive is not None:
@@ -577,6 +626,8 @@ def obstacle(solid, name="an obstacle"):
     keeps the intent readable in the file.
     """
     rec = _recorder("obstacle()")
+    if not hasattr(solid, "bounding_box") or isinstance(solid, (list, tuple)):
+        raise ValueError(f"obstacle({name!r}) needs one solid, not a {type(solid).__name__}. Join several with Compound(children=[...]), or call it for each")
     if making.of(solid) is not None:
         raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
@@ -596,7 +647,20 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
     For open supports, map the exact section name to a recorded size at that station.
     Insertion and pocket axes use the final part coordinates. Call it last, on
     the part you return: anything done to its result rebuilds the shape and drops it.
+    In an assembly it is an obstacle() that goes along with its piece, and what can't be shown or checked there is a finding.
     """
+    solids = _flatten(solids)
+    for solid in solids:
+        if not hasattr(solid, "bounding_box"):
+            raise ValueError(f"show_with(part, object) shows solids or a scanned object, not a {type(solid).__name__}")
+    if (rec := drawing()) is not None:
+        if insert is not None or access is not None or spans is not None:
+            rec.unshown.append(("insert, access and spans are not checked in an assembly. Check insertion and access on the individual part that holds the object.",
+                                "Whether the object goes in and out isn't checked where several parts are together. Ask to check it on the part that holds it."))
+        rec.beside += solids
+        if hasattr(part, "location"):
+            part._nurb_beside = [*getattr(part, "_nurb_beside", []), *((solid, part.location) for solid in solids)]
+        return part
     if insert is not None or access is not None or spans is not None or hasattr(part, "_nurb_fit"):
         if getattr(part, "_nurb_scene", None) is not None:
             raise ValueError("Check insertion and access on the individual part that holds the object.")
@@ -621,6 +685,64 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
         part._nurb_fit = (insert, access, spans or {})
     part._nurb_shown = [*getattr(part, "_nurb_shown", []), *solids]
     return part
+
+
+def _returned(rec, result):
+    """(the solids an assembly returned, what show_with() put beside them). What is returned itself stays what it is: a piece that prints, or
+    something to buy. The rest are obstacles, each where its piece went since, or where it was put when its piece was cut or joined after
+    that and is a new shape. What can't be drawn is left out, and `rec.unshown` says so: a design never fails over its scenery."""
+    from .builder import _put
+
+    own, shown, seen = [], [], set()
+    for solid in _flatten(result):
+        if hasattr(solid, "wrapped") or id(solid) not in rec.obstacles:
+            own.append(solid)
+        else:
+            rec.unshown.append(_no_scenery(solid))
+    mine = {id(solid) for solid in own}
+    put = [(thing, solid.location * was.inverse() if solid.location != was else None) for solid in own for thing, was in getattr(solid, "_nurb_beside", ())]
+    carried = {id(thing) for thing, _ in put}
+    for thing, move in [*put, *((thing, None) for thing in rec.beside if id(thing) not in carried)]:
+        if id(thing) in mine or (move is None and id(thing) in seen):
+            continue
+        if why := _no_scenery(thing):
+            if id(thing) not in seen:
+                rec.unshown.append(why)
+            seen.add(id(thing))
+            continue
+        if move is None:
+            seen.add(id(thing))
+        thing = thing if move is None else _put(thing, move)
+        # Nobody knows what to get by "Object 144 × 72 × 60 mm", and it was on no list while show_with() did nothing here.
+        thing._nurb_nameless = not getattr(thing, "label", "")
+        rec.obstacles[id(thing)] = thing.label = getattr(thing, "label", "") or "an obstacle"
+        shown.append(thing)
+    return own, shown
+
+
+def _only_piece(rec, own):
+    """The one solid an assembly returns, when it draws that itself and has nothing but stand-ins beside it: then it is the print, lying as it
+    was drawn. Beside another piece a solid can be a lamp somebody only wanted to see, so there it has to be said: see `making.findings`."""
+    pieces = [s for s in own if id(s) not in rec.obstacles]
+    if len(pieces) != 1 or getattr(pieces[0], "wrapped", None) is None or making.of(pieces[0]) is not None:
+        return None
+    (piece,) = pieces
+    return None if any(hasattr(piece, mark) for mark in ("_nurb_scene", "_nurb_posed", "_nurb_lost")) or len(piece.solids()) != 1 else piece
+
+
+def _no_scenery(thing):
+    """Why an assembly can't show this beside a piece, for the agent and for the person, or None when it can."""
+    name = " ".join(str(getattr(thing, "label", "") or getattr(thing, "name", "") or "the object").replace("_", " ").split())
+    name = name[:1].upper() + name[1:]
+    if (made := making.of(thing)) is not None:
+        return (f"{made.name} is not shown: made() says that it is something to get. Return it like any other piece, or leave made() out when it is already there.",
+                f"{made.name} isn't shown, because it is also something to get. Ask to put it in as a piece of its own.")
+    if not hasattr(thing, "wrapped"):
+        return (f"{name} is not shown: an assembly can't show a scan or a mesh. Draw the object there in a few plain solids, and show the scan in the part that holds it.",
+                f"{name} isn't shown, because a scan can't be shown where several parts are together. Ask to draw it there in plain shapes.")
+    if not getattr(thing, "volume", 0) > 0:
+        return (f"{name} is not shown: it has no thickness. Draw it as a solid.", f"{name} isn't shown, because it has no thickness. Ask to draw it as a solid thing.")
+    return None
 
 
 def _flatten(result):
@@ -663,14 +785,18 @@ def assembly(fn):
             if takes_draft:
                 kwargs["draft"] = draft
             rec.asked, rec.file = kwargs, fn.__globals__.get("__file__")
-            result = fn(**kwargs)
+            memory = recall.Memory()
+            with recall.lines(memory):
+                result = fn(**kwargs)
         finally:
             _active.pop()
 
-        solids = _flatten(result)
+        own, shown = _returned(rec, result)
+        solids = own + shown
         for s in solids:
             if id(s) not in rec.obstacles:
                 making.settled(s)
+        changed.claim(rec, solids)
         if any(making.of(s) for s in solids):
             from . import wood
 
@@ -691,6 +817,8 @@ def assembly(fn):
         # Once per returned solid, not once per use(): one use() placed three times is
         # three shelves to print.
         scene = Scene(
+            name=fn.__name__,
+            unshown=tuple(dict.fromkeys(rec.unshown)),
             uses=tuple(sorted(rec.uses)),
             instances=tuple(
                 rec.instances[n]
@@ -703,16 +831,19 @@ def assembly(fn):
             scene.values, scene.solids = kwargs, solids
 
             def again(name, value):
-                other = _Recorder(draft=draft)
-                _active.append(other)
-                try:
-                    return other.hinges, _flatten(fn(**{**kwargs, name: value}))
-                finally:
-                    _active.pop()
+                def run():
+                    other = _Recorder(draft=draft)
+                    _active.append(other)
+                    try:
+                        return other.hinges, sum(_returned(other, fn(**{**kwargs, name: value})), [])
+                    finally:
+                        _active.pop()
+
+                return recall.again(memory, run)
 
             scene.again, scene.steers = again, _steers(fn)
         if rec.drive is not None:
-            scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
+            scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(own), solids, memory)
             scene.drive.rest = solids
         for s in solids:
             if id(s) in rec.hinges:
@@ -728,6 +859,10 @@ def assembly(fn):
             if id(s) not in rec.obstacles and getattr(s, "_nurb_instances", ())
             for place in _places(s, str(at[id(s)]))
         )
+        if not scene.instances and (piece := _only_piece(rec, own)) is not None:
+            values = tuple(sorted((k, v) for k, v in kwargs.items() if k != "draft"))
+            scene.alone = fn.__name__
+            scene.instances, scene.places = (PrintInstance(rec.file or fn.__name__, values, piece),), ("0",)
         for pieces, glue in rec.glued:
             if lost := next((s for s in pieces if id(s) not in at), None):
                 raise ValueError(f"glued() names {getattr(lost, 'label', '') or 'a piece'!r}, and that is not one of the pieces returned. Call it last, with the pieces exactly as you return them, after every cut, Pos() and Rot(). An obstacle() can't be glued")
@@ -744,7 +879,7 @@ def assembly(fn):
                 raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
             if making.leaves(comp) is not None:
                 raise ValueError("print_in_place() is for pieces that are all printed. Leave it out of a design with a made() piece, or make an assembly of the printed ones and place it here with use()")
-        if scene.circuit is not None:
+        if scene.circuit is not None and not _active:  # placed in another assembly, that one gets a stand
             robot_stand.of(comp)
         return comp
 
@@ -764,7 +899,7 @@ def assembly(fn):
     return wrapped
 
 
-def _declare_drive(fn, kwargs, draft, declared_drive, count):
+def _declare_drive(fn, kwargs, draft, declared_drive, count, rest, memory):
     """The Drive a scene carries, with a way to rebuild the mechanism at any value."""
     param, lo, hi, step = declared_drive
     if param not in kwargs:
@@ -779,11 +914,11 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
     if not lo <= at <= hi:
         raise ValueError(f"{param} is {at}, outside the ({lo:g}, {hi:g}) its drive() declares")
 
-    def repose(value):
+    def pose(value):
         rec = _Recorder(draft=draft)
         _active.append(rec)
         try:
-            out = _flatten(fn(**{**kwargs, param: value}))
+            out, shown = _returned(rec, fn(**{**kwargs, param: value}))
         finally:
             _active.pop()
         if len(out) != count:
@@ -791,14 +926,16 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
                 f"the assembly returns {len(out)} solids at {param}={value:g} and {count} "
                 f"at {param}={at:g}: return the same solids, in the same order, at every value"
             )
-        return out
+        out += shown
+        # Something that is only shown in some positions stands still in the others.
+        return (out + rest[len(out):])[:len(rest)]
 
-    return Drive(param, lo, hi, float(at), step, repose)
+    return Drive(param, lo, hi, float(at), step, lambda value: recall.again(memory, lambda: pose(value)))
 
 
 def _stand_ins(scene):
-    """Which obstacles move. It is asked before the checks run, because the shape goes to the page
-    first, so a drive is looked at in two places along its travel and not at every step."""
+    """Which obstacles move. It is asked before the checks run, and the shape goes to the page only after
+    it, so a drive is looked at in two places along its travel and not at every step."""
     from .motion import samples, shift
 
     moved = {id(o) for h in scene.hinges for o in _posed_by(scene, h)[1]}
@@ -811,7 +948,7 @@ def _stand_ins(scene):
             if not left:
                 break
             try:
-                posed = d.posed[v] = d.repose(v)
+                posed = d.repose(v)
             except Exception:  # the sweep meets it too, and says what is wrong
                 break
             for o in left:
@@ -895,29 +1032,165 @@ def _reach(h):
     )
 
 
-def _nears(pairs, place, meshes, within):
-    """The `pairs` closer than `within` mm at one pose, as {pair: gap}.
+class _Travel:
+    """Solids on their way: where each is at every value, and which of them come close, touch or overlap there.
 
-    `place(i)` is solid i where this pose puts it. Measured between the meshes, good to
-    their hundredth of a millimetre: the walk asks at every pose and at every step of
-    a bisection, and the exact distance between two helical gears costs a second where
-    the meshes answer in milliseconds. The one pose a finding reports is measured
-    again on the exact faces, in _graze_finding.
-    """
-    @functools.cache
-    def mesh(i):
-        return meshes(place(i))
+    A solid is the pieces of it that never change, and where they stand. So a position is a few matrices, two pieces that
+    keep to each other are looked at once, and only a solid that is really made anew on the way gets a mesh of its own.
+    `solids(v)` are all of them at a value, and what comes out is asked for the pairs (i, j) of their places."""
 
-    out = {}
-    for i, j in pairs:
-        a, b = mesh(i), mesh(j)
-        ba, bb = a.bounding_box(), b.bounding_box()
-        if any(ba[k + 3] + within < bb[k] or bb[k + 3] + within < ba[k] for k in range(3)):
-            continue
-        gap = a.min_gap(b, within + _MESH_TOLERANCE)
-        if gap < within:
-            out[(i, j)] = gap
-    return out
+    def __init__(self, rest, at, solids, meshes, apart):
+        self.rest, self.start, self.solids, self.meshes = rest, at, solids, meshes
+        self.apart = apart  # mm that is known to be between two before their exact solids are left out
+        self._pieces, self._moves, self._known, self._last = {at: [meshes.pieces(s) for s in rest]}, {}, {}, {}
+
+    def _put(self, value):
+        """[(its body, 4 x 4)] for each solid."""
+        if value not in self._pieces:
+            first, out = self._pieces[self.start], []
+            for j, solid in enumerate(self.solids(value)):
+                pieces = self.meshes.pieces(solid)
+                if [body for body, _ in pieces] != [body for body, _ in first[j]] and (delta := self._shift(j, solid)) is not None:
+                    pieces = [(body, delta @ place) for body, place in first[j]]
+                out.append(pieces)
+            self._pieces[value] = out
+        return self._pieces[value]
+
+    def _shift(self, j, solid):
+        from .motion import shift
+
+        return shift(self.rest[j], solid)
+
+    def moved(self, value, j):
+        """How solid `j` moved since the start, 4 x 4, or None when it is another shape there."""
+        import numpy as np
+
+        if (value, j) not in self._moves:
+            before, now = self._pieces[self.start][j], self._put(value)[j]
+            delta = None
+            if [body for body, _ in before] == [body for body, _ in now]:
+                deltas = [b @ np.linalg.inv(a) for (_, a), (_, b) in zip(before, now)] or [np.eye(4)]
+                delta = deltas[0] if all(np.allclose(one, deltas[0], atol=1e-6) for one in deltas) else None
+            self._moves[value, j] = delta
+        return self._moves[value, j]
+
+    def room(self, values):
+        """(the low corners, the high corners) of a box round each solid at all of these values."""
+        import numpy as np
+
+        low, high = np.full((len(self.rest), 3), np.inf), np.full((len(self.rest), 3), -np.inf)
+        for value in values:
+            for j, pieces in enumerate(self._put(value)):
+                for body, at in pieces:
+                    if not body.empty:
+                        middle, half = at[:3, :3] @ body.middle + at[:3, 3], np.abs(at[:3, :3]) @ body.half
+                        low[j], high[j] = np.minimum(low[j], middle - half), np.maximum(high[j], middle + half)
+        return low, high
+
+    def _near(self, value, pair):
+        """[(a body, a body, where the second is seen from the first)] of what can come within the moving gap."""
+        one, other = (self._put(value)[i] for i in pair)
+        out = []
+        for a, here in one:
+            for b, there in other:
+                if not a.empty and not b.empty:
+                    place = gaps.seen_from(here, there)
+                    if gaps.box_gap(a, b, place) < MOVING:
+                        out.append((a, b, place))
+        return out
+
+    def _look(self, a, b, place):
+        """(a distance they have at least, the volume they share) of two pieces. Under the moving gap the distance only says
+        whether they touch: below the mesh's own error they do."""
+        two = id(a), id(b)
+        key = *two, (place.round(7) + 0.0).tobytes()
+        if key in self._known:
+            return self._known[key]
+        if (far := gaps.box_gap(a, b, place)) < MOVING:
+            # What lies between two can't shrink by more than the one moved.
+            before, had = self._last.get(two, (None, 0.0))
+            far = had - gaps.moved_by(b, before, place) if had > MOVING else 0.0
+        if far >= MOVING:
+            self._known[key] = far, 0.0
+            return self._known[key]
+        [far] = self._far([(a, b, place)])
+        found = far, gaps.shared(a, b, place) if far <= self.apart else 0.0
+        self._last[two] = place, found[0]
+        self._known[key] = found
+        return found
+
+    def _far(self, rows):
+        # Who is close is only asked whether it is nearer than these.
+        return gaps.distances(rows, WIDE, close=MOVING, touch=max(self.apart, _MESH_TOLERANCE) + 1e-6).tolist()
+
+    def ahead(self, values, pairs):
+        """Measure what will be asked for at these values, all at once. What meets there is left for when somebody comes by."""
+        rows = {}
+        for value in values:
+            for pair in pairs:
+                for a, b, place in self._near(value, pair):
+                    key = id(a), id(b), (place.round(7) + 0.0).tobytes()
+                    if key not in self._known:
+                        rows[key] = a, b, place
+        self._known.update((key, (far, 0.0)) for key, far in zip(rows, self._far(list(rows.values()))) if far > self.apart)
+
+    def nears(self, value, pairs):
+        """The `pairs` closer than the moving gap, as {pair: gap}. A gap is 0 when they touch and else only says that they are close:
+        `measure` says how close."""
+        out = {}
+        for pair in pairs:
+            gap = min((self._look(*near)[0] for near in self._near(value, pair)), default=MOVING)
+            if gap < MOVING:
+                out[pair] = 0.0 if gap < _MESH_TOLERANCE else MOVING / 2
+        return out
+
+    def measure(self, value, pair):
+        return min((gaps.measured(a, b, place, MOVING) for a, b, place in self._near(value, pair)), default=MOVING)
+
+    def meeting(self, value, pairs):
+        """The `pairs` that can overlap. Pieces inside one solid can overlap too, so the solids have the last word."""
+        return [pair for pair in pairs if sum(self._look(*near)[1] for near in self._near(value, pair)) > _MESH_EPS]
+
+    def touching(self, value, pairs):
+        """The `pairs` that aren't sure to be more than `apart` from each other. Of a solid whose mesh doesn't close nobody is sure."""
+        open_ = {i for pair in pairs for i in pair if any(body.empty for body, _ in self._put(value)[i])}
+        return [pair for pair in pairs if open_.intersection(pair) or any(self._look(*near)[0] <= self.apart for near in self._near(value, pair))]
+
+    def between(self, low, high, pairs):
+        """A value between these two where a pair overlaps that was clear of each other at both, or None: a thin rib can go by
+        in one step. The way from one to the next is taken to be even, and whoever gets an answer asks the design itself there."""
+        for i, j in pairs:
+            one, one_, other, other_ = (self._put(value)[k] for k in (i, j) for value in (low, high))
+            if [body for body, _ in one + other] != [body for body, _ in one_ + other_]:
+                continue
+            for (a, here), (_, here_) in zip(one, one_):
+                for (b, there), (_, there_) in zip(other, other_):
+                    if not a.empty and not b.empty:
+                        part = self._hit_on_the_way(a, b, gaps.seen_from(here, there), gaps.seen_from(here_, there_))
+                        if part is not None:
+                            return low + (high - low) * part
+        return None
+
+    def _hit_on_the_way(self, a, b, start, end):
+        """The part of the way, 0 to 1, where two pieces that are clear at both ends overlap, or None when they never do."""
+        path, todo = None, [(0.0, start, 1.0, end)]
+        while todo:
+            low, one, high, other = todo.pop()
+            far = gaps.drift(b, one, other)
+            # Nothing on a way this short is further than MOVING from an end of it. And whoever goes less than lies
+            # between the two at both ends together never gets there.
+            if far < 2 * MOVING or gaps.box_gap(a, b, one) + gaps.box_gap(a, b, other) >= far or self._look(a, b, one)[0] + self._look(a, b, other)[0] >= far:
+                continue
+            path, middle = path or gaps.on_the_way(start, end), (low + high) / 2
+            place = path(middle)
+            if self._look(a, b, place)[1] > _MESH_EPS:
+                return middle
+            todo += [(middle, place, high, other), (low, one, middle, place)]
+        return None
+
+
+AHEAD = 32  # steps that are measured together. A walk that ends before has asked for a few too many
+WIDE = 1.0  # mm: two that are further apart are measured up to here, which settles the next positions too
 
 
 @dataclass
@@ -930,7 +1203,7 @@ class _Graze:
     at: float  # the walked pose where the pair came closest
 
 
-def _grazes(walk, near_at, resolution, stop=None):
+def _grazes(walk, near_at, measure, resolution, stop=None):
     """Each pair's closest pass that the motion enters and leaves again.
 
     `walk` is [(pose, {pair: gap})] over the whole travel the joint reaches, in pose
@@ -939,7 +1212,8 @@ def _grazes(walk, near_at, resolution, stop=None):
     and a run that reaches either end of the walk is the stop that ends the travel (a
     door resting on it, or the approach to a jam, which the jam already reports), so
     only a run with clear poses on both sides of it counts. `near_at(pose, pairs)`
-    answers like one entry of the walk and is what bisects each edge of the run.
+    answers like one entry of the walk and is what bisects each edge of the run, and
+    `measure(pose, pair)` says how close they are exactly, which the walk only says roughly.
     """
 
     def edge(clear, near, pair):
@@ -966,7 +1240,7 @@ def _grazes(walk, near_at, resolution, stop=None):
             while last + 1 < len(flags) and flags[last + 1]:
                 last += 1
             if k > 0 and last < len(flags) - 1:
-                pose, gap = min(((walk[m][0], walk[m][1][pair]) for m in range(k, last + 1)), key=lambda s: s[1])
+                pose, gap = min(((walk[m][0], measure(walk[m][0], pair)) for m in range(k, last + 1)), key=lambda s: s[1])
                 if best is None or gap < best[3]:
                     best = (k, last, pose, gap)
             k = last + 1
@@ -990,7 +1264,7 @@ def _graze_finding(g, solids, names, unit, pose):
     i, j = g.pair
     a, b = names[i], names[j]
     gap, p, q = solids[i].distance_to_with_closest_points(solids[j])
-    if gap >= MOVING:
+    if round(gap, 2) >= MOVING:  # drawn with exactly the moving gap, it measures a hair less at some poses
         return None
     return Finding(
         RULE,
@@ -1003,18 +1277,20 @@ def _graze_finding(g, solids, names, unit, pose):
     )
 
 
-def _hits(moved, others, snaps=None, axis=None):
+def _hits(moved, others, snaps=None, axis=None, close=None):
     """The overlap volume and where it is, or (0, None).
 
     A snap overlaps its catch on the way past, on purpose. With `snaps`, a list, an overlap
     on a snap either of them carries is added there and is not a hit. Its depth is measured about
-    `axis`, so it is the same whichever way the hinge points."""
+    `axis`, so it is the same whichever way the hinge points. `close` are the ones of `others` that
+    are not known to be clear of it: the kernel is only asked about those."""
     from .motion import CATCH, snap_spots, thinnest
 
     worst, where = 0.0, None
     clicks = snap_spots([moved, *others]) if snaps is not None else []
-    box = moved.bounding_box()
-    for other in others:
+    box = None
+    for other in others if close is None else close:
+        box = box or moved.bounding_box()
         # Disjoint boxes cannot intersect, and this reject is what keeps a clean
         # sweep of a real scene affordable: at most poses the mover is nowhere near
         # most of the scene, and an OCCT boolean is the expensive way to learn that.
@@ -1053,10 +1329,14 @@ def _movers(h, t):
     return [s.rotate(h.axis, t - h.at) if t != h.at else s for s in (h.solid, *h.held)]
 
 
-def _strikes(h, t, others, snaps=None):
+def _strikes(h, t, others, travel, snaps=None):
     """The worst of `_hits` at `t` degrees, for the hinged solid and what it holds: (volume, where, who)."""
-    who = [h.name, *(getattr(o, "label", "") or "what it holds" for o in h.held)]
-    return max(((*_hits(s, others, snaps, h.axis), name) for s, name in zip(_movers(h, t), who)), key=lambda hit: hit[0])
+    who, turning = [h.name, *(getattr(o, "label", "") or "what it holds" for o in h.held)], 1 + len(h.held)
+    close = travel.touching(t, [(i, turning + k) for i in range(turning) for k in range(len(others))])
+    if not close:
+        return 0.0, None, h.name
+    near = [[others[k - turning] for i, k in close if i == n] for n in range(turning)]
+    return max(((*_hits(s, others, snaps, h.axis, near[n]), name) for n, (s, name) in enumerate(zip(_movers(h, t), who))), key=lambda hit: hit[0])
 
 
 def _clicked(marks, at, snaps):
@@ -1077,7 +1357,37 @@ def _rewind(marks, walk, at, clear, free, snaps):
     return free, [row for row in walk if abs(row[0] - at) <= abs(free - at)]
 
 
-def _limit(h, others, direction, stop=None, near=None, marks=None):
+def _stepped(travel, near, start, values, stop):
+    """(which step, value) along a walk, with any place between two of them where something is hit that was clear at both."""
+    pairs, before = near.pairs, start
+    for i, value in enumerate(values, 1):
+        if stop and stop():
+            raise Interrupted
+        if i % AHEAD == 1:
+            travel.ahead([before, *values[i - 1 : i - 1 + AHEAD]], pairs)
+        met = {**near(before), **near(value)}
+        hidden = travel.between(before, value, [pair for pair in pairs if pair not in met])
+        if hidden is not None:
+            yield i - 1, hidden
+        yield i, value
+        before = value
+
+
+class _Near:
+    """What comes close at a value, asked once for each."""
+
+    def __init__(self, travel, pairs):
+        self.travel, self.pairs, self._found = travel, pairs, {}
+
+    def __call__(self, value, which=None):
+        if which is not None:
+            return self.travel.nears(value, which)
+        if value not in self._found:
+            self._found[value] = self.travel.nears(value, self.pairs)
+        return self._found[value]
+
+
+def _limit(h, others, direction, travel, stop=None, near=None, marks=None):
     """The last clear angle sweeping from the pose toward one end of the range.
 
     Coarse steps find the first collision, bisection then pins the boundary to under
@@ -1095,13 +1405,11 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
     clear, hit, contact = h.at, None, None
     free = h.at  # the last pose where nothing overlapped, a snap included
     steps = int(span // h.step) + 1
-    for i in range(1, steps + 1):
-        if stop and stop():
-            raise Interrupted
-        t = h.at + direction * min(i * h.step, span)
+    values = [h.at + direction * min(i * h.step, span) for i in range(1, steps + 1)]
+    for i, t in _stepped(travel, near, h.at, values, stop):
         # A snap is excused on its way past. One still overlapping where the travel ends is a jam.
         snaps = [] if marks is not None and i < steps and t != end else None
-        vol, where, who = _strikes(h, t, others, snaps)
+        vol, where, who = _strikes(h, t, others, travel, snaps)
         if vol:
             hit, contact = t, (*where, who)
             clear, walk = _rewind(marks, walk, h.at, clear, free, snaps)
@@ -1118,7 +1426,7 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
         if stop and stop():
             raise Interrupted
         mid = (hit + clear) / 2
-        vol, where, who = _strikes(h, mid, others, snaps)
+        vol, where, who = _strikes(h, mid, others, travel, snaps)
         if vol:
             hit, contact = mid, (*where, who)
         else:
@@ -1206,10 +1514,6 @@ def _hinge_walk(h, others, meshes, stop=None):
 def _walk_hinge(h, others, meshes, stop):
     from .checks import FAIL, Finding
 
-    vol, where, who = _strikes(h, h.at, others)
-    if vol:
-        said = f"{who} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
-        return [Finding(RULE, FAIL, said, value=h.at, where=where[:3])], None, [], []
     # Solid 0 is the hinged one where angle t puts it, then what it holds. The rest stand still.
     names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in [*h.held, *others])]
     turning = 1 + len(h.held)
@@ -1218,12 +1522,16 @@ def _walk_hinge(h, others, meshes, stop):
     def placed(t):
         return [*_movers(h, t), *others]
 
-    def near_at(t, which):
-        return _nears(which, placed(t).__getitem__, meshes, MOVING)
-
+    # Both meshes are good to a hundredth, so what is further apart than that on them can't overlap on the exact solids.
+    travel = _Travel(placed(h.at), h.at, placed, meshes, 2 * _MESH_TOLERANCE)
+    near_at = _Near(travel, pairs)
+    vol, where, who = _strikes(h, h.at, others, travel)
+    if vol:
+        said = f"{who} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
+        return [Finding(RULE, FAIL, said, value=h.at, where=where[:3])], None, [], []
     found, walks, hits, marks = [], {}, [], []
     for direction in (+1, -1):
-        reached, contact, walks[direction], hit = _limit(h, others, direction, stop, lambda t: near_at(t, pairs), marks)
+        reached, contact, walks[direction], hit = _limit(h, others, direction, travel, stop, near_at, marks)
         if contact is None:
             continue
         hits.append(hit)
@@ -1238,8 +1546,8 @@ def _walk_hinge(h, others, meshes, stop):
                 where=contact[:3],
             )
         )
-    walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
-    for g in _grazes(walk, near_at, 0.1, stop):
+    walk = [*reversed(walks[-1]), (h.at, near_at(h.at)), *walks[+1]]
+    for g in _grazes(walk, near_at, travel.measure, 0.1, stop):
         graze = _graze_finding(g, placed(g.at), names, " deg", "")
         if graze is not None:
             found.append(graze)
@@ -1395,10 +1703,58 @@ class _Meshes:
     def __init__(self, tolerance=None):
         from .meshpart import SOLID_TOLERANCE
 
-        self.local, self.tolerance = {}, tolerance or SOLID_TOLERANCE
+        self.local, self.bodies, self.tolerance = {}, {}, tolerance or SOLID_TOLERANCE
 
     def __call__(self, solid):
         return self.closed(solid).transform(_matrix(solid)[:3])
+
+    def pieces(self, solid):
+        """[(a `gaps.Body`, where it stands, 4 x 4)] for everything in a solid that keeps its shape whatever moves it. An assembly
+        placed in another is its parts here, so it isn't another shape because one of them turned."""
+        import numpy as np
+        from build123d import Shape
+        from nanocct.TopAbs import TopAbs_ShapeEnum
+        from nanocct.TopoDS import TopoDS_Iterator
+
+        def within(shape):
+            held, inner = [], TopoDS_Iterator(shape, False, False)
+            while inner.More():
+                held.append(inner.Value())
+                inner.Next()
+            return held
+
+        compound, out = TopAbs_ShapeEnum.TopAbs_COMPOUND, []
+
+        def go(shape, above, whole=None):
+            held = within(shape) if shape.ShapeType() == compound else ()
+            if getattr(whole, "_nurb_drawn", None) is None and any(one.ShapeType() == compound for one in held):
+                for one in held:
+                    go(one, above @ recall.square(shape.Location()))
+                return
+            key, place = recall.stands(shape)
+            if key not in self.bodies:
+                self.bodies[key] = self._body(whole if whole is not None else Shape.cast(shape), place)
+            out.append((self.bodies[key], above @ place))
+
+        go(solid.wrapped, np.eye(4), solid)
+        return out
+
+    def corners(self, solid):
+        """The points that decide how much room a solid takes where it stands. None for one that doesn't close."""
+        import numpy as np
+
+        return np.concatenate([np.zeros((0, 3)), *(body.corners @ at[:3, :3].T + at[:3, 3] for body, at in self.pieces(solid))])
+
+    def _body(self, solid, place):
+        """The body of a solid, in the frame that `place` is the place of."""
+        import numpy as np
+
+        from . import builder
+
+        mesh, held = self.closed(solid), builder._facets_of(solid, self.tolerance, 0.1)
+        if held.body is None:
+            held.body = gaps.Body(mesh.transform((np.linalg.inv(place) @ _matrix(solid))[:3]))
+        return held.body
 
     def closed(self, solid):
         """The solid where it was modeled."""
@@ -1446,7 +1802,7 @@ def _same_place(a, b):
     return len(va) == len(vb) and all((Vector(x) - Vector(y)).length < 1e-6 for x, y in zip(va, vb))
 
 
-def _moved_pairs(rest, poses):
+def _moved_pairs(travel, values):
     """The pairs whose placement relative to each other changes anywhere along the drive.
 
     Every pose of the walk is asked, not just the neighbours of the slider's value: a
@@ -1454,19 +1810,12 @@ def _moved_pairs(rest, poses):
     """
     import numpy as np
 
-    def delta(a, b):
-        # How far a solid moved from its rest pose, or None for "moved, by its own rule".
-        if a.wrapped.TShape() == b.wrapped.TShape():
-            return _matrix(b) @ np.linalg.inv(_matrix(a))
-        return np.eye(4) if _same_place(a, b) else None
-
-    pairs = set()
-    for posed in poses:
-        deltas = [delta(a, b) for a, b in zip(rest, posed)]
-        for i in range(len(rest)):
-            for j in range(i + 1, len(rest)):
-                di, dj = deltas[i], deltas[j]
-                if di is None or dj is None or not np.allclose(di, dj, atol=1e-6):
+    pairs, many = set(), len(travel.rest)
+    for value in values:
+        deltas = [travel.moved(value, j) for j in range(many)]
+        for i in range(many):
+            for j in range(i + 1, many):
+                if (i, j) not in pairs and (deltas[i] is None or deltas[j] is None or not np.allclose(deltas[i], deltas[j], atol=1e-6)):
                     pairs.add((i, j))
     return sorted(pairs)
 
@@ -1503,25 +1852,17 @@ def _drive_hits(solids, pairs, meshes, snaps=None):
     return worst
 
 
-def _swept_boxes(poses, meshes):
-    """Each solid's box over every walked pose: the room it needs for the whole drive."""
-    out = None
-    for solids in poses:
-        boxes = [meshes(s).bounding_box() for s in solids]
-        if out is None:
-            out = [list(b) for b in boxes]
-            continue
-        for o, b in zip(out, boxes):
-            o[:3] = [min(u, v) for u, v in zip(o[:3], b[:3])]
-            o[3:] = [max(u, v) for u, v in zip(o[3:], b[3:])]
-    return out
+def _drive_meets(travel, value, pairs, snaps=None):
+    """`_drive_hits` at a value, for what can overlap there at all."""
+    pairs = travel.meeting(value, pairs)
+    return _drive_hits(travel.solids(value), pairs, travel.meshes, snaps) if pairs else None
 
 
-def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
+def _drive_limit(d, travel, direction, stop, near, marks=None):
     """The last clear value walking from the declared pose toward one end.
 
     Returns it with the contact that stopped the walk, or None, and, with
-    `near(solids)`, the walk as [(value, {pair: gap})] in walk order, for _grazes.
+    `near(value)`, the walk as [(value, {pair: gap})] in walk order, for _grazes.
     The fourth value is the first overlapping sample, as in _limit.
     """
     end = d.hi if direction > 0 else d.lo
@@ -1530,13 +1871,10 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
     clear, hit, contact = d.at, None, None
     free = d.at
     steps = int(span // d.step) + (0 if span % d.step < 1e-9 else 1)
-    for i in range(1, steps + 1):
-        if stop and stop():
-            raise Interrupted
-        t = d.at + direction * min(i * d.step, span)
-        solids = d.repose(t)
+    values = [d.at + direction * min(i * d.step, span) for i in range(1, steps + 1)]
+    for i, t in _stepped(travel, near, d.at, values, stop):
         snaps = [] if marks is not None and i < steps else None
-        found = _drive_hits(solids, pairs, meshes, snaps)
+        found = _drive_meets(travel, t, near.pairs, snaps)
         if found:
             hit, contact = t, found
             clear, walk = _rewind(marks, walk, d.at, clear, free, snaps)
@@ -1545,8 +1883,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
         free = free if snaps else t
         if snaps:
             _clicked(marks, t, snaps)
-        if near:
-            walk.append((t, near(solids)))
+        walk.append((t, near(t)))
     if hit is None:
         return end, None, walk, None
     resolution = min(0.1, d.step / 10)
@@ -1554,7 +1891,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
         if stop and stop():
             raise Interrupted
         mid = (hit + clear) / 2
-        found = _drive_hits(d.repose(mid), pairs, meshes, snaps)
+        found = _drive_meets(travel, mid, near.pairs, snaps)
         if found:
             hit, contact = mid, found
         else:
@@ -1568,43 +1905,35 @@ def drive_sweep(d, stop=None, scene=None):
 
     # The walk checks the very poses used to find moving pairs and their
     # swept boxes. Keep them for this sweep only, never across rebuilds.
-    repose, posed = d.repose, d.posed
-    d = replace(d, repose=functools.cache(lambda v: posed.pop(v, None) or repose(v)))
+    d = replace(d, repose=functools.cache(d.repose))
     walk, hits, marks = [], [], []
-    found = _drive_findings(d, stop, walk, hits, marks)
+    travel = _Travel(d.rest, d.at, d.repose, _Meshes(), _MESH_TOLERANCE)
+    found = _drive_findings(d, travel, stop, walk, hits, marks)
     if scene is not None and d.at in hits:
         scene.still.append(f"the pieces overlap already at {d.param} = {d.at:g}, so there is no motion to show until that is fixed")
     elif scene is not None:
-        track, words = drive_track(scene, d, walk, hits, marks)
+        track, words = drive_track(scene, d, travel, walk, hits, marks)
         scene.still += words
         if track:
             scene.tracks.append(track)
     return found
 
 
-def _drive_findings(d, stop, walk, hits, marks):
+def _drive_findings(d, travel, stop, walk, hits, marks):
     from .checks import FAIL, Finding
     from .motion import samples
 
-    values = samples(d)
-    poses = [d.repose(v) for v in values if v != d.at]
-    pairs = _moved_pairs(d.rest, poses)
+    values = [v for v in samples(d) if v != d.at]
+    pairs = _moved_pairs(travel, values)
     d.pairs[:] = pairs
-    if not pairs:
-        return []
-    meshes = _Meshes()
     # A pair whose boxes, each grown over every walked pose, stay more than the moving
-    # gap apart can neither strike nor rub anywhere along the drive, so it is dropped
-    # once here instead of being boxed again at every pose and every bisection.
-    room = _swept_boxes([d.rest, *poses], meshes)
-    pairs = [
-        (i, j)
-        for i, j in pairs
-        if not any(room[i][k + 3] + MOVING < room[j][k] or room[j][k + 3] + MOVING < room[i][k] for k in range(3))
-    ]
+    # gap apart can neither strike nor rub anywhere along the drive, so it is dropped here.
+    low, high = travel.room([d.at, *values])
+    pairs = [(i, j) for i, j in pairs if not (low[i] > high[j] + MOVING).any() and not (low[j] > high[i] + MOVING).any()]
     if not pairs:
         return []
-    found = _drive_hits(d.rest, pairs, meshes)
+    near_at = _Near(travel, pairs)
+    found = _drive_meets(travel, d.at, pairs)
     if found:
         _, where, a, b = found
         hits.append(d.at)
@@ -1618,15 +1947,9 @@ def _drive_findings(d, stop, walk, hits, marks):
                 where=where,
             )
         ]
-    def near(solids):
-        return _nears(pairs, solids.__getitem__, meshes, MOVING)
-
-    def near_at(t, which):
-        return _nears(which, d.repose(t).__getitem__, meshes, MOVING)
-
     out, walks = [], {}
     for direction in (+1, -1):
-        reached, contact, walks[direction], hit = _drive_limit(d, pairs, meshes, direction, stop, near, marks)
+        reached, contact, walks[direction], hit = _drive_limit(d, travel, direction, stop, near_at, marks)
         if contact is None:
             continue
         hits.append(hit)
@@ -1643,8 +1966,8 @@ def _drive_findings(d, stop, walk, hits, marks):
                 where=where,
             )
         )
-    walk[:] = [*reversed(walks[-1]), (d.at, near(d.rest)), *walks[+1]]
-    for g in _grazes(walk, near_at, min(0.1, d.step / 10), stop):
+    walk[:] = [*reversed(walks[-1]), (d.at, near_at(d.at)), *walks[+1]]
+    for g in _grazes(walk, near_at, travel.measure, min(0.1, d.step / 10), stop):
         solids = d.repose(g.at)
         graze = _graze_finding(g, solids, [_label(s, i) for i, s in enumerate(solids)], "", f"{d.param} = ")
         if graze is not None:

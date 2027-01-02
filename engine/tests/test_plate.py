@@ -1,5 +1,6 @@
 """A folder's print plate: its parts laid out in rows, split across plates when asked."""
 
+import collections
 import io
 import json
 import threading
@@ -188,7 +189,7 @@ def test_editing_one_part_rebuilds_only_that_part_for_the_plate(tmp_path, monkey
     (tmp_path / "parts" / "lid.py").write_text(TILE.replace("tile", "lid"))
     built = []
     solid = engine_run._solid
-    monkeypatch.setattr(engine_run, "_solid", lambda root, name, *rest: built.append(name) or solid(root, name, *rest))
+    monkeypatch.setattr(engine_run, "_solid", lambda root, name, *rest, **more: built.append(name) or solid(root, name, *rest, **more))
     monkeypatch.setattr(engine_run, "_plate_shapes", {})
     items, names = [("tile", 1), ("lid", 1)], ["tile", "lid"]
     engine_run._plate_in_process(tmp_path, items, names)
@@ -524,3 +525,18 @@ def test_grille_uses_assigned_nozzle_and_rebuilds_after_machine_edit(tmp_path, m
     assert volume() == pytest.approx(assigned)
     workshop.edit_machine(first["id"], {"nozzle": "0.4"})
     assert volume() == pytest.approx(original)
+
+
+def test_read_plate_names_the_pieces_on_each_plate(conn):
+    project_id = db.create_project(conn, "Set", folder=True)
+    db.set_printer(conn, project_id, "bed = [100, 100, 100]\n")
+    for name, source in {
+        "rail": "@part\ndef rail():\n    return split_for_bed(Box(150, 70, 10))\n",
+        "key": "@part\ndef key():\n    return Box(20, 5, 5)\n",
+        "both": "@assembly\ndef both():\n    return use('rail'), Pos(0, 80, 0) * use('key').solids()[0]\n",
+    }.items():
+        write(conn, project_id, name, f"from nurb import *\n\n\n{source}")
+    call(conn, "set_plate", {"project_id": project_id, "split": True})
+    _, laid = call(conn, "read_plate", {"project_id": project_id})
+    named = sum((collections.Counter(p["made_of"]["both"]) for p in laid["plates"] if "both" in p.get("made_of", {})), collections.Counter())
+    assert named == {"rail piece 1": 1, "rail piece 2": 1, "key": 1}

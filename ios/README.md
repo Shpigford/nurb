@@ -6,7 +6,7 @@ Makes and shows parts with nurb on your own computer. The computer does the work
 
 Open `nurb.xcodeproj` in Xcode 27 and run it in a simulator. It needs no packages and no signing team.
 
-`ios/bin/e2e` runs the whole chain on one Mac: a local relay, a debug desktop app with a scratch library, and a simulator. It pairs them and checks both sides. Claude is a stand-in there (`ios/bin/stub-claude`). `--keep` leaves it all running to try by hand, and `--pair` does so right after pairing. Apple's push server and nurb.app are stand-ins too (`ios/bin/outside`), and so is the slicer. Its first lines say what to build first.
+`ios/bin/e2e` runs the whole chain on one Mac: a local relay, a debug desktop app with a scratch library, and a simulator. It pairs them and checks both sides. Claude is a stand-in there (`ios/bin/stub-claude`). `--keep` leaves it all running to try by hand, and `--pair` does so right after pairing. Apple's push server and nurb.app are stand-ins too (`ios/bin/outside`), and so is the slicer. Its first lines say what to build first. A simulator that was off is off again afterwards, except with those two, and then it says how to stop everything.
 
 To run on your own iPhone, put your team and a bundle id of your own in `Configs/Signing.local.xcconfig`, which git ignores:
 

@@ -27,7 +27,7 @@ MB = 1024 * 1024
 LICENSES = ("CC-BY-4.0", "CC-BY-NC-4.0")
 KINDS = ("whole", "fixed")
 # How a piece is made. What is bought is in `buy`.
-HOWS = ("print", "sheet", "cnc", "laser", "cutter", "ordered")
+HOWS = ("print", "sheet", "cnc", "laser", "cutter", "leather", "ordered")
 # {kind of file: (what its path looks like, how many there may be)}
 FILES = {
     "design": (r"design\.json", 1),
@@ -36,6 +36,7 @@ FILES = {
     "picture": (r"picture\.png", 1),
     "social": (r"social\.png", 1),
     "photo": (r"photos/[1-8]\.jpg", 8),
+    "film": (r"film(-dark)?\.mp4", 2),
     "stl": (r"files/{name}\.stl", 1000),
     "3mf": (r"files/{name}\.3mf", 1000),
     "dxf": (r"files/{name}\.dxf", 1000),
@@ -58,6 +59,12 @@ ROWS = 1000  # pieces, things to buy, and pieces a file is for
 MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
 # The files of a circuit board: packed, and unpacked.
 BOARD, BOARD_OPEN = MB, 8 * MB
+# The video of the steps: square, so many pixels a side, pictures a second, and the fewest and most of those.
+FILM, FILM_SIDE, FILM_RATE, FILM_LEAST, FILM_MOST = 15 * MB, 720, 30, 90, 2700
+# An encoder's parameters are a few numbers.
+FILM_SETS = 64
+# How the colors of a video are to be read: as the page's own. And what an encoder makes them with, BT.709 or BT.601.
+SRGB, MATRICES = 13, (1, 6)
 # A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
 MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
@@ -97,6 +104,7 @@ CODES = {
     "photo": "A photo still says where or with what it was taken.",
     "code": "The code isn't the code in the design.",
     "notes": "The design still has notes in it.",
+    "film": "The video isn't one that nurb made.",
     "plan": "The plan has something in it that can't be shown.",
 }
 
@@ -207,6 +215,8 @@ def read(raw):
 
 
 def _read(raw, sent):
+    from . import published_system
+
     if len(raw) > LIST:
         raise Refused("big", "list")
     data = _json(raw, "json")
@@ -218,7 +228,7 @@ def _read(raw, sent):
     if number > VERSION:
         raise Refused("newer")
     take = _Fields()
-    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "app"))
+    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "for", "system", "needs", "app"))
     said["nurb"] = VERSION
     said["title"] = _text(said.get("title"), "title", 80, code="title")
     said["about"] = _text(said.get("about", ""), "about", 2000, code="about", lines=True, empty=True)
@@ -237,6 +247,12 @@ def _read(raw, sent):
     said["from"] = [_source(take, one, f"from[{n}]") for n, one in enumerate(take.list(said.get("from"), "from", 20))]
     if len({(one["id"], one["version"]) for one in said["from"]}) != len(said["from"]):
         raise Refused("source", "from")
+    if "for" in said:
+        said["for"] = published_system.belongs(take, said["for"])
+    if "system" in said and (its := published_system.system(take, said.pop("system"), sent)):
+        said["system"] = its
+    if "needs" in said:
+        said["needs"] = published_system.needs(take, said["needs"])
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
     said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
     said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]
@@ -291,7 +307,7 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE, "board": BOARD}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE, "board": BOARD, "film": FILM}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
@@ -312,7 +328,7 @@ def _entry(take, value, where, sent):
 
 def _together(said, sent):
     """What no entry can say by itself."""
-    from . import published_plan
+    from . import published_plan, published_system
 
     files = said["files"]
     if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh", "board")):
@@ -334,13 +350,19 @@ def _together(said, sent):
         if kind not in have:
             raise Refused("missing", kind)
     names = {piece["name"] for piece in said["pieces"]}
-    if sent and "step" in have and "plan" not in have:
+    if sent and "step" in have and "plan" not in have and "system" not in said:
         raise Refused("missing", "plan")
+    if sent and "film" in have:
+        if "plan" not in have:
+            raise Refused("missing", "plan")
+        if "film.mp4" not in paths:
+            raise Refused("missing", "film.mp4")
     if sent and "licenses" in have and "code" not in have:
         raise Refused("missing", "code")
     for one in files:
         if not set(one.get("for", ())) <= names:
             raise Refused("piece", one["path"])
+    published_system.together(said, sent)
 
 
 # --- the files ----------------------------------------------------------------
@@ -383,17 +405,28 @@ def look(kind, path, data):
         published_plan.check(data)
     elif kind == "step":
         published_plan.picture(data, path)
+    elif kind == "film":
+        film(data, path)
     else:
         LOOKS[path.rsplit(".", 1)[1]](data, path)
 
 
 def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
-    from . import published_plan
+    from . import published_plan, published_system, share
 
+    if "film.mp4" in files:
+        if not published_plan.read(files["plan.json"]).get("steps"):
+            raise Refused("film", "film.mp4")
+        if "film-dark.mp4" in files and film(files["film-dark.mp4"], "film-dark.mp4") != film(files["film.mp4"], "film.mp4"):
+            raise Refused("film", "film-dark.mp4")
     design = whole(files)
     if (design.get("fixed") is True) != (said["kind"] == "fixed"):
         raise Refused("design", "kind")
+    # A design in the project's own file would still be handed out once its own page is down.
+    many = (said.get("system") or {}).get("whole") == published_system.SET
+    if many != (design["format"] == share.MANY) or many and (design["source"] or any(design.get(key) for key in ("modules", "parts", "programs", "files", "measurements"))):
+        raise Refused("design", "design.json")
     programs = {f"code/{one['name']}.py": one["source"] for one in design.get("programs") or []}
     for one in said["files"]:
         if one["kind"] != "code":
@@ -404,7 +437,9 @@ def agree(said, files):
             ours = f"code/{starts[1]}.py" in programs
         if not ours and programs.get(one["path"]) != source:
             raise Refused("code", one["path"])
-    if "plan.json" in files:
+    if "plan.json" not in files:
+        published_system.agree(said)
+    else:
         published_plan.agree(said, published_plan.check(files["plan.json"]), {one["path"]: struct.unpack(">II", files[one["path"]][16:24]) for one in said["files"] if one["kind"] == "step"})
 
 
@@ -500,7 +535,7 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.LARGE:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.NEWEST:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
@@ -537,7 +572,7 @@ def _without_meshes(shared):
     rows = []
     for one in shared.get("files") or ():
         if "file" in one:
-            fine = shared["format"] == share.LARGE and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            fine = shared["format"] in share.WITH_MESHES and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
             if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
                 raise ValueError("a mesh")
             one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}
@@ -661,6 +696,8 @@ def quiet(source):
         else:
             out = out[:first].rstrip(" \t") + out[last:]
     out = out.lstrip("\n")
+    if out == source:
+        return out
     try:
         same = _does(ast.parse(out)) == _does(ast.parse(source))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -1146,6 +1183,127 @@ def _pdf_words(data):
                     raise ValueError
         at = end
     return words, starts
+
+
+# --- the video of the steps ---------------------------------------------------
+
+
+def _box(kind, *inside):
+    data = b"".join(inside)
+    return struct.pack(">I", len(data) + 8) + kind + data
+
+
+def _u32(*numbers):
+    return struct.pack(f">{len(numbers)}I", *numbers)
+
+
+def film_head(side, sps, pps, sizes, keys, matrix=1):
+    """Everything before the pictures of a video, as `head` in packages/ui/src/viewer/video/mp4.ts writes it. It follows from
+    these numbers alone, so whoever compares has looked at every byte: there is no room for a time, a name or anything else."""
+    count, even = len(sizes), _u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+    high = b"\xfd\xf8\xf8\0" if sps[1] == 100 else b""
+    avcc = _box(b"avcC", b"\1", sps[1:4], b"\xff\xe1", struct.pack(">H", len(sps)), sps, b"\1", struct.pack(">H", len(pps)), pps, high)
+    colr = _box(b"colr", b"nclx", struct.pack(">3H", 1, SRGB, matrix), b"\0")
+    avc1 = _box(b"avc1", bytes(6), b"\0\1", bytes(16), struct.pack(">2H", side, side), _u32(0x480000, 0x480000, 0), b"\0\1", bytes(32), struct.pack(">2H", 24, 0xFFFF), avcc, colr)
+
+    def moov(first):
+        table = _box(
+            b"stbl", _box(b"stsd", _u32(0, 1), avc1), _box(b"stts", _u32(0, 1, count, 1)), _box(b"stss", _u32(0, len(keys), *keys)),
+            _box(b"stsc", _u32(0, 1, 1, count, 1)), _box(b"stsz", _u32(0, 0, count, *sizes)), _box(b"stco", _u32(0, 1, first)),
+        )
+        media = _box(
+            b"mdia", _box(b"mdhd", _u32(0, 0, 0, FILM_RATE, count), struct.pack(">2H", 0x55C4, 0)), _box(b"hdlr", _u32(0, 0), b"vide", bytes(13)),
+            _box(b"minf", _box(b"vmhd", _u32(1, 0, 0)), _box(b"dinf", _box(b"dref", _u32(0, 1), _box(b"url ", _u32(1)))), table),
+        )
+        track = _box(b"trak", _box(b"tkhd", _u32(3, 0, 0, 1, 0, count), bytes(16), even, _u32(side * 65536, side * 65536)), media)
+        return _box(b"moov", _box(b"mvhd", _u32(0, 0, 0, FILM_RATE, count, 0x10000), b"\1\0", bytes(10), even, bytes(24), _u32(2)), track)
+
+    start = _box(b"ftyp", b"isom", _u32(0x200), b"isomiso2avc1mp41")
+    before = len(start) + len(moov(0)) + 8
+    return start + moov(before) + _u32(sum(sizes) + 8) + b"mdat"
+
+
+def _pictures(sps):
+    """(wide, tall, what is said of the colors) by the parameters that a player goes by. The colors are (the range, 1 for full, then the primaries, the curve and the matrix), or None."""
+    plain = sps[4:].replace(b"\0\0\3", b"\0\0")
+    bits, at = "".join(f"{one:08b}" for one in plain), 0
+
+    def u(n):
+        nonlocal at
+        at += n
+        return int(bits[at - n : at], 2)
+
+    def ue():
+        nonlocal at
+        zeros = bits.index("1", at) - at
+        if zeros > 16:
+            raise ValueError
+        at += zeros
+        return u(zeros + 1) - 1
+
+    ue()
+    if sps[1] == 100 and (ue(), ue(), ue(), u(1), u(1)) != (1, 0, 0, 0, 0):  # 4:2:0 with 8 bits, and nothing scaled
+        raise ValueError
+    ue()
+    order = ue()
+    if order == 0:
+        ue()
+    elif order != 2:
+        raise ValueError
+    ue(), u(1)
+    wide, tall, whole = (ue() + 1) * 16, (ue() + 1) * 16, u(1)
+    u(1)
+    if not whole:
+        raise ValueError
+    cut = (ue(), ue(), ue(), ue()) if u(1) else (0, 0, 0, 0)
+    colors = None
+    if u(1):  # what else there is to say
+        if u(1) and u(8) == 255:
+            u(32)
+        if u(1):
+            u(1)
+        if u(1) and (u(3), (full := u(1)), u(1))[2]:
+            colors = full, u(8), u(8), u(8)
+    return wide - 2 * (cut[0] + cut[1]), tall - 2 * (cut[2] + cut[3]), colors
+
+
+def film(data, path):
+    """A video exactly as nurb writes one. The number of its pictures."""
+    try:
+        at = data.index(b"avcC") + 4
+        long = struct.unpack(">H", data[at + 6 : at + 8])[0]
+        sps = data[at + 8 : at + 8 + long]
+        end = at + 8 + long
+        pps = data[end + 3 : end + 3 + struct.unpack(">H", data[end + 1 : end + 3])[0]]
+        at = data.index(b"stsz") + 12
+        count = struct.unpack(">I", data[at : at + 4])[0]
+        if not FILM_LEAST <= count <= FILM_MOST:
+            raise ValueError
+        sizes = struct.unpack(f">{count}I", data[at + 4 : at + 4 + 4 * count])
+        if max(len(sps), len(pps)) > FILM_SETS or sps[0] & 31 != 7 or pps[0] & 31 != 8 or sps[1] not in (66, 77, 100):
+            raise ValueError
+        wide, tall, colors = _pictures(sps)
+        if (wide, tall) != (FILM_SIDE, FILM_SIDE) or colors not in [(0, 1, SRGB, one) for one in MATRICES]:
+            raise ValueError
+        start = at = data.index(b"mdat", data.index(b"stco")) + 4
+        keys = []
+        for number, size in enumerate(sizes, 1):
+            stop, kinds = at + size, set()
+            while at < stop:
+                long = struct.unpack(">I", data[at : at + 4])[0]
+                if long < 2:
+                    raise ValueError
+                kinds.add(data[at + 4] & 31)
+                at += 4 + long
+            if at != stop or kinds not in ({1}, {5}):
+                raise ValueError
+            if kinds == {5}:
+                keys.append(number)
+        if at != len(data) or keys[:1] != [1] or data[:start] != film_head(FILM_SIDE, sps, pps, sizes, keys, colors[3]):
+            raise ValueError
+    except (ValueError, IndexError, struct.error):
+        raise Refused("film", path) from None
+    return count
 
 
 LOOKS = {"stl": _stl, "3mf": _3mf, "dxf": _dxf, "svg": _svg, "pdf": _pdf, "png": _png, "glb": _glb, "txt": _txt, "zip": _board}

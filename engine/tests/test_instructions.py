@@ -409,10 +409,10 @@ def test_a_step_says_what_holds_the_part(told, name, last):
 
 def test_a_part_comes_from_the_side_it_can_get_in_by(told):
     """A drawer slides into its case. The wall behind is there from the start, and what the finished
-    case holds is only shown."""
+    case holds goes in last."""
     pages = told("cabinet")
-    assert steps(pages) == ["Put the Case on the wall.", "Add the Drawer from the side."]
-    assert not any("obstacle" in text or "music player" in text.lower() or "Music player" in labels for _, text, labels, _ in pages)
+    assert steps(pages) == ["Put the Case on the wall.", "Add the Drawer from the side.", "Put the Music player in its place."]
+    assert not any("obstacle" in text or "Music player" in labels for _, text, labels, _ in pages)
 
 
 def test_copies_that_came_out_different_are_told_apart(told):
@@ -480,9 +480,11 @@ def test_a_screw_into_a_bought_thing_waits_for_it(told):
     assert steps(told("stand"))[-1].endswith("with 2 screws.") and "monitor" in steps(told("stand"))[-1]
 
 
-@pytest.mark.parametrize("name", ["shown_on", "phone_stand", "long_rail"])
-def test_what_is_only_shown_is_never_a_step_or_something_to_get(folder, told, name):
-    said = repr(told(name))
+@pytest.mark.parametrize("name", ["shown_on", "phone_stand"])
+def test_what_is_only_shown_goes_on_last_and_is_nothing_to_get(folder, told, name):
+    *made, last, done = told(name)
+    assert re.fullmatch(r"Put the .+ in (its place|their places)\.", last[1]) and done[1].startswith("Compare")
+    said = repr(made)
     assert not re.search("sleeve|headphones|phone(?! stand)", said, re.I), said
     glb, hardware = glb_of(folder, name)
     plan = instructions.assembly_plan(glb, name, str, hardware)
@@ -492,10 +494,10 @@ def test_what_is_only_shown_is_never_a_step_or_something_to_get(folder, told, na
 def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
     """The lid goes on over it, so somebody who hears nothing of it has to take the lid off again."""
     said = steps(told("shut_in"))
-    assert [("Mac mini" in text, "headphones" in text) for text in said] == [(False, False), (True, False), (False, False)]
+    assert [("Mac mini" in text, "Headphones" in text) for text in said] == [(False, False), (True, False), (False, False), (False, True)]
     assert told("shut_in")[1][2] == ["Mac mini"]
     glb, hardware = glb_of(folder, "shut_in")
-    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini"]
+    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini", "Piece"]  # the lid is drawn in the assembly, so nothing prints it
 
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):

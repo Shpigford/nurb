@@ -106,14 +106,15 @@ def thread(diameter, length, pitch=None, clearance=CLEARANCE):
     if length < 3 * pitch + 0.4:
         least = 3 * pitch + 0.4
         reject(f"{length:g}mm leaves under a turn of a {pitch:g}mm pitch once both ends start square: make it {least:g} or more", param="length")
-    outside = _outside(float(diameter), float(length), pitch)
-    inside = _inside(float(diameter), float(length), pitch, float(clearance))
+    # Copies down to the surfaces, so moving one in place cannot move the one the next call gets, and a jar drawn beside
+    # its lid is not taken for the lid (see changed.py).
+    outside = copy.deepcopy(_outside(float(diameter), float(length), pitch))
+    inside = copy.deepcopy(_inside(float(diameter), float(length), pitch, float(clearance)))
     _mark(outside, inside)
     held = THREADS.get()
     if held is not None:
         held.add((float(diameter), float(pitch)))
-    # Copies, so moving one in place cannot move the one the next call gets.
-    return copy.copy(outside), copy.copy(inside)
+    return outside, inside
 
 
 @functools.lru_cache(maxsize=16)

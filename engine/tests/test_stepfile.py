@@ -4,8 +4,11 @@ import collections
 import re
 
 import pytest
-from build123d import Axis, Box, Circle, Compound, Cylinder, Ellipse, Pos, Rectangle, Rot, Solid, export_step, fillet, loft
+from build123d import Axis, Box, Circle, Compound, Cylinder, Ellipse, Plane, Pos, Rectangle, RegularPolygon, Rot, Solid, chamfer, export_step, extrude, fillet, loft, mirror
 from build123d import import_step as reader
+from nanocct.ShapeProcess import ShapeProcess
+from nanocct.STEPCAFControl import STEPCAFControl_Writer
+from nanocct.XSControl import XSControl_WorkSession
 
 from nurb import builder, db, engine_run, mcp_server, scan, share, stepfile
 
@@ -179,6 +182,20 @@ def test_the_chat_hears_that_the_file_is_the_design(tmp_path):
     assert "2 separate bodies" in said and "2. knob: 12 x 12 x 16 mm" in said and "body=1" in said
     assert 'load_mesh("' not in said
     assert "For a simple flat plate, offer a version with sizes to change" in said
+    # A file without a word is the request, and the words lead to pieces that can be printed.
+    assert "says nothing with it" in said and "before you ask anything" in said
+
+
+def test_each_body_as_a_part_of_its_own_is_in_its_place_and_can_be_printed(tmp_path):
+    root = project(tmp_path, dial())
+    for n, name in enumerate(("base", "knob"), 1):
+        build(root, f'import_step("meshes/thing.step", body={n})', name)
+    path = root / "parts/whole.py"
+    path.write_text('from nurb import *\n\n@assembly\ndef whole():\n    return use("base"), use("knob")\n', encoding="utf-8")
+    whole = builder.build(path)[0]
+    assert whole.volume == pytest.approx(dial().volume)
+    assert [*whole.bounding_box().max] == pytest.approx([*dial().bounding_box().max], abs=1e-6)
+    assert [piece.label for piece in builder.print_set(whole)] == ["base", "knob"]
 
 
 def test_a_plate_that_cannot_get_sizes_falls_back_to_the_exact_shape(conn, tmp_path):
@@ -218,3 +235,36 @@ def test_it_stays_exact_through_the_library_a_move_and_a_shared_link(conn, tmp_p
     landed, _ = share.land(conn, bundle)
     db.approve_project(conn, landed)
     same(bracket(), exported(conn, row(conn, landed)["id"], tmp_path))
+
+
+def told(shape, write, text):
+    """What a file says, without the moment it was written and the kernel's count of what it wrote."""
+    write(shape, str(text))
+    return re.sub(r"FILE_NAME\(.*?;|NEXT_ASSEMBLY_USAGE_OCCURRENCE\('\d+'", "", text.read_text(), flags=re.S)
+
+
+EVERY_REPAIR = {ShapeProcess.Operation.DirectFaces, ShapeProcess.Operation.SplitCommonVertex}
+
+
+@pytest.mark.parametrize("shape, touch", [
+    (Box(20, 20, 4) - Pos(-5, 0) * Cylinder(3, 4) - Pos(5, 0) * Cylinder(3, 4), False),
+    (extrude(Rectangle(30, 20) - Pos(-3, 0) * RegularPolygon(3, 4) - Pos(3, 0) * RegularPolygon(3, 4), 2), True),
+    (mirror(Pos(5, 5) * Cylinder(3, 4), about=Plane.YZ), False),
+    (chamfer(Cylinder(5, 10).edges().group_by(Axis.Z)[0], 1), False),
+], ids=["two holes", "two holes that touch", "mirrored", "chamfered"])
+def test_the_search_for_holes_that_touch_is_only_left_out_where_none_do(shape, touch, tmp_path):
+    def with_every_repair(shape, path):
+        STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(EVERY_REPAIR)
+        export_step(shape, path)
+
+    assert stepfile._outlines_touch(shape.wrapped) == touch
+    assert told(shape, stepfile.write, tmp_path / "ours.step") == told(shape, with_every_repair, tmp_path / "all.step")
+    back = reader(tmp_path / "ours.step")
+    assert back.is_valid and back.volume == pytest.approx(shape.volume) and len(back.faces()) == len(shape.faces())
+
+
+def test_what_one_writer_is_told_holds_for_the_next():
+    """`stepfile.write` is only fast while it does."""
+    for repairs in ({ShapeProcess.Operation.DirectFaces}, EVERY_REPAIR):
+        STEPCAFControl_Writer(XSControl_WorkSession(), False).SetShapeProcessFlags(repairs)
+        assert STEPCAFControl_Writer(XSControl_WorkSession(), False).GetShapeProcessFlags() == (repairs, True)

@@ -41,18 +41,20 @@ BROUGHT = "NURB_BROUGHT_FONTS"
 
 def bring(into):
     """Copies of the fonts the person installed for themselves on Windows, where a walled worker may read them. Only what changed."""
+    from .platform_support import patiently
+
     into.mkdir(parents=True, exist_ok=True)
     have = {f.name: f for f in font_dirs()[1].glob("*") if f.suffix.lower() in (".ttf", ".otf", ".ttc")} if font_dirs()[1].is_dir() else {}
     for old in into.iterdir():
         if old.name not in have:
-            old.unlink()
+            patiently(old.unlink)
     for name, font in have.items():
         copy, its = into / name, font.stat()
         if not copy.exists() or (copy.stat().st_size, copy.stat().st_mtime_ns) != (its.st_size, its.st_mtime_ns):
             part = copy.with_suffix(".part")
             shutil.copyfile(font, part)
             os.utime(part, ns=(its.st_atime_ns, its.st_mtime_ns))
-            part.replace(copy)
+            patiently(lambda: part.replace(copy))
 
 
 def font_dirs():

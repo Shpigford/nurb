@@ -19,7 +19,15 @@
   .ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
   .ways .plain { border: 1px solid var(--panel-edge); background: var(--ground); color: var(--ink); --head: var(--panel-edge); --slot: var(--ink); }
   .ways .plain:hover { background: var(--ground); border-color: var(--ink); }
+  /* The same tape measure the app shows how far something is with. */
+  .tape { max-width: 690px; margin-top: 72px; }
+  .tape svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .tape text { font: 600 13px/1 var(--sans); fill: #4a3a10; text-anchor: middle; }
+  .tape p { margin-top: 10px; font-size: 15px; line-height: 22px; color: var(--on-stage-muted); font-variant-numeric: tabular-nums; }
+  .hook { cursor: grab; touch-action: pan-y; }
+  .hook:active { cursor: grabbing; }
   @media (max-width: 900px) {
+    .tape { margin-top: 48px; }
     .intro { padding: 40px 0 64px; }
     .intro h1 { font-size: 46px; line-height: 48px; }
     .intro .lede { font-size: 17px; line-height: 26px; }
@@ -50,6 +58,26 @@
       <h1>There’s nothing here</h1>
       <p class="lede">The address may have a typo, or the page moved.</p>
       <div class="ways"><a class="btn ink" href="/projects">Find something to make</a><a class="btn plain" href="/">Go to the home page</a></div>
+      <div class="tape">
+        <svg viewBox="0 0 690 84" fill="none" aria-hidden="true">
+          <clipPath id="out"><rect id="shown" x="50" y="0" width="616" height="84"/></clipPath>
+          <g clip-path="url(#out)">
+            <rect x="50" y="41" width="700" height="31" fill="#ffd25e"/>
+            <path d="M50 41h700M50 72h700" stroke="#8a6a1a" stroke-width="2"/>
+            <path d="M75 41v7M90 41v7M105 41v7M120 41v7M135 41v12M150 41v7M165 41v7M180 41v7M195 41v7M210 41v12M225 41v7M240 41v7M255 41v7M270 41v7M285 41v12M300 41v7M315 41v7M330 41v7M345 41v7M360 41v12M375 41v7M390 41v7M405 41v7M420 41v7M435 41v12M450 41v7M465 41v7M480 41v7M495 41v7M510 41v12M525 41v7M540 41v7M555 41v7M570 41v7M585 41v12M600 41v7M615 41v7M630 41v7M645 41v7M660 41v12" stroke="#4a3a10" stroke-width="1.5"/>
+            <text x="210" y="66">100</text><text x="360" y="66">200</text><text x="510" y="66">300</text>
+          </g>
+          <g id="hook" class="hook" transform="translate(666)">
+            <rect x="-28" y="18" width="52" height="66" fill="transparent"/>
+            <path d="M0 38v43" stroke="#2b3748" stroke-width="9" stroke-linecap="round"/><path d="M0 38v43" stroke="#cbd3de" stroke-width="4.5" stroke-linecap="round"/>
+          </g>
+          <g stroke="#a32409" stroke-width="2.4" stroke-linejoin="round">
+            <path d="M2 21A19 19 0 0 1 21 2h31a24 24 0 0 1 24 24v47H8a6 6 0 0 1-6-6z" fill="#f0421f"/>
+            <circle cx="38" cy="36" r="19" fill="#ff7050"/><circle cx="38" cy="36" r="5" fill="#a32409" stroke="none"/>
+          </g>
+        </svg>
+        <p><span id="long">404</span> mm of nothing. We measured.</p>
+      </div>
     </div>
   </main>
 </div>
@@ -64,10 +92,45 @@
       <a href="/rules">House rules</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
 </footer>
 
+<script type="module">
+  // The hook can be pulled. Let go, the tape goes back to what this page is.
+  const hook = document.getElementById('hook'), svg = hook.ownerSVGElement, REST = 404;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let long = REST, from = null, frame = 0;
+  const pull = (to) => {
+    long = Math.min(REST, Math.max(20, to));
+    hook.setAttribute('transform', `translate(${60 + long * 1.5})`);
+    document.getElementById('shown').setAttribute('width', 10 + long * 1.5);
+    document.getElementById('long').textContent = Math.round(long);
+  };
+  const back = () => {
+    if (from === null) return;
+    from = null;
+    if (still.matches) return pull(REST);
+    const start = performance.now(), was = long;
+    const step = (now) => {
+      const t = Math.min(1, Math.max(0, now - start) / 420);
+      pull(was + (REST - was) * (1 - (1 - t) ** 4));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  };
+  hook.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    cancelAnimationFrame(frame);
+    hook.setPointerCapture(e.pointerId);
+    from = { x: e.clientX, long };
+  });
+  hook.addEventListener('pointermove', (e) => {
+    if (from) pull(from.long + (e.clientX - from.x) * 690 / svg.clientWidth / 1.5);
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) hook.addEventListener(end, back);
+</script>
 </body>
 </html>

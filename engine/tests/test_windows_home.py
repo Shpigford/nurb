@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from nurb import checks, db, platform_support
+from nurb import checks, db, only_a_test, platform_support
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows profile and rename semantics")
 
@@ -14,6 +14,7 @@ def homes(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path / "Redirected Roaming"))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setattr(only_a_test, "running", lambda: False)  # this profile is the test's own
     return tmp_path / ".config" / "nurb", tmp_path / "Redirected Roaming" / "nurb"
 
 

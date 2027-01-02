@@ -1,14 +1,14 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react"
 import { Button, Icon, useIsDark, useModal } from "@nurb/ui"
-import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
+import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportLeather, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
 import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { printsSaid } from "./MakeProject"
 import { FileSettings, Suggest, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
-import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
+import { browserDestination, designsIn, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
 type Kind = Way | "print" | "board" | "steps" | "solid"
@@ -112,7 +112,7 @@ function whyNot({ part, state, why }: Plan, file: string): string[] {
 
 function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) => void }) {
   const dark = useIsDark()
-  const { id, folder, parts, options, choose, save, busy, setBusy } = props
+  const { id, folder, parts, options, choose, save, onMade, busy, setBusy } = props
   const x = usePrintSetup(props, true)
   const plans = useMade(parts)
   const [owned, setOwned] = useState<Owned>()
@@ -138,27 +138,29 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     const held = all.some((plan) => plan.origin)
     const words = {
       sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
-      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "router" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
+      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "shaper-origin" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
       laser: { name: "Laser files", file: "laser file", folder: "Cut", tool: "laser-cutter" },
       cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: "Cut", tool: "cricut" },
+      leather: { name: all.length > 1 ? "Leather patterns" : "Leather pattern", file: "leather pattern", folder: "Cut", tool: "other" },
       ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Cut", tool: "cutting-service" },
     }[way]
     const ready = all.filter((plan) => plan.state === "ready" && !plan.asks)
     // Make asks for the machine before it gives a file, and it is the same machine for every design.
     const asks = all.some((plan) => plan.state === "ready" && plan.asks)
-    const theirs = { cnc: "CNC machine", laser: "laser", cutter: "cutting machine", sheet: "", ordered: "" }[way]
+    const theirs = { cnc: "CNC machine", laser: "laser", cutter: "cutting machine", sheet: "", leather: "", ordered: "" }[way]
     const names = ready.flatMap((plan) => plan.files.flatMap((file) => ("name" in file ? [file.name.toLowerCase()] : [])))
     const works = ready.flatMap((plan): Work[] => {
       const { part, files } = plan
       const design = spokenName(part)
       const file = (name: string, key: unknown, make: Work["make"], more: Partial<Work> = {}): Work => ({
-        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : plan.origin ? "origin" : undefined), ...more,
+        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" || way === "leather" ? paper : plan.origin ? "origin" : undefined), ...more,
         make: async (signal) => {
           const { blob, filename } = await make(signal)
           return { blob, filename: safeName(filename) }
         },
       })
       if (way === "sheet") return [file(`${design} cut list`, 0, () => exportCutList(part.id, {}, paper))]
+      if (way === "leather") return [file(`${design} paper pattern`, 0, () => exportLeather(part.id, {}, "paper", { paper }))]
       return files.map((one) => {
         if ("name" in one) return file(one.name, one.name, () => exportOrder(part.id, {}, { name: one.name }), { shared: names.filter((name) => name === one.name.toLowerCase()).length > 1 })
         const save = { cnc: exportCnc, cutter: exportCutter, laser: (id: string, values: object, sheet: number) => exportLaser(id, values as Record<string, never>, { sheet }) }[way as "cnc" | "cutter" | "laser"]
@@ -167,7 +169,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     })
     const waiting = all.filter((plan) => plan.state === "waiting")
     const pieces = count(sum(ready.map((plan) => plan.pieces)), "piece")
-    const sheets = way === "ordered" || held ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
+    const sheets = way === "ordered" || way === "leather" || held ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
     const drawings = ready.some((plan) => plan.drawings) ? ", with drawings to drill from" : ""
     const whose = ready.length > 1 ? `, for ${ready.length} designs` : ""
     return [{
@@ -175,8 +177,8 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       picture: <ToolPicture tool={words.tool} size={40} />,
       about: ready.length ? `${pieces}${sheets ? ` on ${sheets}` : ready.length > 1 || ready[0].materials.length !== 1 ? "" : `, ${ready[0].materials[0]}`}${whose || drawings}` : waiting.length ? "" : `No ${words.file} yet`,
       held: waiting.length ? `Working out ${waiting.length > 1 ? `${waiting.length} designs` : spokenName(waiting[0].part)}…` : undefined,
-      control: way === "sheet" ? (
-        <Pick aria-label="Paper for the cut list" value={paper} disabled={busy} onChange={(e) => setPaper(e.target.value as Paper)}>
+      control: way === "sheet" || way === "leather" ? (
+        <Pick aria-label={way === "sheet" ? "Paper for the cut list" : "Paper for the leather pattern"} value={paper} disabled={busy} onChange={(e) => setPaper(e.target.value as Paper)}>
           {Object.entries(PAPER).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </Pick>
       ) : way === "ordered" ? "DXF" : "SVG",
@@ -242,7 +244,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       .map((job): Work => ({ name: job.name, folder: "3D files", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
   }] : []
 
-  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
+  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...made("leather"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
   const on = rows.filter((row) => !off.includes(row.kind) && (row.works.length || row.held))
   const works = on.flatMap((row) => row.works)
   const ready = works.length > 0 && !on.some((row) => row.held)
@@ -257,11 +259,17 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       const destination = choose ? await choose(fileStem(folder)) : browserDestination(folder, save)
       if (!destination) return
       const done = new Set<string>()
+      let prints = false
       const printing = on.find((row) => row.kind === "print")?.works ?? []
       x.setStatus(await runWork(works, destination, abort.signal, x.setStatus, (saved) => {
         Object.keys(saved).forEach((key) => done.add(key))
+        // One file for all of them keeps nothing of its own.
+        if (!Object.keys(saved).length) prints = true
         x.remember(saved)
       }, !!choose, "Not saved:"))
+      const toMake = on.filter(({ kind }) => !["board", "steps", "solid"].includes(kind)).flatMap((row) => row.works.flatMap(({ history }) => Object.keys(history))).filter((key) => done.has(key))
+      const ids = [...designsIn(toMake), ...(prints && x.combined ? x.jobs.flatMap((job) => job.file.parts.map((part) => part.id)) : [])]
+      if (ids.length) onMade?.([...new Set(ids)])
       if (printing.length && !x.combined && printing.every(({ history }) => Object.keys(history).every((key) => done.has(key)))) x.keepSetup()
     } catch (failure) {
       x.setStatus(abort.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : String(failure))

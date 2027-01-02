@@ -15,12 +15,13 @@ const made = (tag, more, ...inside) => {
   return it;
 };
 // Names and titles are other people's words, so they only ever go in as text.
-const tile = ({ address, title, made_with, by, picture, is_photo }) =>
+const tile = ({ address, title, made_with, by, picture, is_photo, system }) =>
   made('li', {},
     made('span', { className: is_photo ? 'pic photo' : 'pic' }, made('img', { loading: 'lazy', alt: '', src: picture })),
     made('h3', {}, made('a', { href: address, textContent: title })),
     ...(made_with ? [made('p', { textContent: made_with })] : []),
-    made('p', { textContent: `By ${by.shown || by.name}` }));
+    // Whoever had the idea of a system comes before whoever started its page.
+    made('p', { textContent: system?.invented ? `Invented by ${system.invented.by}` : `By ${by.shown || by.name}` }));
 
 export async function fill(section) {
   const answer = await fetch(LIST);

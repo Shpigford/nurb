@@ -194,7 +194,7 @@ def test_a_drive_poses_each_step_once_per_sweep(project):
     drive.repose = record
     for _ in range(2):
         calls.clear()
-        assert [f.rule for f in checks.run(shape)] == ["motion"]
+        assert [f.rule for f in checks.run(shape) if f.rule != "not_printed"] == ["motion"]
         assert set(range(1, 21)) <= set(calls)
         assert len(calls) == len(set(calls))
 
@@ -218,12 +218,10 @@ def test_a_part_outside_everywhere_the_hinge_reaches_is_never_measured(monkeypat
         obstacles=[near, far],
     )
     seen = []
-    hits, nears = assembly._hits, assembly._nears
-    monkeypatch.setattr(assembly, "_hits", lambda m, o, *snaps: seen.extend(x.label for x in o) or hits(m, o, *snaps))
+    hits, nears = assembly._hits, assembly._Travel.nears
+    monkeypatch.setattr(assembly, "_hits", lambda m, o, *more: seen.extend(x.label for x in o) or hits(m, o, *more))
     monkeypatch.setattr(
-        assembly,
-        "_nears",
-        lambda pairs, place, m, w: seen.extend(place(j).label for _, j in pairs) or nears(pairs, place, m, w),
+        assembly._Travel, "nears", lambda self, t, pairs: seen.extend(self.rest[j].label for _, j in pairs) or nears(self, t, pairs)
     )
     assembly.sweep(scene)
     assert "near" in seen
@@ -314,3 +312,9 @@ def test_a_hinge_resting_on_its_stop_reports_contact(project):
     track, = result["stats"]["_motion"]
     assert track["states"][-1] == "contact"
     assert not result["findings"]
+
+
+def test_exactly_the_moving_gap_is_enough(project):
+    """A dial drawn 0.3 mm off its panel measures a hair less at some angles, and was told that it rubs."""
+    assert motion(project, "slide", SLIDE_ASM, spare=0.3 - 1e-6) == []
+    assert "passes 0.28mm" in motion(project, "slide", SLIDE_ASM, spare=0.28)[0].message

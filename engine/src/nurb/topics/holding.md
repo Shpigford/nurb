@@ -4,7 +4,7 @@ covers: what holds a board, a battery or a phone in its place: ready-made holder
 
 ## What holds it?
 
-**First hold it, then leave clearance where it's needed.** A pocket with 0.2 mm on each side is room, not a seat. For every bought thing, answer before you draw: what is in front of it, behind it, on both sides, below and above? Somebody will press its buttons, plug its cable in and pick the whole thing up.
+**First hold it, then leave clearance where it's needed.** A pocket with 0.2 mm on each side is room, not a seat. For every bought thing, answer before you draw: what is in front of it, behind it, on both sides, below and above? Somebody will press its buttons, plug its cable in and pick the whole thing up. The sizes of a product you can look up come from `ask_found`.
 
 **Held** is half a millimeter of play at most in every direction, and it can't tip: a tall board in a short slot has centimeters at its top. The side it goes in by gets closed. Free space is right where a plug, a button, a screen or a sensor needs it, and nowhere else.
 
@@ -16,7 +16,7 @@ nurb pushes and tips each thing after every build and says `held` with every sid
 
 **Nothing of it shows on a face.** No screws, brackets, clamps or bars on the front of something: screws go to the back or underneath, where it's opened often or carries weight, or where the person asked for them. One idea that holds every side beats four that hold one each. **If it looks like a repair, it's wrong.** Take the first that fits:
 
-1. **The body is hollow: a cover from behind.** `hold_board(..., wall="front")` puts the board against the inside of the face, `snap_opening()` makes the opening in the back, and `snap_cover()` is what snaps into it, with posts that press the board there. The cable leaves under it, low. **On a wall it is the front that snaps off:** the tray hangs there, open to the room, and `snap_cover()` is its face, with the window and the opening for a switch cut into it.
+1. **The body is hollow: a cover from behind.** `hold_board(..., wall="front")` puts the board against the inside of the face, `snap_opening()` makes the opening in the back, and `snap_cover()` is what snaps into it, with posts that press the board there. The cable leaves under it, low. **On a wall it is the front that snaps off:** the tray hangs there, open to the room, and `snap_cover()` is its face, with the window and the opening for a switch cut into it, and `often=True` when the batteries are behind it.
 2. **The body is solid, with a face: `snap_frame()`.** The board goes in from the front, and a flush frame with openings for its screen and buttons snaps over it.
 3. **The face has to stay whole: `slide_in()`.** The board slides in from above, below or a side, and a stopper clicks in after it, flush.
 4. **It has holes for screws and lies inside:** `hold_board()` alone, posts and small screws nobody sees.
@@ -70,7 +70,7 @@ A Pico lies in a box the same way: `hold_board(box, PICO, Pos(0, 0, 8), wall="be
 
 ### A battery holder
 
-A pocket as deep as the holder, 0.3 mm of room round it, low in the body because it is the heaviest thing. The pocket is open where the switch and the wire are, and `snap_cover()` closes the side with the holder's lid: it comes off with a fingernail to change the batteries. Topic `electronics-parts/power` says which side is which.
+A pocket as deep as the holder, 0.3 mm of room round it, low in the body because it is the heaviest thing. The pocket is open where the switch and the wire are, and `snap_cover()` closes the side with the holder's lid: with `often=True` its springs take being opened again and again, and it comes off with a fingernail to change the batteries. Topic `electronics-parts/power` says which side is which.
 
 ### What only stands there
 

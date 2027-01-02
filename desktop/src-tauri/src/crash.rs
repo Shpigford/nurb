@@ -33,8 +33,13 @@ fn dsn() -> Option<&'static str> {
     DSN.filter(|dsn| !dsn.is_empty())
 }
 
+/// A published nurb that a trial starts on one of GitHub's machines met nobody (NURB-DESKTOP-25).
+fn wanted(dir: &Path, on_github: bool) -> bool {
+    !on_github && !dir.join(OFF_FILE).exists()
+}
+
 pub fn init(dir: &Path, version: &str) -> CrashReports {
-    ENABLED.store(!dir.join(OFF_FILE).exists(), Ordering::Relaxed);
+    ENABLED.store(wanted(dir, std::env::var_os("GITHUB_ACTIONS").is_some()), Ordering::Relaxed);
     let release = format!("nurb@{version}");
     if let Some(dsn) = dsn() {
         // Forgotten on purpose: the client lives as long as the process, and
@@ -171,9 +176,9 @@ impl Once {
     fn report(&self, fault: Option<FileFault>, during: &str, said: &str) {
         let title = match fault {
             Some(fault) => fault.title().to_owned(),
-            // A dropped connection and quitting are nothing to fix here.
-            None if said.starts_with("Could not reach the internet") || said == "app is shutting down" => return,
-            None => format!("Setup did not finish: {}", setup_step(said)),
+            // A dropped connection, a full disk and quitting are nothing to fix here.
+            None if ["Could not reach the internet", "This computer is full", "app is shutting down"].iter().any(|start| said.starts_with(start)) => return,
+            None => format!("Setup did not finish: {}{}", setup_step(said), how_it_ended(said)),
         };
         let sent = if fault.is_some() { &self.file } else { &self.setup };
         if sent.swap(true, Ordering::Relaxed) {
@@ -190,10 +195,21 @@ impl Once {
                 if let Some(code) = os_code(said) {
                     scope.set_tag("os_error", code);
                 }
+                if let Some(module) = missing_module(said) {
+                    scope.set_tag("module", module);
+                }
             },
             || sentry::capture_message(&title, sentry::Level::Error),
         );
     }
+}
+
+/// Which of the engine's Python modules wasn't there: a package's own name, like "nurb.serve".
+fn missing_module(said: &str) -> Option<&str> {
+    let (_, rest) = said.split_once("No module named ")?;
+    let rest = rest.trim_start_matches(['\'', '"']);
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).unwrap_or(rest.len());
+    Some(rest[..end].trim_end_matches('.')).filter(|name| !name.is_empty())
 }
 
 /// The part of a setup error that nurb wrote, which ends at the first colon. What follows
@@ -202,6 +218,17 @@ fn setup_step(said: &str) -> &str {
     let step = said.split(':').next().unwrap_or_default().trim();
     // An error passed on with no words of ours.
     if step.is_empty() || step.contains("(os error") || step.contains(['/', '\\']) { "a file step" } else { step }
+}
+
+/// How a program that setup tried out ended, in nurb's own words for it (`probe_output`), without what the program said.
+fn how_it_ended(said: &str) -> String {
+    let rest = said.split_once(": ").map_or("", |(_, rest)| rest);
+    if let Some(status) = rest.strip_prefix("it exited with status ") {
+        let status: String = status.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+        return format!(" (status {status})");
+    }
+    let known = [("it did not finish within", " (too slow)"), ("it did not start", " (did not start)"), ("it was killed", " (killed)")];
+    known.iter().find(|(start, _)| rest.starts_with(start)).map_or(String::new(), |(_, word)| (*word).into())
 }
 
 /// What starts a line the engine writes for `engine_report`.
@@ -359,11 +386,28 @@ mod tests {
     }
 
     #[test]
+    fn a_trial_on_githubs_machines_reports_nothing() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        assert!(super::wanted(&dir, false));
+        assert!(!super::wanted(&dir, true));
+    }
+
+    #[test]
+    fn a_missing_module_is_named() {
+        let once = super::Once { file: false.into(), setup: false.into() };
+        let events = sentry::test::with_captured_events(|| once.report(Some(FileFault::Missing), "start", "/Users/ada/env/bin/python3: No module named nurb.serve"));
+        assert_eq!(events[0].tags["module"], "nurb.serve");
+        assert_eq!(super::missing_module("ModuleNotFoundError: No module named 'uvicorn'").unwrap(), "uvicorn");
+        assert_eq!(super::missing_module("gone (os error 2)"), None);
+    }
+
+    #[test]
     fn a_failed_setup_is_reported_once_by_its_step() {
         let once = super::Once { file: false.into(), setup: false.into() };
         let events = sentry::test::with_captured_events(|| {
             once.report(None, "setup", "Could not reach the internet for the CAD engine download. Check your connection");
             once.report(None, "setup", "app is shutting down");
+            once.report(None, "setup", "This computer is full, so nurb could not finish the agent install. Make some room, then Try again. (x)");
             once.report(None, "setup", r"the agent install failed: npm error C:\Users\Ada\x");
             once.report(None, "setup", "the CAD engine unpack failed: tar");
         });
@@ -371,6 +415,10 @@ mod tests {
         assert_eq!(events[0].message.as_deref(), Some("Setup did not finish: the agent install failed"));
         assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
         assert_eq!(super::setup_step("Zugriff verweigert (os error 5)"), "a file step");
+        let check = "the agent install finished, but the Codex CLI check failed: ";
+        assert_eq!(super::how_it_ended(&format!("{check}it did not finish within 30s")), " (too slow)");
+        assert_eq!(super::how_it_ended(&format!("{check}it exited with status 134 saying \"/Users/ada\"")), " (status 134)");
+        assert_eq!(super::how_it_ended("the agent install failed: npm error /Users/ada"), "");
     }
 
     #[test]

@@ -10,7 +10,6 @@ holds the session gives them, so nothing here ever sees a session, and no route 
 import ast
 import base64
 import concurrent.futures
-import contextlib
 import hashlib
 import io
 import json
@@ -19,16 +18,20 @@ import re
 import threading
 import uuid
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import (
     db,
-    drawers,
     engine_run,
+    fit_rooms,
+    fit_versions,
+    goes_with,
+    in_use,
     light_view,
     making,
     og,
     plain,
+    print_sizes,
     private_line,
     programs,
     progress,
@@ -38,6 +41,7 @@ from . import (
     published_plan,
     share,
     sketches,
+    systems,
 )
 from .project_files import Refused
 
@@ -163,9 +167,12 @@ class Gathered:
     fixed: str | None  # why it goes along as a shape only, as it's said to the person
     sources: list  # what it was made from, each owed its credit, see `sources_of`
     help: str | None = field(repr=False)  # what nurb's agent can be asked to do about that
-    glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
+    glb: bytes = field(repr=False)  # the way it is used, when what goes along is a lighter one
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
+    scan: dict | None = None  # a scan that the design is built from: see `scan_of`
+    sizes: object = field(default_factory=print_sizes.Sizes)  # which of its files are its saved sizes
+    needs: list = field(default_factory=list)  # what it can't be used without, as the list says it: see `_needed`
 
     def asks(self):
         """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
@@ -177,7 +184,7 @@ class Gathered:
             "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources, "scan": self.scan, "needs": self.needs,
         }
 
 
@@ -185,7 +192,9 @@ class Gathered:
 class Packed:
     raw: bytes = field(repr=False)  # the list, to be sent exactly so
     files: dict = field(repr=False)  # {path: data}
-    seen: str | None = None  # the mark of the list with the board's files, when this is the one without them
+    seen: str | None = None  # the mark of the list the person saw, when this is the one without some of its kinds
+    dropped: tuple = ()  # those kinds
+    refused: bool = False  # the site looked at the video and said no
 
     @property
     def mark(self):
@@ -195,14 +204,38 @@ class Packed:
 # What it means for others, and never a piece of code. The agent hears which.
 SHAPE = "Others can print it, but not change it: nurb can’t tell which of your sizes, parts or files the design needs."
 CAME = "Others can print it, but not change it, because it came to you as a shape."
+# The person's own scan stays at home, which is their choice and nothing to fix.
+WITHOUT_SCAN = "They can print it, but not change it"
 HELP = (
     "I want to publish this design so that others can change it. That doesn't work yet, because nurb can't tell from the code what these need:\n{}\n"
     "Change the code so that every measured size, part and file it uses is named in the code as a plain text, and bring in what is missing. Keep the shape and every size exactly the same."
 )
 
 
-def gather(conn, part, run):
-    """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
+def _scans(kept):
+    return {path for path in kept if path.startswith("objects/") and path.endswith(".stl") and path.removesuffix(".stl") + ".step" not in kept}
+
+
+def scan_of(conn, project_id, whole):
+    """{"names": what their owner calls them, "paths"} of the scans that a design needs to be built, or None. A model from its maker
+    lies in the same folder with its exact shape beside it, and is no scan."""
+    from . import objects
+
+    kept = {row["path"] for row in db.project_files_of(conn, project_id)}
+    paths = [one["path"] for one in whole["files"] if one["path"] in _scans(kept)]
+    return {"names": [objects.called(path.split("/", 1)[1].removesuffix(".stl")) for path in paths], "paths": paths} if paths else None
+
+
+def has_scan(conn, project_id):
+    """Whether a scan is kept with this project at all, which is quick to know."""
+    kept = {row["path"] for row in db.project_files_of(conn, project_id)}
+    return bool(_scans(kept))
+
+
+@fit_rooms.as_designed
+def gather(conn, part, run, scan=None):
+    """What of this build would be published. `scan` is "in" once the person said that their scan may go along, and "out" when it may
+    not: then the shape goes along without it. A design that can't go without it says so in its `scan`, and `pack` refuses it until they said yes. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
     design = project_files.read(conn, part, run)
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
@@ -220,15 +253,28 @@ def gather(conn, part, run):
     # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
     if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
-    glb = run["glb"]
+    needs = goes_with.Needs(conn, part["project_id"]) if systems.OPEN else None
+    if needs and not fixed:
+        _bring(conn, part, whole, needs.of(part["name"], design.stats.get("fits") or []))
+    scans = None if fixed else scan_of(conn, part["project_id"], whole)
+    if scans:
+        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or share.wired(whole)), "in": scan == "in"}
+        if not scans["in"] and not scans["needed"]:
+            whole, fixed = share.fixed_copy(row, run), WITHOUT_SCAN
+    design = project_files.for_anybody(design)
+    glb = in_use.scene(run["glb"], row["source"], public=True)
     sources = sources_of(conn, row, whole)
+    # Only for a part of a system: people choose there without nurb, and the page has a button for each.
+    sizes = print_sizes.saved(row["card_md"], json.loads(run["params"] or "[]"), design.values) if systems.OPEN and design.stats.get("fits") else []
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, help_, glb, sources)
+        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"], run["glb"]), sizes, needs)
+        gathered.scan = scans
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
 
 
+@fit_rooms.as_designed
 def unchanged(conn, gathered):
     """Is the design still the one this was made from? Asked again before the yes."""
     return project_files.unchanged(conn, gathered.key)
@@ -246,35 +292,53 @@ def sources_of(conn, part, shared):
         if origin["version"] is None or origin["license"] not in published.LICENSES:
             raise Refused(f"“{origin['title'] or part['name']}” came from a link, and a link doesn't say that you may publish it. Ask whoever sent it to publish it first, and open that.")
         out[origin["host"], origin["id"], origin["version"]] = dict(origin)
-    return list(out.values())
+    theirs = _systems_in(conn, part, shared)
+    return [*(one for one in out.values() if one["id"] not in theirs), *theirs.values()]
 
 
-def pack(gathered, said, *, photos=(), sources=None, app):
+def _systems_in(conn, part, shared):
+    """{id: the credit} of somebody else's systems whose shared files are in this design: the one it is for, or the one its own stands on."""
+    from . import system_desk
+    from .shared import imported
+
+    uses = {one["name"] for one in shared.get("modules") or ()} | set(imported(part["source"] or ""))
+    links = conn.execute("SELECT * FROM system_links WHERE project_id = ? AND made IN ('other', 'base')", (part["project_id"],)).fetchall()
+    return {link["system"]: system_desk.source_of(link) for link in links if uses & set(json.loads(link["files"] or "{}"))}
+
+
+SCAN_FIRST = "This design needs your scan. Say first whether it may go along."
+
+
+def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None):
     """That, with what the person says: `title`, `license`, and maybe `about`, `news` and `built`. `photos` come from `photo`,
-    and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
-    its public version names. published.Refused says what is missing or not right."""
+    `films` are the videos for a light and a dark page by their paths, and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
+    its public version names. `also` is what the list says of a system, see `system_desk`. published.Refused says what is missing or not right."""
+    if gathered.scan and gathered.kind == "whole" and not gathered.scan["in"]:
+        raise Refused(SCAN_FIRST)
     add_plan(gathered)
+    owed = [*gathered.sources, *(sources or ())]
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
-    if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
+    if said.get("license") == published.LICENSES[0] and any(one.get("license") == published.LICENSES[1] for one in owed):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
+    own = any(entry["kind"] == "social" for entry, _ in entries)  # a project with many designs brings one that shows them
+    entries[3:3] = [*(() if own else [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None))]), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
-    raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
+    raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, **(also or {}), **({"needs": gathered.needs} if gathered.needs else {}), "app": app}, entries)
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 
-def without_board(packed):
-    """The same without the files of its circuit board, for a site that doesn't know them yet. None when it has none."""
+def without(packed, *kinds, refused=False):
+    """The same without these kinds of files, for a site that doesn't know them yet, or that `refused` the video. None when it has none."""
     said = json.loads(packed.raw)
-    kept = [one for one in said["files"] if one["kind"] != "board"]
+    kept = [one for one in said["files"] if one["kind"] not in kinds]
     if len(kept) == len(said["files"]):
         return None
     raw = json.dumps({**said, "files": kept}, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     files = {one["path"]: packed.files[one["path"]] for one in kept}
     published.check(raw, files)
-    return Packed(raw, files, packed.mark)
+    return Packed(raw, files, packed.seen or packed.mark, (*packed.dropped, *kinds), refused)
 
 
 def _timeless(path, data):
@@ -353,7 +417,7 @@ def _with_room(plan, pictures):
 WORTH = ("code", "licenses", "board", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
 
 
-def _gathered(design, whole, fixed, help_, glb, sources):
+def _gathered(design, whole, fixed, help_, glb, sources, size, sizes=(), needs=None):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -361,19 +425,23 @@ def _gathered(design, whole, fixed, help_, glb, sources):
     data, meshes = _beside(whole)
     picture, page, (made, lost) = _side_by_side(design, glb)
     pieces, buy, tools = _lists(design, made)
+    made, its = print_sizes.added(design, made, sizes, design.stats.get("bbox") or ())
+    lost += its.missing
+    along, needed = _needed(design, needs, its) if needs else ([], [])
+    made += along
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(glb, VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(light_view.drawn(glb), VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    gathered = Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
+    gathered = Gathered(design, "fixed" if fixed else "whole", size, entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
     before = len(entries)
     add_plan(gathered)
-    # The card for links and the photos come later, and there has to be room for them.
-    count = published.MOST - PHOTOS - sum(entry["kind"] not in ("mesh", "plan", "step") for entry, _ in entries) - 1
-    room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
+    # The card for links, the photos and both videos come later, and there has to be room for them.
+    count = published.MOST - PHOTOS - 2 - sum(entry["kind"] not in ("mesh", "plan", "step") for entry, _ in entries) - 1
+    room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - 2 * published.FILM - sum(len(data) for _, data in entries)
     taken, bare = {}, []
     for at, file in sorted(enumerate(made), key=lambda one: (WORTH.index(one[1].kind), one[0])):
         if fixed and file.kind in ("code", "wiring", "board"):
@@ -396,7 +464,58 @@ def _gathered(design, whole, fixed, help_, glb, sources):
         taken[at] = {"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data
     lost += _bare(bare, any(entry["kind"] == "3mf" for entry, _ in taken.values()))
     entries[before:before] = [taken[at] for at in sorted(taken)]
+    there = {entry["path"] for entry, _ in taken.values()}
+    gathered.sizes = replace(its, names={path: name for path, name in its.names.items() if path in there})
+    gathered.needs = [{**one, "files": [path for path in one["files"] if path in there]} for one in needed]
     return gathered
+
+
+def _bring(conn, part, whole, names):
+    """The parts that this one can't be used without come along in its design, so nurb can say there too that it needs them. One that can't
+    come leaves the design as it was."""
+    for row in db.parts_of(conn, part["project_id"]):
+        if row["name"] not in names or row["name"] in {one["name"] for one in whole["parts"]} or (run := db.latest_ok_run(conn, row["id"])) is None:
+            continue
+        try:
+            theirs = share.bundle(conn, row, run, {})
+        except (share.Incomplete, ValueError, SyntaxError):
+            continue
+        if scan_of(conn, part["project_id"], theirs):
+            continue
+        there = {whole["name"], *(one["name"] for one in whole["parts"])}
+        whole["parts"] = [*whole["parts"], *(one for one in [{key: theirs[key] for key in ("name", "title", "source", "card_md")}, *theirs["parts"]] if one["name"] not in there)]
+        for key, by in (("modules", "name"), ("files", "path"), ("measurements", "name")):
+            there = {one[by] for one in whole[key]}
+            whole[key] = [*whole[key], *(one for one in theirs[key] if one[by] not in there)]
+        whole["format"] = max(whole["format"], theirs["format"])
+
+
+def _needed(design, needs, sizes):
+    """(print files with exactly the parts that this one can't be used without, and what the list says of them): one of it for each number
+    that its sizes take, the usual size first. People who print a holder from its own page have its pins then, whatever becomes of the
+    system's page."""
+    paths, name = [sizes.usual, *(path for path in sizes.names if path != sizes.usual)] if sizes.names else [None], design.part["name"]
+    groups = {}
+    for path in paths:
+        wanted = needs.of(name, sizes.fits.get(path, design.stats.get("fits") or []))
+        groups.setdefault(tuple(wanted.items()), []).append(path)
+    files, out = [], []
+    for wanted, its in groups.items():
+        if not wanted:
+            continue
+        told, paths = needs.told(dict(wanted)), []
+        try:
+            plates = goes_with.printed(design.identity, dict(wanted))
+        except ValueError as why:  # it still says what it needs
+            print(f"no print file for what {name} needs: {why}", flush=True)
+            plates = []
+        for n, data in enumerate(plates, 1):
+            words = goes_with.said(told)
+            path = f"files/needed-{print_sizes.called(words)}{f'-plate-{n}' if len(plates) > 1 else ''}.3mf"
+            paths.append(path)
+            files.append(project_files.File(path, "3mf", f"{words}{f', plate {n}' if len(plates) > 1 else ''}"[:100], project_files._short(f"{design.title} can’t be used without these. Open it in your slicer and pick your own printer."), data, {"unit": "mm"}))
+        out.append({"parts": told, "files": paths, **({"sizes": its} if len(groups) > 1 else {})})
+    return files, out
 
 
 def _bare(files, printed):
@@ -428,11 +547,10 @@ def _side_by_side(design, glb):
                     tell(None)
         return hear
 
-    # A design with steps has a hundred pictures, and any other a handful.
-    with drawers.hired() if design.stats.get("assembles") else contextlib.nullcontext(), concurrent.futures.ThreadPoolExecutor(3) as pool:
-        picture = pool.submit(drawers.call, "cutout", glb)
-        concurrent.futures.wait([pool.submit(design.steps), pool.submit(design.prints)])  # what is wrong with one is said where it's used
-        page = pool.submit(project_files.as_page, design, counted("page"))
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        picture = pool.submit(share.cutout, glb)
+        concurrent.futures.wait([pool.submit(design.steps), pool.submit(fit_rooms.carried(design.prints))])  # what is wrong with one is said where it's used
+        page = pool.submit(fit_rooms.carried(project_files.as_page), design, counted("page"))
         with progress.heard(counted("files")):
             made = project_files.make(design)
     return picture, page, made
@@ -466,7 +584,7 @@ def _beside(whole):
                 raise TooBig(len(content), min(published.MESH_OPEN, most * len(content) // len(sent)), sizes)
             entries.append(({"path": beside[known], "kind": "mesh"}, sent))
         one |= {"file": beside[known], "bytes": len(content)}
-    data = raw(whole | {"format": share.LARGE, "files": files})
+    data = raw(whole | {"format": max(whole["format"], share.LARGE), "files": files})
     once = {one["file"]: one["bytes"] for one in files if "file" in one}
     if len(data) > published.DESIGN or len(entries) > published.FILES["mesh"][1]:
         raise TooBig(len(data) + sum(once.values()), published.DESIGN + sum(once.values()), sizes)
@@ -511,15 +629,14 @@ FOUND_BY = {*TOOL.values(), "Drill", "Soldering iron"}
 def _lists(design, made):
     """(pieces, buy, tools) for the page. A size stands only where a checked plan says it."""
     sized = {}
-    if plan := design.plans["cut"]:
-        for one in plan["panels"]:
-            sized.setdefault(one["name"], []).append(one)
+    for one in [*((design.plans["cut"] or {}).get("panels") or ()), *((design.plans["leather"] or {}).get("rows") or ())]:
+        sized.setdefault(one["name"], []).append(one)
     pieces = []
     for row in (design.stats.get("making") or {}).get("rows", ()):
         if row["how"] not in published.HOWS:
             continue
         piece = {"name": row["name"][:100], "how": row["how"], "count": row["count"], "material": row["material"][:100]}
-        if row["how"] == "sheet" and len(plans := sized.get(row["name"], ())) == 1:
+        if row["how"] in ("sheet", "leather") and len(plans := sized.get(row["name"], ())) == 1:
             piece |= {"size": [round(v, 1) for v in plans[0]["size"]], "thick": round(plans[0]["thick"], 2)}
         pieces.append(piece)
     if not making.nothing_printed(design.stats):
@@ -566,18 +683,41 @@ def fingerprint(part_id):
 
 def project_of(conn, ask, host, part_id, old_link=None):
     """The project this design is on that host, as the site tells it now. A new one when there is none, or it was taken down."""
-    known = db.publication_of(conn, part_id, host)
-    if known and not old_link:
-        try:
-            told = _asked(ask, "GET", f"/projects/{known}")
-            if told["state"] not in ("down", "removed"):
-                return told
-        except No as why:
-            if why.status not in (404, 410):
-                raise
+    told = None if old_link else _there(conn, ask, host, part_id)
+    return told or _asked(ask, "GET", f"/projects/{_made(conn, ask, host, part_id, old_link)}")
+
+
+def project_id_of(conn, ask, host, part_id):
+    """Only its id."""
+    told = _there(conn, ask, host, part_id)
+    return told["id"] if told else _made(conn, ask, host, part_id)
+
+
+def make_places(conn, ask, host, part_ids):
+    """A project for each of these that has none yet, in this order, with one request."""
+    new = [id for id in part_ids if not db.publication_of(conn, id, host)][:100]
+    if len(new) > 1:
+        for id, project in zip(new, _asked(ask, "POST", "/projects", {"designs": [fingerprint(id) for id in new]})["ids"], strict=True):
+            db.set_publication(conn, id, host, project)
+            yield id, project
+
+
+def _there(conn, ask, host, part_id):
+    if not (known := db.publication_of(conn, part_id, host)):
+        return None
+    try:
+        told = _asked(ask, "GET", f"/projects/{known}")
+    except No as why:
+        if why.status not in (404, 410):
+            raise
+        return None
+    return told if told["state"] not in ("down", "removed") else None
+
+
+def _made(conn, ask, host, part_id, old_link=None):
     made = _asked(ask, "POST", "/projects", {"design": fingerprint(part_id), **({"old_link": old_link} if old_link else {})})
     db.set_publication(conn, part_id, host, made["id"])
-    return _asked(ask, "GET", f"/projects/{made['id']}")
+    return made["id"]
 
 
 def offer(conn, ask, host, part_id, packed, project, after):
@@ -595,12 +735,14 @@ def offer(conn, ask, host, part_id, packed, project, after):
 TRIES, PAUSE = 20, 3  # for a file whose connection broke, and seconds between them: a laptop was closed, or the train went through a tunnel
 
 
-def send(ask, packed, project, version, stop):
-    """The files the site doesn't have yet for this version. Once `stop` is set, no other one begins. One that broke off is
-    sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes."""
-    waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
-    if waits.get("version") != version or waits["state"] != "draft":
-        return
+def send(ask, packed, project, version, stop, missing=None, far=None):
+    """The files the site doesn't have yet for this version: `missing`, when it has just said so. Once `stop` is set, no other one begins. One
+    that broke off is sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes. `far` goes to the app in place of how far it is."""
+    if missing is None:
+        waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
+        if waits.get("version") != version or waits["state"] != "draft":
+            return
+        missing = waits["missing"]
     by = {published.fingerprint(data): data for data in packed.files.values()}
 
     def one(sha256):
@@ -615,14 +757,15 @@ def send(ask, packed, project, version, stop):
                 stop.wait(PAUSE)
 
     # A wired project has more than forty files, and each takes the site most of a second.
-    everything, missing = sum(map(len, by.values())), sum(len(by[one]) for one in waits["missing"])
-    private_line.together(one, waits["missing"], {"round": uuid.uuid4().hex, "before": everything - missing, "all": everything})
+    everything, still = sum(map(len, by.values())), sum(len(by[one]) for one in missing)
+    private_line.together(one, missing, far or {"round": uuid.uuid4().hex, "before": everything - still, "all": everything})
 
 
-def publish(conn, ask, host, part_id, project, version, mark):
-    """The person's yes to the list with this mark."""
-    told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark})
+def publish(conn, ask, host, part_id, project, version, mark, yes=None):
+    """The person's yes to the list with this mark. `yes` says that they saw the page of a part for a system."""
+    told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark, **({"yes": yes} if yes else {})})
     db.end_press(conn, part_id, host)
+    fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id])
     return told
 
 

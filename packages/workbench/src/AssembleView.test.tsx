@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AssemblyStep, Part, Place } from "./api"
-import AssembleView from "./AssembleView"
+import AssembleView, { inPlace } from "./AssembleView"
 import PartView from "./PartView"
 import { part as fixture, project } from "./fixtures"
 import { FakeSocket, installSocket } from "./socket-stub"
@@ -20,6 +20,8 @@ const STEPS = [
 const screws = [{ kind: "screw" as const, size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }]
 let steps: AssemblyStep[]
 let refused: string | null
+/** What the engine says that the moves belong to. */
+let moving: string | undefined
 /** What the engine keeps. */
 let place: Place | null
 beforeEach(() => {
@@ -28,6 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
   steps = STEPS
   refused = null
+  moving = undefined
   installSocket()
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/place")) {
@@ -36,7 +39,7 @@ beforeEach(() => {
     }
     if (!url.endsWith("/steps")) return new Response("{}", { status: 404 })
     if (refused) return new Response(JSON.stringify({ error: refused }), { status: 409 })
-    return new Response(JSON.stringify({ title: "Box", place, steps, needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
+    return new Response(JSON.stringify({ title: "Box", place, steps, moving, ...(moving ? { moves: "/moves", shapes: "/shapes" } : {}), needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -319,4 +322,70 @@ it("counts as built only for somebody who stayed on the steps, and asks under th
   } finally {
     vi.useRealTimers()
   }
+})
+
+// After an update nurb builds the same shape again by itself, and the page went pale over a film for as long as that took.
+it("stays as it is while the same shape is built again, and says so when it is another one", async () => {
+  const built = (id: string, glb: string) => ({ ...box, build: { ...box.build, id, glb_url: glb } }) as unknown as Part
+  const waits = () => document.querySelector(".opacity-45") !== null
+  const { rerender } = render(view())
+  await screen.findByText("Print these first.")
+  await waitFor(() => expect(waits()).toBe(false))
+  steps = [step("Parts", "Have these at hand."), ...STEPS.slice(1)]
+  rerender(view({ part: built("r2", "/box.glb") }))
+  expect(waits()).toBe(false)
+  expect(await screen.findByText("Have these at hand.")).toBeInTheDocument()
+  rerender(view({ part: built("r3", "/other.glb") }))
+  expect(waits()).toBe(true)
+  await waitFor(() => expect(waits()).toBe(false))
+})
+
+// The engine had let go of the steps, and getting them again took the button away from a film that was there.
+it("keeps the button for the film while it gets lost pictures again", async () => {
+  moving = "one"
+  const engine = fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/moves") ? new Response('{"state":"working"}') : engine(url, init)))
+  render(view())
+  const button = () => screen.getByRole("button", { name: "Watch it go together" })
+  await waitFor(() => expect(button()).toBeEnabled())
+  let answer = () => {}
+  const rest = fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/steps")) await new Promise<void>((done) => (answer = done))
+    return rest(url, init)
+  })
+  const was = screen.getByAltText("Print these first.")
+  fireEvent.error(was)
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(button()).toBeEnabled()
+  answer()
+  await waitFor(() => expect(was).not.toBeInTheDocument())
+  expect(button()).toBeEnabled()
+})
+
+// A design without hardware had a new empty list for it each time, and every redraw of the page flashed all pictures.
+it("asks for no picture again when the page is drawn again, or when the same shape is built again", async () => {
+  const sources = vi.spyOn(HTMLImageElement.prototype, "src", "set")
+  const built = (id: string) => ({ ...box, build: { ...box.build, id, stats: {} } }) as unknown as Part
+  moving = "one"
+  const from = (n: number) => (steps = STEPS.map((one) => ({ ...one, pictures: one.pictures.map((picture) => ({ ...picture, url: `/steps/r${n}${picture.url}` })) })))
+  from(1)
+  const { rerender } = render(view({ part: built("r1"), hardware: [] }))
+  await screen.findByText("Print these first.")
+  await act(() => new Promise((done) => setTimeout(done, 50)))
+  const shown = [...document.querySelectorAll("figure img")]
+  const asked = sources.mock.calls.length
+  for (let n = 2; n < 12; n++) {
+    from(n)
+    rerender(view({ part: built(n < 7 ? "r1" : `r${n}`), hardware: [] }))
+    await act(() => new Promise((done) => setTimeout(done, 5)))
+  }
+  expect([...document.querySelectorAll("figure img")]).toEqual(shown)
+  expect(sources.mock.calls.length).toBe(asked)
+  sources.mockRestore()
+})
+
+it("ticks off a thing once no later step takes it, and not for the page that lists everything", () => {
+  const some = [step("Parts", "Get these ready.", ["Body", "Lid", "Screw", "Foot"]), step("1", "Body first.", ["Body", "Screw"]), step("2", "Add the lid.", ["Lid", "Screw"]), step("Done", "That is all.")]
+  expect([0, 1, 2, 3].map((at) => inPlace(some, at))).toEqual([[], [], ["Body"], ["Body", "Screw", "Lid"]])
 })

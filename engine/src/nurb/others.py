@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import cnc, cutter, db, laser, machines, owned, packing, pages, plain, private_line, project_files, published, published_plan, share
+from . import cnc, cutter, db, laser, machines, owned, packing, pages, plain, private_line, project_files, published, published_plan, published_system, share, systems
 
 TIMEOUT = 20
 NAME = r"[a-z][a-z0-9-]{2,19}"
@@ -166,11 +166,16 @@ def can(project, have):
 
 
 def _means(project, words):
-    said = " ".join([project["title"], project["made_with"], project["by"]["shown"], project["by"]["name"], *project["tools"]]).casefold()
+    said = " ".join([project["title"], *project.get("names", ()), project["made_with"], project["by"]["shown"], project["by"]["name"], *project["tools"]]).casefold()
     return all(word in said for word in words)
 
 
 # --- finding ------------------------------------------------------------------
+
+
+def inventor(said):
+    """Who had the idea of a system, as the site says it, or None."""
+    return (_text(said["invented"].get("by"), 100) if isinstance(said.get("invented"), dict) else "") or None
 
 
 def _card(host, one):
@@ -180,8 +185,17 @@ def _card(host, one):
     return {
         "id": one["id"], "title": _text(one["title"]), "by": _maker(host, one["id"], one.get("by")),
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
-        "picture": tile, "photo": one.get("is_photo") is True,
+        "picture": tile, "photo": one.get("is_photo") is True, **({"system": True, "invented": inventor(one["system"])} if systems.OPEN and isinstance(one.get("system"), dict) else {}), **_designs(host, one),
     }
+
+
+def _designs(host, one):
+    """Of a project with many designs: what they are called, so that looking for one finds the project, and the pictures of the first six."""
+    said = one.get("set")
+    if not isinstance(said, dict):
+        return {}
+    its = lambda key: [text for text in said.get(key) or () if isinstance(text, str)]  # noqa: E731
+    return {"names": [_text(name) for name in its("names")][:500], "pictures": [there for address in its("pictures")[:6] if (there := named(host, one["id"], address))]}
 
 
 def find(about):
@@ -250,7 +264,14 @@ def look(about):
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
         "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
         "have": [name for name, what in needs.items() if what in have],
+        **({"system": listed["system"], "parts": _parts(host, id)} if systems.OPEN and "system" in listed else {}),
     }
+
+
+def _parts(host, id):
+    from . import system_open  # which needs this file
+
+    return system_open.shown(host, id)
 
 
 @functools.lru_cache(maxsize=200)
@@ -281,10 +302,18 @@ def questions(library):
     def take(about):
         """A copy in the library, of the very version they looked at. It builds at once when its code is plain and this system
         opens such a one with a click. Otherwise the part asks "Trust and build" first, as after a link."""
+        if about.get("how"):
+            from . import system_open
+
+            return system_open.take(library, about, coming)
         host, id, version = about["host"], _id(about.get("id")), about.get("version")
         if type(version) is not int:
             raise private_line.No(GONE, "gone")
         said, listed = _project(host, id, version)
+        if (listed.get("system") or {}).get("whole") == published_system.SET:  # its own file has none of its designs
+            from . import system_open
+
+            return system_open.take(library, about | {"how": system_open.ALL}, coming)
         try:
             # The meshes of a large design lie beside it.
             files, wanted = {}, [one for one in listed["files"] if one["kind"] in ("design", "mesh")]

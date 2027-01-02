@@ -4,10 +4,10 @@ import io
 import json
 import pathlib
 import subprocess
-import tempfile
 import zipfile
 
 from . import checks, db, engine_run, plate, slicing, variants, workshop
+from .platform_support import temporary_folder
 
 
 def printers(project):
@@ -204,7 +204,7 @@ def render(request, estimate=False):
         tuned.pop("brim_width", None)
     tuned.update(advanced)
     if estimate:
-        with tempfile.TemporaryDirectory() as scratch:
+        with temporary_folder() as scratch:
             model = pathlib.Path(scratch) / "parts.3mf"
             model.write_bytes(result["bytes"])
             try:

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
-import { Button, type HardwareItem } from "@nurb/ui";
+import { Button, typedNumber, type HardwareItem } from "@nurb/ui";
 import { removeHardware, saveHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import HardwareDrawer from "./HardwareDrawer";
 import HardwareScan from "./HardwareScan";
@@ -106,14 +106,16 @@ export default function HardwareSetting({ items, take, onlyCuts = false, ...scan
   // A bumper is named by its size as sold, diameter by height: 12.7x3.6.
   const bumperSize = [across, thick].map((n) => n.trim() || "?").join("x");
 
-  const add = () =>
-    act(
+  const add = () => {
+    // The engine would use its own hole size for one it can't read, without a word.
+    if (kind === "insert" && hole.trim() && !(typedNumber(hole) > 0)) return setError("Write the hole in mm, like 5.6, or leave it empty.");
+    return act(
       () =>
         saveHardware({
           kind,
-          size: component ? model.trim() : kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : kind === "bearing" ? number.trim() : kind === "pin" ? dia.trim() : size,
-          ...(kind === "screw" || kind === "insert" || kind === "pin" ? { length: Number(length) || undefined } : {}),
-          ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
+          size: component ? model.trim() : kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : kind === "bearing" ? number.trim() : kind === "pin" ? dia.trim().replace(",", ".") : size,
+          ...(kind === "screw" || kind === "insert" || kind === "pin" ? { length: typedNumber(length) || undefined } : {}),
+          ...(kind === "insert" ? { od: typedNumber(od) || undefined, hole: typedNumber(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
           ...(styles ? { style } : {}),
         }),
@@ -124,8 +126,9 @@ export default function HardwareSetting({ items, take, onlyCuts = false, ...scan
         clearFields();
       },
     );
+  };
 
-  const odNumber = Number(od);
+  const odNumber = typedNumber(od);
   const preview = component
     ? `${model.trim() || "?"} ${component[1]}`.trim()
     : styles

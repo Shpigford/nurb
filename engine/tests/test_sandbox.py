@@ -17,7 +17,7 @@ import zipfile
 
 import pytest
 
-from nurb import answers, checks, db, engine_run, failures, objects, sandbox
+from nurb import answers, checks, db, engine_run, failures, materialize, objects, sandbox
 from test_serve import home
 
 REAL_NEEDS_APPROVAL = engine_run.needs_approval  # before conftest neutralizes it
@@ -571,6 +571,24 @@ def test_a_folder_that_goes_while_a_worker_gets_its_rights_is_no_reason_to_stop(
     finally:
         who.forget()
     assert named == [tmp_path.name, "crew-one", "crew-two"]
+
+
+@windows
+def test_a_helper_leaves_the_folder_of_the_project_alone(shut, monkeypatch):
+    """The next build writes that folder anew while helpers come and go, and Windows deletes nothing in it while its rules change."""
+    from nurb import appcontainer
+
+    project = db.create_project(shut, "aside")
+    name, named = appcontainer._name, []
+    monkeypatch.setattr(appcontainer, "_name", lambda folder, *args, **more: (named.append(pathlib.Path(folder).name), name(folder, *args, **more))[1])
+    for helper in (False, True):
+        named.clear()
+        worker = engine_run._EngineWorker(helper=helper)
+        with materialize.trial_folder(project) as copy:
+            materialize.materialize(shut, project, into=copy)
+            worker._settle(copy)
+            worker._stop()
+        assert f"{project}.trials" in named and (project in named) == (not helper)
 
 
 @windows

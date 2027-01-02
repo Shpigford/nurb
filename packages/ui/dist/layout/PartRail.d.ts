@@ -7,8 +7,13 @@ export interface PartRailProps {
     /** The print card's rows, over its button. */
     print?: ReactNode;
     actions: ReactNode;
-    /** The two cards, for the stage to keep clear of. */
+    /** Under the button: what can be done with it once it is finished. */
+    after?: ReactNode;
+    /** Cards of their own over the print card: what nurb asks or has to say once. */
+    beside?: ReactNode;
+    /** The cards, for the stage to keep clear of. */
     printRef?: Ref<HTMLElement>;
     handRef?: Ref<HTMLElement>;
+    besideRef?: Ref<HTMLDivElement>;
 }
-export default function PartRail({ hand, problem, print, actions, printRef, handRef }: PartRailProps): import("react").JSX.Element;
+export default function PartRail({ hand, problem, print, actions, after, beside, printRef, handRef, besideRef }: PartRailProps): import("react").JSX.Element;

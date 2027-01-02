@@ -11,7 +11,7 @@ import zipfile
 import people_site
 import pytest
 
-from nurb import db, published, published_plan, share
+from nurb import db, published, published_plan, published_system, share
 
 DOCS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "people"
 FIXTURES = DOCS / "fixtures"
@@ -56,6 +56,11 @@ def spoiled(case):
             new[path] = out.getvalue()
         else:
             new[path] = body["text"].encode() if "text" in body else base64.b64decode(body["base64"])
+    for path, (at, body) in case.get("bytes", {}).items():
+        data = bytearray(files[path])
+        at += data.index(b"mdat") + 5 if at < 0 else 0
+        data[at : at + len(body) // 2] = bytes.fromhex(body)
+        new[path] = bytes(data)
     for part in ("design", "plan"):
         if part in case:
             inner = json.loads(files[f"{part}.json"])
@@ -86,6 +91,10 @@ def test_a_test_project_is_taken_and_opens(name, conn):
     said = {key: value for key, value in read.said.items() if key not in ("nurb", "files")}
     again = published.write(said, [({key: value for key, value in one.items() if key not in ("bytes", "sha256")}, files[one["path"]]) for one in read.said["files"]])
     assert published.read(again).said == read.said
+    if (read.said.get("system") or {}).get("whole") == published_system.SET:  # its designs are projects of their own, see test_many_designs
+        with pytest.raises(share.ShareError, match="many designs"):
+            share.land(conn, published.whole(files))
+        return
     project_id, part = share.land(conn, published.whole(files))
     assert part in {row["name"] for row in db.parts_of(conn, project_id)}
 
@@ -109,6 +118,28 @@ def test_what_is_refused_and_why(case):
     assert why.value.code == case["code"]
 
 
+def test_a_video_stands_beside_steps_and_the_dark_one_is_as_long():
+    raw, files = project("bench")
+    said = json.loads(raw)
+    published.agree(said, files)
+    assert published.film(files["film.mp4"], "film.mp4") == published.film(files["film-dark.mp4"], "film-dark.mp4")
+    plan = json.loads(files["plan.json"])
+    plan |= {"steps": [], "pictures": {"sheet-1": plan["pictures"]["sheet-1"]}}
+    with pytest.raises(published.Refused, match="video"):
+        published.agree(said, files | {"plan.json": json.dumps(plan).encode()})
+
+
+def test_the_video_of_any_system_says_its_size_and_its_colors():
+    """What the page made of the parameters that the encoders of a Mac, of Windows and of Linux wrote (`colored` in mp4.ts), and one as an encoder leaves it."""
+    said = {
+        "2764001fac56240b416e9a80868081": 1, "67640c1fac18d01682dd35010d0607844235": 6,
+        "67640c28ac191a80b416e9a80868083c2211a8": 1, "6764001facb405a0b7602d40434050000003001000000303c8f1832a": 1,
+    }
+    for sps, matrix in said.items():
+        assert published._pictures(bytes.fromhex(sps)) == (720, 720, (0, 1, 13, matrix))
+    assert published._pictures(bytes.fromhex("67640c20ac18d0088044f2cb3506060607844235")) == (1080, 1080, (0, 6, 6, 6))
+
+
 def test_every_reason_is_tried_and_written_down():
     told = (DOCS / "PROTOCOL.md").read_text(encoding="utf-8")
     assert {case["code"] for case in CASES} - {None} == set(published.CODES)
@@ -126,6 +157,16 @@ def test_a_list_from_a_newer_site_is_still_read():
     read = published.read(json.dumps(said).encode())
     assert "cad" not in {one["kind"] for one in read.said["files"]} and "how" not in read.said["pieces"][0]
     assert read.ignored == ("/files/7",)
+
+
+def test_a_system_from_the_site_without_a_hidden_picture_or_of_a_kind_that_came_later():
+    said = json.loads(project("tiles")[0])
+    said["files"] = [one for one in said["files"] if one["path"] != "steps/tile.png"]
+    first = published.read(json.dumps(said).encode()).said["system"]["first"]
+    assert "picture" not in first[1] and first[1]["file"] == "files/tile.3mf" and first[0]["picture"] == "fit-test"
+    said["system"]["whole"] = "ceiling"
+    read = published.read(json.dumps(said).encode())
+    assert "system" not in read.said and read.ignored == ("/system/whole",)
 
 
 def replaced(value, names):

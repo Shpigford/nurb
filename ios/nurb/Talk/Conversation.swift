@@ -1,9 +1,21 @@
 import Foundation
 
-/// One project's conversation, while a screen shows it.
+/// Which conversation: a project's, or with `part` the one of a part in it. The pieces of an assembly
+/// share the assembly's.
+struct Talk: Hashable, Sendable {
+    let chat: String
+    var part: String?
+
+    /// Its transcript among what is saved.
+    var kept: String { "chat.\(chat)" + (part.map { ".\($0)" } ?? "") }
+    func has(_ message: Outgoing) -> Bool { message.chat == chat && (part == nil || message.talk == nil || message.talk == part) }
+}
+
+/// One conversation, while a screen shows it.
 @MainActor @Observable
 final class Conversation {
-    let chat: String
+    let talk: Talk
+    var chat: String { talk.chat }
     private(set) var rows: [ChatRow] = []
     /// Nil until the computer has said.
     private(set) var now: ChatNow?
@@ -24,7 +36,7 @@ final class Conversation {
     /// The part on the newest screen, whose agent answers here.
     var part: String?
 
-    init(chat: String) { self.chat = chat }
+    init(_ talk: Talk) { self.talk = talk }
 
     var busy: Bool { now?.busy ?? false }
     /// The last thing anybody said, which something done by hand on the computer is not.

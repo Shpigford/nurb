@@ -77,13 +77,13 @@ def test_what_goes_together_on_purpose_stays_quiet(made, name, source):
     assert made(source) == []
 
 
-def test_glued_and_soft_pieces_stay_quiet(made):
+def test_glue_is_no_excuse_and_soft_pieces_stay_quiet(made):
     pair = '[a, b, made(Pos(0, 80, 0) * Box(9, 9, 9), "bought", "Weight")]'
     assert len(made(pair.replace("a, b", 'use("block"), Pos(0, 0, 8) * use("block")'))) == 1
     whole = made.root / "parts" / "whole.py"
-    whole.write_text(f'from nurb import *\n\n@assembly\ndef whole():\n    a, b = use("block"), Pos(0, 0, 8) * use("block")\n    glued(a, b)\n    return {pair}\n')
-    shape, *_ = builder.build(whole)
-    assert clashes.findings(shape) == []
+    for deep, found in ((2, ["Block cuts 2.0 mm into another Block"]), (0, [])):  # glued face to face they only touch
+        whole.write_text(f'from nurb import *\n\n@assembly\ndef whole():\n    a, b = use("block"), Pos(0, 0, {10 - deep}) * use("block")\n    glued(a, b)\n    return {pair}\n')
+        assert [f.plain.partition(" at the")[0] for f in clashes.findings(builder.build(whole)[0])] == found
     (made.root / "parts" / "peg.md").write_text('```toml\n[part]\nmaterial = "tpu"\n```\n')
     assert made('[use("hub"), use("peg", deep=0.9)]') == []
 
@@ -115,7 +115,7 @@ def test_a_change_asks_only_about_the_pairs_it_touched(made, monkeypatch):
 
 def test_an_agent_gets_it_with_the_guide_that_answers_it(made):
     made(BOX)
-    found = engine_run._build_in_process(made.root, "whole", defer_render=True)
+    found = engine_run._build_in_process(made.root, "whole")
     [row] = [f for f in found["findings"] if f["rule"] == "pieces_overlap"]
     assert row["message"].startswith("Cover cuts 0.7 mm into Tub") and row["severity"] == "fail"
     assert "0.70 mm further along +Z" in "\n".join(found["inspect"])

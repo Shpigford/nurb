@@ -177,8 +177,9 @@ def _used(name, root):
 def _piece(place, name, solid, hardware, material, dense=None):
     from .builder import to_mesh
     from .holes import hardware_solid
+    from .objects import Scan
 
-    mesh = to_mesh(solid, 0.1)
+    mesh = solid.mesh if isinstance(solid, Scan) else to_mesh(solid, 0.1)
     points = np.asarray(mesh.vertices, dtype=float)
     loads = _loads(mesh, name, making.of(solid), material, dense)
     for spec, at in hardware:

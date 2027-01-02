@@ -6,10 +6,8 @@ import io
 import json
 import math
 import pathlib
-import subprocess
-import sys
 
-from . import db
+from . import db, with_engine
 
 FEATURES = "width height depth length thickness bore hole slot pitch spacing shaft boss fillet corner recess counterbore flange wall offset gap outer inner".split()
 VIEWS = "front top right left bottom back section detail isometric".split()
@@ -21,13 +19,10 @@ def render(files):
     if (not isinstance(files, list) or not 1 <= len(files) <= 4
             or not all(isinstance(x, str) for x in files) or sum(map(len, files)) > LIMIT):
         raise ValueError
-    process = subprocess.run(
-        [sys.executable, "-I", str(pathlib.Path(__file__).with_name("drawing_pages.py"))],
-        input=json.dumps(files).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12,
-    )
-    if process.returncode or len(process.stdout) > LIMIT:
+    code, said = with_engine.run(pathlib.Path(__file__).with_name("drawing_pages.py"), json.dumps(files).encode(), 12)
+    if code or len(said) > LIMIT:
         raise ValueError
-    return json.loads(process.stdout)
+    return json.loads(said)
 
 
 def prompt(count):

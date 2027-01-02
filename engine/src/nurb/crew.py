@@ -1,4 +1,8 @@
-"""A few more engine processes for one project, for the parts of a big assembly that have to be made again.
+"""More engine processes: for the parts of a big assembly that have to be made again, and for many parts ahead of time.
+
+A cut on all cores takes a third more of the processor than on one, and comes back little sooner. So whoever has many
+parts to make gives each one core, and makes as many at once as there are cores and memory (`size`). Those that nurb
+builds by itself are `engine_run.beside`. The rest here is about an assembly.
 
 After an update, or a change to a file that many parts share, most of an assembly's parts are built, drawn and
 checked again, and none of that needs another part. The worker lists the parts it misses, everybody takes one at a
@@ -55,11 +59,13 @@ def memory():
         return 0, 0
 
 
+EACH = 1  # GB a helper takes at most: 0.3 as it starts, and the rest for the part it is on
+
+
 def size():
-    """How many helpers this computer has room for: none with 8 GB, two with 16. Each takes up to 1 GB, and the worker
-    itself needs what `TIGHT` leaves."""
-    total, free = memory()
-    return max(0, min(5, (os.cpu_count() or 1) // 3, round(total - 8) // 4, int(free - TIGHT)))
+    """How many helpers this computer has room for now, those that are there counted in: one for each core but the
+    worker's own, and never more than the memory holds. Anybody else who wants a core goes before them (`lower`)."""
+    return max(0, min((os.cpu_count() or 1) - 1, len(_hired) + int((memory()[1] - TIGHT) / EACH)))
 
 
 def lower(process):
@@ -82,6 +88,43 @@ def _windows(pid, level):
         kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
+_held = []
+
+
+def cores(many):
+    """Let this process, and the library that cuts solids in it, have so many cores at most. It would take all there are."""
+    try:
+        if sys.platform == "linux":
+            some = sorted(_held or os.sched_getaffinity(0))
+            _held[:] = some
+            for thread in os.listdir("/proc/self/task"):
+                with contextlib.suppress(OSError):  # it just ended
+                    os.sched_setaffinity(int(thread), some[:many])
+        elif sys.platform == "win32":
+            kernel = ctypes.WinDLL("kernel32")
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetProcessAffinityMask(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.c_size_t((1 << min(many, os.cpu_count() or 1)) - 1))
+        else:
+            _held[:] = [_limit(many, _held)]
+    except (AttributeError, OSError):
+        pass  # it only goes before nobody then
+
+
+def _limit(many, before):
+    """A Mac pins nothing to a core, and there the library has its own switch: oneTBB's `global_control`, whose first kind is
+    how many threads there may be at once."""
+    import manifold3d
+
+    class Control(ctypes.Structure):
+        _fields_ = [("value", ctypes.c_size_t), ("reserved", ctypes.c_ssize_t), ("kind", ctypes.c_int)]
+
+    library, control = ctypes.CDLL(manifold3d.__file__), Control(many, 0, 0)
+    for old in before:
+        library._ZN3tbb6detail2r17destroyERNS0_2d114global_controlE(ctypes.byref(old))
+    library._ZN3tbb6detail2r16createERNS0_2d114global_controlE(ctypes.byref(control))
+    return control
+
+
 def quiet(process, on):
     """Let a process have only what nobody else wants of this computer, or make it an ordinary one again. Not on Linux,
     where an ordinary user can lower a process and never raise it again: the worker would stay slow for whoever asks next."""
@@ -100,6 +143,7 @@ def quiet(process, on):
 
 # Every helper there is, whichever project it is for: they share one computer.
 _hired = set()
+hired, gone = _hired.add, _hired.discard
 
 
 class Copy:

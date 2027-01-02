@@ -25,6 +25,27 @@ pub fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
+/// Delete a whole folder of nurb's own, one that may not be there. A scanner that goes through thousands of files after an update holds one
+/// after another for longer than a moment, and a file that somebody still reads stays in its folder until they are done with it.
+/// What is deleted is taken up again each time, so it gets there.
+pub fn clear(folder: &std::path::Path) -> io::Result<()> {
+    clear_within(folder, Duration::from_secs(30))
+}
+
+fn clear_within(folder: &std::path::Path, patience: Duration) -> io::Result<()> {
+    let until = Instant::now() + patience;
+    loop {
+        match std::fs::remove_dir_all(folder) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !folder.exists() => return Ok(()),
+            // The same as above, and a file or a folder that went away on its own meanwhile.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(2 | 3 | 5 | 32 | 33 | 145)) && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            said => return said,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileFault {
@@ -146,6 +167,33 @@ mod tests {
         patiently(|| std::fs::remove_dir_all(&dir)).unwrap();
         letting_go.join().unwrap();
         assert!(!dir.exists());
+    }
+
+    /// Longer than `patiently` waits, and in the way a scanner holds a file: it may be deleted, and stays until it is let go.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_file_that_somebody_reads_is_cleared_when_they_are_done() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = std::env::temp_dir().join(format!("nurb read {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        std::fs::write(dir.join("lib/python.dll"), "x").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("lib/python.dll")).unwrap();
+        assert!(clear_within(&dir, Duration::from_millis(300)).is_err());
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            drop(held);
+        });
+        clear(&dir).unwrap();
+        done.join().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_folder_that_is_not_there_is_clear() {
+        let asked = Instant::now();
+        clear(&std::env::temp_dir().join(format!("nurb none {}", uuid::Uuid::new_v4()))).unwrap();
+        assert!(asked.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

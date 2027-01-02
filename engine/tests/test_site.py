@@ -9,7 +9,7 @@ PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", 
 
 
 # Profiles, projects and accounts are pages of another program, and these addresses are handed to it.
-HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")}
+HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")} | {"/projects/systems"}
 
 
 def _block(page, pattern):
@@ -38,7 +38,14 @@ def test_every_page_is_checked():
 
 def test_every_page_is_on_the_sitemap():
     listed = set(re.findall(r"<loc>https://nurb\.app/(.*?)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8")))
-    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects"}
+    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects", "projects/systems"}
+
+
+def test_the_changelog_goes_from_new_to_improved_to_fixed():
+    html = (SITE / "changelog.html").read_text(encoding="utf-8")
+    for version, entry in re.findall(r'<article class="release" id="([^"]+)">(.*?)</article>', html, flags=re.S):
+        tags = re.findall(r'<li><b class="tag[^"]*">(\w+)</b>', entry)
+        assert len(tags) == entry.count("<li>") and tags == sorted(tags, key=["new", "improved", "fixed"].index), f"{version}: new first, then improved, then fixed"
 
 
 def test_every_local_file_and_anchor_a_page_names_is_there():
@@ -75,9 +82,9 @@ def test_the_addresses_other_places_link_to_stay():
     home = (SITE / "index.html").read_text(encoding="utf-8")
     for name in ("how", "details", "phone", "start"):
         assert f'id="{name}"' in home
-    # The page makes these eight from the list.
+    # The page makes these nine from the list.
     sections = {one["id"] for one in json.loads((SITE / "can-do.json").read_text(encoding="utf-8"))["sections"]}
-    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "share"}
+    assert sections == {"move", "hold", "words", "real", "print", "act", "make", "set", "share"}
     assert 'id="antivirus"' in (SITE / "windows.html").read_text(encoding="utf-8")
 
 

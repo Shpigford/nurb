@@ -26,7 +26,6 @@ import nurb
 
 SERVE = [sys.executable, "-m", "nurb.serve"]
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
-TOOLS_JSON = pathlib.Path(__file__).parents[1] / "src" / "nurb" / "tools.json"
 
 
 @pytest.fixture
@@ -44,7 +43,10 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")))
+    """What an agent is offered: the file, and the tools that only an open switch adds."""
+    from nurb import mcp_server
+
+    return sorted(tool.name for tool in mcp_server.offered())
 
 
 def free_port():
@@ -108,6 +110,7 @@ def serving(home, port=None, command=SERVE):
             env=env,
             stdout=sink,
             stderr=sink,
+            start_new_session=os.name != "nt",  # a group of its own, as the app gives it
         )
     url = f"http://127.0.0.1:{port}" if port else None
     try:
@@ -493,6 +496,9 @@ def test_the_websocket_announces_builds_and_messages(home):
             assert {"build", "message"} <= kinds
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        # Each answer says which changes it has seen, so a page reads once for all that came together.
+        for answer in (detail, *(json.loads(get(f"{url}/api/{path}")[2]) for path in ("projects", "parts?view=cards", f"projects/{project_id}/refit"))):
+            assert answer["at"] >= event["at"]
         last = detail["messages"][-1]
         assert last["content"] == "thicker wall"
         assert last["payload"]["type"] == "build"
@@ -526,6 +532,45 @@ def test_sigterm_removes_the_state_file(home):
         assert state_of(home) is None
 
 
+def test_a_request_that_is_taken_back_halfway_is_no_error(home):
+    """The page drops a request when somebody clicks on, and the app reports each traceback in the log."""
+    log = home / "test-serve.log"
+    with serving(home) as url:
+        where = urllib.parse.urlsplit(url)
+        for _ in range(3):
+            with socket.create_connection((where.hostname, where.port), timeout=5) as line:
+                line.sendall(f"POST /api/projects HTTP/1.1\r\nHost: {where.netloc}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{".encode())
+                time.sleep(0.3)
+        assert get(f"{url}/health")[0] == 200
+        time.sleep(0.3)
+    assert "Traceback" not in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the app's job ends every process at once there")
+def test_closing_nurb_during_a_build_is_no_crash_and_leaves_the_design_unbuilt(home):
+    """The app ends the serve's whole process group. The build that ran is for the next start, not a failed design."""
+    from nurb import db, reports
+
+    conn = db.connect()
+    project = db.create_project(conn, "p")
+    for name in ("one", "two"):
+        db.create_part(conn, project, name, f"import time\nfrom nurb import *\n\n\n@part\ndef {name}():\n    print('at work', flush=True)\n    time.sleep(60)\n    return Box(1, 1, 1)\n")
+    log = home / "test-serve.log"
+    with serving(home):
+        pid, deadline = state_of(home)["pid"], time.monotonic() + 60
+        while "at work" not in log.read_text(encoding="utf-8"):
+            assert time.monotonic() < deadline, log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        os.killpg(pid, signal.SIGTERM)
+        while "  stopped" not in log.read_text(encoding="utf-8"):
+            assert time.monotonic() < deadline, log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+    said = log.read_text(encoding="utf-8")
+    assert reports.MARK not in said and said.count("at work") == 1, said
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+    conn.close()
+
+
 def test_published_url_ignores_a_dead_predecessor(home, monkeypatch):
     from nurb import serve
 
@@ -547,7 +592,7 @@ def test_serve_takes_lock_after_exiting_predecessor_releases_it(home, monkeypatc
     from nurb import serve
 
     started = []
-    monkeypatch.setattr(uvicorn.Server, "run", lambda self: started.append(self.config.port))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets: started.extend(held.getsockname()[1] for held in sockets))
 
     holder = subprocess.Popen(
         [
@@ -727,6 +772,11 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET stats = ?", (json.dumps({"making": making}),))
     assert serve._all_parts(conn, cards=True)[0]["build"]["stats"]["making"] == making
+
+    # A design with a page on nurb.app says so, for the picture its project has and for what the project opens on.
+    assert "published" not in card
+    db.set_publication(conn, card["id"], "nurb.app", "abc")
+    assert serve._all_parts(conn, cards=True)[0]["published"] and serve._project(conn, card["project_id"])["parts"][0]["published"]
     conn.close()
 
     build = next(p for p in detail["parts"] if p["name"] == "cube")["build"]
@@ -1210,23 +1260,47 @@ runpy.run_module("nurb.serve", run_name="__main__")
 ]
 
 
+# The same, and it isn't done before the page has its answers.
+HELD_SLICER = [*SLOW_SLICER[:2], SLOW_SLICER[2].replace("    time.sleep(5)", """
+    import os
+    home = pathlib.Path(os.environ["NURB_HOME"])
+    (home / "slicing").touch()
+    until = time.monotonic() + 60
+    while not (home / "answered").exists() and time.monotonic() < until:
+        time.sleep(0.05)
+""")]
+
+
+def page_answers_while_it_slices(url, home, project_id):
+    """What somebody would notice: the page answers although the slicer isn't done, and it is quick as a rule. One slow answer is no
+    fault of the slicer's, because a serve that has just started also loads the CAD kernel."""
+    until = time.monotonic() + 60
+    while not (home / "slicing").exists():
+        assert time.monotonic() < until, "the slicer never started"
+        time.sleep(0.05)
+    waits = []
+    for _ in range(5):
+        started = time.monotonic()
+        get(f"{url}/api/projects/{project_id}")
+        waits.append(time.monotonic() - started)
+    (home / "answered").touch()
+    assert sorted(waits)[2] < 1, waits
+
+
 def test_a_slice_in_flight_leaves_the_server_free(home):
     """Every build starts a slice, and a slicer can take minutes. A slider drag or a
     chat write that waits behind it looks like a frozen app (issue #296)."""
     import threading
 
     project_id, part_id = a_slab()
-    with serving(home, free_port(), command=SLOW_SLICER) as url:
+    with serving(home, free_port(), command=HELD_SLICER) as url:
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         sliced = {}
         slicing = threading.Thread(
             target=lambda: sliced.update(json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2]))
         )
         slicing.start()
-        time.sleep(1.5)  # the slice is under way
-        started = time.monotonic()
-        get(f"{url}/api/projects/{project_id}")
-        assert time.monotonic() - started < 2
+        page_answers_while_it_slices(url, home, project_id)
         slicing.join()
         assert sliced["kind"] == "slice" and sliced["seconds"] == 3600
 
@@ -1249,7 +1323,7 @@ def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
     import threading
 
     project_id, _ = a_slab()
-    with serving(home, free_port(), command=SLOW_SLICER) as url:
+    with serving(home, free_port(), command=HELD_SLICER) as url:
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         part = {"project_id": project_id, "part_name": "slab"}
         _, before = call_mcp(url, home, "get_project", part)
@@ -1258,10 +1332,7 @@ def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
         sliced = {}
         slicing = threading.Thread(target=lambda: sliced.update(answer=call_mcp(url, home, "slice_part", part)))
         slicing.start()
-        time.sleep(1.5)  # the slice is under way
-        started = time.monotonic()
-        get(f"{url}/api/projects/{project_id}")
-        assert time.monotonic() - started < 2
+        page_answers_while_it_slices(url, home, project_id)
         slicing.join()
         failed, text = sliced["answer"]
         assert not failed, text
@@ -2630,14 +2701,13 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
     from PIL import Image
     from starlette.testclient import TestClient
 
-    from nurb import db, engine_run, folder, serve
+    from nurb import db, engine_run, folder, raster, serve
 
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     conn = db.connect(check_same_thread=False)
     project_id, _ = folder.import_folder(conn, pathlib.Path(__file__).parents[1] / "examples" / "demo")
     part = conn.execute("SELECT id, name FROM parts WHERE kind = 'part'").fetchone()
     run_id, _ = engine_run.run_build(conn, part["id"])
-    serve.THUMBNAILS.clear()
 
     from starlette.applications import Starlette
 
@@ -2645,13 +2715,15 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
     client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/thumbnail")]))
     response = client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}")
     assert response.status_code == 200
-    image = Image.open(io.BytesIO(response.content))
-    assert image.mode == "RGBA" and image.size == (640, 480)
+    image = Image.open(io.BytesIO(response.content)).convert("RGBA")
+    assert image.size == (640, 480)
     assert image.getpixel((0, 0))[3] == 0
-    assert run_id in serve.THUMBNAILS
     dark = client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}&theme=dark")
     assert dark.status_code == 200 and dark.content != response.content
-    assert f"{run_id}:dark" in serve.THUMBNAILS
+    # Both are there from then on, also after the next start.
+    monkeypatch.setattr(raster, "render", lambda *a, **k: pytest.fail("drawn again"))
+    for theme, drawn in (("", response), ("&theme=dark", dark)):
+        assert client.get(f"/thumbnail/{project_id}/{part['name']}.png?run={run_id}{theme}").content == drawn.content
     assert client.get(f"/thumbnail/{project_id}/{part['name']}.png?run=nope").status_code == 404
     conn.close()
 
@@ -3219,7 +3291,7 @@ def test_a_shared_part_from_a_newer_nurb_or_with_a_strange_file_is_refused(home)
 
     conn = db.connect()
     with pytest.raises(share.ShareError, match="newer nurb"):
-        share.land(conn, {"format": share.LARGE + 1, "name": "slab", "source": SLAB})
+        share.land(conn, {"format": share.NEWEST + 1, "name": "slab", "source": SLAB})
     with pytest.raises(share.ShareError, match="does not recognise"):
         share.land(conn, {"format": 1, "name": "slab", "source": SLAB, "modules": [{"name": "../evil", "kind": "module", "source": ""}]})
     hostile = [
@@ -3491,8 +3563,8 @@ def test_library_transcript_never_starts_a_part(home):
         with pytest.raises(urllib.error.HTTPError) as bad:
             post(route, {"role": "user", "content": "clip", "new_part": True})
         assert bad.value.code == 400
-        assert json.loads(get(f"{url}/api/projects")[2]) == {"projects": []}
-        assert json.loads(get(f"{url}/api/parts?view=cards")[2]) == {"parts": []}
+        assert json.loads(get(f"{url}/api/projects")[2])["projects"] == []
+        assert json.loads(get(f"{url}/api/parts?view=cards")[2])["parts"] == []
     with serving(home, free_port()) as url:
         assert [m["content"] for m in json.loads(get(f"{url}/api/library/messages")[2])] == ["Which printers?", "Two A1s"]
     with contextlib.closing(db.connect()) as conn:
@@ -3514,7 +3586,7 @@ def test_library_handoff_identifies_only_its_own_creation(home):
             for _ in range(8):
                 event = json.loads(socket.recv(timeout=3))
                 if event["kind"] == "library_project":
-                    assert event == {"kind": "library_project", "id": origin, "project_id": created}
+                    assert event == {"kind": "library_project", "id": origin, "project_id": created, "at": event["at"]}
                     return
             pytest.fail("no library handoff")
 
@@ -3698,3 +3770,16 @@ def test_photo_readings_stay_with_the_message_and_out_of_dimensions(home):
         assert detail["photo_readings"] == [{"part": "hook", "photos": [reading], "user_opening": "right"}]
         post(f"{url}/api/projects/{project}/messages", sent)
         assert "photo_readings" not in json.loads(call_mcp(url, home, "get_project", args)[1])
+
+
+def test_two_serves_that_start_in_the_same_moment_have_a_port_each():
+    from nurb import serve
+
+    first, one = serve._take_port(None)
+    second, two = serve._take_port(None, remembered=first)
+    with one, two:
+        assert second != first
+        with pytest.raises(SystemExit, match=f"port {first} is in use"):
+            serve._take_port(first)
+    with serve._take_port(first)[1]:
+        pass  # free again, and the home that remembers it comes back to it

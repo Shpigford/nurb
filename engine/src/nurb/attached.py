@@ -103,4 +103,10 @@ def _drawing(path):
     return drawing.loops, drawing.holes, drawing.thin
 
 
-WORK = {"describe": _describe, "mesh": _mesh, "object": _object, "spot": _spot, "recover": _recover, "drawing": _drawing}
+def _parts(path):
+    from . import step_parts, stepfile
+
+    return step_parts.plan(stepfile.unplaced(path)[0])
+
+
+WORK = {"describe": _describe, "mesh": _mesh, "object": _object, "spot": _spot, "recover": _recover, "drawing": _drawing, "parts": _parts}

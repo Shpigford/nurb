@@ -66,7 +66,7 @@ def rack(shelves=4, first="ONE", turned=0, lift=0.0):
 
 def forget():
     """What a new build worker knows: nothing."""
-    for kept in (builder._facets, assembly._built, assembly._walked, clashes._pairs, checks._KEPT, engine_run._whole, engine_run._prints, built_parts._written):
+    for kept in (builder._facets, assembly._built, assembly._walked, clashes._pairs, checks._KEPT, engine_run._whole, engine_run._prints, engine_run._plate_shapes, engine_run._built_now, built_parts._written):
         kept.clear()
 
 
@@ -83,7 +83,7 @@ def rack(tmp_path):
 
 def outcome(root, overrides=None):
     """Everything a build and a print of the rack hand over."""
-    made = engine_run._build_in_process(root, "rack", overrides=overrides, defer_render=True)
+    made = engine_run._build_in_process(root, "rack", overrides=overrides)
     assert made["error"] is None
     bed = engine_run._print_in_process(root, "rack", overrides=overrides)
     stats = {k: v for k, v in made["stats"].items() if k != "ms"}
@@ -125,6 +125,74 @@ def test_a_cold_engine_reads_the_parts_back_and_answers_the_same(rack, disk, mon
     forget()
     monkeypatch.setattr(built_parts, "folder", None)
     assert outcome(rack, {"first": "TWO"}) == change
+
+
+VENT = """from nurb import *
+
+@part
+def vent(size=50.0):
+    return Box(size, size, 3) - grille(40, 40, 5)
+"""
+
+
+def built_alone(root):
+    """Every part built by itself, by a worker that is gone by now."""
+    for name in (*PARTS, "vent"):
+        assert engine_run._build_in_process(root, name)["error"] is None
+        built_parts.keep(assembly._built, engine_run._built_now)
+        forget()
+
+
+def test_a_plate_and_an_assembly_start_from_the_builds_there_are(rack, disk, monkeypatch):
+    (rack / "parts/vent.py").write_text(VENT)
+    names = [*PARTS, "vent"]
+    plate = lambda target=None: engine_run._plate_in_process(rack, [(name, 2) for name in names], names, split=True, target=target)  # noqa: E731
+    built = counted(monkeypatch)
+
+    def anew(work):
+        """What it comes to with nothing kept, and again with what there is: the same. Returns what was built for that."""
+        with monkeypatch.context() as without:
+            without.setattr(built_parts, "folder", None)
+            forget()
+            right = work()
+        forget()
+        built.clear()
+        assert work() == right
+        return list(built)
+
+    assert anew(plate) == names  # nobody built them yet
+    built_alone(rack)
+    assert anew(plate) == []
+    assert anew(lambda: outcome(rack)) == ["rack", *["tag"] * 4], "only the tags, with other words on them than their own"
+
+    wheel = rack / "parts/wheel.py"
+    wheel.write_text(wheel.read_text().replace("Cylinder(1, 10)", "Cylinder(1.2, 10)"))
+    assert anew(plate) == ["wheel"]
+    (rack / "system.py").write_text(SHARED.replace("3.0", "4.0"))
+    assert anew(plate) == names, "any of them may read the shared file"
+    built_alone(rack)
+    # A vent's web follows the nozzle of the printer that the plate is for.
+    wide = {"bed": (256, 256, 256), "nozzle": 0.8, "profile": None}
+    assert anew(lambda: plate(wide)) == names
+    (rack / "printer.toml").write_text("min_wall = 1.9\n")
+    assert anew(plate) == names
+
+
+def test_a_part_of_a_system_is_read_back_in_any_folder(tmp_path, disk, monkeypatch):
+    """It remembers its project's folder, to look at the shared file again."""
+    cobble = pathlib.Path(__file__).parents[1] / "examples/cobble"
+    first, second = tmp_path / "first", tmp_path / "second"
+    shutil.copytree(cobble, first)
+    for name in ("tray", "fit_test"):
+        assert engine_run._build_in_process(first, name)["error"] is None
+        built_parts.keep(assembly._built, engine_run._built_now)
+    forget()
+    shutil.move(first, second)
+    built = counted(monkeypatch)
+    for name in ("tray", "fit_test"):
+        _, shape, _ = engine_run._solid(second, name, None, None, None, None, kept=True)
+        assert shape._nurb_rooms[-1] == second
+    assert built == []
 
 
 def test_a_kept_part_is_for_its_own_source_and_its_own_nurb(rack, disk, monkeypatch):
@@ -302,7 +370,10 @@ def test_values_that_are_equal_and_not_the_same_make_their_own_part(rack, disk):
 
 
 @pytest.mark.parametrize("says, builds", [
-    ("# plate is what this goes on\n", True),  # it only talks about it, and a word is enough to be careful
+    ("'''Goes on the plate.'''  # like plate\n", False),  # said to people, and no code can read that
+    ("ON = 'plate'\n", True),  # a word in the code is enough to be careful
+    ("SYSTEM = {'first': ['plate']}\n", False),  # what nurb reads as text
+    ("SYSTEM = {'first': ['plate']}\nFIRST = SYSTEM['first']\n", True),
     ("import importlib\n", True),
     ("NAME = 'pla' + 'te'\nimport pathlib\nREAD = (pathlib.Path(__file__).parent.parent / 'parts' / (NAME + '.py')).read_text()\n", True),
     ("# nothing\n", False),
@@ -310,6 +381,26 @@ def test_values_that_are_equal_and_not_the_same_make_their_own_part(rack, disk):
 def test_a_part_that_may_read_another_is_built_again_with_it(rack, monkeypatch, says, builds):
     pin = rack / "parts/pin.py"
     pin.write_text(says + pin.read_text())
+    outcome(rack)
+    built = counted(monkeypatch)
+    plate = rack / "parts/plate.py"
+    plate.write_text(plate.read_text().replace("holes=4", "holes=3"))
+    outcome(rack)
+    assert ("pin" in built) == builds
+
+
+@pytest.mark.parametrize("files, pin, builds", [
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "", False),  # a script of somebody's own beside the parts, which none of them names
+    ({"try_out.py": "HERE = '/parts/plate.py'\n"}, "from try_out import HERE\n", True),
+    ({"tools/__init__.py": "", "tools/more.py": "from tools.deep import X\n", "tools/deep.py": "X = 'plate'\n"}, "from tools.more import X\n", True),
+    ({"tools/__init__.py": "X = 'plate'\n"}, "import tools\n", True),
+])
+def test_a_shared_file_counts_for_the_parts_that_name_it(rack, monkeypatch, files, pin, builds):
+    for path, said in files.items():
+        (rack / path).parent.mkdir(exist_ok=True)
+        (rack / path).write_text(said)
+    path = rack / "parts/pin.py"
+    path.write_text(pin + path.read_text())
     outcome(rack)
     built = counted(monkeypatch)
     plate = rack / "parts/plate.py"
@@ -416,7 +507,7 @@ def test_a_shape_a_design_draws_anew_is_meshed_once(tmp_path, monkeypatch):
         "    path = Spline((0, 0, 20), (20, 10, 30), (40, 0, 20))\n"
         "    cable = sweep(Plane(path @ 0, z_dir=path % 0) * Circle(2), path=path)\n"
         "    return [Box(wide, 40, 4), Pos(0, 0, 10) * cable]\n")
-    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide}, defer_render=True)  # noqa: E731
+    build = lambda wide: engine_run._build_in_process(tmp_path, "desk", overrides={"wide": wide})  # noqa: E731
     meshed, mesh = [], builder._facet
     monkeypatch.setattr(builder, "_facet", lambda *a: meshed.append(1) or mesh(*a))
     forget()

@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face
+from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face, recall, thing_names
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -38,6 +38,15 @@ FROM_ABOVE = {"name": "Pico", "size": [21, 51], "color": "green", "corner": 1, "
 ]}
 COLORS = part_face.SMALL_PLUG
 CABLE = tuple(COLORS)  # the small plug's four, in their order, on every board that has one
+
+
+def chips_up(piece, record):
+    """Turns the shape of a Pico over that sits in a board, its pins down: there its chips and its port look to the front. `true_shape()`
+    can't know that. Only what goes on to join the two does."""
+    if (paint := board_paint.of(piece)) is None or not paint.left:
+        return
+    shape = piece.location * paint.location.inverse() * true_shape(Component(record["name"], {**record, "face": part_face.clean(FROM_ABOVE)}))
+    piece.wrapped, piece._nurb_color, piece._nurb_paint = shape.wrapped, shape._nurb_color, shape._nurb_paint
 
 
 # ---------------------------------------------------------------- boards a program goes on
@@ -341,6 +350,24 @@ def _batteries_with_wires():
             {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6},
             {"piece": "round", "at": [17, 6], "across": 5, "kind": "plain", "color": "gray"}, {"piece": "word", "at": [17, 13], "says": "ON OFF", "high": 2}]},
         cells=("AA battery", 3, "Open the holder's four small screws."),
+    )
+
+
+def _diode():
+    """What lets the current of batteries out and none of a USB cable's in: the circuit Raspberry Pi draws for a Pico."""
+    shop = "https://www.sparkfun.com/products/10926"
+    return component(
+        "Schottky diode, like a 1N5819 (SparkFun COM-10926)",
+        pins={"plain leg": need(high=40, end="bare"), "striped leg": supply(4.2, gives=1000, fed=["plain leg"], end="bare")},
+        sources=[
+            ("What it may carry", shop, "This 1A 40V Schottky diode is ideal for use with motor drivers"),
+            ("The stripe is where the current comes out", "https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf", "Polarity: Cathode Indicated by Polarity Band"),
+            ("The way into a Pico beside USB", SHEET, "The simplest way to safely add a second power source to Pico is to feed it into VSYS via another Schottky diode"),
+        ],
+        unsure=["How much is left at its striped leg. It takes about 0.3 V, and nurb counts on 4.2 V behind three AA batteries"],
+        face={"name": "Diode", "size": [5.2, 2.7], "color": "black", "corner": 0.4, "thick": 2.7, "pieces": [
+            {"piece": "lead", "names": ["plain leg"], "at": [5.2, 1.35], "side": "right", "around": "none"}, {"piece": "lead", "names": ["striped leg"], "at": [0, 1.35], "side": "left", "around": "none"},
+            {"piece": "box", "at": [1.4, 0], "size": [0.8, 2.7], "color": "silver"}]},
     )
 
 
@@ -746,11 +773,13 @@ def _robot_board():
             ("The newer one does, and carries more", new, "The motor driver is integrated with overcurrent and overtemperature features."),
             ("How to tell them apart", new, "The REV 2.0 board has ‘REV 2.0' silkscreen label just below the 'MOTION 2350 PRO' logo."),
             ("Its small white buttons turn the motors, whatever the program does", new, "The motor will run at full speed."),
+            ("The USB cable may go in while the batteries are on. That is its maker's word", new, "Although it’s perfectly safe to do so"),
         ],
         unsure=[
             "Which of its two versions somebody gets. nurb plans with the weaker one",
             "Whether a resistor holds its motors still while no program runs. Its chip holds those pins at 0 V as it starts",
             "How much the board itself draws. nurb keeps 250 mA free for it",
+            "How it keeps the USB cable's power out of the batteries. Its maker calls both together safe, and no circuit drawing of it was found",
         ],
         face={"name": "Robot board", "size": [95.2, 57.2], "color": "purple", "corner": 3, "pieces": [
             {"piece": "pins", "names": [f"GP{n}" for n in range(8)], "from": [17, 8.4], "to": [34.8, 8.4], "header": True, "names_go": "above"},
@@ -824,13 +853,19 @@ def _batteries_4():
 KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once", "_arduino")}
 
 
-# What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
-READ = "December 27, 2026"
-PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
-    "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
-    "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
-    "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
+# A page that sells each, looked at by hand. nurb reads what it costs there when somebody looks at a list (costs.py), and keeps no price itself.
+PAGES = {
+    **{name: f"https://www.adafruit.com/product/{number}" for name, number in {
+        "pico": 5525, "pico_2": 6328, "pico_w": 5544, "pico_2_w": 6315, "pico_on_batteries": 5525, "pico_bare": 4864, "pico_2_bare": 6006, "pico_w_bare": 5526, "pico_2_w_bare": 6087, "pico_on_batteries_bare": 4864,
+        "screws": 5907, "breadboard": 64, "breadboard_alone": 64, "cable": 5384, "air": 4566, "clock": 5189, "co2": 5190, "daylight": 4162, "knob": 5880, "screen": 326, "shaking": 2809, "scale": 4538, "load_cell": 4541,
+        "microphone": 4346, "servo": 169, "servo_cable": 5515, "driver": 5648, "driver_cable": 3894, "fan": 3368, "pump_3v": 4546, "buckaroo": 4534, "batteries": 4779, "batteries_with_wires": 771, "robot_board": 6080,
+        "gear_motor": 4639, "wheel": 4205,
+    }.items()},
+    **{name: f"https://www.sparkfun.com/{page}.html" for name, page in {
+        "cable_to_sockets": "flexible-qwiic-cable-female-jumper-4-pin", "cable_to_pins": "flexible-qwiic-cable-breadboard-jumper-4-pin", "button": "sparkfun-qwiic-button-red-led", "lights": "sparkfun-qwiic-led-stick-apa102c",
+        "motion": "sparkfun-qwiic-pir-170ua-ekmc4607112k", "distance": "sparkfun-ultrasonic-distance-sensor-tct40-qwiic", "beeper": "sparkfun-qwiic-buzzer", "door": "magnetic-door-switch-set", "diode": "schottky-diode",
+    }.items()},
+    "expander": "https://www.waveshare.com/pico-dual-expander.htm", "pump": "https://www.dfrobot.com/product-2321.html", "soil": "https://www.dfrobot.com/product-1385.html", "batteries_4": "https://www.pololu.com/product/1159",
 }
 
 
@@ -839,7 +874,18 @@ def names():
     return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS)]
 
 
-NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
+# What a shop has a part under, like 4566, SEN-17374 or SEN0193. The 100 of "1:100", "100 nF" or "100 ohm" is none: a value has its unit behind it.
+VALUE = r"(?i:[pnuµμm]?f|[km]?(?:ohms?|Ω|ω|Ω)|[kmr]|[mk]?v|volts?|m?ah?|m?w|watts?|[km]?hz|k?g|lm|lumens?|rpm|[cm]?m|inch(?:es)?|pieces|pcs|pack|pins?|leds?|degrees?|°|%|[x×])(?![A-Za-z])"
+NUMBER = rf"(?:(?<![\w.,:×/-])|(?<=SEN)|(?<=FIT)|(?<=[A-Z]{{3}}-))\d{{3,}}\b(?![.,:/×]?\d)(?!\s?-?{VALUE})"
+
+
+def shop_numbers(text):
+    return set(re.findall(NUMBER, text))
+
+
+def values(text):
+    """{("220", "ohm")} of a text, for two things that only differ by it."""
+    return {(number, unit.lower()) for number, unit in re.findall(rf"(\d+(?:\.\d+)?)\s?-?({VALUE})", text, re.I)}
 
 
 @functools.lru_cache(maxsize=2)
@@ -852,19 +898,61 @@ def by_number():
     return _numbers(moving.OPEN)
 
 
+SAID = re.compile(r"(?:\b(?:Adafruit|SparkFun|Pololu|DFRobot|Waveshare)\s#?|\b[A-Z]{3}-|\b(?:SEN|FIT|DFR))(\d{3,})\b")  # after whoever sells it, or the way they write it
+MEANT_FOR = re.compile(r"\b(?:for|with|from|fits|of)\b[^,;]*$", re.I)
+EVERY = {"adafruit", "sparkfun", "small", "with", "and", "its", "for", "board", "qwiic", "stemma", "breakout", "module"}
+
+
+def _told(text):
+    """The numbers that stand there as a shop's, and not in what the thing is for."""
+    return {found[1] for found in SAID.finditer(text) if found[1] in shop_numbers(text) and not MEANT_FOR.search(text[: found.start()])}
+
+
+def _akin(name, part):
+    words = lambda text: {word.removesuffix("s") for word in re.findall(r"[a-z]{3,}", text.lower())} - EVERY  # noqa: E731
+    return bool(words(thing_names.head(name)) & words(_made(part).record["name"].split(" and its ")[0]))
+
+
+def numbered(name, note=""):
+    """Which part this is by the number a shop has it under, or None. A bare number counts only for a thing of the same kind:
+    "Motion sensor" with "SEN-17374" below it is that sensor, and a "Resistor, 711" no motor."""
+    here = by_number()
+    for number in re.findall(NUMBER, f"{name} {note}"):
+        if (part := here.get(number)) and (number in _told(name) or _akin(name, part)):
+            return part
+    return None
+
+
+def misread(part, name, note=""):
+    """Whether `part` was only read into a list by a number that is none of a shop's, as it was before `numbered`."""
+    if part not in names() or part == numbered(name, note) or _akin(name, part):
+        return False
+    bare = lambda text: set(re.findall(r"\d{3,}", text))  # noqa: E731
+    return bool(bare(f"{name} {note}") & bare(_made(part).record["name"])) and not _told(f"{name}, {note}") & by_number().keys()
+
+
+@functools.lru_cache(maxsize=2)
+def _whole_names(open_now):
+    return {_made(name).record["name"].casefold(): name for name in reversed(names())} | {WITHOUT_PINS[name].casefold(): f"{name}_bare" for name in reversed(names()) if name in WITHOUT_PINS}
+
+
+def called(name):
+    """The part that a design's list calls by this whole name, or by a shop's number in it, or None."""
+    return _whole_names(moving.OPEN).get(name.casefold()) or numbered(name)
+
+
 # mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.
 LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
 BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w", "arduino_uno": "uno", "arduino_nano": "nano"}
-# A Pico without its pins, for wires that are soldered into its holes: (what it is called in a shop, its price there on December 28, 2026).
+# A Pico without its pins, for wires that are soldered into its holes, and what it is called in a shop.
 WITHOUT_PINS = {
-    "pico": ("Raspberry Pi Pico, without pins (4864)", 4.00), "pico_2": ("Raspberry Pi Pico 2, without pins (6006)", 6.25),
-    "pico_w": ("Raspberry Pi Pico W, with Wi-Fi and without pins (5526)", 6.00), "pico_2_w": ("Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", 7.00),
-    "pico_on_batteries": ("Raspberry Pi Pico, without pins (4864)", 4.00),
+    "pico": "Raspberry Pi Pico, without pins (4864)", "pico_2": "Raspberry Pi Pico 2, without pins (6006)", "pico_w": "Raspberry Pi Pico W, with Wi-Fi and without pins (5526)",
+    "pico_2_w": "Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", "pico_on_batteries": "Raspberry Pi Pico, without pins (4864)",
 }
-BARE = {f"{name}_bare": price for name, (_, price) in WITHOUT_PINS.items()}
+BARE = {f"{name}_bare" for name in WITHOUT_PINS}
 # The holes at the edge of a board with the small plug: (the first and the last one, in mm from the left upper corner of its
 # face, what is printed at each). Read with what each is joined to from the makers' board files, December 28, 2026: the
 # repositories are HOLES_FROM. A screen has them too, and stays on its plug, because wires in front of it keep it from its window.
@@ -934,7 +1022,7 @@ def _soldered(name):
         pins = {p: {**it, "end": "hole"} if it.get("end") == "pin" else dict(it) for p, it in record["pins"].items()}
         pins["GND"]["count"] = sum(row["pins"].count("GND") for row in rows)
         face = {**record["face"], "pieces": [*rows, *(piece for piece in record["face"]["pieces"] if piece["piece"] != "pins")]}
-        return Component(WITHOUT_PINS[name][0], {**record, "name": WITHOUT_PINS[name][0], "pins": pins, "face": face, "sources": [*record["sources"], *([what, link] for what, link in pads.sources[:1])]})
+        return Component(WITHOUT_PINS[name], {**record, "name": WITHOUT_PINS[name], "pins": pins, "face": face, "sources": [*record["sources"], *([what, link] for what, link in pads.sources[:1])]})
     if name in HOLES:
         kind = _made(name)
         start, end, printed = HOLES[name]
@@ -1024,6 +1112,7 @@ def board_page(words):
         f"## {known['name']}",
         f'`known("{kind}")`, for somebody who has one. To buy, a Pico is the better choice, because nurb knows its power, its size and its holes.' + ("" if known["tried"] else f" The {known['name']} should work. nurb hasn't tried this one yet, so say that to the person once."),
         f"- **No program goes on it yet:** {known['why_not']} Take another board." if "why_not" in known else "- nurb puts CircuitPython on it together with the code." if known["install"] == "uf2" and "python" in known else "- nurb puts CircuitPython on it together with the code. The first time, the person holds its BOOT button and presses RST: Assemble shows how, and sees when it worked. After that new code only needs the cable." if board_press.by_press(kind) else "- nurb puts CircuitPython on it together with the code. It shows up as no drive, so Assemble first asks the person to pull its cable out and push it in again. Then nurb knows which port it is." if board_book.by_line(kind) else "- **It needs CircuitPython first,** and nurb can't put it on this one yet. Its maker's website says how. Tell them that before they buy anything.",
+        *(["- **It has Bluetooth,** which a Pico hasn't, so it is one to buy for boards that talk to each other: read_guide(topic=\"electronics-radio\")."] if "_bleio" in known["modules"] and ("python" in known or known["tried"]) and "why_not" not in known else []),
         f"- Its pins, as `code` calls them: {said(known['pins'])}. {'; '.join(also)}{'.' if also else ''} What is printed can be only the number.",
         f"- They read volts: {said(board_book.measures(kind))}.",
         f"- The board uses these itself, so leave them free: {'; '.join(used) or 'none that nurb knows of'}.",
@@ -1047,6 +1136,7 @@ def chain(*boards, far=()):
         _, said = _said("chain()")
         how = "Its USB port goes over the small white socket, and all forty pins into the two black rows" if "GP4 screw" in second else "Its USB port looks out at row 1, and its pins go into the columns c and h"
         plug(boards[0], boards[1], {p: p for p in USED if p in first}, how=how)
+        chips_up(boards[0], said.devices[boards[0]._nurb_called])
         said.devices[boards[0]._nurb_called]["face"] = part_face.clean(FROM_ABOVE)
         boards = boards[1:]
     for n, (a, b) in enumerate(zip(boards, boards[1:]), 1):
@@ -1092,6 +1182,8 @@ OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
 NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
+# Where the wires of a part really are when they don't come out of the side its picture shows: on its back, here on the picture.
+BACK_LEADS = {"Gear motor": (6.1, 14.0)}
 
 
 TIN = 2.0  # mm: how far solder points and the snipped wires stand out
@@ -1126,12 +1218,16 @@ def measures(name):
     face, recipe = part_face.of(record), record["face"]
     w, h, thick = face.w, face.h, face.thick
     num = lambda v: f"{round(v, 1) + 0:g}"  # noqa: E731
-    spot = lambda x, y: f"({num(x - w / 2)}, {num(h / 2 - y)})"  # noqa: E731
-    said, top = [], thick
+    spot = lambda x, y: f"({num(x - w / 2)}, {num(face.h / 2 - y)})"  # noqa: E731
+    said, top, below = [], thick, part_face.from_below(record, face)
     for it in recipe["pieces"]:
         if it["piece"] == "hole":
             said.append(f"holes of {num(it['across'])} at {', '.join(spot(*p) for p in it['at'])}")
     for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
+        if it["piece"] == "usb" and below:
+            said.append(f"usb at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {num(x1 - x0)} wide, below the board from Z 0 to -2.7 and 1.3 out over its edge, the middle of its opening at Z -1.35")
+            h, top = h + 1.3, top + 2.7
+            continue
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
         said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
@@ -1183,9 +1279,15 @@ def by_hand_note(found):
 
 
 def true_shape(kind, screen=()):
+    if screen or not isinstance(kind, Component):
+        return _true_shape(kind, screen)
+    return recall.once(("true shape", kind.name, json.dumps(kind.record, sort_keys=True)), lambda: _true_shape(kind, screen))
+
+
+def _true_shape(kind, screen):
     from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
 
-    from .color import add_color
+    from .color import add_color, put_together
 
     recipe = kind.record.get("face") if isinstance(kind, Component) else None
     if screen and (not recipe or board_paint.lit(recipe) is None):
@@ -1206,15 +1308,15 @@ def true_shape(kind, screen=()):
         solid = extrude(make_face(Polyline(*line, close=True)), thick)
     else:
         solid = extrude(RectangleRounded(w, h, min(max(recipe.get("corner", 0.5), 0.1), min(w, h) / 2 - 0.1)), thick)
-    for piece in recipe["pieces"]:
-        if piece["piece"] == "hole":
-            for x, y in piece["at"]:
-                solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
+    gone = [at(x, y) * Cylinder(piece["across"] / 2, 3 * thick) for piece in recipe["pieces"] if piece["piece"] == "hole" for x, y in piece["at"]]
     if recipe.get("name") in NOT_THERE:
         (x, y), (across, down), low = NOT_THERE[recipe["name"]]
-        solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
-    # The port of a Pico without pins is on the other side, below.
-    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}]
+        gone.append(at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick))
+    if gone:
+        solid -= gone
+    # The port of a Pico is on the side with its chips, and that is below while its pins look up.
+    below = part_face.from_below(kind.record, face)
+    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and below]
     stands = []
     for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
         if any(it is recipe["pieces"][n - 1] for n in away):
@@ -1225,20 +1327,15 @@ def true_shape(kind, screen=()):
         else:
             body = middle * Box(x1 - x0, y1 - y0, high)
             color = {"screen": "#0b0d10", "pins": "#15181c", "usb": "#c2c8cf", "plug": "#f1efe8", "terminal": part_face.TERMINALS.get(it.get("color", "green"))}.get(it["piece"]) or part_face.BODIES[it.get("color", "black")]
-        solid += body
         stands.append((color, body))
     # What the solder needs on the side without the names: its points stand 2 mm out there, so nothing else may.
-    for it in recipe["pieces"] if any(pin.get("end") == "hole" for pin in kind.record["pins"].values()) else ():
-        if it["piece"] == "pins" and not it.get("header"):
+    holes = any(pin.get("end") == "hole" for pin in kind.record["pins"].values())
+    for it in recipe["pieces"]:
+        if holes and it["piece"] == "pins" and not it.get("header"):
             (x0, y0), (x1, y1) = it["from"], it["to"]
             points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
-            solid += points
             stands.append(("#c6ced8", points))
-        elif it["piece"] == "usb" and kind.record.get("runs", "").startswith("raspberry_pi_pico"):  # its port is on that side too
+        elif it["piece"] == "usb" and below:
             port = at(w / 2, 2.8 - 1.3, -1.35) * Box(8, 5.6, 2.7)
-            solid += port
             stands.append(("#c2c8cf", port))
-    solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
-    for color, body in stands:
-        solid = add_color(solid, color, body)
-    return board_paint.put(solid, recipe, away, board_paint.on_screen(screen))
+    return board_paint.put(put_together(solid, part_face.BOARDS[recipe["color"]][0], stands), recipe, away, board_paint.on_screen(screen))

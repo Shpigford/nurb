@@ -53,7 +53,7 @@ def told(tmp_path, source, name, others=(), **values):
     for other, text in others:
         (parts / f"{other}.py").write_text(text, encoding="utf-8")
     (parts / f"{name}.py").write_text(source, encoding="utf-8")
-    found = engine_run._build_in_process(tmp_path, name, values, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, name, values)
     assert found["error"] is None, found["traceback"]
     return [f["message"] for f in found["findings"] if f["rule"] == "standing"]
 
@@ -149,3 +149,16 @@ def test_a_cable_out_of_its_top_tips_a_small_thing_over(tmp_path):
     assert told(tmp_path, CREATURE, "desk_figure", deep=160.0) == [], "and a wide foot holds it"
     assert len(told(tmp_path, CREATURE, "desk_figure", drawn=1, deep=75.0)) == 1, "a cable that only hangs down behind it is held by nothing there"
     assert told(tmp_path, CREATURE, "desk_figure", drawn=2, deep=75.0) == [], "and a clip lower down takes its pull"
+
+
+def test_a_stand_that_shows_a_scanned_thing_is_looked_at_too():
+    """The scan is triangles and no solid, and nurb gave up on the whole question."""
+    import trimesh
+    from build123d import Box
+
+    from nurb.assembly import show_with
+    from nurb.objects import Scan
+
+    thing = trimesh.creation.box((70, 8, 150))
+    thing.apply_translation((0, 0, 85))
+    assert standing.findings(show_with(Box(100, 80, 20), Scan("phone", thing)), "phone_stand", None, "pla") == []

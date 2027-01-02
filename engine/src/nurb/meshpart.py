@@ -51,9 +51,10 @@ class Mesh:
     `Pos(...) * mesh` or `Rot(...) * mesh`.
     """
 
-    def __init__(self, source, sources=()):
+    def __init__(self, source, sources=(), fixed=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
+        self.fits = ()  # the same for `fit_at`
         # Made from a distance field, or joined with one: a sculpted surface, whose creases
         # are texture, so the viewer draws it smooth and without edge lines.
         self.sculpted = False
@@ -65,7 +66,8 @@ class Mesh:
         # hardware placed in the part's frame follows them. A boolean starts afresh, as a solid's does.
         self.moved = None
         if isinstance(source, Mesh):
-            self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
+            self.trimesh, self.sources, self.pegboards, self.fits = source.trimesh, source.sources, source.pegboards, source.fits
+            self.fixed = source.fixed
             self.sculpted, self.fielded = source.sculpted, source.fielded
             return
         if isinstance(source, trimesh.Trimesh):
@@ -76,13 +78,15 @@ class Mesh:
         else:
             self.trimesh = _from_solid(source)
         self.sources = tuple(sources)
+        # (file, sentence) for each file that had small faults when it was opened.
+        self.fixed = tuple(fixed)
 
     # --- booleans -------------------------------------------------------------
 
     def _with(self, other, operation):
         other = other if isinstance(other, Mesh) else Mesh(other)
         # Manifold refuses an empty operand, and a draft build's grip_pattern is one.
-        sources = _merged(self.sources, other.sources)
+        sources, fixed = _merged(self.sources, other.sources), _merged(self.fixed, other.fixed)
         if not len(self.trimesh.faces) or not len(other.trimesh.faces):
             if operation == "intersection" or (operation == "difference" and not len(self.trimesh.faces)):
                 out = Mesh(trimesh.Trimesh(), sources)
@@ -105,7 +109,9 @@ class Mesh:
                     out.fielded = fielded
             else:
                 out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation, check_volume=False), sources)
+        out.fixed = fixed
         out.pegboards = self.pegboards + other.pegboards
+        out.fits = self.fits + other.fits
         return out
 
     def __add__(self, other):
@@ -130,12 +136,16 @@ class Mesh:
         for row in range(3):
             for column in range(4):
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
-        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources, self.fixed)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.fits = tuple({**spec, "at": location * spec["at"]} for spec in self.fits)
         if hasattr(self, "_nurb_print"):
             out._nurb_print = self._nurb_print
         out.moved = location if self.moved is None else location * self.moved
         out.sculpted, out.fielded = self.sculpted, self.fielded
+        from .color import carry_along
+
+        carry_along(self, out, location)
         return out
 
     # --- shape -----------------------------------------------------------------
@@ -145,9 +155,11 @@ class Mesh:
         factors = np.array([x, x if y is None else y, x if z is None else z], dtype=float)
         if not np.all(factors > 0):
             raise ValueError("scale factors must be positive; a negative one turns the mesh inside out")
+        if self.pegboards and not np.all(factors == 1):
+            raise ValueError("scale the mesh before its pegboard hooks or slots go on: scaled with it, they no longer fit the board")
         matrix = np.diag([*factors, 1.0])
-        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
-        out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources, self.fixed)
+        out.pegboards = self.pegboards
         out.sculpted, out.fielded = self.sculpted, self.fielded
         return out
 
@@ -180,7 +192,7 @@ class Mesh:
         """
         if not len(self.trimesh.faces):
             return []
-        pieces = [Mesh(p, self.sources) for p in self.trimesh.split(only_watertight=False)]
+        pieces = [Mesh(p, self.sources, self.fixed) for p in self.trimesh.split(only_watertight=False)]
         return sorted((m for m in pieces if m.volume > 0), key=lambda m: -m.volume)
 
     def __repr__(self):
@@ -199,15 +211,19 @@ class _Box:
         return (self.min + self.max) * 0.5
 
 
-def load_mesh(path, units=None, object=None):
+def load_mesh(path, units=None, object=None, close_openings=False):
     """A mesh file as a Mesh: STL, 3MF, OBJ, PLY, OFF or GLB, any number of triangles.
 
     A relative path is read from the project, where a mesh attached in chat is kept
     under `meshes/`. `units` overrides the file's unit when an STL, which names none,
     would otherwise be guessed wrong. `object` picks one object out of a 3MF that holds
     several, by its name or its 1-based number in the attachment's list.
+
+    Small faults (pinholes, stray triangles, faces turned the wrong way) are fixed as it
+    opens, and the file stays as it is. An opening that may be meant, like the top of a
+    vase, is only closed with `close_openings=True`, after the person said yes.
     """
-    from . import sandbox, scan
+    from . import mend, sandbox, scan
 
     given = pathlib.Path(path)
     root = ROOT.get()
@@ -236,18 +252,12 @@ def load_mesh(path, units=None, object=None):
             f"{given.name} holds {len(objects)} objects ({listed}), so name the one to open: "
             f'load_mesh("{given.as_posix()}", object=1), by number or by name'
         )
-    mesh = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=True)
-    mesh.merge_vertices()
-    if not mesh.is_watertight:
-        raise ValueError(
-            f"{given.name} is not closed: its surface has holes, and a surface with holes has "
-            "no inside to cut or join. Most slicers and mesh tools repair it; re-export the "
-            "repaired file and attach that"
-        )
-    if mesh.volume < 0:
-        # Inside out cuts the wrong way round, and a closed shell has one right winding.
-        trimesh.repair.fix_inversion(mesh)
-    return Mesh(mesh, sources=(given.as_posix(),))
+    try:
+        mesh, fixed = mend.mended(mend.welded(mesh), close_openings)
+    except mend.Broken as broken:
+        raise ValueError(mend.refused(given, broken)) from None
+    source = given.as_posix()
+    return Mesh(mesh, sources=(source,), fixed=((source, fixed),) if fixed else ())
 
 
 def _from_solid(shape, tolerance=SOLID_TOLERANCE):
@@ -300,10 +310,12 @@ def shaded(mesh):
 
 def stats(mesh):
     size = mesh.trimesh.extents if mesh.triangles else np.zeros(3)
+    mended = dict(mesh.fixed)
     return {
         "bbox": [round(float(v), 2) for v in size],
         "volume": round(mesh.volume, 1),
-        "meshes": list(mesh.sources),
+        # A file that had small faults brings the sentence about them.
+        "meshes": [{"path": name, "mended": mended[name]} if name in mended else name for name in mesh.sources],
     }
 
 
@@ -545,9 +557,6 @@ def _from_the_bed(tri, up, which, cell=1.0):
 
 
 # Probes for the wall rule: every triangle up to this many, an area-weighted sample past it.
-WALL_PROBES = 20000
-
-
 def _ray_hits(tri, origins, directions, faces):
     """Möller-Trumbore for each (origin, direction, face) row: the distance along the
     ray, or nan where it misses."""
@@ -574,45 +583,30 @@ def _inside(tri, point, up):
     return int(np.count_nonzero(dist > 0)) % 2 == 1
 
 
-def _spans(counts):
-    """For groups of these sizes, each row's group and its place within the group."""
-    group = np.repeat(np.arange(len(counts)), counts)
-    starts = np.cumsum(counts) - counts
-    return group, np.arange(int(counts.sum())) - starts[group]
+def _solid(tri):
+    """The mesh as manifold casts rays through it, and which triangle each of its own is, or -1.
 
+    An open mesh is no solid, so there each triangle becomes one: three more close it a hair behind itself."""
+    import manifold3d
 
-def _candidates(tri, points, ids, reach):
-    """(probe, face) pairs where the face could be hit within `reach` of the probe point.
-
-    A uniform grid: each triangle is filed in every cell its box, grown by `reach`,
-    covers, and a point reads its own cell. Any hit that near lies in the face's box and
-    within `reach` of the point, so the point is in a cell the face was filed under.
-    """
-    cell = max(2.0, 2 * reach)
-    low = np.floor((tri.triangles.min(axis=1) - reach) / cell).astype(np.int64)
-    high = np.floor((tri.triangles.max(axis=1) + reach) / cell).astype(np.int64)
-    dims = high - low + 1
-    face, k = _spans(dims.prod(axis=1))
-    d = dims[face]
-    cells = low[face] + np.stack([k // (d[:, 1] * d[:, 2]), (k // d[:, 2]) % d[:, 1], k % d[:, 2]], axis=1)
-
-    def key(c):
-        return (c[:, 0] * 2_000_003 + c[:, 1]) * 2_000_003 + c[:, 2]
-
-    keys = key(cells)
-    order = np.argsort(keys, kind="stable")
-    keys, face = keys[order], face[order]
-    mine = key(np.floor(points / cell).astype(np.int64))
-    first, last = np.searchsorted(keys, mine, "left"), np.searchsorted(keys, mine, "right")
-    probe, offset = _spans(last - first)
-    return ids[probe], face[first[probe] + offset]
+    corners, faces = np.asarray(tri.vertices), np.asarray(tri.faces)
+    count = len(faces)
+    of = np.arange(count)
+    solid = manifold3d.Manifold(manifold3d.Mesh64(corners, faces.astype(np.uint64), face_id=of.astype(np.uint64)))
+    if solid.status() != manifold3d.Error.NoError:
+        corners = np.concatenate([tri.triangles, (tri.triangles_center - tri.face_normals * 1e-7)[:, None]], axis=1).reshape(-1, 3)
+        first = 4 * np.arange(count)[:, None]
+        faces = np.concatenate([first + three for three in ([0, 1, 2], [1, 0, 3], [2, 1, 3], [0, 2, 3])])
+        of = np.minimum(np.arange(4 * count), count)
+        solid = manifold3d.Manifold(manifold3d.Mesh64(corners, faces.astype(np.uint64), face_id=of.astype(np.uint64)))
+    of = np.asarray(solid.to_mesh64().face_id, np.int64)
+    return solid, np.where(of < count, of, -1)
 
 
 def _thin(mesh, ctx):
     """The thinnest section, cast inward from the surface like the solid rule's chord.
 
-    Only a hit closer than `min_wall` matters, so each probe tests only the triangles
-    that near. A mesh's triangles are flat, so the chord is exact on a flat wall and an
+    Every triangle is asked. A mesh's triangles are flat, so the chord is exact on a flat wall and an
     overestimate through a slant: a clean result means no thin walls found. Only walls
     whose two sides are within about 25 degrees of parallel count. The solid rule
     probes the middle of each face, but a mesh probes every triangle, and a triangle at
@@ -623,39 +617,30 @@ def _thin(mesh, ctx):
     tri = mesh.trimesh
     if not len(tri.faces) or ctx.min_wall <= 0:
         return []
-    area = tri.area_faces
-    probes = np.flatnonzero(area > 1e-6)
-    if len(probes) > WALL_PROBES:
-        probes = np.random.default_rng(0).choice(probes, WALL_PROBES, replace=False, p=area[probes] / area[probes].sum())
-    centres = tri.triangles_center
-    rows, faces = _candidates(tri, centres[probes], probes, ctx.min_wall)
-    # A dense patch can put millions of neighbours in the probe cells.
-    # Only opposing faces can be walls. Cull the rest before casting rays.
-    normals = tri.face_normals
-    facing = np.empty(len(rows), bool)
-    for start in range(0, len(rows), 100_000):
-        batch = slice(start, start + 100_000)
-        facing[batch] = np.einsum("ij,ij->i", normals[faces[batch]], normals[rows[batch]]) < -0.9
-    rows, faces = rows[facing], faces[facing]
-    if not len(rows):
-        return []
-    dist = _ray_hits(tri, centres[rows], -normals[rows], faces)
-    dist = np.where(dist > ctx.min_wall * 0.01, dist, np.nan)
-    if not np.isfinite(dist).any():
-        return []
-    worst = int(np.nanargmin(dist))
-    thinnest = float(dist[worst])
+    solid, of = _solid(tri)
+    probes = np.flatnonzero(tri.area_faces > 1e-6)
+    centers, inward = tri.triangles_center[probes], -tri.face_normals[probes]
+    near = ctx.min_wall * 0.01  # nearer than this is the skin itself
     # Five percent of slack rather than the solid rule's one: a curved wall's facets sit
     # inside its true surface, and a 1mm coil measures 0.976 across its facet centres.
-    if thinnest >= ctx.min_wall * 0.95 - 1e-3:
+    ahead = ctx.min_wall * 0.95 - 1e-3 - near
+    starts = centers + inward * near
+    found = []
+    for i, hits in enumerate(map(solid.ray_cast, starts.tolist(), (starts + inward * ahead).tolist())):
+        for hit in hits:
+            if of[hit.face_id] >= 0 and inward[i] @ hit.normal > 0.9:
+                found.append((near + hit.distance * ahead, i))
+                break
+    if not found:
         return []
+    thinnest, at = min((round(size, 6), i) for size, i in found)  # of equal walls, the first is told
     return [
         Finding(
             "min_wall",
             WARN,
             f"{thinnest:.2f}mm section, under the {ctx.min_wall:.2f}mm this printer lays down reliably",
             value=round(thinnest, 3),
-            where=tuple(round(float(v), 2) for v in centres[rows[worst]]),
+            where=tuple(round(float(v), 2) for v in centers[at]),
         )
     ]
 
@@ -749,6 +734,7 @@ def report(name, mesh, ctx, findings):
     ]
     if mesh.sources:
         lines.append(f"  starts from {', '.join(mesh.sources)}")
+    lines += [f"  fixed in {name} as it opened: {said}" for name, said in mesh.fixed]
     lines.append("")
     if findings:
         lines.append(f"  findings  {len(findings)}")

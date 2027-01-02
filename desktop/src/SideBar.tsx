@@ -29,8 +29,8 @@ export type Place = {
  */
 export default function SideBar({ places, last, at }: {
   places: Place[];
-  /** The one at the bottom. */
-  last: Place;
+  /** The ones at the bottom. */
+  last: Place[];
   /** Where the person is, or null while an open part or project is on screen. */
   at: string | null;
 }) {
@@ -67,7 +67,7 @@ export default function SideBar({ places, last, at }: {
     >
       {places.map(item)}
       <div className="flex-1" data-tauri-drag-region />
-      {item(last)}
+      {last.map(item)}
     </nav>
   );
 }

@@ -494,6 +494,36 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 ---
 
+### After the phases: leather
+**Status:** Built, not announced
+
+- Pieces are drawn as they are in the finished thing, folded, formed and sewn, and nurb works out the flat ones. `LEATHER.md` has the formulas, a worked example for each hard one, and every source.
+- `leather_stitch()` makes one seam through every piece it holds, so the numbers of holes can't differ.
+- `leather_bend()` learns from a fold somebody tried: "it came out 3 mm too long".
+- Make has one Leather view: the paper pattern is the button, with files for a laser and a cutting machine on their list, and outlines for a die maker.
+- Assemble goes in the order leather is worked in.
+- `engine/examples/leather` has seven designs. `tests/test_leather.py` folds their flat pieces back with code of its own, and pulls a phone, pliers and a knife out of their sheaths again.
+
+#### Evidence
+- **Thirteen short wishes, GPT-6.3 Astra at Medium**, each against a scratch library and without a hint: a belt four times, wallets, sheaths for pliers and a pocket knife, key fobs, a chisel roll, a bag with a flap and a snap, a dog collar. All of them built and passed the checks, in half a minute to two minutes.
+- Vague ones got one question, for the size that decides: how long the knife is, a belt that fits, the longest chisel. Keys and cards got none.
+- Rolled up again by code of its own, every hole of every folded piece lay within 0.02 mm of where it is drawn. Every seam had the same number in all its pieces, and what goes in touched the leather nowhere that counts.
+- **One belt was wrong and passed every check:** its holes sat 450 mm from the buckle in place of 965, because a cut-out was measured from the middle of its stretch. It is measured from the start now, a build says how far the holes are from the fold, and two more belts came out right.
+- "I cut it and folded the buckle end, it's 2 mm too long" took 2 mm off the pattern and kept the value in a shared file of the project.
+
+#### Decisions Made
+- **The kernel's solid is a rough one and the picture has its own skin.** An assembly takes only solids, and one with every stitch hole in it would be slow. `builder.drawn_as` carries the skin with the piece.
+- **A formed pocket has one depth.** It suits pliers, a phone or a multitool. A knife gets a sheath folded round its back, with a welt.
+- **The holes of a formed piece are made after forming**, through the ones in the piece behind it.
+- **The laser file is seen from the back**, and folds are marked at their ends only.
+- **A design with leather has format 5**, in links and in published projects, because an older nurb can't build it. It goes online with the paper pattern on Letter and A4, a DXF of each outline, a file for a laser or a cutting machine when theirs can cut it, and the steps. A machine that can't cut it is no gap: the paper pattern is enough, and Make says why.
+- **Not for the phones:** they list the pieces like any other cut ones.
+
+#### Still to do
+- Somebody sews one: a key fob and a formed sheath, measured flat and finished, to try the 0.55.
+
+---
+
 ## Still to do after the announcement in 1.44.0
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** one jointed box in Glowforge, LightBurn and xTool Studio, one two-color design and one folded box in Design Space, and a 100 mm square, a pocket at half depth and one joint in Easel, Carbide Create and VCarve. What nurb knows about them is from their documents.

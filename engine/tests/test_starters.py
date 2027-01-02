@@ -47,7 +47,7 @@ def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tm
     kind, plan = ways[tool]
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / f"{name}.py").write_text(starters.source(name), encoding="utf-8")
-    rows = json.dumps(engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"][kind])
+    rows = json.dumps(engine_run._build_in_process(tmp_path, name, {})["stats"][kind])
 
     def refused(**row):
         try:
@@ -58,6 +58,8 @@ def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tm
 
     models = next(one["models"] for one in owned.common() if one["name"] == tool)
     for model in models:
+        if "reach" not in model:
+            continue  # a Shaper Origin, held in the hand
         reach = sorted(float(side) for side in model["reach"]["mm"].removesuffix(" mm").split(" × "))
         fits = all(a >= b for a, b in zip(reach, sorted(least)))
         assert refused(name=model["name"]) == (not fits), model
@@ -86,6 +88,13 @@ OTHERS = {
 def test_a_starter_for_other_tools_stays_clean_at_other_sizes(name, values):
     shape = builder.build(starters.path(name), values)[0]
     assert checks.run(shape, checks.from_card(starters.path(name))) == []
+
+
+# Its strut, seat and foot depend on each other, so both ends of the angle count, and a back long enough for a tablet.
+@pytest.mark.parametrize("values", [{"cable_slot": False}, {"angle": 50.0}, {"angle": 80.0, "cable_slot": False}, {"thickness": 8.0}, {"back_height": 180.0}], ids=str)
+def test_the_phone_stand_stays_clean_at_other_sizes(values):
+    shape = builder.build(starters.path("phone_stand"), values)[0]
+    assert checks.run(shape, checks.from_card(starters.path("phone_stand"))) == []
 
 
 @pytest.mark.parametrize("name", list(starters.MAKERS))
@@ -209,7 +218,7 @@ def test_a_starter_lists_the_glue_it_needs_and_one_kind_of_screw_at_most(name, t
     (tmp_path / "parts").mkdir()
     for part, source in [(name, starters.source(name)), *((part, source) for part, _, source in starters.placed(name))]:
         (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
-    rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
+    rows = engine_run._build_in_process(tmp_path, name, {})["stats"]["making"]["rows"]
     assert [row["name"] for row in rows if "glue" in row["name"].lower()] == ([GLUED[name]] if name in GLUED else [])
     assert len([row for row in rows if row["how"] == "bought" and "screw" in row["name"]]) <= 1
 

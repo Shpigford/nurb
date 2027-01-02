@@ -13,7 +13,7 @@ cd android
 ./gradlew connectedDebugAndroidTest -Pfresh  the on-device smoke test
 ```
 
-`bin/release` builds the signed bundle for Google Play (see Phase 3).
+Where several checkouts share a computer, put `../scripts/queue.sh build` before the first, and `../scripts/queue.sh test` before the other two. `bin/release` builds the signed bundle for Google Play (see Phase 3) and does that by itself.
 
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
 
@@ -26,6 +26,17 @@ The way to them is always in one place and always called "Assemble": first under
 ### As on the computer since 1.59
 
 The same as on the iPhone (`docs/ios-app/PROGRESS.md`): a project's card shows its main thing and a system's card all of it in place (`Face` in `model/Part.kt`), a part stands the way it is used with what it holds (`standing` in `viewer/Geometry.kt`), and a part of a system says what it can't be used without. All of it needs the nurb after 1.59.0 on the computer. With an older one the cards and the parts are as before.
+
+### Not begun: a part inside a project
+
+On the iPhone somebody starts a part inside a project or a system, each part shows only its own conversation, and the project has one of its own (`docs/ios-app/PROGRESS.md`). `relay/PROTOCOL.md`, Conversations, has what the two say to each other. It needs nurb 1.62 on the computer. The released app goes on as before and asks for none of it. What Android needs:
+
+- **The bar.** `NewPartBar` also stands under a project's grid and says "Make a part for" and its name, or "Make a part for this project" when the name has more than 16 letters. It opens the new part's screen, as in the library. Where `projects[].new` is `trust`, or missing with the computer in reach, one sentence stands in its place. The words are in `ProjectScreen` on iOS.
+- **Starting it.** `chat.send` with `new`, the project in `chat` and an id of its own in `part`. `PendingMessage` keeps both, so `openConversation(message.chat, message.newPart ...)` can't tell such a part by its project alone any more.
+- **Cards for what waits.** A project shows nothing of the outbox today. It needs a card for each part that is asked for: "Sending", "Waiting to send", "Starting", "Starts after" and the other part's name, or "Not sent". `working[].part` says which part is being made, and that one's card says "nurb is working".
+- **One part's conversation.** `part` in `chat.history` and `own` in `chat.open`, only for a project with `new`. What is saved under `chat:<project>` needs the part in its name, and so do the filters over the outbox. Pieces of an assembly share the assembly's.
+- **The project's own chat.** As soon as parts show only their own, a row "Project chat" above the grid has to lead to it, by the project's id in `part`. An alert whose `ref` is the project's opens it.
+- **Not there:** scanning an object, as in the rest of the app.
 
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed

@@ -109,6 +109,11 @@ def circle(loop):
     return None
 
 
+# How far each hole of a row is turned against the one before it, in a mesh. With all their corners in one line, there are
+# triangles without any width between them, and a picture has a line there that looks like a slit.
+TWIST = 0.7
+
+
 def ring(round_):
     """A hole as a loop."""
     u, v, r = round_
@@ -251,15 +256,29 @@ def sampled(loop, step=0.25):
 
 def between(points, loop, step=0.25):
     """How far each of these points is from a loop."""
+    return _between(points, [loop], step)
+
+
+def close(points, loops, room, step=0.25):
+    """Is each of these points within `room` of one of these loops? All loops are asked about at once: a piece of leather has hundreds of holes."""
+    import numpy as np
+
+    off = _between(points, loops, step) > room
+    # Where many loops crowd, the nearest one can be another than those of the nearest points.
+    return not off.any() or np.min([between(points[off], loop, step) for loop in loops], axis=0).max() <= room
+
+
+def _between(points, loops, step):
     import numpy as np
     from scipy.spatial import cKDTree
 
-    ring_, _ = sampled(loop, step)
-    after = np.roll(ring_, -1, axis=0)
-    # The nearest place on the loop is on a piece of it next to one of the nearest points.
+    rings = [sampled(loop, step)[0] for loop in loops]
+    ring_, after = np.concatenate(rings), np.concatenate([np.roll(ring, -1, axis=0) for ring in rings])
+    before = np.concatenate([np.roll(np.arange(len(ring)), 1) + first for ring, first in zip(rings, np.cumsum([0, *map(len, rings)]))])
+    # The nearest place on a loop is on a piece of it next to one of the nearest points.
     near = cKDTree(ring_).query(points, k=min(4, len(ring_)))[1].reshape(len(points), -1)
     best = np.full(len(points), np.inf)
-    for one in (near, near - 1):
+    for one in (near, before[near]):
         a, b = ring_[one], after[one]
         t = np.clip(((points[:, None] - a) * (b - a)).sum(-1) / np.maximum(((b - a) ** 2).sum(-1), 1e-18), 0, 1)
         best = np.minimum(best, np.linalg.norm(a + t[..., None] * (b - a) - points[:, None], axis=-1).min(axis=1))

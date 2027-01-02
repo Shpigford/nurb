@@ -22,7 +22,11 @@ export interface SiteProject {
   waiting?: Version | null
   refused?: Version | null
   reason?: Reason
-  list?: { from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
+  /** The system's page shows the very same print already, so this one isn't shown there. */
+  same_as?: { id: string; address: string; title: string; by: { name: string; shown: string } }
+  /** The day it first became public. */
+  on?: string | null
+  list?: { /** The system whose page it stands on. */ for?: { system: string }; /** It is a system itself. */ system?: { whole?: string; wishes?: { name: string; say?: string }[] }; tools?: string[]; from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
   versions?: { version: number; news?: string | null; on: string }[]
 }
 /** What nurb knows of a design on nurb.app. */
@@ -32,6 +36,10 @@ export interface Publication {
   changed?: boolean
   /** The person took it down, and hasn't published it again. */
   down?: boolean
+  /** The scans in the public version. Missing when there is none here, and null when nobody can tell now. */
+  scans?: string[] | null
+  /** They left their scan out of the version that is public. */
+  left_scan?: boolean
 }
 /** Why the last press came to nothing. */
 export interface Failure {
@@ -71,7 +79,17 @@ export const publicSince = (project: SiteProject) => {
   return first ? dayOf(first.on) : null
 }
 
+/** What the page of a design that goes together could have by now and hasn't, or null. An older nurb made no video, and for some designs no steps either. So only the design itself knows whether it goes together, and never the files from back then. What is sewn or folded by hand has no video. */
+export function pageLacks({ list }: SiteProject, films = true): "Add a video" | "Add steps and a video" | "Add steps" | null {
+  if (!list || list.files.some((file) => file.kind === "film")) return null
+  const steps = list.files.some((file) => file.kind === "steps")
+  if (!films) return steps ? null : "Add steps"
+  return steps ? "Add a video" : "Add steps and a video"
+}
+
 const photoAt = (reason?: Reason) => /^photos\/(\d+)\.jpg$/.exec(reason?.where ?? "")?.[1]
+/** What can be left out so that the rest is fine: a photo, counted from 0, or the video. */
+export const leftOut = (reason?: Reason): number | "video" | null => (/^film(-dark)?\.mp4$/.test(reason?.where ?? "") ? "video" : photoIn(reason))
 /** Which photo it is about, counted from 0, or null when it is about something else. */
 export const photoIn = (reason?: Reason) => (photoAt(reason) ? Number(photoAt(reason)) - 1 : null)
 
@@ -90,7 +108,7 @@ const SHOWS: Record<string, string> = {
 export function reasonSaid(reason: Reason | undefined, sure: boolean): string {
   const what = reason && SHOWS[reason.code]
   if (!reason || !what) return reason?.say ?? ""
-  const where = photoAt(reason) ? "photo" : PLACES[reason.where ?? ""] ?? "project"
+  const where = photoAt(reason) ? "photo" : leftOut(reason) === "video" ? "video" : PLACES[reason.where ?? ""] ?? "project"
   return `The ${where} ${sure ? "shows" : "may show"} ${what}.`
 }
 
@@ -99,10 +117,32 @@ export const exposedSaid = (what: Exposed["what"]) => WHAT[what]
 const THE: Record<Exposed["what"], string> = { email: "the email address", phone: "the phone number", password: "the password", name: "the name" }
 /** What still stands against publishing, in the order it is on the screen. */
 export interface Open {
-  id: "title" | "words" | "built" | "license" | "design"
+  id: "title" | "words" | "built" | "license" | "design" | "scan"
   said: string
 }
-export function stillOpen(words: PublishWords, found: Exposed[], ready: Publishable | null, update: boolean): Open[] {
+/** "Your scan of the mug", by the person's own word for it. */
+export function scanSaid(names: (string | null)[]): string {
+  if (names.length > 1) return `Your ${names.length} scans`
+  return names[0] ? `Your scan of the ${names[0]}` : "Your scan"
+}
+/** What the agent is asked, so that a design can go along without somebody's scan. */
+export const askToDraw = (names: (string | null)[]) => {
+  const it = names.length === 1 && names[0] ? `the ${names[0]}` : "what I scanned"
+  return `Draw ${it} in this design as a few plain solids of the same size, show that in place of the scan, and work out what fits around it from that, so that the code doesn't read the scan any more. Everything that gets made has to keep its shape and has to fit as before. If that can't be done, tell me before you change anything. I want to publish this, and my scan should stay with me.`
+}
+
+type Scans = NonNullable<Publishable["scan"]>
+/** Everybody has these scans already, from the public version. */
+export const scansPublic = (publication: Publication | null, scan: Scans) => !!publication?.scans && scan.paths.every((path) => publication.scans!.includes(path))
+/** Whether their scan goes along: what they said, or else what the page has today. Without a page it stays here. Nothing where only they
+ *  can say. */
+export function scanChoice(words: PublishWords, publication: Publication | null, update: boolean, scan: Scans): "in" | "out" | undefined {
+  const starts = !update ? "out" : scansPublic(publication, scan) ? "in" : publication?.scans === null ? undefined : "out"
+  const now = words.scan ?? starts
+  return scan.needed && now !== "in" ? undefined : now
+}
+
+export function stillOpen(words: PublishWords, found: Exposed[], ready: Publishable | null, update: boolean, scan?: "in" | "out"): Open[] {
   const left = new Set(words.left)
   const open: Open[] = []
   if (!words.title?.trim()) open.push({ id: "title", said: "its name" })
@@ -110,6 +150,7 @@ export function stillOpen(words: PublishWords, found: Exposed[], ready: Publisha
   if (!update && words.built === undefined) open.push({ id: "built", said: "whether you built it" })
   const nc = ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")
   if (!words.license || (nc && words.license === "CC-BY-4.0")) open.push({ id: "license", said: "what others may do with it" })
+  if (ready?.scan && !scan) open.push({ id: "scan", said: "whether your scan may go along" })
   if (ready?.exposed.some((one) => !left.has(one.text))) open.push({ id: "design", said: `${THE[ready.exposed.find((one) => !left.has(one.text))!.what]} in the design` })
   return open
 }
@@ -147,6 +188,12 @@ const ROWS: { id: string; title: string; kinds: PublishFile["kind"][]; note?: (f
   { id: "board", title: "Circuit board", kinds: ["board"] },
   { id: "code", title: "Code", kinds: ["code", "licenses"], note: () => "What runs on the board" },
 ]
+const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+/** What stands under "Download the files", in the site's own words (`projectPage` there): everything to make it from counts, print files too. */
+export function filesSaid(files: PublishFile[]): string {
+  const many = files.filter((file) => ROWS.some(({ kinds }) => kinds.includes(file.kind))).length
+  return `${many ? `${NUMBERS[many] ?? many} ${many === 1 ? "file" : "files in one ZIP"}. ` : ""}Free, and no account.`
+}
 const firstSentence = (note = "") => (/^.*?[.!?](?=\s|$)/.exec(note)?.[0] ?? note).replace(/\.$/, "")
 /** From this many on, the pages of nurb.app show files of one kind as one row, with these same words. */
 const MANY = 6

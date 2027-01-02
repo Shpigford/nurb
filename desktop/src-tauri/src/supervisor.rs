@@ -382,7 +382,8 @@ impl Supervisor {
                 kill_tree(&child);
                 return Err(NotReady::TimedOut);
             }
-            thread::sleep(Duration::from_millis(100));
+            // A look costs a few microseconds, and somebody waits for this.
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -505,6 +506,12 @@ impl Supervisor {
     fn tail_text(&self) -> String {
         let tail = self.tail.lock().unwrap();
         tail.lines.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The serve's last lines for a person: without the reports that go to Sentry in one line each.
+    pub fn said(&self) -> String {
+        let tail = self.tail.lock().unwrap();
+        tail.lines.iter().map(String::as_str).filter(|line| !line.starts_with(crash::REPORT_MARK)).collect::<Vec<_>>().join("\n")
     }
 
     pub fn home(&self) -> PathBuf {
@@ -992,6 +999,11 @@ fn classify_exit_code(success: bool, code: Option<i32>, display: &str) -> ExitOu
     if code == Some(WINDOWS_SESSION_TERMINATED) {
         return ExitOutcome::SessionTerminated;
     }
+    // Windows has no signals. A `kill` in Git Bash ends a program with the number a shell gives for one, 128 and the
+    // signal's, and nothing in the engine ends with those.
+    if cfg!(windows) && matches!(code, Some(130 | 137 | 143)) {
+        return ExitOutcome::Clean;
+    }
     ExitOutcome::Unexpected(format!("The engine exited unexpectedly ({display})"))
 }
 
@@ -1080,6 +1092,14 @@ mod tests {
             PathBuf::from("/test/data"),
             "1.2.0".into(),
         )
+    }
+
+    #[test]
+    fn the_log_a_person_sees_is_what_the_serve_said_without_its_reports() {
+        let supervisor = supervisor();
+        let report = format!("{}{{}}", crash::REPORT_MARK);
+        supervisor.tail.lock().unwrap().lines.extend(["  waking".into(), report, "OSError: disk full".into()]);
+        assert_eq!(supervisor.said(), "  waking\nOSError: disk full");
     }
 
     #[test]
@@ -1677,6 +1697,10 @@ mod windows_termination_tests {
 
         let (_, clean) = exited_child(0);
         assert_eq!(failure(&clean), ExitOutcome::Clean);
+
+        // What `kill` in Git Bash leaves, where nothing went wrong in the engine.
+        let (_, killed) = exited_child(143);
+        assert_eq!(failure(&killed), ExitOutcome::Clean);
 
         let (_, crashed) = exited_child(3);
         assert_eq!(

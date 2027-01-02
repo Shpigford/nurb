@@ -4,12 +4,11 @@ import clsx from "clsx";
 import { Button, duration, ease, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import type { Owned, PrinterProfile } from "@nurb/workbench/api";
 import type { Have, Reach, StarterPick } from "@nurb/workbench/starterPicks";
-import { link } from "@nurb/workbench/ToolFields";
 import { answered, type Draft } from "@nurb/workbench/toolsDraft";
 import { pictureOf, useStarters } from "@nurb/workbench/useStarters";
-import { findOthers, otherPicture, type OtherProject } from "./others";
+import { findOthers, otherPicture, whose, type OtherProject } from "./others";
 import Tile from "./Tile";
-import { MachineRows, tilesOf, ToolTiles } from "./ToolWall";
+import { hasRows, MachineRows, ToolTiles } from "./ToolWall";
 
 const OUT = ease.out as [number, number, number, number];
 
@@ -77,7 +76,7 @@ export default function EmptyLibrary({ question, have, reach, onPick, onDescribe
               <ul className="grid grid-cols-3 gap-x-4 gap-y-6">
                 {others.map((one) => (
                   <li key={one.id} className="flex min-w-0">
-                    <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => onFind(one)} />
+                    <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => onFind(one)} />
                   </li>
                 ))}
               </ul>
@@ -124,11 +123,7 @@ function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, 
     setDraft({ ...draft, ...next });
     setError("");
   };
-  // A tool that isn't on the wall gets its box from the link, or with the first machine's row.
-  const [typing, setTyping] = useState(false);
-  const section = useRef<HTMLElement>(null);
-  useEffect(() => { if (typing) section.current?.querySelector<HTMLElement>('input[type="text"]')?.focus({ preventScroll: true }); }, [typing]);
-  const rows = typing || draft.other !== "" || tilesOf(owned).some((tool) => tool.models && draft.ticked.includes(tool.name));
+  const rows = hasRows(owned, draft);
   const done = async () => {
     setBusy(true);
     try {
@@ -139,11 +134,11 @@ function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, 
     setBusy(false);
   };
   return (
-    <section ref={section} aria-label="What do you make things with?" className="overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
+    <section aria-label="What do you make things with?" className="overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
       <div className="flex min-h-[65px] items-center justify-between gap-4 pr-3.5 pl-4">
         <div className="flex flex-col gap-px">
           <h3 className="text-[14px] leading-5 font-semibold text-ink">What do you make things with?</h3>
-          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || <>{follow}{rows ? null : <> <button type="button" className={link} onClick={() => setTyping(true)}>Add another tool</button></>}</>}</p>
+          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || follow}</p>
         </div>
         {answered(draft) ? <Button size="md" variant="ink" className="h-8! px-3.5!" disabled={busy} onClick={() => void done()}>{busy ? "Saving…" : "Done"}</Button> : null}
       </div>

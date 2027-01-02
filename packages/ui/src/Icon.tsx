@@ -11,7 +11,7 @@ import type { ReactNode, SVGProps } from "react"
 // 11984 chat-bubble · 12594 dots · 1897 trash · 12065 ruler · 12602 gear
 // 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file · 1925 microphone · 12623 grid
 // 12238 adjust-contrast (section) · 12618 layers · 11724 arrow-rotate-clockwise (turn) · 58624 focus
-// 12649 sidebar-left · 2021 chevron-right.
+// 12649 sidebar-left · 2021 chevron-right · 62523 square-layout-grid-3 (system).
 
 export type IconName =
   | "chevron-left"
@@ -43,6 +43,7 @@ export type IconName =
   | "box"
   | "copy"
   | "folder"
+  | "system"
   | "tag"
   | "pointer"
   | "share"
@@ -58,6 +59,7 @@ export type IconName =
   | "focus"
   | "sidebar"
   | "chevron-right"
+  | "play"
 
 const PATHS: Record<IconName, ReactNode> = {
   section: (
@@ -107,6 +109,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <rect x=".75" y="1.75" width="10.5" height="8.5" rx="2" ry="2" />
     </>
   ),
+  play: <polygon points="3.5 2 10 6 3.5 10" />,
   "chevron-right": <polyline points="4.25 10.25 8.5 6 4.25 1.75" />,
   grid: (
     <>
@@ -316,6 +319,14 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="m.75,7.25V3.25c0-1.105.895-2,2-2h1.701c.607,0,1.18.275,1.56.748l.603.752h2.636c1.105,0,2,.895,2,2v2.5" />
       <path d="m2.75,5.25h6.5c1.105,0,2,.895,2,2v1.5c0,1.105-.895,2-2,2H2.75c-1.105,0-2-.895-2-2v-1.5c0-1.105.895-2,2-2Z" />
+    </>
+  ),
+  system: (
+    <>
+      <path d="M1.25 7.25H6" />
+      <path d="M6 4.75H10.75" />
+      <path d="M6 1.25L6 10.75" />
+      <path d="M8.75 1.25L3.25 1.25C2.14543 1.25 1.25 2.14543 1.25 3.25L1.25 8.75C1.25 9.85457 2.14543 10.75 3.25 10.75L8.75 10.75C9.85457 10.75 10.75 9.85457 10.75 8.75L10.75 3.25C10.75 2.14543 9.85457 1.25 8.75 1.25Z" />
     </>
   ),
   tag: (

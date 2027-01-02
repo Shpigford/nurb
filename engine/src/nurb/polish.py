@@ -17,7 +17,6 @@ import collections.abc
 import contextvars
 import functools
 import hashlib
-import io
 
 from build123d import chamfer as _chamfer
 
@@ -32,6 +31,9 @@ KERNEL = ("Failed creating a chamfer", "BRep_API")
 # to fuse, cut and color what polish hands back, and every one of those makes a new
 # shape that would drop the attribute. None outside a build, where nothing listens.
 LOG = contextvars.ContextVar("nurb_polish", default=None)
+
+# The kernel died on an edge of this build, which no `except` can catch. So it runs once more with every edge left as it is.
+SHARP = False
 
 
 # The viewer draws each dropped edge, so a list past this is a part where polish mostly
@@ -173,14 +175,14 @@ LANDED_LIMIT = 256
 def _key(shape, edges, size):
     """The body to the byte, and the edges asked for, by where each sits in it. None for
     edges of some other body, and for a list of solids, which is no one body to write out."""
-    from build123d import Shape, export_brep
+    from build123d import Shape
+    from nanocct.BinTools import BinTools, BinTools_FormatVersion
 
     place = {e: i for i, e in enumerate(shape.edges())}
     if not edges or not isinstance(shape, Shape) or any(e not in place for e in edges):
         return None
-    body = io.BytesIO()
-    export_brep(shape, body, binary=True, triangulation=False)
-    return hashlib.blake2b(body.getvalue(), digest_size=16).digest(), tuple(place[e] for e in edges), size
+    body = BinTools.Write_s(shape.wrapped, False, False, BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
+    return hashlib.blake2b(body, digest_size=16).digest(), tuple(place[e] for e in edges), size
 
 
 def polish(shape, edges, size):
@@ -242,7 +244,7 @@ def polish(shape, edges, size):
         kept = [ordered[i] for i in _LANDED[key]]
         best = _chamfer(kept, size) if kept else shape
         _LANDED.move_to_end(key)
-    else:
+    elif not SHARP:
         take(ordered)
         if key is not None:
             _LANDED[key] = tuple(i for e in kept for i, o in enumerate(ordered) if o is e)

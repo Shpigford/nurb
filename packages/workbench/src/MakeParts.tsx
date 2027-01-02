@@ -1,10 +1,11 @@
 import clsx from "clsx"
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
-import { HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
+import { DrawnCheck, HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
 import type { Making, Part } from "./api"
 import { MadeSections } from "./Making"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
-import { shopping } from "./shopping"
+import { CountAndCost, hasCosts, onceEach, Sum } from "./costs"
+import { shopping, type ToBuy } from "./shopping"
 import type { useSizes } from "./sizes"
 import ToolPicture from "./ToolPicture"
 
@@ -331,8 +332,13 @@ export function PaperPick({ paper, onPaper }: { paper: Paper; onPaper: (paper: P
 /** Past this many things to buy, the rest wait behind a button. */
 const SHORT = 6
 
+/** Over a list with nothing left to get. It speaks of the list alone, because the wood and the filament aren't on it. */
+export const AllThere = () => <p role="status" className="flex items-center gap-2 pt-0.5 pb-1 text-[13px] leading-[18px] font-medium text-ink"><DrawnCheck draw className="shrink-0 text-pass" />You have everything on this list.</p>
+
+const bought = (row: Making["rows"][number]): ToBuy => ({ name: row.name, count: row.count, have: !!row.have, price: row.price })
+
 /** What to buy. Glue has no number, and is never what is hidden: a job without it stops halfway. */
-function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) => Promise<unknown> | void }) {
+function Buy({ rows, looking, onCopy }: { rows: Making["rows"]; looking?: boolean; onCopy?: (text: string) => Promise<unknown> | void }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
   const [open, setOpen] = useState(false)
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -348,6 +354,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
     clearTimeout(wait.current)
     wait.current = setTimeout(() => setCopied(null), 2000)
   }
+  const costed = onceEach(rows.map(bought))
   const some = rows.filter((one) => !one.count)
   const long = rows.length > SHORT
   const first = new Set([...rows.filter((one) => one.count).slice(0, Math.max(1, SHORT - 1 - some.length)), ...some])
@@ -360,14 +367,16 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
       </div>
+      {rows.every((one) => one.have) ? <AllThere /> : null}
       <ul>
         {seen.map((one) => (
           <li key={one.name} className="flex min-h-[26px] items-start gap-3 py-1 text-[13px] leading-[18px]">
             <span className="min-w-0 flex-1 wrap-break-word text-ink-soft">{one.name}</span>
-            {one.have ? <span className="shrink-0 text-muted">You have this</span> : one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
+            {one.have ? <span className="shrink-0 text-muted">You have this</span> : <CountAndCost row={costed.find((row) => row.name === one.name)!} costs={hasCosts(costed, looking)} />}
           </li>
         ))}
       </ul>
+      <Sum rows={costed} looking={looking} />
       {long && rows.length > first.size ? (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
           className={clsx("chrome flex h-[26px] items-center gap-2 rounded-[3px] text-[13px] leading-[18px] text-muted hover:text-ink", focus)}>
@@ -386,8 +395,8 @@ export function AlsoNeeded({ part, making, onCopy, hardware, savedHardware, onMa
   const all = shopping([part], savedHardware)
   return (
     <>
-      {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} onCopy={onCopy} /> : null}
-      {buy.length && !connected ? <Buy rows={buy} onCopy={onCopy} /> : null}
+      {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} looking={making.looking} onCopy={onCopy} /> : null}
+      {buy.length && !connected ? <Buy rows={buy} looking={making.looking} onCopy={onCopy} /> : null}
       {making.check ? <p className={clsx(section, "text-[13px] leading-[18px] text-ink")}>{making.check}</p> : null}
       <MadeSections making={making} ways={["loose"]} />
       {hardware.length && !connected ? (

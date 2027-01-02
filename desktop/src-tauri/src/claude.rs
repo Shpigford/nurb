@@ -272,6 +272,9 @@ fn attachment_block(path: &Path) -> Result<Value, String> {
     use base64::Engine;
     let encode = |data: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(data);
     let name = crate::acp::attachment_name(path)?;
+    if path.is_dir() {
+        return Err(format!("{name} is a folder. Attach the files in it instead."));
+    }
     if let Some((mime, data)) = crate::acp::attached_image(path, &name)? {
         return Ok(serde_json::json!({
             "type": "image",
@@ -861,9 +864,18 @@ fn finish(session: &Session, outcome: Result<String, String>) -> bool {
     }
 }
 
+/// The model the account can't use, from the CLI's own words. They go on to suggest `--model`, which means nothing in nurb.
+fn refused_model(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once("There's an issue with the selected model")?;
+    Some(rest.split_once('(').and_then(|(_, name)| name.split_once(')')).map_or("", |(name, _)| name))
+}
+
 /// Why a turn failed, naming Claude: the chat speaks as nurb, and "You have hit your limit"
 /// alone would be nurb's limit.
 fn failed_turn(text: String) -> String {
+    if let Some(model) = refused_model(&text) {
+        return format!("{}: {model}", crate::acp::MODEL_REFUSED);
+    }
     if text.is_empty() {
         "Claude hit an error and stopped this turn.".into()
     } else if text.contains("Claude") {
@@ -1071,6 +1083,10 @@ mod tests {
         assert_eq!(blocks[3]["type"], "text");
         assert!(blocks[3]["text"].as_str().unwrap().contains("notes.txt"));
         assert!(blocks[3]["text"].as_str().unwrap().contains("lip is 3mm"));
+
+        std::fs::create_dir_all(dir.join("Photos")).unwrap();
+        let folder = dir.join("Photos").to_string_lossy().into_owned();
+        assert_eq!(user_content("fit this".into(), &[folder], &Meshes::new()).unwrap_err(), "Photos is a folder. Attach the files in it instead.");
 
         // A photo alone is a message, and it stays a photo with no empty words.
         let alone = user_content("  ".into(), &[file("hook.jpg", b"pixels")], &Meshes::new()).unwrap();
@@ -1318,6 +1334,8 @@ mod tests {
         // The CLI says it as a reply too, and that one would be signed nurb.
         assert!(!seen.lock().unwrap().iter().any(|event| event["type"] == "prose"), "{seen:?}");
         assert_eq!(super::failed_turn("Claude usage limit reached.".into()), "Claude usage limit reached.");
+        let refusal = "There's an issue with the selected model (claude-old-1). It may not exist or you may not have access to it. Run --model to pick a different model.";
+        assert_eq!(super::failed_turn(refusal.into()), "model_refused: claude-old-1");
         assert!(notes(&seen).is_empty(), "{:?}", notes(&seen));
         session.signal(crate::process::TERM);
         task.await.unwrap();

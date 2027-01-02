@@ -124,7 +124,7 @@ For the cart, with its panels, screws and casters marked:
 - A real agent run, "make me a small plywood step stool with printed feet", uses `made()` without being told to.
 
 ### How to check it
-Write the "identical" checks first, against main, and save the answers. Then: `npm run check:fast -- engine tests/test_making.py`, the suites named below, `npm run check` once, and the cart in the real app in a scratch library.
+Write the "identical" checks first, against main, and save the answers. Then: `npm run check:fast -- engine tests/test_making.py`, the suites named below, the complete round on GitHub once (the label `full-round`), and the cart in the real app in a scratch library.
 
 ### Files Likely Affected
 `making.py` (new), `__init__.py`, `assembly.py`, `builder.py`, `engine_run.py`, `checks.py`, `instructions.py`, `plate.py`, `next_steps.py`, `mcp_server.py`, `serve.py`, `doctrine.md`, `topics/ways-to-make.md` (new), `topics/assemblies.md`, `site/can-do.json`, `packages/workbench/src/AssembleView.tsx`, `PrintView.tsx`, `PartView.tsx`, `api.ts`, `engine/tests/test_making.py` (new), `test_assembly.py`, `test_instructions.py`, `test_print_view.py`, `test_big_assembly.py`, `test_plate.py`

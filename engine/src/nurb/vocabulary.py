@@ -2,9 +2,12 @@
 
 from typing import Annotated, Literal  # noqa: F401  -- a choice parameter: style: Literal["a", "b"] = "a"
 
+from . import when_used as _when_used
 from .platform_support import import_build123d as _import_build123d
 
-_b3d = _import_build123d()
+with _when_used.loading():
+    _b3d = _import_build123d()
+    import trimesh as _trimesh  # noqa: F401  -- it takes from the same packages
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import Artwork, add_artwork, artwork  # noqa: E402
@@ -34,6 +37,7 @@ from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
 from .making import glued, made  # noqa: E402
 from .cutter_read import score  # noqa: E402
 from .fingers import interlock  # noqa: E402
+from .hides import leather, leather_back, leather_bend, leather_edge, leather_fold, leather_gusset, leather_length, leather_loop, leather_mold, leather_pocket, leather_rivet, leather_snap, leather_stitch  # noqa: E402
 from .lamps import lamp_bulb, lamp_puck, lamp_shade, lamp_socket  # noqa: E402
 from .magnets import magnet, nfc_tag, weight  # noqa: E402
 from .orings import oring_groove  # noqa: E402
@@ -298,6 +302,19 @@ __all__ = [
     "made",
     "glued",
     "interlock",
+    "leather",
+    "leather_fold",
+    "leather_length",
+    "leather_loop",
+    "leather_pocket",
+    "leather_mold",
+    "leather_gusset",
+    "leather_edge",
+    "leather_back",
+    "leather_bend",
+    "leather_stitch",
+    "leather_rivet",
+    "leather_snap",
     "score",
     "letters",
     "show_with",

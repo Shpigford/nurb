@@ -18,7 +18,7 @@ import urllib.request
 
 import pytest
 
-from nurb import db, engine_run, folder, reports
+from nurb import db, engine_run, failures, folder, reports
 
 SERVE = [sys.executable, "-m", "nurb.serve"]
 
@@ -287,3 +287,44 @@ def test_a_report_from_inside_the_worker_reaches_the_serves_stderr(conn, capfd):
     assert result["glb_bytes"] and "reports" not in result
     lines = [line for line in capfd.readouterr().err.splitlines() if line.startswith(reports.MARK)]
     assert [json.loads(line.partition(reports.MARK)[2])["tags"] for line in lines] == [{"helper": "nurb.test.probe", "refusal": "worker"}]
+
+
+DIES_IN_POLISH = """import sys
+from nurb import *
+
+
+@part
+def cube(width=10.0):
+    import faulthandler
+    sys.modules["nurb.polish"]._chamfer = faulthandler._sigsegv
+    body = Box(width, 10, 10)
+    return polish(body, body.edges(), True)
+"""
+
+
+# The same where build123d's own chamfer runs through `recall.step`, as in every worker that has built an assembly.
+DIES_BELOW_RECALL = DIES_IN_POLISH.replace('sys.modules["nurb.polish"]._chamfer = faulthandler._sigsegv', """from build123d.topology import three_d
+    from nurb import recall
+    dies = eval(compile("lambda *a, **k: faulthandler._sigsegv()", three_d.__file__, "eval"), {"faulthandler": faulthandler})
+    three_d.Mixin3D.chamfer = recall._kept("chamfer", dies, True, True)""")
+
+
+@pytest.mark.parametrize("source", [DIES_IN_POLISH, DIES_BELOW_RECALL], ids=["polish", "below recall"])
+def test_a_design_whose_polish_takes_the_kernel_down_is_built_with_its_edges_sharp(conn, capfd, source):
+    """polish() leaves out an edge that can't be done, and for the person it is the same when the kernel dies on it."""
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", source)
+    run_id, result = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok", result["error"]
+    assert result["stats"]["volume"] == pytest.approx(1000)
+    assert reports.MARK not in capfd.readouterr().err
+
+
+def test_the_worker_outlives_a_fault_in_the_compiled_part(conn):
+    project_id = db.create_project(conn, "p")
+    source = "from nurb import *\nfrom nurb import _native\n\n\n@part\ndef {}(width=10.0):\n    {}\n    return Box(width, 10, 10)\n"
+    good, bad = (db.create_part(conn, project_id, name, source.format(name, line)) for name, line in (("good", "pass"), ("bad", "_native.go_wrong(True)")))
+    assert engine_run.run_build(conn, good)[1]["error"] is None
+    worker = engine_run._WORKER.process.pid
+    run_id, _ = engine_run.run_build(conn, bad)
+    assert failures.said(run_row(conn, run_id)["error"]) == failures.FAULT
+    assert engine_run._WORKER.process.pid == worker and engine_run._WORKER.process.is_alive()

@@ -1,14 +1,14 @@
 """polish() says which edges it left sharp, and the build carries it to stats and inspect."""
 
 import pathlib
-import sys
+import importlib
 
 from build123d import Box, Location, Part
 
 from nurb import builder, engine_run, mcp_server
 
 # `from nurb import polish` hands back the function, which `__init__` binds over the module.
-polish_mod = sys.modules["nurb.polish"]
+polish_mod = importlib.import_module("nurb.polish")
 
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
 

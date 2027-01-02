@@ -49,6 +49,26 @@ describe("useProject", () => {
     await waitFor(() => expect(asked).toBeGreaterThan(before))
   })
 
+  it("reads once for changes that come together, and again only for one its answer has not seen", async () => {
+    const waiting: ((at: number) => void)[] = []
+    vi.stubGlobal("fetch", () => new Promise<Response>((done) => waiting.push((at) => done(new Response(JSON.stringify({ ...first, at }))))))
+    const { result } = renderHook(() => useProject("p1"))
+    await act(async () => waiting[0](10))
+    await waitFor(() => expect(result.current.project).not.toBeNull())
+    const socket = FakeSocket.instances.at(-1)!
+    const change = (at?: number) => act(() => socket.emit({ kind: "part", id: "x", project_id: "p1", at }))
+    change(11), change(12), change(13)
+    expect(waiting).toHaveLength(2)
+    await act(async () => waiting[1](13))
+    expect(waiting).toHaveLength(2)
+    change(14), change(15)
+    await act(async () => waiting[2](14))
+    await waitFor(() => expect(waiting).toHaveLength(4))
+    // An older engine numbers nothing, and a new connection may have missed some: those never wait for a read that is out.
+    change()
+    expect(waiting).toHaveLength(5)
+  })
+
   it("stops reporting missing once another project is asked for", async () => {
     stubFetch([
       () => new Response(JSON.stringify({ error: "No project p1." }), { status: 404 }),

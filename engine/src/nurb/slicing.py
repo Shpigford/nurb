@@ -16,6 +16,8 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import contextlib
+import fnmatch
 import functools
 import glob
 import json
@@ -305,11 +307,20 @@ def _choose_app(candidates, custom, printer, nozzle, preferred):
 
 def _discover(names):
     # Scan only on a Windows miss, and only once for this set of slicers.
-    registry = functools.cache(_registry_paths)
-    return [(name, exe) for name in names if (exe := _installed(name, registry)) is not None]
+    registry, commands = functools.cache(_registry_paths), functools.cache(_commands)
+    return [(name, exe) for name in names if (exe := _installed(name, registry, commands)) is not None]
 
 
-def _installed(name, registry=None):
+def _commands():
+    """[(folder, what is in it)] of everything on PATH, read once for all slicers and not once for each name one could have."""
+    out = []
+    for folder in os.get_exec_path():
+        with contextlib.suppress(OSError):
+            out.append((folder, set(os.listdir(folder))))
+    return out
+
+
+def _installed(name, registry=None, commands=_commands):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
@@ -331,21 +342,26 @@ def _installed(name, registry=None):
                 if exe is not None:
                     return exe
     for command in COMMANDS.get(name, (name, name.lower())):
+        # Windows adds an ending to a command, so only there its name says nothing.
+        if sys.platform != "win32" and not any(command in there for _, there in commands()):
+            continue
         found = shutil.which(command)
         if found:
             return pathlib.Path(found)
     if sys.platform == "win32":
         found = next((path for path in _windows_installs(name) if path.is_file()), None)
         return found if found is not None else _windows_registry_slicer(name, registry)
+    if sys.platform == "darwin":
+        return None  # the rest is for Linux, and looks through every file on PATH
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
     if name == "FlashStudio":
         patterns += ("Flash.Studio*.AppImage",)
-    for folder in os.get_exec_path():
+    for folder, there in commands():
         for pattern in patterns:
-            for found in sorted(pathlib.Path(folder).glob(pattern)):
-                if found.is_file() and os.access(found, os.X_OK):
+            for found in sorted(fnmatch.filter((one for one in there if one.endswith(".AppImage")), pattern)):
+                if (found := pathlib.Path(folder, found)).is_file() and os.access(found, os.X_OK):
                     return found
     app_id = FLATPAKS.get(name)
     flatpak = shutil.which("flatpak")
@@ -496,6 +512,9 @@ def _start(command, exe, out_dir, timeout):
     command line or not, and nobody sees that question: the slicer then waits for good. It takes
     no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
     """
+    from . import only_a_test
+
+    only_a_test.slicer(command)
     began = time.monotonic()
     for _ in range(2):  # one that was only slow gets a second try before anybody hears of it
         over, stuck = threading.Event(), []
@@ -1135,11 +1154,13 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
             process.update(print_extruder_id=ids, print_extruder_variant=variants)
     if settings:
         process.update(settings)
-        # On open Bambu Studio refreshes unmarked keys from the stock preset.
-        # Slot zero lists process overrides. The slicer fills the other slots.
+    if settings or "different_settings_to_system" in process:
+        # On open Bambu Studio refreshes unmarked keys from the stock preset. The list has a slot
+        # for the process, one for each filament and one for the printer, and OrcaSlicer reads
+        # them all from here, so a shorter list ends it (#1529). It fills in the filaments' itself.
         changed = process.get("different_settings_to_system") or [""]
         keys = set(changed[0].split(";")) - {""}
-        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
+        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings or ()))), *[""] * (len(colors or [None]) + 1)]
     flattened = []
     for kind, data in (("machine", machine), ("process", process)):
         full = out_dir / f"{kind}.json"
@@ -1221,7 +1242,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             if sliced is not None and sliced < pieces:
                 raise Unavailable("the slicer left out a piece, most likely one too big for the plate")
         predicted = _predicted(out_dir)  # read while both files are still together
-        gcode.rename(target)
+        from .platform_support import patiently
+
+        patiently(lambda: gcode.rename(target))
     finally:
         # In `finally` because the refusal path is the one that leaves debris, and a
         # hidden directory nobody looks in is one that never gets cleaned up by hand.
@@ -1543,7 +1566,9 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, {**_flatten(process), **(settings or {})}))
                 for name, content in prusa_pause_files(pauses):
                     archive.writestr(name, content)
-        os.replace(written, target)
+        from .platform_support import patiently
+
+        patiently(lambda: os.replace(written, target))
     except subprocess.TimeoutExpired:
         raise Unavailable(f"the slicer took longer than {timeout:g} seconds") from None
     finally:
@@ -1668,7 +1693,9 @@ def _rewrite(project, change):
     with zipfile.ZipFile(project) as source, zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as copy:
         for entry in source.infolist():
             copy.writestr(entry, change(entry.filename, source.read(entry)))
-    os.replace(rewritten, project)
+    from .platform_support import patiently
+
+    patiently(lambda: os.replace(rewritten, project))
 
 
 def _change(project, settings):

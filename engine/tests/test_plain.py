@@ -6,6 +6,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import types
 
@@ -15,6 +16,14 @@ from nurb import builder, plain, published, sandbox
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
 HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 1, 1)\n\n\n"
+
+
+def test_the_names_are_known_without_the_kernel():
+    """Publishing asked nurb and build123d themselves, which loaded the CAD kernel into the process that serves the page."""
+    assert json.loads(plain.WORDS.read_text(encoding="utf-8")) == plain.words_now(), "run `npm run py -- scripts/plain_words.py`"
+    code = "import sys; from nurb import plain; print(plain.problems({'source': 'from nurb import *\\nfrom build123d import Mesher\\n@part\\ndef a(width=1.0):\\n    return Box(width, 1, 1)\\n', 'name': 'a'})); print('build123d' in sys.modules)"
+    said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert "Mesher" in said[0] and said[1] == "False"
 
 
 def design(folder):
@@ -42,10 +51,19 @@ def test_every_design_of_nurbs_own_opens_with_one_click():
 
 
 def test_what_the_guide_shows_is_plain():
+    from nurb import around_ready, pick_joint
+
+    bases = {kind: around_ready.source(kind, "Thing") for kind in around_ready.KINDS}
+    assert all(plain._design(source, {}) == [] for source in bases.values())
     for path in [ENGINE / "src/nurb/doctrine.md", *(path for path in (ENGINE / "src/nurb/topics").rglob("*.md") if not path.name.startswith("electronics"))]:
+        shared = base = ""  # the files that the next one takes from, as a page shows it: `system`, and the drawing of a thing somebody has
         for source in re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL):
+            if names := pick_joint._from_base(source) if "from base import" in source else ():
+                base = next(text for text in bases.values() if all(f"def {name}(" in text or f"{name}, " in text or f"{name} = " in text for name in names))
             if "import" in source:  # and no excerpt of one
-                assert plain._design(source, {}) == [], path
+                assert plain._design(source, {"system": plain._Gives(shared, True), "base": plain._Gives(base, True)}) == [], (path, source)
+            if "SYSTEM = " in source:
+                shared = source
 
 
 @pytest.mark.parametrize("code", [

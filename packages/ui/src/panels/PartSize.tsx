@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import clsx from "clsx"
 import Button from "../Button"
 import { formatBbox } from "../format"
-import type { BuildStats } from "../types"
+import type { BuildStats, MadeFrom } from "../types"
 
 // How a split part's pieces line up, after "prints in N pieces".
 const JOINED = {
@@ -16,9 +16,14 @@ function dimensions(size: number[], unit?: "in"): string {
   return `${formatBbox(size, unit)} ${unit ?? "mm"}`
 }
 
+function fileName(file: MadeFrom): string {
+  const path = typeof file === "string" ? file : file.path
+  return path.split("/").pop() ?? path
+}
+
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
-export function meshNames(paths: string[]): string {
-  const names = paths.map((path) => path.split("/").pop() ?? path)
+export function meshNames(files: MadeFrom[]): string {
+  const names = files.map(fileName)
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
 }
 
@@ -38,10 +43,10 @@ export function PartSize({ stats, unit, building, now, room, line, onChooseJoint
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
   onChooseJoint?: () => void
 }) {
-  if (!stats?.size_mm) return line ? <div className="chrome border-b border-line px-3.5 py-2">{line}</div> : null
+  if (!stats?.size_mm) return line ? <div className="border-b border-line px-3.5 py-2">{line}</div> : null
   const split = stats.pieces && stats.pieces > 1 ? stats.pieces : null
   return (
-    <div className="chrome flex flex-col gap-0.5 border-b border-line px-3.5 py-2 text-ink-soft">
+    <div className="flex flex-col gap-0.5 border-b border-line px-3.5 py-2 text-ink-soft">
       {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} unit={unit} /> : null}
       {line ?? <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} unit={unit} fading={building} />}
       {room ? <span className="text-xs leading-4" title={room.title}>{room.text}</span> : null}
@@ -62,6 +67,11 @@ export function PartSize({ stats, unit, building, now, room, line, onChooseJoint
           Made from {meshNames(stats.meshes)}
         </span>
       ) : null}
+      {stats.meshes?.map((file) => typeof file === "string" ? null : (
+        <span key={file.path} className="text-xs leading-4">
+          {stats.meshes!.length > 1 ? `${fileName(file)}: ` : null}{file.mended}
+        </span>
+      ))}
     </div>
   )
 }

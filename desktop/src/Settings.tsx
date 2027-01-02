@@ -59,6 +59,7 @@ type SettingsAgent = {
   installed: boolean;
   account: string | null;
   detail: string | null;
+  warning?: string | null;
 };
 
 export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "account" | "general" | "about";
@@ -524,6 +525,7 @@ export default function Settings({
                           );
                         })}
                       </div>
+                      {agents.map((agent) => agent.warning ? <p key={agent.id} className="text-[13px] leading-[18px] text-warn">{agent.warning}</p> : null)}
                       <button
                         type="button"
                         className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"

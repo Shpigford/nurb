@@ -52,7 +52,7 @@ class Accounts(Site):
         email = self.tokens.get(token)
         match method, path:
             case "GET", "/hello":
-                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None}
+                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None, "systems": True}
             case "GET", "/projects":
                 return 200, self.newest(query.get("next"))
             case "POST", "/sign-in/code":
@@ -110,7 +110,7 @@ class Accounts(Site):
             del self.users[email]
             self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
             return 200, {}
-        return 200, {"email": email, "email_change": None, "follows": [], **user, **self.picture_of(user["name"])}
+        return 200, {"email": email, "email_change": None, "follows": [], **user, "one_press": self._knows_the_page(user["name"]), **self.picture_of(user["name"])}
 
     def newest(self, before):
         """The projects others can see, newest first, a page at a time, as the real one lists them."""

@@ -13,14 +13,14 @@ import json
 import math
 import re
 
-from . import batteries, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import batteries, battery_kinds, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
 DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "bridge", "pad", "select")
 OHMS = ("pulls_up", "pulls_down")
-VOLTS, CURRENT = ("volts", "low", "high", "reads"), ("gives", "takes", "peak", "limit")  # in V and in mA
+VOLTS, CURRENT = ("volts", "low", "high", "reads", "empty"), ("gives", "takes", "peak", "limit", "charges")  # in V and in mA
 # How a pin is held. These take a single wire, and every other word is the kind of a plug, like "usb-c", which only fits its own kind.
 # A "block" is several sockets in one housing, so it never goes onto pins that aren't neighbors.
 LOOSE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")
@@ -35,6 +35,7 @@ JUMPER = [
 # What can be soldered to each other. A socket or a clamp melts, and a plug has a socket of its own.
 SOLDERS = {"hole", "bare", "pin"}
 SOLDER, SHRINK, HOOKUP = "Solder, 0.8 mm, with a rosin core", "Heat-shrink tube, 3 mm", "Stranded hookup wire, 22 AWG"
+THICK = 1.6  # mm, with what is round its strands
 CARRIES = 3000  # mA that nurb lets through such a wire. It carries more in the open, and here it lies in a closed box beside others
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
 SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*:(?!\s)", re.I)
@@ -89,8 +90,8 @@ def clean(record):
         return value
 
     def linked(rows, quoted=False):
-        need(isinstance(rows, list) and len(rows) <= 50 and all(isinstance(row, (list, tuple)) and len(row) in ((2, 3) if quoted else (2,)) for row in rows))
-        rows = [[text(what), text(link, 1000), *(text(q, quotes.MOST) for q in quote)] for what, link, *quote in rows]
+        need(isinstance(rows, list) and len(rows) <= 50 and all(isinstance(row, (list, tuple)) and len(row) in ((2, 3, 4) if quoted else (2,)) for row in rows))
+        rows = [[text(what), text(link, 1000), *(text(q, quotes.MOST) for q in quote[:1]), *(int(number(page, 9999)) for page in quote[1:])] for what, link, *quote in rows]
         need(all(link_ok(row[1]) for row in rows))
         return rows
 
@@ -98,7 +99,7 @@ def clean(record):
         need(isinstance(it, dict) and it.get("does") in DOES)
         out = {"does": it["does"]}
         out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
-        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "pulls_to", "other") if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "no", "pulls_to", "other", "plug") if k in it})
         out.update({k: number(it[k], 1e7) for k in OHMS if k in it})
         if "end" in it:
             need(isinstance(it["end"], str) and END.fullmatch(it["end"]))
@@ -160,6 +161,7 @@ def clean(record):
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"cells": [text(it["cells"][0], 60), int(number(it["cells"][1], 16)), text(it["cells"][2])]} if isinstance(it.get("cells"), (list, tuple)) and len(it["cells"]) == 3 else {}),
+            **({"battery": battery_kinds.clean(it["battery"])} if "battery" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
             **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
@@ -190,6 +192,7 @@ def clean(record):
             **({"cable": it["cable"]} if it.get("cable") else {}),  # what is bought to join them, with a plug at both ends
         })
     need(all(join.get("cable", next(iter(devices), None)) in devices for join in joins))
+    joins.sort(key=lambda join: battery_kinds.plugs_in(devices, join))  # wherever the design has it: nothing else is joined while a battery is in
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
     most = record.get("most", {})
@@ -419,6 +422,8 @@ def check(record, names=_Wired, solders=True):
         say(FAIL, "no_stand", robot_stand.NONE if robot_stand.wheels(record) else "The design doesn't show a wheel on each side, so nurb can't make the stand for its first try. Put each wheel in with device() and called=\"left_wheel\" and \"right_wheel\".")
     if record.get("stand", {}).get("swapped"):
         say(FAIL, "left_right", robot_stand.SWAPPED)
+    if len(record["programs"]) > 1:
+        say(FAIL, "one_board_each", f"This design runs a program on {len(record['programs'])} boards, and Assemble leads through one. Give each board an @assembly of its own in this project, with its own case: read_guide(topic=\"electronics-radio\").")
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     if "own_board" in record:
@@ -681,6 +686,15 @@ def led(record, called):
     return (plus, minus, f"{ohms[1]}{(' ' + ohms[2]) if ohms[2] else ''} ohm resistor" if ohms else None) if minus else None
 
 
+def diode(record, called):
+    """(the leg power goes into, the one at the stripe, where it comes out) of a diode, or None."""
+    kind = record["devices"][called]
+    if not re.search(r"\bdiode\b", kind["name"], re.I) or re.search(r"\b(light|laser|photo)", kind["name"], re.I) or len(kind["pins"]) != 2:
+        return None
+    ends = {pin["does"]: p for p, pin in kind["pins"].items()}
+    return (ends["need"], ends["supply"]) if ends.keys() == {"need", "supply"} else None
+
+
 def resistors(record):
     """{name: count} of the resistors that sit on the legs of LEDs: named with the LED alone, nobody saw that it is a thing to get."""
     out = {}
@@ -773,6 +787,10 @@ def _held(w, say, solders=True):
         say(WARN, "needs_soldering", f"{w.pin(a)} and {w.pin(b)} are soldered together, and you said no to soldering. A clamp or a plug joins them too.", a, b)
     for x in () if solders else bare.values():
         say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered, and you said no to that. There is one with its pins already on, or another that plugs in.", x)
+    for d in sorted({x[0] for join in w.joins if join["kind"] == "wire" for pair in join["pairs"] for x in map(tuple, pair)}):
+        ends = [p for x, p in taken if x == d and w.pins[x, p].get("end", "hole") in ("hole", "bare")]
+        if ends and "face" in w.record["devices"][d] and (near := _apart(w.record["devices"][d], ends)) and near[0] < THICK:
+            say(WARN, "too_close", f"The pins of {w.name(d)} sit {near[0]:.2g} mm apart, and a hookup wire is about {THICK:g} mm thick, so it would touch the pin beside it. Take a finished board that has this module on it, with holes for the wires.", (d, near[1]))
     joints = {end: len(ns) for end, ns in shared(w.record)}
     for x, wires in taken.items():
         if joints.get(x, AT_MOST + 1) <= AT_MOST:
@@ -781,6 +799,12 @@ def _held(w, say, solders=True):
             say(FAIL, "pin_full", f"{joints[x]} wires would meet at {w.pin(x)}, and one joint holds {AT_MOST}. Lead some of them through another part that has the same on it.", x)
         elif "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
             say(FAIL, "pin_full", f"{wires} wires go to {w.pin(x)}, and there is room for {room}. Use another pin with the same on it.", x)
+
+
+def _apart(device, ends):
+    """(mm to the nearest other pin, that end) for the one of these with the least room, by the part's picture."""
+    pins = part_face.of(device).pins
+    return min(((math.dist(pins[p], at), p) for p in ends if p in pins for other, at in pins.items() if other != p and at != pins[p]), default=None)
 
 
 def jumpers(record):
@@ -812,7 +836,16 @@ def _drives(w, join):
 
 def _powered(w, say):
     """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
+    for cell, pin in batteries.charged(w):
+        say(FAIL, "battery_charged", f"{w.pin(cell)[:1].upper()}{w.pin(cell)[1:]} goes to {w.pin(pin)}. With the USB cable in, that can charge the batteries, and ordinary ones may never be charged: they can leak, burst or burn. {'Solder a diode between the two, its stripe toward VSYS. It lets no current back into the batteries.' if pin[1] == 'VSYS' else 'Feed this board from a USB charger or a power bank, or take one that nurb knows batteries for, a Pico or a CLUE.'}", cell, pin)
+    battery_kinds.check(w, say)
     lost = set()
+
+    def source(x):
+        """What really gives this power: a diode only passes it on, and has no ground of its own."""
+        ends = diode(w.record, x[0])
+        return next(iter(w.on((x[0], ends[0]), "supply")), x) if ends else x
+
     for d, kind in w.devices.items():
         needs, backs = w.of_device(d, "need"), w.of_device(d, "back")
         if kind.get("motor") and (loose := [
@@ -832,11 +865,13 @@ def _powered(w, say):
             say(FAIL, "no_ground", f"{w.name(d)} has no way back to ground.", *loose)
             lost.add(d)
             continue
+        if diode(w.record, d):
+            continue
         # Its current goes back by its own ground, or by whatever its other lead is on.
         ways = [d] if w.of_device(d, "ground") else [y[0] for x in backs for y in w.on(x, "ground", "switch", "bridge", "out", "io")]
         for x, got in feeds.items():
-            if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in got):
-                say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(got[0][0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
+            if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in map(source, got)):
+                say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(source(got[0])[0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
                 lost.add(d)
                 break
     for net in w.nets:
@@ -882,6 +917,7 @@ def _current(w, say):
         busy.add(net)
         run = rush = wheels = head = 0
         comes = min((pins[s]["volts"] for s in net if pins[s]["does"] == "supply"), default=0)
+        least = min((pins[s].get("empty", pins[s]["volts"]) for s in net if pins[s]["does"] == "supply"), default=0)
         behind = {}
         for x in net:
             if pins[x]["does"] != "need":
@@ -901,7 +937,7 @@ def _current(w, say):
                 say(FAIL if "watts" in pins[y] else WARN, "too_hot", f"{w.pin(y)} turns {heat:.1f} W into heat for what is wired to it, and {f'its maker allows {most:g} W' if 'watts' in pins[y] else 'a small one gets too hot above half a watt'}. Feed those things from a lower voltage, or take a converter.", y)
             # A regulator passes the current on. A converter passes the power on, and nothing else can make more volts.
             passes = pins[y].get("converter") or pins[y]["volts"] > comes
-            scale = pins[y]["volts"] / (comes * EFFICIENT) if passes and comes else 1
+            scale = pins[y]["volts"] / (least * EFFICIENT) if passes and least else 1  # a battery gives the most current when it is nearly empty
             run, rush, wheels, head = (had + more * scale for had, more in zip((run, rush, wheels, head), (a, *b)))
         busy.discard(net)
         known[net] = run, rush, wheels, head
@@ -1072,7 +1108,7 @@ def told(record, code=None, looked=None, solders=True):
         "devices": [
             {
                 "called": d, "name": kind["name"], "runs": kind.get("runs"),
-                "pins": [{"pin": p, "does": it["does"], **{k: it[k] for k in ("at", "label", "end") if k in it}} for p, it in kind["pins"].items()],
+                "pins": [{"pin": p, "does": it["does"], **{k: it[k] for k in ("at", "label", "end", "no") if k in it}} for p, it in kind["pins"].items()],
                 "sources": kind["sources"], "unsure": kind["unsure"],
                 **{k: kind[k] for k in ("either", "piece", "inside", "own_name") if k in kind},
                 **({"face_trouble": trouble} if (trouble := face_trouble(record, d)) else {}),
@@ -1227,6 +1263,7 @@ def of_project(conn, project_id):
 
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
+    "battery_charged": "On a Pico: DIODE = known(\"diode\"), device(DIODE, called=\"diode\"), then wire((batteries, \"red\"), (diode, \"plain leg\"), \"red\", solder=True) and wire((diode, \"striped leg\"), (pico, \"VSYS\"), \"gray\"). Never say that somebody only has to switch the batteries off first.",
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "too_weak_to_drive": "Something that drives never gets by with \"for a moment\": a robot against a wall pushes on. Take a supply that gives all of it, or fewer or smaller motors. One servo counts apart from the wheels, when its signal is called head and the ready piece look turns it. Starting them one after the other doesn't help.",

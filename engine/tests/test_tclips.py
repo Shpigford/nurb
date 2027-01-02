@@ -4,12 +4,12 @@ import math
 import pathlib
 
 import pytest
-from build123d import Align, Box, Pos, Rot
+from build123d import Align, Box, Compound, Cylinder, Pos, Rot, Vertex
 
 from nurb import Mesh, builder, checks, instructions, skadis_clip, skadis_clip_seats
 from nurb.pegboards import PEGBOARDS, findings
 from nurb.registry import Rejected
-from nurb.tclips import _LAID, FLAT, TIGHT, _clip, _hole, _slot
+from nurb.tclips import _LAID, DEEP, FLAT, KEEP, TIGHT, _clip, _hole, _slot
 
 PARTS = pathlib.Path(__file__).parents[1] / "examples" / "pegboard" / "parts"
 BASE = (Align.CENTER, Align.MIN, Align.MIN)
@@ -33,23 +33,41 @@ def overlap(a, b):
 
 
 @pytest.mark.parametrize("kind", ["standard", "flush"])
-@pytest.mark.parametrize("thickness", [5.23, 4.82], ids=["painted", "raw"])
+@pytest.mark.parametrize("thickness", [5.25, 4.82], ids=["painted", "raw"])
 def test_a_clip_goes_in_turns_and_clamps(kind, thickness):
     seat = Pos(0, 0, -2.7) * Box(40, 40, 5.4) - _hole()
     board = Pos(0, 0, thickness / 2) * Box(60, 60, thickness) - _slot(5, 15, -1, thickness + 1)
     clip = _LAID.inverse() * _clip(kind, thickness)
     for depth in (0, 1, 3, 6, 9, 12, 16):
         assert overlap(Pos(0, 0, -depth) * Rot(0, 0, 90) * clip, seat + board) < 1e-3
-    # Pressed in by what it clamps, it turns a quarter and no further, and only the one way.
+    # Pressed in by what it clamps, it turns a quarter and no further, and only the one way. At the end the neck's round
+    # presses on the edge of the slot, which is sharp here and on no real board: 1.3mm3, the same as the original.
     pressed = lambda angle: overlap(Pos(0, 0, TIGHT + 0.001) * Rot(0, 0, angle) * clip, board)  # noqa: E731
-    assert max(pressed(a) for a in (90, 110, 130, 150, 170, 180)) < 1e-3
-    assert pressed(75) > 1 and pressed(195) > 1
-    # Turned, its bar is TIGHT into the back of the board on both sides of the slot, and nothing else touches.
+    assert max(pressed(a) for a in (90, 110)) < 1e-3 and pressed(180) < 1.4
+    assert pressed(75) > 4 and pressed(195) > 6
     held = Rot(0, 0, 180) * clip
     assert overlap(held, seat) < 1e-3
-    assert 3 < overlap(held, board) / TIGHT < 45
-    bitten = (held & board).bounding_box()
-    assert bitten.min.Z == pytest.approx(thickness - TIGHT) and bitten.size.X > 14
+    # Behind the board, TIGHT into it and wider than the slot.
+    bitten = held & board & (Pos(0, 0, thickness - TIGHT / 2) * Box(60, 60, TIGHT))
+    assert bitten.volume > 1 and bitten.bounding_box().size.X > 14
+
+
+# Points on the surfaces of Line Arc Line's own files (CC BY 4.0, printables.com/model/256896), and their volumes. A seat or a
+# clip that leaves them no longer fits the ones people have. How they were read: docs/makers/PEGBOARDS.md.
+CLIP = 1180.267, """14.141 0.174 -7.4, 4.137 -0.633 -8.9, 13.639 -0.168 -8.52, 13.312 -2.234 -8.194, 13.629 2.235 -6.237, 13.892 0 -5.651,
+    12.613 2.118 -5.401, 10.568 0 -5.257, 9.359 0 -3.899, 7.93 0 -2.443, 4.838 -1.311 -2.4, 1.868 1.771 -1.963, 2.5 -1.6 2.3, 2.38 0.413 0.45,
+    2.723 0.032 4.779, 4 -1.552 5.15, 3.295 0.846 5.15, 4.639 2.05 5.54, 1.397 2.057 5.272, 7.395 0.152 5.15, 6.275 -0.032 9.775, 1.667 -1.9 9.15"""
+SEAT = 2367.147, "-13.143 0.118 -5.4, 0 10.384 -5.043, 0 8.466 -2.757, 2.9 -7.133 -2.4, 4.966 0 -2.4, -2.884 5 -2.098, 0.001 7.649 -1.923, 2.6 1.667 -0.467, 0 7.6 0"
+
+
+@pytest.mark.parametrize("what", ["clip", "seat"])
+def test_they_are_the_published_parts(what):
+    volume, spots = CLIP if what == "clip" else SEAT
+    part = _LAID.inverse() * _clip("standard", 5.25) if what == "clip" else Pos(0, 0, -DEEP / 2) * Cylinder(KEEP, DEEP) - _hole()
+    skin = Compound(part.faces())
+    far = {spot: skin.distance_to(Vertex(*map(float, spot.split()))) for spot in spots.split(",")}
+    assert max(far.values()) < 0.02, far
+    assert part.volume == pytest.approx(volume, abs=0.1)
 
 
 @pytest.mark.parametrize("wide, tall, seats, many", [(120, 70, "two", 2), (90, 60, "two", 2), (240, 90, "stable", 4), (40, 120, "two", 2)])
@@ -120,5 +138,5 @@ def test_the_clips_are_counted_and_have_their_step():
     plan = instructions.assembly_plan(builder.to_glb(shape), "Tool holder", lambda name: name.replace("_", " ").capitalize())
     assert [step["text"] for step in plan if step["heading"].isdigit()] == [
         "Hold the Tool holder against the SKÅDIS pegboard, each round seat over a slot.",
-        "Push the two Tool holder clips through the round seats and the board, then turn each one clockwise until it stops.",
+        "Push the two Tool holder clips through the round seats and the board, then give each one a quarter turn clockwise, seen from the front, until it stops.",
     ]

@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -113,6 +114,24 @@ while True:
 def test_what_it_cant_pretend_is_never_a_pass(source, why):
     said = ran(source)
     assert said["ended"] == "cant" and why in said["why"]
+
+
+def test_what_nurb_holds_never_counts_as_the_program_s(monkeypatch):
+    """Right after its start Linux can still show a program as a copy of nurb, and a robot's was told to take too much memory that way."""
+    looks, real = [], weeks.footprint
+    monkeypatch.setattr(weeks, "begun", lambda pid: len(looks.append(pid) or looks) > 1)
+    monkeypatch.setattr(weeks, "footprint", lambda pid: real(pid) if len(looks) > 1 else 2 * weeks.MOST_MEMORY)
+    assert ran("time.sleep(3)\nn = 0\nfor i in range(3000000): n += i\ntime.sleep(700000)")["ended"] == "over" and len(looks) == 2
+
+
+def test_a_program_that_runs_is_not_taken_for_nurb():
+    with subprocess.Popen([sys.executable, "-S", "-E", "-c", "input()"], stdin=subprocess.PIPE, env={}) as one:
+        ends = time.monotonic() + 20
+        while not weeks.begun(one.pid) and time.monotonic() < ends:
+            time.sleep(0.01)
+        assert weeks.begun(one.pid) and weeks.begun(os.getpid()) == (sys.platform != "linux")
+        one.communicate(b"\n")
+    assert weeks.begun(one.pid)
 
 
 SEESAW = """
@@ -451,6 +470,10 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(set(weeks.WITH) - set(weeks.NETS)) and ("project", project_id, project_id) in heard
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
+    judged = weeks._judged
+    monkeypatch.setattr(weeks, "_judged", lambda *args: (None, *judged(*args)[1:]))  # it ends right after somebody looked
+    assert look()["state"] == "running" and not weeks._queue
+    monkeypatch.setattr(weeks, "_judged", judged)
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
 

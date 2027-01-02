@@ -31,7 +31,7 @@ def build(name, tmp_path_factory, source=None, **values):
         (root / "parts").mkdir()
         (root / "parts" / f"{name}.py").write_text(source or plywood.DESIGNS[name], encoding="utf-8")
         forget()
-        found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+        found = engine_run._build_in_process(root, name, overrides=values or None)
         assert found["error"] is None, found["traceback"]
         if source:
             return found
@@ -138,7 +138,7 @@ def test_the_steps_say_how_high_boards_go_and_to_find_the_studs(tmp_path_factory
     found = build("rack", tmp_path_factory, source=RACK)
     plan = plan_of(found)
     said = " ".join(step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Rack", str, sawn=plan) if step["heading"].isdigit())
-    assert "measured up from the lower end of the two sides" in said and ": 0, 6 in and 12 in." in said
+    assert "measured up from the lower end of the two sides" in said and ": 6 in and 12 in." in said
     assert "Find two studs in the wall first" in said and "its screws 16 in apart" in said and "against the wall, level and as high as you want it" in said
 
 
@@ -565,6 +565,21 @@ def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_f
             plan_of(found)
 
 
+@pytest.mark.parametrize("material, warned", [
+    ("3/4 in plywood", False), ("3/4 plywood", False), ("18 mm birch plywood", False), ("1 in pine board", False), ("plywood, 24 in wide", False),
+    ("1/2 in plywood", True), ("1/2 plywood", True), ("1 in plywood", True), ("12 mm MDF", True),
+])
+def test_a_material_that_names_another_thickness_is_told(material, warned, tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9), extra="").replace("18 mm plywood", material))
+    assert rules(found) == ({"panel_thickness": "warn"} if warned else {})
+
+
+def test_a_screw_through_a_panel_without_a_hole_is_told(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more=SCREW.format(9).replace('"Base", ', ""), extra=""))
+    assert rules(found) == {"screw_hole": "warn"}
+    assert sheets.worth_knowing(found["findings"]) == ["A #8 × 2 in wood screw goes through Base (A), but there is no hole for it on the cut list."]
+
+
 def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
     found = build("two", tmp_path_factory, two(x=0, z=18, more="", extra=""))
     assert rules(found)["panel_loose"] == "warn" and plan_of(found)
@@ -604,7 +619,7 @@ def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
     for name, source in (("drawer", plywood.DRAWER), ("unit", plywood.UNIT)):
         (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
     forget()
-    found = engine_run._build_in_process(tmp_path, "unit", defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "unit")
     assert found["error"] is None, found["traceback"]
     assert not {"screw_through", "screw_hold"} & set(rules(found)), found["findings"]
     steps = [s for s in instructions.assembly_plan(found["glb_bytes"], "Unit", str) if s["heading"].isdigit()]
@@ -759,7 +774,7 @@ def test_a_shelf_brings_its_wall_into_a_bigger_assembly(tmp_path):
     (tmp_path / "parts" / "shelf.py").write_text(SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS), encoding="utf-8")
     (tmp_path / "parts" / "room.py").write_text('from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * Rot(0, 0, 90) * use("shelf")\n', encoding="utf-8")
     forget()
-    found = engine_run._build_in_process(tmp_path, "room", defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "room")
     assert found["error"] is None and "screw_hold" not in rules(found) and bought(found)["1/4 × 3 in lag screw"] == 2
 
 
@@ -800,7 +815,7 @@ def box(open_deg=0.0):
     forget()
     stats = {}
     for name in ("shelf", "bare", "room", "box", "short", "named", "turned", "press"):
-        found = engine_run._build_in_process(tmp_path, name, defer_render=True)
+        found = engine_run._build_in_process(tmp_path, name)
         assert found["error"] is None, found["traceback"]
         stats[name] = found["stats"]
     # Neither the studs nor the screws that end up in them, which the page still cuts through.
@@ -1135,6 +1150,13 @@ def test_one_measured_sheet_is_not_two_thicknesses():
     stocks = sheets.stocks_of(cut, {"tools": [], "materials": [{"name": "Plywood", "thickness": "18.4 mm"}]})[-1]
     assert [(s["thick"], s["measured"]) for s in stocks] == [(18.0, 18.4), (6.0, None)]
     assert sheets.owned_sheet({"materials": [{"name": "3/4 in plywood"}]}, {"material": "3/4-inch plywood"})
+
+
+def test_a_material_named_in_another_script_is_only_itself():
+    have = {"materials": [{"name": "Фанера 18 мм"}, {"name": "ДУБ"}]}
+    assert sheets.owned_sheet(have, {"material": "фанера, 18 мм"}) == {"name": "Фанера 18 мм"}
+    assert sheets.owned_sheet(have, {"material": "Дуб"}) == {"name": "ДУБ"}
+    assert sheets.owned_sheet(have, {"material": "МДФ 18 мм"}) is None
 
 
 def test_a_download_can_be_named_in_any_script():

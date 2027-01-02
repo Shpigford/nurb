@@ -2,6 +2,7 @@ import type { LibraryPart, Part } from "./api"
 import { relativeTime } from "@nurb/ui"
 import { dayOf, standing, type Publication, type SiteProject } from "./publishing"
 import { cardStatus } from "./cards"
+import { mainThings } from "./whole"
 
 /** One of the person's own projects on nurb.app. */
 export type OwnProject = Publication & {
@@ -15,6 +16,14 @@ export type OwnProject = Publication & {
   photo: boolean
   /** The day the public version came out. */
   on: string | null
+  /** How many designs it has, when it is a whole project. */
+  designs?: number | null
+  /** Those on its page, for its card: whose picture, and its name there. */
+  pictures?: { of: string; name: string }[]
+  /** The picture itself, of something that nobody else can see yet. */
+  own?: string | null
+  /** The project in this library that all of it is. */
+  here?: string | null
 }
 /** What somebody else made from one of them. */
 export type Build = {
@@ -39,8 +48,9 @@ export function markOf(at: Publication | undefined): Mark | undefined {
   return undefined
 }
 
-/** The same for a project in the library: "Public" when all its designs are, or how many. A piece counts with what it is part of. */
-export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks: Record<string, Mark>): Mark | undefined {
+/** The same for a project in the library: `whole` is its own mark, when all of it is one page. Otherwise "Public" when all its designs are, or how many. A piece counts with what it is part of. */
+export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks: Record<string, Mark>, whole?: Mark): Mark | undefined {
+  if (whole?.seen) return whole
   const designs = parts.filter(({ id, assembly }) => !assembly || marks[id])
   const found = designs.flatMap(({ id }) => marks[id] ?? [])
   const seen = found.filter((one) => one.seen)
@@ -96,6 +106,11 @@ const since = (on: string | undefined, now: number) => (on ? now - Date.parse(on
 export const printedLately = (on: string | undefined, now = Date.now()) => since(on, now) < 7 * 24 * HOUR
 export const justPrinted = (on: string | undefined, now = Date.now()) => since(on, now) < HOUR
 
+/** A file was saved long enough ago that the thing may be there by now. */
+export const savedBefore = (on: string | undefined, now = Date.now()) => on !== undefined && since(on, now) >= 24 * HOUR
+/** A file somebody makes the thing from: to print, to cut or to order, and the paper to cut by. Not the 3D file, and not a fit test. */
+export const makesIt = (filename: string) => /\.(3mf|stl|svg|dxf|pdf|zip)$/i.test(filename) && !/^fit test\b/i.test(filename)
+
 /** The rest of "It gets a page with your name": what else would be on it. */
 export function goesOnPage(part: Pick<Part, "build">, after: "steps" | "print"): string {
   if (after === "print") return " and the print file"
@@ -132,11 +147,19 @@ export function pageHas({ build }: Pick<LibraryPart, "build">): string {
   return `, with ${has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}`
 }
 
-/** Up to four designs of their own to start with, what they made for real first, then the last built, and one from each project. One that came from somebody else isn't theirs to
- *  show, and one that needs a fix isn't ready to be. */
-export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>
-  parts
+/** Up to four designs of their own to start with, what they made for real first, then the last built. Each project has one: what they made of it, or else its main
+ *  thing. One that came from somebody else isn't theirs to show, and one that needs a fix isn't ready to be. */
+export function couldPublish(parts: LibraryPart[]): LibraryPart[] {
+  const newest = parts
     .filter((part) => !part.archived && !part.assembly && !part.opened && cardStatus(part) === "built")
     .sort((a, b) => madeOn(b).localeCompare(madeOn(a)) || (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
-    .filter((part, n, all) => all.findIndex((one) => one.project_id === part.project_id) === n)
+  const picked = newest
+    .filter((part, n) => newest.findIndex((one) => one.project_id === part.project_id) === n)
     .slice(0, 4)
+  return picked.map((part) => {
+    if (madeOn(part)) return part
+    // The one built last goes first, so it stays where nothing says which part is the main one.
+    const main = mainThings([part, ...parts.filter((one) => one !== part && one.project_id === part.project_id)], part.project_name)[0]
+    return newest.includes(main) ? main : part
+  })
+}

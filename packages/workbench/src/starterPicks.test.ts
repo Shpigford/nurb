@@ -75,6 +75,13 @@ test("the tools somebody has go by their own names", () => {
   expect(haveOf({ common, tools: [{ name: "Cricut Maker 4", is: "Cricut" }, { name: "Drill" }, { name: "Band saw" }], printers: [], has_printer: true })).toEqual({ [PRINTER]: PRINTER, Cricut: "Maker 4", Drill: "Drill" })
 })
 
+test("a Shaper Origin makes what a CNC machine makes, however small the one beside it is", () => {
+  const common = [{ name: "CNC machine", models: [] }, { name: "Shaper Origin" }]
+  const small = { name: "Genmitsu 3018", is: "CNC machine", reach: { in: "11-3/4 × 7 in", mm: "300 × 180 mm" } }
+  expect(haveOf({ common, tools: [{ name: "Shaper Origin" }], printers: [], has_printer: false })).toEqual({ "CNC machine": "Shaper Origin" })
+  expect(reachOf({ common, tools: [small, { name: "Shaper Origin" }] })).toEqual({})
+})
+
 const say = (have: Record<string, string> | null, more = {}) => libraryIdeas({ have, saved: true, printers: 0, connected: false, ...more })
 
 test("the chat speaks of a printer only to somebody who has one", () => {

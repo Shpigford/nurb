@@ -16,7 +16,7 @@ import numpy as np
 SIZE, VOLUME = 0.5, 0.03  # mm, and the share of its volume, by which a piece may differ: its name is engraved in it
 PIECES, NAMES, SAID = 16, 12, 8  # in one step: pieces, different ones, and how many of those its words list
 SMALL = 0.35  # of what it goes on: a key cap on its plate, and not a shelf on its side
-PLAIN = {"ids", "ways", "tilt", "stack"}
+PLAIN = {"ids", "ways", "tilt", "how", "stack"}
 
 
 # ---- what is alike ----
@@ -24,14 +24,9 @@ PLAIN = {"ids", "ways", "tilt", "stack"}
 
 def _volume(meshes):
     """What it takes up, and the middle of that."""
-    from . import instructions
+    from . import between, instructions
 
-    def measured():
-        each = [(abs(float(mesh.volume)), mesh.center_mass) for _, mesh in meshes]
-        whole = sum(volume for volume, _ in each)
-        return (whole, sum(volume * np.array(middle) for volume, middle in each) / whole) if whole > 1e-6 else (0.0, np.mean(instructions._span(meshes), axis=0))
-
-    return instructions.once("volume", measured, meshes)
+    return instructions.once("volume", lambda: between._volume(meshes), meshes)
 
 
 def _made_of(leaf):
@@ -404,11 +399,11 @@ class Tagged:
     def __init__(self, shot, view, tags, near=False):
         self.shot, self.view, self.tags, self.near = shot, view, tags, near
 
-    def _seen(self, width, height, dark):
+    def _seen(self, width, height, dark, sharp):
         """The picture, and what says where a point of the world is on it."""
         from . import instructions, raster
 
-        look = {"shadow": raster.SHADOW_DARK if dark else raster.SHADOW, "page": raster.PAGE[dark]}
+        look = {"shadow": raster.SHADOW_DARK if dark else raster.SHADOW, "page": raster.PAGE[dark], "sharp": sharp}
         if not self.near:
             return raster.frame(self.shot, self.view, width, height, **look), lambda points: raster.along(self.shot, self.view, width, height, points)
         low, high = instructions._span([m for _, meshes in self.tags for m in meshes])
@@ -416,19 +411,19 @@ class Tagged:
         framed = np.array(list(itertools.product(*zip(low - room, high + room))))
         view = np.asarray(self.view, dtype=float) / np.linalg.norm(self.view)
         # What it goes on is cut off where the picture ends, and the line round that is left out.
-        rim = 8
+        rim = round(8 * sharp)
         wide, tall = width + 2 * rim, height + 2 * rim
         project = raster._camera(framed, view, wide, tall)[0]
         pixels = raster._frame(raster._split(self.shot)[0], None, None, wide, tall, view, bounds=framed, **{**look, "shadow": None})
         return np.ascontiguousarray(pixels[rim:-rim, rim:-rim]), lambda points: project(points)[0] - rim
 
-    def drawn(self, width, height, dark=False):
+    def drawn(self, width, height, dark=False, sharp=1):
         from PIL import Image, ImageDraw, ImageFont
 
         from . import instructions, letterhead
 
         width, height = round(width), round(height)
-        pixels, at = self._seen(width, height, dark)
+        pixels, at = self._seen(width, height, dark, sharp)
         out = Image.fromarray(pixels)
         draw, size = ImageDraw.Draw(out), max(11, round(min(width, height) / 24))
         font, pad, taken = ImageFont.truetype(str(letterhead.BOLD), size), size * 0.35, []

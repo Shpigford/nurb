@@ -5,6 +5,7 @@
 // `own_identity` in src-tauri/src/lib.rs refuses to start a debug build that was built another way.
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,11 +32,24 @@ export function withIdentity(args, checkout) {
   return [command, "--config", JSON.stringify(config), ...rest];
 }
 
+export const OWN = "--own-settings";
+
+/** Where `tauri dev` keeps nurb's settings and library, the folders of scripts/dev.sh. None for a build, a release or with --own-settings.
+ *  HOME stays, because Cargo needs it, so the AIs that are signed in still are. */
+export function scratch(args, checkout, env = process.env) {
+  if (args[0] !== "dev" || !isDebug(args) || args.includes(OWN)) return {};
+  const data = path.resolve(env.NURB_DESKTOP_DATA || (env.CONDUCTOR_PORT ? path.join(checkout, ".context/tmp/dev/desktop") : path.join(homedir(), ".nurb-dev")));
+  return { NURB_DESKTOP_DATA: data, NURB_HOME: path.join(data, "home"), XDG_CONFIG_HOME: path.join(data, "config") };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const checkout = fileURLToPath(new URL("../..", import.meta.url));
   const tauri = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
   if (process.platform === "darwin" && isDebug(process.argv.slice(2))) spawnSync("sh", [path.join(checkout, "scripts/rust-start.sh")], { stdio: "inherit" });
-  const run = spawn(process.execPath, [tauri, ...withIdentity(process.argv.slice(2), checkout)], { stdio: "inherit" });
+  const args = process.argv.slice(2);
+  const env = scratch(args, checkout);
+  if (env.NURB_DESKTOP_DATA) console.log(`nurb: scratch settings and library in ${env.NURB_DESKTOP_DATA} (${OWN} takes your own)`);
+  const run = spawn(process.execPath, [tauri, ...withIdentity(args.filter((arg) => arg !== OWN), checkout)], { stdio: "inherit", env: { ...process.env, ...env } });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
   run.on("exit", (code, signal) => process.exit(signal ? 1 : code ?? 1));
 }

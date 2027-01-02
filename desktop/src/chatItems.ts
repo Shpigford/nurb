@@ -2,7 +2,7 @@
 // project's own transcript has it. Pure functions so the mapping is testable
 // without a renderer.
 
-import type { StepStatus, ToolStep } from "@nurb/ui";
+import { partWords, type StepStatus, type ToolStep } from "@nurb/ui";
 
 export type PlanEntry = { content: string; status: string };
 export type PermissionOption = { optionId: string; name: string; kind: string };
@@ -88,11 +88,16 @@ const ACTIVITY: [RegExp, string][] = [
   [/^sketch_part$/, "sketching the part"],
   [/^show_inside$/, "looking inside the case"],
   [/^show_things_needed$/, "laying out what it takes"],
+  [/^look_up_prices$/, "looking up what it costs"],
   [/^save_component$/, "checking what it found out"],
   [/^show$/, "pointing at the part"],
   [/^record_measurement$/, "noting the sizes"],
   [/^profile_object$/, "checking the scan"],
+  [/^ask_found$/, "checking which one you have"],
+  [/^read_page$/, "reading the datasheet"],
   [/^ask_measurement$/, "asking for a size"],
+  [/^show_base$/, "drawing what you have"],
+  [/^offer_joints$/, "drawing ways to hold together"],
   [/^(ask|save)_tools$/, "checking what you can use"],
   [/^find_photos$/, "looking at the photos"],
   [/^(set|delete)_label$/, "labelling the part"],
@@ -302,6 +307,11 @@ export function claudeNote(message: string): string | null {
   return null;
 }
 
+/** The name of the model that the person's account can't use, empty when it isn't known, or null when that isn't the trouble. */
+export function modelRefused(message: string): string | null {
+  return message.match(/model_refused:?\s*(.*)$/)?.[1] ?? null;
+}
+
 type Landed = { id: string; created_at: string; payload?: unknown };
 
 /**
@@ -337,7 +347,7 @@ export function mentionedParts(
   if (!of) {
     const patterns = parts.map((p) => ({
       name: p.name,
-      said: [p.name, p.name.replace(/_+/g, " "), p.title ?? ""]
+      said: [p.name, p.name.replace(/_+/g, " "), partWords(p.name), p.title ?? ""]
         .filter((said) => said.trim().length > 0)
         .map((said) => new RegExp(`(^|[^\\w])${escape(said)}(?![\\w])`, "i")),
     }));

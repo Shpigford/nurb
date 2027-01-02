@@ -148,4 +148,12 @@ class CompanionModelTest {
         assertEquals(listOf("Hardware"), prints.needs.map { it.first })
         assertTrue(read("", "print_file").needs.isEmpty())
     }
+
+    @Test fun aWaitingMessageOutlivesTheEmptyPartOfASystem() {
+        val outbox = Outbox()
+        outbox.messages.add(PendingMessage("one", "chat", "call it Cobble", "claude", false, "empty"))
+        outbox.messages.add(PendingMessage("two", "chat", "wider", "claude", false, "other"))
+        assertTrue(outbox.leave(setOf("empty")))
+        assertEquals(listOf(null, "other"), outbox.messages.map { it.part })
+    }
 }

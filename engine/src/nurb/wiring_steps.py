@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import batteries, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
+from . import batteries, battery_kinds, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -41,11 +41,13 @@ class Lies:
 
     tube: tuple
     color: str
-    points: np.ndarray
+    points: np.ndarray  # the way it was found, for whoever asks where it runs. How it lies on that is seconds of work, and only for pictures
     ends: list
     leaves: bool  # it goes out of the box, or to a thing in it that doesn't say where its cable starts
     spare: int = 0  # mm of its cable that are left over
     loop: bool = False  # and that lie in a loop on the picture
+    r: float = 0.75
+    tied: tuple | None = None  # from where to where on its way that loop is tied together, in mm
 
 
 class Drawn:
@@ -243,12 +245,13 @@ class Table:
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
         out, pushed, power, last = [*self._board(), *self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
-        every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
+        late = [n for n, join in enumerate(self.record["joins"], 1) if battery_kinds.plugs_in(self.record["devices"], join)]
+        every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords and n not in late), default=0)
         batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
         onto = self._onto_board()
         for n, join in enumerate(self.record["joins"], 1):
             batch = batch_of.get(n)
-            if n in self.map.cords or batch and n != batch[0][0][0]:
+            if n in self.map.cords or n in late or batch and n != batch[0][0][0]:
                 continue  # the wires of a batch come with its first
             if n in onto and n != max(onto[n][0]):
                 continue  # these go in with the last of them
@@ -282,7 +285,7 @@ class Table:
         if power:
             out.append(self._unplug(last, None))
         # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
-        return self._leds(out + batteries.fill(self.record, self._said_of))
+        return self._diodes(self._leds(out + [self._join(n) for n in late] + batteries.fill(self.record, self._said_of)))
 
     def _said_of(self, called):
         return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"
@@ -316,6 +319,20 @@ class Table:
             steps.insert(steps.index(step), {
                 **wiring_words.legs(circuit.short(self.record, called), one[2], solders), "wires": [], "tools": [step_tools.IRON] * bool(one[2] and solders),
                 "pictures": [(Alone(lambda *size, kind=(shines, one[2]), ends=ends: solder_picture.led(kind, ends, *size)), None, "")]})
+        return steps
+
+    def _diodes(self, steps):
+        """A step for each diode before the first of its wires: which end is which."""
+        for called in self.record["devices"]:
+            if not (legs := circuit.diode(self.record, called)):
+                continue
+            wires = [next(((n, w) for n, ws in self.map.wires.items() for w in ws if (called, leg) in (w.tail, w.head)), None) for leg in legs]
+            step = None if None in wires else next((step for step in steps if {n for n, _ in wires} & {*(step.get("wires") or ()), *([step["wire"]] if "wire" in step else [])}), None)
+            if step is None:
+                continue
+            far = [w.head if w.tail[0] == called else w.tail for _, w in wires]
+            ends = f"to the {wiring_words.spoken(self.map, far[0][0])}", f"into {wiring_words.printed(self.map, far[1])}"
+            steps.insert(steps.index(step), {**wiring_words.one_way(wiring_words.printed(self.map, far[1])), "wires": [], "pictures": [(Alone(lambda *size, ends=ends: solder_picture.diode(ends, *size)), None, "")]})
         return steps
 
     def _board(self):
@@ -367,7 +384,8 @@ class Table:
 
     def _tubes(self, wires):
         colors = [self.map.wires[n][0].colors[0] for n in wires][:2]
-        return lambda width, height, dark: solder_picture.join(colors, width, height, dark)
+        leg = bool(circuit.diode(self.record, self.map.wires[wires[0]][0].head[0]))
+        return lambda width, height, dark: solder_picture.join(colors, width, height, dark, leg=leg)
 
     def _solder(self, steps, holes, told):
         """The steps for the soldered wires of one part. `told` is what somebody learned already: how the wires are cut, and
@@ -530,7 +548,8 @@ class Table:
         if self.cable and len(plugs) == 1:
             (row,) = self.record["cords"]
             points = np.array(row["points"])
-            plugs[0].update({"with": self.cable, "pictures": None, "towards": points[-1] - points[0]})
+            # The way it goes on along the table, and from above: the table hides everything from below.
+            plugs[0].update({"with": self.cable, "pictures": None, "towards": np.append((points[-1] - points[0])[:2], 1.0)})
             if row["held"]:
                 plugs[0]["more"] = " ".join(filter(None, ["Lead the cable the way it lies in the picture.", plugs[0]["more"]]))
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
@@ -606,7 +625,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [Lies(_tube(points, 0.75, color), color, points, *rest) for color, points, *rest in inside.in_the_box(self.record, glb)] if glb and self.is_drawn else []
+        self.lies = [Lies(wire(way, color, points[0], rest[-2]), color, points, *rest) for color, points, *rest, way in inside.in_the_box(self.record, glb)] if glb and self.is_drawn else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
@@ -662,6 +681,51 @@ def _holes(meshes, axis):
         where[across] = low[across] + (np.array([(cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2]) - 2) * step
         found.append((score, len(found), where, min(tall, wide) * step))
     return [(where, wide) for _, _, where, wide in sorted(found, key=lambda it: it[:2])]
+
+
+class Wire:
+    """The mesh of a wire that is worked out once somebody draws it. `way` gives its points, or None for one that can't lie anywhere
+    without being in something: then there is nothing to see. For all else it is a mesh like any other."""
+
+    def __init__(self, way, color, start, r, by=0.0):
+        self.metadata, self._way, self._color, self._start, self._r, self._by = {"how": "bought", "wire": True, "lies": True}, way, color, start, r, by
+
+    def copy(self):
+        return Wire(self._way, self._color, self._start, self._r, self._by)
+
+    def apply_translation(self, by):
+        self._by = self._by + np.asarray(by, dtype=float)
+
+    def line(self):
+        """(its color, its radius, its points), or None when it can't lie anywhere."""
+        points = self._way()
+        return None if points is None else (self._color, self._r, np.asarray(points, dtype=float) + self._by)
+
+    @functools.cached_property
+    def _mesh(self):
+        import trimesh
+
+        points = self._way()
+        if points is None:
+            return trimesh.Trimesh([self._start + self._by] * 3, [(0, 1, 2)], process=False, metadata=self.metadata)
+        return _tube(points + self._by, self._r, self._color)[1]
+
+    def __getattr__(self, name):
+        if name.startswith("_"):  # what Python itself asks for
+            raise AttributeError(name)
+        return getattr(self._mesh, name)
+
+    def __reduce__(self):
+        return _itself, (self._mesh,)
+
+
+def _itself(mesh):
+    return mesh
+
+
+def wire(way, color, start, r):
+    """(node name, mesh) of a wire that is worked out when it is drawn."""
+    return f"color-{color.lstrip('#').upper()}-0", Wire(way, color, start, r)
 
 
 def _tube(points, r, color):

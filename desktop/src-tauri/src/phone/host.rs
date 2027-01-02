@@ -225,6 +225,13 @@ struct Alert {
     about: String,
 }
 
+impl Alert {
+    /// Whether a screen shows what this is about: a conversation, or `only` one part's of it.
+    fn on(&self, chat: &str, only: Option<&str>) -> bool {
+        self.chat == chat && only.is_none_or(|part| self.about == part)
+    }
+}
+
 struct Inner {
     /// Who wants to know how a conversation's turn ends: whoever wrote to it, or looked at
     /// it while it ran.
@@ -345,8 +352,8 @@ impl Phones {
     }
 
     /// It was looking when it was said, so there is nothing to tell it.
-    fn looked(&self, phone: &str, chat: &str) {
-        self.inner().alerts.retain(|alert| alert.phone != phone || alert.chat != chat);
+    fn looked(&self, phone: &str, chat: &str, only: Option<&str>) {
+        self.inner().alerts.retain(|alert| alert.phone != phone || !alert.on(chat, only));
     }
 
     /// This phone will want to know how it ends.
@@ -369,7 +376,10 @@ impl Phones {
             return;
         }
         let (kind, about) = match news {
-            News::Asked | News::Stopped => ("question", chat.to_string()),
+            News::Asked | News::Stopped => {
+                let at = self.desk.project(chat).now().0.chat_id;
+                ("question", at.unwrap_or_else(|| chat.to_string()))
+            }
             News::Failed { ref since, ref part } | News::Done { ref since, ref part } => {
                 // Waits behind a build, so what it says about the part is true.
                 let read = self.desk.read(format!("/api/projects/{chat}")).await.ok();
@@ -710,7 +720,11 @@ impl Phones {
             .working()
             .iter()
             .filter(|at| at.project_id != crate::turns::LIBRARY)
-            .map(|at| json!({ "chat": at.project_id, "agent": chat::agent(&at.agent)["label"] }))
+            .map(|at| {
+                // Which part it is about, when that is known: an assembly for all of its pieces.
+                let part = at.chat_id.as_ref().filter(|id| **id != at.project_id);
+                json!({ "chat": at.project_id, "agent": chat::agent(&at.agent)["label"], "part": part })
+            })
             .collect()
     }
 
@@ -816,10 +830,38 @@ impl Phones {
         Ok((Some(owner["id"].as_str().ok_or_else(gone)?.into()), Some(row["name"].as_str().ok_or_else(gone)?.into())))
     }
 
+    /// Where a message goes: the conversation it belongs to, and the part that is on the screen.
+    /// A part whose first message still waits for its turn is not in the library yet. The project's
+    /// own id in the place of a part is the project's own conversation.
+    async fn goes_to(&self, project: &Project, id: &Id, part: Option<&str>) -> Result<(Option<String>, Option<String>), Trouble> {
+        if part == Some(id.as_str()) {
+            return Ok((part.map(str::to_owned), None));
+        }
+        let found = self.part_chat(id, part).await;
+        match part {
+            Some(part) if found.is_err() && project.starts(part) => Ok((Some(part.into()), None)),
+            _ => found,
+        }
+    }
+
+    /// A new part goes only in a project that is there, and not in one whose code nobody trusted.
+    async fn new_part_in(&self, project: &Id, part: &str) -> Result<String, Trouble> {
+        let part = Id::try_from(part.to_string()).map_err(|_| trouble("bad_request", "That part can't be made."))?;
+        let read = self.library().await?;
+        let here = |row: &&Value| row["project_id"] == project.as_str() && row["folder"] == true;
+        if !read["parts"].as_array().into_iter().flatten().any(|row| here(&row)) {
+            return Err(trouble("gone", "That project is no longer on your computer."));
+        }
+        if read["projects"].as_array().into_iter().flatten().any(|row| row["id"] == project.as_str() && row["needs_approval"] == true) {
+            return Err(trouble("trust", "Somebody else made this project. Open it in nurb on your computer and press Trust and build first."));
+        }
+        Ok(part.as_str().into())
+    }
+
     /// Records a size. `say` is what goes to the agent, when this was the last one missing.
     async fn size(&self, phone: &str, size: Size) -> Result<Value, Trouble> {
         let project = self.desk.project(size.chat.as_str());
-        let (chat_id, on_stage) = self.part_chat(&size.chat, size.part.as_deref()).await?;
+        let (chat_id, on_stage) = self.goes_to(&project, &size.chat, size.part.as_deref()).await?;
         self.agreed(&project, chat_id.as_deref(), &size.agent)?;
         let answer = json!({ "size": size.size, "unit": size.unit, "how": size.how, "guess": size.size.is_none() && !size.skip, "skip": size.skip });
         let message = Message {
@@ -856,7 +898,12 @@ impl Phones {
         {
             return Err(trouble("bad_request", "That message can't be sent as it is. Make it shorter."));
         }
-        let (chat_id, on_stage) = self.part_chat(&sent.chat, sent.part.as_deref()).await?;
+        // A phone names the part it starts only when that goes in a project.
+        let new_part = sent.new && sent.part.is_some();
+        let (chat_id, on_stage) = match sent.part.as_deref() {
+            Some(part) if new_part => (Some(self.new_part_in(&sent.chat, part).await?), None),
+            part => self.goes_to(&project, &sent.chat, part).await?,
+        };
         self.agreed(&project, chat_id.as_deref(), &sent.agent)?;
         let photos: Option<Vec<Vec<u8>>> = {
             let inner = self.inner();
@@ -885,7 +932,7 @@ impl Phones {
                 .collect()
         };
         let attached = attached.ok_or_else(|| trouble("file_gone", "The files have to be sent again."))?;
-        if sent.new {
+        if sent.new && !new_part {
             self.desk.post("/api/projects".into(), json!({ "id": sent.chat.as_str(), "folder": false })).await?;
         }
         let mut files = Vec::new();
@@ -907,9 +954,10 @@ impl Phones {
             text: sent.text,
             files,
             agent: sent.agent,
-            new_part: false,
+            new_part,
+            // The same as the computer's own window sends it, with or without a part on the stage.
+            whole_project: chat_id.is_some(),
             chat_id,
-            whole_project: on_stage.is_some(),
             on_stage,
             from: Some(phone.into()),
         });
@@ -1062,16 +1110,16 @@ impl Phones {
                 Ok(bytes) => return ops::chunk(id, &bytes, offset),
                 Err(error) => Err(error),
             },
-            Op::History { chat: id, after, sent } => {
+            Op::History { chat: id, after, sent, part } => {
                 let project = chat(&id);
                 // Asked before the read, so one that is stored meanwhile is in the rows.
                 let lost: Vec<&str> = sent.iter().map(Id::as_str).filter(|id| !project.has(id)).collect();
                 match self.desk.read(format!("/api/projects/{}", id.as_str())).await {
                     Ok(read) => serde_json::from_slice(&read)
-                        .map(|read| chat::history(&read, after, &lost))
+                        .map(|read| chat::history(&read, after, &lost, part.as_deref()))
                         .map_err(|_| trouble("engine", "nurb on your computer gave an answer it could not read.")),
                     // The part is gone, and what was never stored with it.
-                    Err(error) if error.code == "gone" => Ok(chat::history(&json!({}), after, &lost)),
+                    Err(error) if error.code == "gone" => Ok(chat::history(&json!({}), after, &lost, part.as_deref())),
                     Err(error) => Err(error),
                 }
             }
@@ -1225,7 +1273,7 @@ impl Line {
             let looking = self.conns.values().any(|conn| match conn {
                 Conn::Open(open) => {
                     open.phone.as_ref() == Some(&alert.phone)
-                        && open.watching.as_ref().is_some_and(|watching| watching.chat == alert.chat)
+                        && open.watching.as_ref().is_some_and(|watching| alert.on(&watching.chat, watching.only.as_deref()))
                         && at.saturating_sub(open.heard) < LOOKING_MS
                 }
                 Conn::Greeting { .. } => false,
@@ -1271,7 +1319,7 @@ impl Line {
         // It closed this itself, so it was there until now.
         if let Some(Conn::Open(open)) = self.conns.get(&conn) {
             if let (Some(phone), Some(watching)) = (&open.phone, &open.watching) {
-                self.phones.looked(phone, &watching.chat);
+                self.phones.looked(phone, &watching.chat, watching.only.as_deref());
             }
         }
         self.gone(conn);
@@ -1330,7 +1378,7 @@ impl Line {
                 open.heard = at;
                 let (key, phone) = (open.key, open.phone.clone());
                 if let (Ok(_), Some(phone), Some(watching)) = (&heard, &phone, &open.watching) {
-                    self.phones.looked(phone, &watching.chat);
+                    self.phones.looked(phone, &watching.chat, watching.only.as_deref());
                 }
                 self.conns.insert(conn, Conn::Open(open));
                 match heard {
@@ -1410,20 +1458,26 @@ impl Line {
             }
             // Here rather than beside the others, so the first view of a conversation is
             // on the socket before anything that changes in it.
-            Op::Open { chat, part } => {
+            Op::Open { chat, part, own } => {
                 Self::look_away(&self.phones, open);
                 // It is being looked at, so there is nothing to tell about it any more.
-                self.phones.looked(&phone, chat.as_str());
+                let only = part.clone().filter(|_| own);
+                self.phones.looked(&phone, chat.as_str(), only.as_deref());
                 let project = self.phones.desk.project(chat.as_str());
                 let (phones, of) = (self.phones.clone(), chat.clone());
                 // The part's own conversation says which agent answers there. A phone that
                 // names no part follows the one on the computer's screen.
                 let part_chat: Later<Option<Option<String>>> = Box::pin(async move {
-                    phones.part_chat(&of, Some(part.as_deref()?)).await.ok().map(|(chat_id, _)| chat_id)
+                    let part = part?;
+                    match phones.part_chat(&of, Some(&part)).await {
+                        Ok((chat_id, _)) => Some(chat_id),
+                        // One the phone just asked for, whose message has not come or still waits.
+                        Err(_) => own.then_some(Some(part)),
+                    }
                 });
                 open.busy += 1;
                 let who = self.phones.who();
-                open.watching = Some(Watching::start(project, chat.as_str().into(), part_chat, phone, who, conn, id, self.answers.clone()));
+                open.watching = Some(Watching::start(project, chat.as_str().into(), part_chat, only, phone, who, conn, id, self.answers.clone()));
                 return Vec::new();
             }
             Op::Close {} => {

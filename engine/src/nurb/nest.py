@@ -19,13 +19,14 @@ import pathlib
 import queue
 import struct
 import subprocess
-import sys
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from . import with_engine
 
 GAP = 1.0
 # Tree supports lean out past the part, and a slicer does not keep them off the next copy.
@@ -270,11 +271,10 @@ class _Run:
     """One solver process, its layouts read into `heard`."""
 
     def __init__(self, request, heard, across):
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        self.process = subprocess.Popen(
+        self.process = with_engine.start(
             # Isolated, so nothing beside the script or in the person's environment is imported.
-            [sys.executable, "-I", str(pathlib.Path(__file__).with_name("nest_search.py"))],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags,
+            with_engine.script(pathlib.Path(__file__).with_name("nest_search.py")),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.across = across
         self.error = ""

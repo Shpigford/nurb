@@ -38,8 +38,8 @@ def shopping(design):
         bought.setdefault(_same(name), row(name[:1].upper() + name[1:], count, BOARD if _same(name) in boards else "", links.get(_same(name))))
 
     for thing in steps[0]["needs"]["things"] if steps else [{"name": r["name"], "count": r["count"]} for r in (stats.get("making") or {}).get("rows", ()) if r["how"] == "bought"]:
-        if CAME_WITH in thing["name"]:
-            continue  # nobody buys it by itself
+        if CAME_WITH in thing["name"] or thing.get("there"):
+            continue  # nobody buys it by itself, or it's what the thing is for
         if wired and step_tools.IS.search(thing["name"]):
             tools.append(thing["name"])
         else:
@@ -176,7 +176,7 @@ def _tools(design, steps, named):
         beeps = any(message_offer.SOUNDS.search(device["name"]) for device in record["devices"].values())
         add("Phone with the nurb app, and Wi-Fi", f"It messages your phone: “{sentences[0]}”{' Without a phone, it only beeps.' if beeps else ''}")
     # Together what is picked up together, and otherwise in the order it is used.
-    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Shaper|Laser|Cutting|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
+    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Shaper|Laser|Cutting machine|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
     return sorted(out.values(), key=rank)
 
 

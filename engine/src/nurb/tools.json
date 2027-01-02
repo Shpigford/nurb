@@ -113,7 +113,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, optional photo_readings (image directions and user corrections), measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh, a STEP file with import_step), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, optional photo_readings (image directions and user corrections), measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh, a STEP file with import_step), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Where you set how much of an answer you get, allow 40,000 tokens. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -477,28 +477,84 @@
        "drawing": {
         "type": "string",
         "enum": [
-         "tube",
-         "screws",
+         "resistor",
+         "electrolytic_capacitor",
+         "ceramic_capacitor",
+         "diode",
+         "transistor",
+         "power_transistor",
+         "led",
+         "rgb_led",
+         "photoresistor",
+         "potentiometer",
+         "button",
+         "panel_button",
+         "slide_switch",
+         "toggle_switch",
+         "rocker_switch",
+         "buzzer",
+         "speaker",
+         "coin_cell",
+         "coin_holder",
+         "battery",
+         "battery_box",
+         "nine_volt",
+         "nine_volt_clip",
+         "power_bank",
          "usb_cable",
+         "charger",
+         "barrel_jack",
+         "screw_terminal",
+         "jst",
+         "pin_header",
+         "sockets",
+         "jumper_wires",
+         "plug_to_plug",
+         "plug_to_sockets",
+         "plug_to_sockets_4",
+         "plug_to_pins",
+         "servo_cable",
+         "own_board",
+         "perfboard",
+         "hookup_wire",
+         "solder",
+         "solder_wick",
+         "flux_pen",
+         "heat_shrink",
+         "tape",
+         "electrical_tape",
+         "zip_ties",
+         "screws",
+         "inserts",
+         "nuts",
+         "standoffs",
+         "magnets",
+         "dc_motor",
+         "gear_motor",
+         "stepper",
+         "servo",
+         "servo_arms",
+         "pump",
+         "wheel",
+         "load_cell",
+         "light_strip",
+         "relay",
+         "fan",
+         "door_switch",
+         "soldering_iron",
+         "screwdriver",
+         "multimeter",
+         "wire_stripper",
+         "wire_cutter",
+         "hex_key",
+         "drill_bit",
+         "wrench",
+         "tube",
          "glass",
          "saucer",
-         "charger",
-         "battery_box",
-         "power_bank",
-         "wires",
-         "plug_to_sockets",
-         "plug_to_plug",
-         "jumper_wires",
-         "light_strip",
-         "resistor",
-         "led",
-         "button",
-         "speaker",
-         "magnets",
-         "jar",
-         "tape"
-        ],
-        "description": "The picture for a thing that is no board. A cable with a plug at one end and single sockets at the other is plug_to_sockets, and wires is bare wire."
+         "jar"
+       ],
+        "description": "Only when one of these is that very thing, and never the nearest one. nurb draws most things by their name, and then the name decides."
        },
        "known": {
         "type": "string",
@@ -520,6 +576,66 @@
   "annotations": {
    "readOnlyHint": false,
    "destructiveHint": false
+  }
+ },
+ {
+  "name": "look_up_prices",
+  "title": "Look up what it costs",
+  "description": "Name the shops' pages for what is on the list of show_things_needed. nurb opens them side by side, reads the prices itself, and puts them on the person's screen with the sum. Call it once, with everything in look_up, after one round of web searches side by side. Never for a thing that isn't on that list, and never with a price of your own.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "things"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Only when the list is about one part of a project with others."
+    },
+    "things": {
+     "type": "array",
+     "maxItems": 16,
+     "description": "Empty when you can't search the web: then the list stops waiting for prices.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "pages"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "Its name on the list, letter by letter."
+       },
+       "pages": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "items": {
+         "type": "string",
+         "maxLength": 800
+        },
+        "description": "The https pages of this very product, the best first, each in another shop that delivers to them."
+       }
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "openWorldHint": true
   }
  },
  {
@@ -639,6 +755,11 @@
         "type": "string",
         "maxLength": 400,
         "description": "The words with the number, letter by letter as they stand there. A number without one counts as not known."
+       },
+       "page": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
        },
        "about": {
         "type": "array",
@@ -789,7 +910,7 @@
  {
   "name": "read_guide",
   "title": "Read the guide",
-  "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source; it ends with an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",
+  "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source, and read the whole answer, about 60,000 letters, never an excerpt or a search of it. Where you set how much of an answer you get, allow 25,000 tokens, and get what was cut off before you design. It has an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -798,6 +919,11 @@
     "topic": {
      "type": "string",
      "description": "One feature's how-to, by its name in the index, for example \"magnets\" or \"hinges\". Leave it out for the core rules and the index."
+    },
+    "part": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Only when an answer says that the guide has another part."
     }
    }
   },
@@ -807,6 +933,56 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 120000
+  }
+ },
+ {
+  "name": "read_page",
+  "title": "Read a datasheet or a page",
+  "description": "Open a datasheet or a maker's page and see its drawings: pinouts, sizes, circuits. With only a link: what is on which page. find: the pages with these words. page: that page as a picture, with its words. area: a part of it, larger. Your own web tool gives you words alone, so before you say that you can't read something, look at it here.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "link"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "Leave it out where there is no project, like in the library chat."
+    },
+    "link": {
+     "type": "string",
+     "maxLength": 800,
+     "description": "An https link to a PDF, a page or a picture, or the attached:... of a PDF from the chat."
+    },
+    "find": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Like \"pin definition\" or \"dimensions\"."
+    },
+    "page": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "area": {
+     "type": "array",
+     "minItems": 4,
+     "maxItems": 4,
+     "items": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "description": "[left, top, right, bottom] as parts of the page, from its left top corner."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  },
+  "_meta": {
+   "anthropic/maxResultSizeChars": 149000
   }
  },
  {
@@ -928,9 +1104,9 @@
          "standard",
          "measured",
          "asked",
-         "doctrine"
+         "doctrine", "found"
         ],
-        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one)."
+        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one), found (from a product's page, and nobody confirmed or measured it yet)."
        },
        "provisional": {
         "type": "boolean",
@@ -1209,9 +1385,9 @@
          "standard",
          "measured",
          "asked",
-         "doctrine"
+         "doctrine", "found"
         ],
-        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one)."
+        "description": "The kind of provenance: standard (a published number), measured (the user measured it), asked (the user stated it), doctrine (a design rule, or a value derived from one), found (from a product's page, and nobody confirmed or measured it yet)."
        },
        "provisional": {
         "type": "boolean",
@@ -1428,7 +1604,7 @@
  {
   "name": "ask_measurement",
   "title": "Ask for a measurement",
-  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity) or one that is already on file.",
+  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity), a product's size you can look up (ask_found) or one that is already on file.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1803,7 +1979,7 @@
  {
   "name": "write_shared_source",
   "title": "Write a shared file",
-  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Confirm the physical feature before connecting parts. All dependent builds must pass before saving. Use apply_shared_settings for shared numbers. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
+  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Confirm the physical feature before connecting parts. It is refused if it breaks a dependent part or variant, or adds a failure to one that already failed. An old failure doesn't refuse it and is named in still_failing. Use apply_shared_settings for shared numbers. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1894,7 +2070,7 @@
  {
   "name": "edit_shared_source",
   "title": "Edit a shared file",
-  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. All dependent parts and variants must pass before saving. Use apply_shared_settings for shared numbers.",
+  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. It is refused if it breaks a dependent part or variant, or adds a failure to one that already failed. An old failure doesn't refuse it and is named in still_failing. Use apply_shared_settings for shared numbers.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2147,6 +2323,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
@@ -2174,6 +2354,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     },
     "wire": {
      "type": "integer",
@@ -2227,6 +2411,10 @@
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "board": {
+     "type": "string",
+     "description": "Which one, in a project with several boards: its design and what device() calls it, like box.brain."
     }
    }
   },
@@ -2529,6 +2717,178 @@
   }
  },
  {
+  "name": "ask_found",
+  "title": "Ask whether this is the product",
+  "description": "Put a card on the person's screen that asks \"Is this the one?\": the product you looked up, its photo, the sizes you found and where each is from. Call it once, before you plan, for every real product they name or show in a photo whose size decides something, then end your turn. Never for a thing that isn't a certain product, for a published standard alone, or again for one they confirmed. With one size found, the others go on the card with found empty. Without any, show no card: say so in one sentence and use ask_measurement. Sizes only as you read them on a page, never from memory or off a photo.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "confirmed": {
+     "type": "string",
+     "maxLength": 100,
+     "description": "Only when a card is waiting and they said yes in words: the name of the product they mean, and nothing else in this call."
+    },
+    "products": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 3,
+     "description": "The best match first. More than one only when you can't tell which they have.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "about",
+       "link",
+       "from",
+       "sizes"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 80,
+        "description": "Maker and model, as it is sold."
+       },
+       "about": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 80,
+        "description": "How to tell it from the others: size, version, year, color."
+       },
+       "link": {
+        "type": "string",
+        "maxLength": 800,
+        "description": "Its page, the maker's when there is one. You opened it."
+       },
+       "from": {
+        "type": "string",
+        "enum": [
+         "maker",
+         "shop",
+         "other"
+        ],
+        "description": "Whose page that is."
+       },
+       "photo": {
+        "type": "string",
+        "maxLength": 800,
+        "description": "The https address of a photo of it, when you saw one. Without it nurb takes the page's own. Empty for no photo."
+       },
+       "sizes": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "description": "Only the sizes your design depends on.",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "label",
+          "measure",
+          "found"
+         ],
+         "properties": {
+          "name": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 60,
+           "description": "Its name in measured(), snake_case."
+          },
+          "label": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 40,
+           "description": "In plain words, and exactly what the page measured: \"Slider, across\". Never \"with case\" for a bare phone."
+          },
+          "measure": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 200,
+           "description": "Where to hold the calipers, one short sentence."
+          },
+          "found": {
+           "type": "array",
+           "maxItems": 4,
+           "description": "What each page says. Every page that differs belongs here, because nurb then has them measure it. Empty when nobody says.",
+           "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "value_mm",
+             "from",
+             "link",
+            "quote"
+            ],
+            "properties": {
+             "value_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100000
+             },
+             "from": {
+              "type": "string",
+              "enum": [
+               "maker_drawing",
+               "maker",
+               "standard",
+               "shop",
+               "other"
+              ],
+              "description": "Whose page it is: the maker's drawing or datasheet, the maker's page, a published standard, a shop, or any other."
+             },
+             "link": {
+              "type": "string",
+              "maxLength": 800,
+              "description": "The page with this number."
+           },
+           "quote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "The words with the number, letter by letter as they stand on that page. nurb opens it and looks. The summary of a search is not the page."
+           },
+           "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only when the words stand in a drawing there: the page of the PDF, which you looked at with read_page, once with area."
+           }
+            }
+           }
+          },
+          "decides_fit": {
+           "type": "boolean",
+           "description": "True for the one size that decides whether it fits. They are asked to measure it."
+          },
+          "guess_mm": {
+           "type": "number",
+           "exclusiveMinimum": 0,
+           "maximum": 100000,
+           "description": "Only when found is empty: what to use when they can't measure it."
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "ask_tools",
   "title": "Ask what the person can use",
   "description": "Read what the person can make things with: printers, tools such as a saw or a drill, and sheet materials. Call it with only_look before you plan anything new. Without only_look, the first time puts a card on their screen instead: only when their answer changes the design.",
@@ -2651,7 +3011,7 @@
  {
   "name": "read_plate",
   "title": "Read the print plate",
-  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. small_letters names the pieces a finer nozzle prints sharper and whether they have their own plate: read_guide(topic=\"faceplates\") says when to bring that up. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. made_of names the pieces of an assembly, or of a part cut for the bed, that lie on each plate. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. small_letters names the pieces a finer nozzle prints sharper and whether they have their own plate: read_guide(topic=\"faceplates\") says when to bring that up. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -3985,6 +4345,37 @@
      "type": "string",
      "pattern": "^[a-z][a-z0-9_]*$",
      "description": "What to call it in the part, lowercase snake_case, like logo. By default the file's name."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "import_step_file",
+  "title": "Import a STEP file",
+  "description": "Make a kept STEP file with several bodies a design: a part for each body, named as in the file, and an assembly that places them. Exact copies become one part used several times. Call this first when the person attaches such a file to open, copy, print or change it, and make their changes in the parts afterwards. Not for a file that is only what a new part is made for.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "mesh"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "mesh": {
+     "type": "string",
+     "description": "Exact meshes/ path from get_project."
     },
     "note": {
      "type": "string",

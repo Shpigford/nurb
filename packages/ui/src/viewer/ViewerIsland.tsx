@@ -19,6 +19,7 @@ import {
 } from "three"
 import type { BufferGeometry, Material, Object3D, WebGLRenderer } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
+import { placeThings, thingsOf, ways } from "./played"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { handSpot, type HandSpot } from "./handEdit"
 import { alike, asSpot, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
@@ -33,7 +34,7 @@ import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from ".
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
-import { words } from "../format"
+import { partWords } from "../partNames"
 import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
@@ -46,6 +47,11 @@ import {
   ISO,
   SEATED,
   visibleFrom,
+  aroundMade,
+  lookingFrom,
+  standUp,
+  turnOf,
+  type Stands,
   isScene,
   sharpEdgeMark,
   glowMesh,
@@ -139,6 +145,8 @@ export interface ViewerIslandProps {
   gridfinity?: boolean
   /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
   targetUrl?: string | null
+  /** Shows the design the way it is used, standing or hanging, where its GLB says how. */
+  inUse?: boolean
   targetOffset?: Vec3
   holes?: HoleControl[]
   activeSize?: string
@@ -396,6 +404,8 @@ interface Holder {
   /** The shadow no longer matches what stands on the bed. */
   shade: boolean
   root: Group
+  /** How the design on screen stands in use, or null for one that stays as it is drawn. */
+  stands: Stands | null
   rims: Group
   marks: Group
   /** What was measured and picked, which stays up while pieces are apart or a cut is open. */
@@ -540,6 +550,8 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
     disposeGroup(h.plate)
     h.plate = null
   }
+  // Under what hangs on a wall there is no table.
+  if (h.stands?.patch?.on === "wall") return void (h.plateSize = null)
   const open = h.floorGrid && h.openFloor && (h.part || h.sketch) ? floorReach(h) : null
   const size = h.floorGrid && open === null ? bed ?? fittedBed(h) : null
   h.plateSize = size
@@ -591,7 +603,8 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
   if (!h.part || h.explode || (!playback && !h.previewing)) return
   const was = h.cut.on && props.section ? printedBox(h.part, h.previewing) : null
   pose(h.part, playback)
-  h.previewing = !!playback && playback.track.positions[playback.frame] !== playback.track.at
+  // What is wrong with a design isn't marked while its job is played.
+  h.previewing = !!playback && (!!playback.track.run || playback.track.positions[playback.frame] !== playback.track.at)
   h.marks.visible = !h.previewing && !h.hiding
   for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   showHardware(h)
@@ -615,12 +628,34 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
 /** The path what moves takes, and where pieces meet at this position. */
 function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | undefined) {
   if (!playback && !h.trail.children.length) return
+  const played = h.trail.userData.played as { track: MotionTrack; things: Group } | undefined
+  if (played && played.track === playback?.track && (open || h.previewing) && !h.explode) {
+    placeThings(played.things, played.track, playback.frame)
+    for (const pin of h.trail.userData.pins as Object3D[]) pin.visible = playback.frame === played.track.positions.length - 1
+    return h.render(true)
+  }
+  h.trail.userData.played = undefined
   disposeGroup(h.trail)
   h.trail.clear()
+  if (h.part) h.part.visible = true
   if (!h.part || !playback || h.explode || !(open || h.previewing)) return h.render(true)
   const { track, frame } = playback
   const scale = Math.max(0.6, h.size / 90)
   h.trail.position.copy(h.part.position)
+  if (track.run) {
+    if (track.run.trail !== false) for (const way of ways(track)) if (way.length > 1) h.trail.add(trailMark(way, [], scale))
+    const things = thingsOf(track, palette.context)
+    // It is drawn bent, and may be the shape it had before.
+    if (track.run.bent) h.part.visible = false
+    placeThings(things, track, frame)
+    h.trail.add(things)
+    const pins = (track.run.marks ?? []).map((where) => pinMesh(where, "fail", scale * 1.2, palette))
+    for (const pin of pins) pin.visible = frame === track.positions.length - 1
+    if (pins.length) h.trail.add(...pins)
+    h.trail.userData.pins = pins
+    h.trail.userData.played = { track, things }
+    return h.render(true)
+  }
   const { path } = motionOf(h, track)
   if (path.length) h.trail.add(trailMark(path, track.states, scale))
   const state = track.states[frame]
@@ -711,6 +746,28 @@ function drawRuler(h: Holder, measurement: Measurement | null | undefined) {
   h.render(true)
 }
 
+/** Those of one kind on one body as a single drawing. A pegboard has hundreds of holes alike, and drawing each by itself took half of every frame. */
+function together(found: Found[]): Found[] {
+  const sets = new Map<string, Found[]>()
+  for (const one of found) {
+    const { kind } = one.feature
+    // A spot and a corner are a dot each.
+    const key = `${one.mesh.uuid}:${kind}${kind === "spot" || kind === "corner" ? sets.size : ""}`
+    const set = sets.get(key)
+    if (set) set.push(one)
+    else sets.set(key, [one])
+  }
+  return [...sets.values()].map((alike) => {
+    const shape = new Float32Array(alike.reduce((sum, one) => sum + one.shape.length, 0))
+    let at = 0
+    for (const one of alike) {
+      shape.set(one.shape, at)
+      at += one.shape.length
+    }
+    return { ...alike[0], shape }
+  })
+}
+
 /** Light the picked feature and the ones like it. */
 function drawPicks(h: Holder, id: string | null | undefined) {
   if (h.chosen && h.chosen.id !== id) h.chosen = null
@@ -719,7 +776,7 @@ function drawPicks(h: Holder, id: string | null | undefined) {
   h.picks.clear()
   if (h.part && h.chosen) {
     h.picks.position.copy(h.part.position)
-    for (const found of h.chosen.found) h.picks.add(pinned(h, found))
+    for (const found of together(h.chosen.found)) h.picks.add(pinned(h, found))
   }
   h.render(true)
 }
@@ -804,8 +861,8 @@ function frameWhole(h: Holder): void {
 /** All of it, from the side it is best seen from. */
 function frameHome(h: Holder): void {
   if (!h.controls) return
-  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, SEATED))
-  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, ISO) : undefined)
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, lookingFrom(SEATED, h.stands)))
+  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, lookingFrom(ISO, h.stands)) : undefined)
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
@@ -816,6 +873,7 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   unease(h)
   if (h.explode) explodePieces(h.part, 0)
   h.box = plateGroup(h.part, placed(h))
+  if (h.stands) h.box = aroundMade(h.part, h.box)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
@@ -1530,6 +1588,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       cut,
       shade: true,
       root,
+      stands: null,
       rims: new Group(),
       marks,
       ruler,
@@ -1629,15 +1688,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
     // controls.update() reports the camera is still moving.
-    const frame = () => {
+    let last = 0
+    const frame = (now: number) => {
       h.raf = 0
       if (!h.renderer || !h.controls) return
+      // A frame that starts a move has none right before it.
+      h.controls.settle(now - last > 0 && now - last < 50 ? now - last : 1000 / 60)
+      last = now
       const pushed = cap!.push()
       const moving = h.controls.update() || pushed
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
       if (h.shade) {
         h.shade = false
-        studio.cast(h.renderer, standing(h))
+        studio.cast(h.renderer, standing(h), h.stands?.patch?.on !== "wall")
       }
       h.renderer.render(scene, view)
       const chosen = latest.current.piece
@@ -1958,6 +2021,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           return
         }
         const part = buildPartGroup(gltf.scene, h.plane, palette)
+        const was = h.stands
+        h.stands = (latest.current.inUse && (gltf.asset?.extras?.stands as Stands)) || null
+        if (h.stands) {
+          standUp(part, h.stands)
+          h.root.quaternion.copy(turnOf(h.stands))
+        } else if (was) h.root.quaternion.setFromUnitVectors(new Vector3(...(latest.current.up ?? [0, 0, 1])).normalize(), new Vector3(0, 0, 1))
+        h.root.updateMatrixWorld(true)
         h.loaded = generation
         h.loadedUrl = glbUrl ?? undefined
         if (!part.children.length) {
@@ -2537,7 +2607,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = words(part) + note
+      tag.textContent = partWords(part) + note
       // Near the right or bottom edge it stops short of it, so the name is never cut off.
       const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
       const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)
@@ -2554,7 +2624,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   return (
     <div
       ref={containerRef}
-      className={clsx("relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
+      className={clsx("chrome relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
       onPointerDown={(e) => {
         const h = holderRef.current
         const play = latest.current.playback
@@ -2785,7 +2855,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {text}
         </div>
       ))}
-      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => (
+      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => track.run ? null : (
         <MotionHandle
           key={i}
           ref={(els) => {

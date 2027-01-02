@@ -1,6 +1,6 @@
 {
   "name": "@nurb/ui",
-  "version": "1.53.1",
+  "version": "1.61.0",
   "private": true,
   "type": "module",
   "sideEffects": false,

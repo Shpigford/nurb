@@ -96,3 +96,12 @@ it("credits who made it, also when there is nothing else to know", () => {
   expect(about().getByText("CC BY-NC 4.0")).toBeVisible()
   expect(cameFrom({ ...origin, name: null })).toBe("From a shared link")
 })
+
+it("publishing hears which design is open, also when nurb.app answers after it", () => {
+  const of = rack()
+  const publish = { onPart: vi.fn(), look: vi.fn(), open: false, leave: () => {}, button: () => null, screen: () => null, question: () => null, address: () => null }
+  const view = (given?: typeof publish) => <PartView project={project("p", "Rack", [of])} partName={of.name} onSelectPart={() => {}} onPointAt={() => {}} publish={given} />
+  const { rerender } = render(view())
+  rerender(view(publish))
+  expect(publish.onPart).toHaveBeenLastCalledWith(of.id)
+})

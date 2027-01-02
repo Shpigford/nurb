@@ -149,6 +149,8 @@ def release_fixture(
     copied_script = desktop / "scripts" / "release.sh"
     copied_script.write_bytes(script.read_bytes())
     copied_script.chmod(0o755)
+    (repo / "scripts").mkdir()
+    write_executable(repo / "scripts" / "queue.sh", (script.parents[2] / "scripts" / "queue.sh").read_text(encoding="utf-8"))
     (desktop / "src-tauri" / "tauri.conf.json").write_text(
         json.dumps({"version": VERSION}), encoding="utf-8"
     )
@@ -193,6 +195,8 @@ printf dmg > "$bundle/dmg/nurb_{VERSION}_${{dmg_arch}}.dmg"
         """
 echo "$*" >> "$GIT_LOG"
 if [ "$1 $2" = "rev-parse -q" ]; then exit 1; fi
+if [ "$1 $2" = "rev-parse --verify" ]; then case "$3" in origin/main*) echo "$GIT_MAIN" ;; *) echo "${3%^*}" ;; esac; fi
+if [ "$1 $2" = "rev-parse HEAD" ]; then [ -f "$NPM_LOG" ] && echo "${GIT_HEAD_LATER:-$GIT_HEAD}" || echo "$GIT_HEAD"; fi
 if [ "$1" = status ] && [ "${GIT_DIRTY:-}" = 1 ]; then echo " M desktop/src/App.tsx"; fi
 exit 0
 """,
@@ -201,6 +205,10 @@ exit 0
     logs = {name: tmp_path / f"{name}.log" for name in ("gh", "npm", "git")}
     env = os.environ | {
         "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "NURB_QUEUE": "",
+        "NURB_RELEASE_COMMIT": "",
+        "GIT_MAIN": "c0ffee",
+        "GIT_HEAD": "c0ffee",
         "GH_LOG": str(logs["gh"]),
         "NPM_LOG": str(logs["npm"]),
         "GIT_LOG": str(logs["git"]),
@@ -482,6 +490,52 @@ def test_dirty_or_unmerged_checkout_is_never_released(tmp_path):
     assert result.returncode == 1
     assert "clean checkout of origin/main" in result.stdout
     assert not logs["npm"].exists()
+
+
+def test_a_release_goes_on_from_its_own_commit_when_main_has_moved(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+    env["GIT_MAIN"] = "beef"
+
+    assert "NURB_RELEASE_COMMIT" in run(desktop, env).stdout
+    assert not logs["npm"].exists()
+
+    result = run(desktop, env | {"NURB_RELEASE_COMMIT": "c0ffee"})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"tag -a {TAG} -m nurb {VERSION} c0ffee" in logs["git"].read_text(encoding="utf-8")
+    assert any(c.startswith(f"release create {TAG} ") and "--target c0ffee " in c for c in gh_calls(logs))
+    assert not any("beef" in c for c in gh_calls(logs))
+
+
+def test_a_checkout_that_moves_during_the_build_is_never_released(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+
+    result = run(desktop, env | {"GIT_HEAD_LATER": "beef"})
+
+    assert result.returncode == 1
+    assert "NURB_RELEASE_COMMIT=c0ffee" in result.stdout
+    assert not seen_by_people(logs) and "tag -a" not in logs["git"].read_text(encoding="utf-8")
+
+
+def test_only_compiling_takes_a_place_in_the_queue(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+    queued = tmp_path / "queued"
+    write_executable(tmp_path / "queue", 'echo "$*" >> "$QUEUED"\n[ -z "${QUEUE_FULL:-}" ] || exit 75\nshift 2\nexec "$@"\n')
+    env |= {"NURB_QUEUE": str(tmp_path / "queue"), "QUEUED": str(queued)}
+
+    # A queue that gives up ends the release with its own number.
+    assert run(desktop, env | {"QUEUE_FULL": "1"}).returncode == 75
+    assert not logs["npm"].exists()
+    queued.unlink()
+
+    result = run(desktop, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    page, *builds = queued.read_text(encoding="utf-8").splitlines()
+    assert "packages/workbench" in page
+    assert builds == [f"--kind release npm run tauri build -- --no-bundle --target {arch}-apple-darwin" for arch in ("aarch64", "x86_64")]
+    # Tauri waits for Apple in here.
+    assert logs["npm"].read_text(encoding="utf-8").count("tauri bundle -- --target") == 2
 
 
 def test_older_version_cannot_replace_current_feed(tmp_path):

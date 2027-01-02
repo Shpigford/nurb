@@ -395,7 +395,7 @@ def test_a_nested_plate_reaches_the_slicer_with_arranging_off(tmp_path, monkeypa
     machine = tmp_path / "machine.json"
     machine.write_text("{}")
     monkeypatch.setattr(slicing.subprocess, "run", ran)
-    monkeypatch.setattr(slicing, "_cli_command", lambda *a, **k: ["slicer"])
+    monkeypatch.setattr(slicing, "_cli_command", lambda *a, **k: [str(tmp_path / "slicer")])
     monkeypatch.setattr(slicing, "_preset_args", lambda *a, **k: [])
     monkeypatch.setattr(slicing, "_flatten", lambda *_: {})
     model = tmp_path / "x.3mf"

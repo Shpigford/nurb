@@ -21,7 +21,7 @@
     "linux": {
       "deb": {
         "depends": ["curl", "xz-utils"],
-        "recommends": ["libsecret-tools"],
+        "recommends": ["libsecret-tools", "gstreamer1.0-plugins-bad"],
         "desktopTemplate": "linux/nurb.desktop",
         "files": {
           "/usr/lib/udev/rules.d/70-nurb-boards.rules": "linux/70-nurb-boards.rules"

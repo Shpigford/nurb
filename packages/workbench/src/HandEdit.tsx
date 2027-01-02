@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Icon, countName, heardMm, inches, sizeIn, typedNumber, unitOf, useSizeSaid, useUnit, words, type HandSpot, type Params } from "@nurb/ui"
+import { Button, Icon, countName, heardMm, inches, partInside, sizeIn, typedNumber, unitOf, useSizeSaid, useUnit, words, type HandSpot, type Params } from "@nurb/ui"
 import { callOffParams, changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
 import { facingWords } from "./spot"
 
@@ -26,7 +26,7 @@ const said = (error: unknown) => (error instanceof Error ? error.message : "nurb
 /** What the chat is asked when a change can't be made by hand, with the spot already described. */
 export function handRequest({ spot, piece }: HandClick, size?: number, unit?: "in"): string {
   const [x, y, z] = spot.at.map((v) => Math.round(v * 10) / 10)
-  const of = piece ? ` of the ${piece.replace(/_/g, " ")}` : ""
+  const of = piece ? ` of the ${partInside(piece)}` : ""
   const mm = size ? `, ${sizeIn(size, unit, 3)} ${spot.kind === "round" ? "radius" : "across"}` : ""
   // In an assembly the click is where the piece stands, not in its own coordinates.
   const where = `${piece ? "in the assembly " : ""}${x}, ${y}, ${z} mm, on ${facingWords(spot.normal)}`

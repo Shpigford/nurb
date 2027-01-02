@@ -222,7 +222,7 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
     val slicer = if (printed) model.detail?.stringOrNull("slicer") else null
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
-        Text(part?.name ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text((if (model.named) part?.projectName ?: "New system" else part?.name) ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Box {
             // A large part's 3MF can take half a minute to arrive, so the menu button shows the wait until the share sheet opens.
             if (saving) Surface(Modifier.size(48.dp).semantics { contentDescription = "Getting the 3MF from ${model.client.computerName()}" }, shape = CircleShape, color = palette.sheet.copy(alpha = .88f)) {
@@ -601,7 +601,7 @@ private fun Composer(ui: Ui, pick: () -> Unit, pickFile: () -> Unit) {
             BasicTextField(text, { if (text.isEmpty() && it.isNotEmpty()) model.dropSteps(); text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.ink), cursorBrush = SolidColor(palette.accent), maxLines = 5,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
+                decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null && !model.named) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
             if (model.busy && model.supports("chat.stop") && !hasContent) RoundIcon(Glyph.stop, "Stop", fill = palette.ink, tint = palette.sheet, size = 44.dp) { model.command("chat.stop", json("chat" to (chat ?: return@RoundIcon))) }
             else RoundIcon(Glyph.send, "Send", fill = if (canSend) palette.accent else palette.raised, tint = if (canSend) palette.onAccent else palette.muted, size = 44.dp, enabled = canSend) { send() }
         }

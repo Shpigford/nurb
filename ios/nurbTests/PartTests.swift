@@ -55,6 +55,35 @@ struct GLBTests {
         return whole[0..<8] + word(20 + json.utf8.count + rest.count) + word(json.utf8.count) + whole[16..<20] + Data(json.utf8) + rest
     }
 
+    /// The golden file with this in its `asset`.
+    private func golden(extras: String) throws -> Data {
+        let whole = try golden()
+        let long = Int(whole[12..<16].enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * $1.offset) })
+        var json = String(decoding: whole[20..<20 + long], as: UTF8.self).replacingOccurrences(of: #""asset":{"#, with: #""asset":{"extras":\#(extras),"#)
+        while json.utf8.count % 4 != 0 { json += " " }
+        func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        let rest = whole[(20 + long)...]
+        return whole[0..<8] + word(20 + json.utf8.count + rest.count) + word(json.utf8.count) + whole[16..<20] + Data(json.utf8) + rest
+    }
+
+    @Test @MainActor func aPartStandsTheWayItIsUsedAndASpotOnItStaysTheDesigns() throws {
+        // +Y of the design is up, and its bed is the wall.
+        let stands = ##"{"stands":{"turn":[1,0,0,0,0,-1,0,1,0],"clear":false,"from":[0.7,-0.75,0.6],"patch":{"on":"wall","points":[[0,0,0],[9,0,0],[0,9,0]],"faces":[[0,1,2]],"color":"#64748b","share":0.2}}}"##
+        let (drawn, used) = try (Solid(golden()), Solid(golden(extras: stands)))
+        #expect(used.box.high.z == drawn.box.high.y && used.box.low.y == -drawn.box.high.z)
+        #expect(used.frame.radius >= used.box.radius && used.frame.radius < used.box.radius * 3)
+        // The wall is one more thing to draw, and nothing to point at.
+        #expect(try PartModel.entity(used).children.count == PartModel.entity(drawn).children.count + 1)
+        let from = SIMD3<Float>(1, 2, 300)
+        let there = try #require(drawn.hit(Ray(from: from, along: [0, 0, -1])))
+        let here = try #require(used.hit(Ray(from: used.turn * from, along: used.turn * SIMD3(0, 0, -1))))
+        #expect(simd_distance(used.turn.transpose * here.point, there.point) < 0.001)
+        // What this app can't read shows the part as it is drawn.
+        for odd in [#"{"stands":{"turn":[1,0],"clear":false}}"#, #"{"stands":{"later":1}}"#, #"{"in_use":{}}"#] {
+            #expect(try Solid(golden(extras: odd)).box == drawn.box)
+        }
+    }
+
     @Test @MainActor func aStandInThatMovesIsStillBesideThePart() throws {
         let still = try Solid(golden())
         let moving = try Solid(golden(sceneryAs: "context@@4"))

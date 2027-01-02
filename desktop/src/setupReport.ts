@@ -3,7 +3,15 @@ const TRUNCATED = "\n\n[error truncated]";
 
 export const REPORT_URL_MAX_LENGTH = 6_000;
 
-export function setupReportUrl(version: string, error: string): string {
+/** The report is a public page, so the name of the person goes out of every path. `home` finds it where the folder isn't in Users or home. */
+export function withoutName(text: string, home = ""): string {
+  const name = home.split(/[\\/]+/).filter(Boolean).pop()?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const usual = text.replace(/([\\/](?:Users|home)[\\/]+)[^\\/":\r\n]+/gi, "$1you");
+  return name ? usual.replace(new RegExp(`([\\\\/])${name}(?=$|[^\\p{L}\\p{N}_-])`, "giu"), "$1you") : usual;
+}
+
+export function setupReportUrl(version: string, said: string, home = ""): string {
+  const error = withoutName(said, home);
   const params = new URLSearchParams({
     template: "bug_report.yml",
     surface: "Desktop app",
@@ -32,12 +40,29 @@ export function setupReportUrl(version: string, error: string): string {
 
 export function setupErrorMessage(error: string): string {
   if (error.includes("(os error 4551)")) {
-    return "Windows Application Control blocked a file nurb needs to run (4551). If your organization manages this PC, ask your IT team to review the block. Otherwise, choose Report this to share the details with nurb.";
+    return "Windows Application Control blocked a file nurb needs (4551), so if your organization manages this PC, ask your IT team to review the block.";
   }
   // The report keeps the addresses and causes after this. Nobody at home can do anything with them.
   if (isOffline(error)) return "Could not reach the internet. Check your connection. nurb goes on by itself when it is back.";
+  if (isFull(error)) return "This computer is full, so the setup couldn’t finish. Make some room, then try again.";
   return error;
 }
 
+/** And this way when there was no room left. */
+const isFull = (error: string) => error.startsWith("This computer is full");
+
 /** provision.rs starts its message this way when a download found no internet. */
 export const isOffline = (error: string) => error.startsWith("Could not reach the internet");
+
+const STOPPED = "Something on this computer stopped the setup";
+
+/** What the screen says after setup stopped, and its one button. An update that is ready wins, because it may be the fix. */
+export function setupNext(error: string, { update, repeated }: { update?: { failed: boolean }; repeated: boolean }): { button: "update" | "report" | "again"; sentence: string } {
+  if (update) {
+    return { button: "update", sentence: update.failed ? "The update didn’t finish, so try it once more." : `${STOPPED}, and a newer nurb is ready that may get past it.` };
+  }
+  // Without internet nobody can send anything, and there is nothing to report.
+  if (repeated && !isOffline(error) && !isFull(error)) return { button: "report", sentence: "The setup stopped at the same place again, so send us the report and we’ll look for the reason." };
+  const known = setupErrorMessage(error);
+  return { button: "again", sentence: known === error ? `${STOPPED}, so try it once more.` : known };
+}

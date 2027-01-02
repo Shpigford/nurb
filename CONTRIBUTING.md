@@ -78,7 +78,9 @@ The public API is `engine/src/nurb/__init__.py`: everything exported there is a 
 Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
-- Node 22+ and npm for the workbench and desktop.
+- A C compiler's linker, because a small part of the engine is compiled Rust (`engine/native/`): Xcode command line tools on macOS, `build-essential` on Linux, Visual Studio Build Tools on Windows. `uv sync` builds it, and fetches Rust for that when you don't have it.
+- Node 22.18+ and npm for the workbench and desktop. The desktop tests are TypeScript files that an older Node 22 can't open.
+- Python 3.10+ as `python3` for the scripts behind `npm run`. The one that comes with Apple's command line tools is 3.9 and too old for `npm run check:changed`.
 - For the desktop app only, a Rust toolchain. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
 
 ```bash
@@ -98,8 +100,9 @@ Run these from the repository root after setup. Conductor is optional.
 | --- | --- | --- |
 | `npm run check:fast` | Type check and test the desktop frontend. Pass `-- ui` or `-- workbench` to select a different workspace. | POSIX shell and Node |
 | `npm run check:fast -- engine tests/test_api.py` | Run an engine-relative pytest target. | POSIX shell, Node and uv |
-| `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3, uv, Node and the desktop build prerequisites |
+| `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3.10+, uv, Node and the desktop build prerequisites |
 | `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
+| `npm run py -- <script.py>` | Run a Python script of your own with the engine, away from your own settings and library. | Python 3 and uv |
 | `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
 | `sh desktop/scripts/dev.sh` | Build and launch the Mac debug bundle in the foreground. | macOS and the desktop build prerequisites |
 | `sh desktop/scripts/dev.sh --page` | Build only the page and show it in the debug app that is running, without a Rust build. | A running `dev.sh` |
@@ -108,7 +111,9 @@ Use Ctrl+C to stop a foreground process on other platforms. On native Windows us
 
 The root checks and Mac launcher leave worker counts to the tools by default. On shared machines, use `NURB_WORKERS=3 npm run check` to limit frontend tests, Rust builds and tests, and the full pytest run. Set `NURB_PYTEST_WORKERS` separately for memory-heavy engine tests; `auto` takes as many processes as the computer has free. Existing `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` take precedence. The full check and Mac launcher use an installed `sccache` unless `RUSTC_WRAPPER` is already set.
 
-The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Use scratch paths to keep test projects out of your personal library.
+Scripts that build or test a lot start through `scripts/queue.sh`. If your computer has a queue for heavy jobs, `~/.local/bin/slot` or the program that `NURB_QUEUE` names, they take their turn in it. Without one, which is the normal case, they simply run. `NURB_QUEUE=` with nothing after it leaves the queue out.
+
+The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Both, and `npm run tauri dev`, also keep their settings there, so they don't see your printers, and the first two take a scratch home folder, so no AI is signed in. Add `--own-settings` to use your own (`npm run dev -- --own-settings`); the library stays a scratch one, except with `npm run tauri dev`.
 
 With `CONDUCTOR_PORT` set, the server defaults to that port and both launchers use separate scratch directories under `.context/tmp/dev`. Outside CI, this also defaults the local scripts to three workers and two pytest workers. Explicit settings still win. Direct workspace commands and Cargo retain their own worker defaults.
 
@@ -126,7 +131,7 @@ The workbench URL takes `?part=<name>&variant=<name>` to deep-link the exact con
 
 ## Dependencies are a cost
 
-Runtime dependencies: build123d, manifold3d, mcp, pillow, pypdfium2, spyrrow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
+Runtime dependencies: build123d, manifold3d, mcp, pillow, pypdfium2, pyserial, spyrrow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
 
 ## Testing
 

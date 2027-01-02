@@ -51,6 +51,9 @@ def overview(ns,name):
   ImageDraw.Draw(im).text((2,i*190+6),str(n),fill='black')
  im.save(out/(name+'.png'))
 if __name__=='__main__':
+ sys.path.append(str(Path(__file__).resolve().parents[2]/'scripts'))
+ import queued
+ queued.again()
  targets=sys.argv[1:] or ['phone','cards','cables','sign','postcard']
  for brief in targets:
   ns=[n for n in sorted(designs) if rows[n-1]['brief']==brief]

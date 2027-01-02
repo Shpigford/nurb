@@ -11,24 +11,25 @@ passes, look at the part from the opposed corner, from above and from
 underneath, because a slot cut through the face that presses on the desk passes
 every check and holds nothing.
 
-No GPU, no window, and no imaging library: a mesh too big to draw is first
-coarsened to the pixel, triangles are projected with numpy and rasterized into
-a z-buffer (one tile of pixels per triangle, the small ones in batches), the
-strokes are depth-tested against it, the result is downsampled 2x for
-anti-aliasing, and the PNG is built here out of zlib and struct. Nothing in this module imports
+No GPU, no window, and no imaging library: triangles are projected with numpy, and
+whatever goes over each triangle or pixel is in the compiled part (`_native`): a
+z-buffer, the tones, the strokes depth-tested against it, and the downsampling by 2
+for anti-aliasing. The PNG is built here out of zlib and struct. Nothing in this module imports
 `nurb`, because importing the package pulls in OCCT and costs four seconds that
 a thumbnail should not pay.
 """
 
 import concurrent.futures
+import functools
 import io
+import math
 import os
 import struct
 import zlib
 
 import numpy as np
 
-from . import facing, tints
+from . import _native, facing, in_use, tints
 
 VIEW = np.array([0.7, -0.75, 0.6])
 VIEWS = {
@@ -58,7 +59,6 @@ def views_of(stats):
     return TOGETHER if (stats or {}).get("assembles") else PART
 
 EDGE_ANGLE_DEG = 25.0
-ROUND_DEG = 12.0  # two triangles that meet flatter than this are one curved surface
 WIDTH, HEIGHT = 640, 400
 TILE = (640, 400)
 SUPERSAMPLE = 2
@@ -75,11 +75,8 @@ EDGE = (0xA3, 0x24, 0x09)
 EDGE_SHADE = 0.5
 EDGE_LIFT = 0.27
 TEXT_EDGE = (0x8B, 0x95, 0xA6)
-# Where lines crowd they fade towards the face under them, so a grille reads as a grille: from this share of a spot being
-# lines to that one, down to CROWDED_LEAST of the line.
-CROWDED = (0.30, 0.62)
-CROWDED_LEAST = 0.3
-CROWD_CELL, CROWD_REACH = 4, 3  # the spot: cells of so many supersampled pixels, and how many of them to each side
+# How crowded with lines a spot is gets counted in cells of so many supersampled pixels, and how far from the page a faded one has to be.
+CROWD_CELL, CROWD_BORDER = 4, 3
 # Text in its own color, the second filament: the same five tones, light, so letters
 # read against the part the way white on orange prints.
 TEXT_TONES = ((0xE4, 0xE6, 0xEA), (0xC9, 0xCC, 0xD3), (0xFA, 0xFA, 0xFB), (0xEE, 0xEF, 0xF2), (0xA9, 0xAE, 0xB8))
@@ -103,14 +100,6 @@ GHOST_BEHIND = 0.16
 LABEL = (0x4B, 0x55, 0x66)
 PAPER = (0xFF, 0xFF, 0xFF)
 
-MAX_FACES = 400_000
-# Tile sizes, in supersampled pixels, that triangles are drawn in batches of rather than
-# one per pass of a Python loop. A big part is mostly triangles a few pixels across,
-# and the loop's own overhead was most of the time its picture took.
-BATCHED = (4, 8, 16, 32)
-# What a bigger triangle is cut into.
-BLOCK = 16
-
 
 class Unrenderable(ValueError):
     """The GLB carries nothing a picture can show."""
@@ -133,48 +122,145 @@ def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SH
     return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow, scene=cut is None))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None):
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None, sharp=1, drawn_only=False, window=None):
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
-    outlines that are seen there: see `_seen_on`."""
+    outlines that are seen there: see `_seen_on`. `sharp` is how many times more pixels it has than its lines are meant for:
+    a picture shown at the same size with twice the pixels has lines of twice as many. With `drawn_only` it ends where what is
+    drawn ends, and nothing beyond that is worked out, or outside of `window`, (left, top, right, bottom), which begins on even numbers."""
+    used = in_use.told(glb_bytes) if cut is None and (isinstance(glb_bytes, Shot) or scene and view == "iso") else None
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
-    if (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
+    if used:
+        shadow = None if used["placed"] else shadow  # it hangs on a wall, or a desk is drawn under it
+        direction = np.array(used["from"], dtype=float)
+    elif (around := mesh.around) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
         direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge, page=page)
-    _spent(mesh, scenery)
-    return out
+    mesh, cap = _sliced(mesh, cut, direction)
+    scenery, bounds = scenery if ghost else None, used and _corners(used)
+    window = _window(mesh, scenery, direction, width, height, bounds, used, sharp) if drawn_only else window
+    out = _frame(mesh, cap, scenery, width, height, direction, shadow, bounds=bounds, ghost_edge=ghost_edge, page=page, sharp=sharp, window=window)
+    out = _cut_off(out, used, width, height, window) if used and used["cut"] else out
+    if not drawn_only:
+        return out
+    if used:  # it ends where `in_use` says, also where something is cut off and fades
+        (x0, y0, x1, y1), (wide, tall) = window, framed_in(used, width, height)
+        left, top = max(0, int(width / 2 - wide)) - x0, max(0, int(height / 2 - tall)) - y0
+        return out[top : min(math.ceil(height / 2 + tall) + 1, height) - y0, left : min(math.ceil(width / 2 + wide) + 1, width) - x0]
+    rows, columns = (np.flatnonzero(out[..., 3].any(axis=axis)) for axis in (1, 0))
+    return out[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+
+def _window(mesh, ghost, view, width, height, bounds, used, sharp):
+    """(left, top, right, bottom) of the part of the picture that holds all that is drawn, with its lines. It begins on a cell
+    that `_draw_lines` counts in, so these pixels are those of the whole picture."""
+    if used:
+        wide, tall = framed_in(used, width, height)
+        ends = np.array([(width / 2 - wide, height / 2 - tall), (width / 2 + wide, height / 2 + tall)])
+    else:
+        points = _all_points(mesh, ghost)
+        at = _camera(points, view, width, height)[0](points)[0]
+        ends = facing.ends_of(at)
+    step, line = round(CROWD_CELL * sharp), 2 * sharp + 1
+    (x0, y0), (x1, y1) = np.floor((ends[0] - line) / step).astype(int) * step, np.ceil((ends[1] + line) / step).astype(int) * step
+    return max(int(x0), 0), max(int(y0), 0), min(int(x1), width), min(int(y1), height)
+
+
+def _corners(used):
+    """The four corners of the picture that `in_use` worked out, as points of the world."""
+    view = np.array(used["from"], dtype=float) / np.linalg.norm(used["from"])
+    right = np.cross((0.0, 0.0, 1.0), view)
+    right /= np.linalg.norm(right)
+    x0, y0, x1, y1 = used["window"]
+    return np.array([x * right + y * np.cross(view, right) for x in (x0, x1) for y in (y0, y1)])
+
+
+CUT_FADE = 0.13  # of the picture's side: over this much something that is cut off fades out
+
+
+def framed_in(used, width, height):
+    """Half of the picture that `in_use` worked out, across and up, in the pixels of a frame it is in the middle of."""
+    x0, y0, x1, y1 = used["window"]
+    scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
+    return (x1 - x0) * scale / 2, (y1 - y0) * scale / 2
+
+
+def _cut_off(image, used, width, height, window=None):
+    """What reaches past the picture fades out before its edge, on the sides where something does."""
+    x0, y0, x1, y1 = window or (0, 0, width, height)
+    wide, tall = framed_in(used, width, height)
+    x, y = np.arange(x0, x1) + 0.5 - width / 2, height / 2 - np.arange(y0, y1) - 0.5
+    keep = np.ones((y1 - y0, x1 - x0))
+    for side in used["cut"]:
+        inside = (x + wide, y + tall, wide - x, tall - y)[side]
+        share = np.clip(inside / (CUT_FADE * 2 * (wide, tall)[side % 2]), 0, 1)
+        keep = keep * (share[None, :] if side % 2 == 0 else share[:, None])
+    image[..., 3] = (image[..., 3] * keep).round().astype(np.uint8)
+    return image
 
 
 def along(shot, view, width, height, points):
     """Where these points of the world lie on the picture that `frame` makes of the shot at this size."""
     mesh, ghost = _split(shot)
-    framed = np.vstack([np.asarray(m.vertices, dtype=np.float64) for m in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))) if m is not None])
+    framed = _all_points(mesh, ghost)
     view = _direction(view) / np.linalg.norm(_direction(view))
-    pool = _pool(np.asarray(mesh.vertices, dtype=np.float64), (framed.min(axis=0) + framed.max(axis=0)) / 2, view)
+    pool = _pool(mesh.points, facing.ends_of(framed).mean(axis=0), view)
     return _camera(framed, view, width, height, pool)[0](points)[0]
+
+
+def eye(shot, view, width, height):
+    """How the picture that `frame` or `pointed_out` makes of this at that size is looked at, for a page that goes on from it in 3D
+    without a jump: {"toward": where the eye is, "middle": the point in the picture's middle, "tall": how many mm its height shows}."""
+    if used := in_use.told(shot):
+        x0, y0, x1, y1 = used["window"]
+        corners = _corners(used)
+        scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
+        return {"toward": (np.array(used["from"]) / np.linalg.norm(used["from"])).round(4).tolist(), "middle": corners.mean(axis=0).round(3).tolist(), "tall": round(height / scale, 3)}
+    if isinstance(shot, tuple):
+        ends = np.vstack([mesh.vertices for one in shot for _, mesh in one.meshes])
+        view, pool = _direction(view), None
+    elif isinstance(shot, Shot):
+        # Only how far it reaches counts, and welding it for that took a design of forty pieces a quarter of a second for each picture.
+        ends = np.concatenate([np.asarray(mesh.vertices, dtype=np.float32) for _, mesh in shot.meshes if len(mesh.faces) and "picture" not in mesh.metadata]).astype(np.float64)
+        view = _direction(view)
+        pool = _pool(ends, facing.ends_of(ends).mean(axis=0), view / np.linalg.norm(view))
+    else:
+        mesh, ghost = _split(shot)
+        whole = mesh.points
+        if (around := mesh.around) is not None and view is None and not around.all():
+            view, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], VIEW)
+        view = _direction(view)
+        ends = _all_points(mesh, ghost)
+        pool = _pool(whole, facing.ends_of(ends).mean(axis=0), view / np.linalg.norm(view))
+    view = view / np.linalg.norm(view)
+    project, scale = _camera(ends, view, width, height, pool)
+    right = np.cross((0.0, 0.0, 1.0), view)
+    right = np.cross((0.0, 1.0, 0.0), view) if np.linalg.norm(right) < 1e-6 else right
+    right = right / np.linalg.norm(right)
+    at = facing.ends_of(ends).mean(axis=0)
+    (x, y), = project([at])[0]
+    middle = at + right * (width / 2 - x) / scale + np.cross(view, right) * (y - height / 2) / scale
+    return {"toward": view.round(4).tolist(), "middle": middle.round(3).tolist(), "tall": round(height / scale, 3)}
 
 
 # How far towards white a picture goes behind what it points out.
 FADE = 0.55
 
 
-def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=False):
+def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=False, sharp=1):
     """One picture of two GLBs through one camera, as `frame` returns it: the first faded,
     the second in full color in front of it. A screw drawn against the part it goes in is
     a speck the same darkness as the part's own edges. `clear` is one for any page: nothing lies under it, and what is
     faded lets the page through."""
     under, over = _split(glb_bytes)[0], _split(over_bytes)[0]
     direction = _direction(view)
-    bounds = np.vstack([under.vertices, over.vertices])
-    faded = _frame(under, None, None, width, height, direction, None if clear else SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark])
+    bounds = np.vstack([under.points, over.points])
+    faded = _frame(under, None, None, width, height, direction, None if clear else SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark], sharp=sharp)
     ground = SHADOW_DARK if dark else PAPER
     if clear:
         faded[..., 3] = (faded[..., 3] * (1 - FADE)).astype(np.uint8)
     else:
         faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
-    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark]), faded)
-    _spent(under, over)
-    return out
+    return _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark], sharp=sharp), faded)
 
 
 def composite(glb_bytes, tile=TILE, cut=None, views=PART):
@@ -197,8 +283,7 @@ def composite(glb_bytes, tile=TILE, cut=None, views=PART):
         return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
 
     # Side by side, as `turntable` does it: every build of an agent waits for this picture.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(views)) as pool:
-        pictures = list(pool.map(draw, [VIEWS[name] for name in views]))
+    pictures = side_by_side(draw, [VIEWS[name] for name in views])
     for i, (name, picture) in enumerate(zip(views, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
@@ -208,11 +293,10 @@ def composite(glb_bytes, tile=TILE, cut=None, views=PART):
 
 
 def _ready_for_threads(mesh, ghost):
-    """What every view asks of these meshes, computed once here rather than raced for by each. Too big a one is coarsened for each view by itself."""
-    if _face_count(mesh, ghost) <= MAX_FACES:
-        for one in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))):
-            if one is not None:
-                one.face_normals, one.face_adjacency_edges, one.face_adjacency_angles
+    """What every view asks of these meshes, worked out once here rather than raced for by each."""
+    for one in (mesh, ghost, *(clear for clear, _ in mesh.glass)):
+        if one is not None:
+            one.skin
 
 
 def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
@@ -224,17 +308,13 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
     frame's own box, which would breathe in and out as a long part turned.
     """
     mesh, _ = _split(glb_bytes)
-    verts = np.asarray(mesh.vertices, dtype=np.float64)
-    lo, hi = verts.min(axis=0), verts.max(axis=0)
+    verts = mesh.points
+    lo, hi = facing.ends_of(verts)
     middle = (lo[:2] + hi[:2]) / 2
     radius = max(float(np.linalg.norm(verts[:, :2] - middle, axis=1).max()), 1e-9)
     t = np.linspace(0.0, 2 * np.pi, 64, endpoint=False)
     ring = np.stack([middle[0] + radius * np.cos(t), middle[1] + radius * np.sin(t)], axis=1)
     bounds = np.vstack([np.column_stack([ring, np.full(64, z)]) for z in (lo[2], hi[2])])
-    if len(mesh.faces) > MAX_FACES:
-        # Once for the whole turn: coarsened per frame, a big mesh would change its
-        # detail as it turned, and pay for it every frame.
-        mesh, _ = _within_budget(mesh, None, VIEW, width * SUPERSAMPLE, height * SUPERSAMPLE, framed=bounds)
     start = np.arctan2(VIEW[1], VIEW[0])
     across, rise = np.linalg.norm(VIEW[:2]), VIEW[2]
     _ready_for_threads(mesh, None)
@@ -246,8 +326,7 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
 
     # Threads, because nearly all of a frame is numpy on whole images, which lets go of
     # the GIL: a turn draws in a fraction of the time one frame after another takes.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
-        return list(pool.map(draw, range(frames)))
+    return side_by_side(draw, range(frames))
 
 
 def _check_names(names):
@@ -283,9 +362,8 @@ def _sliced(mesh, cut, view):
     normal = np.zeros(3)
     normal[i] = -1.0 if view[i] >= 0 else 1.0
     cut_mesh = _slice_half(mesh, origin, normal)
-    if cut_mesh is None or not len(cut_mesh.faces):
+    if not len(cut_mesh.corners):
         raise Unrenderable(f"the cut at {axis}={origin[i]:.4g} leaves nothing to draw")
-    cut_mesh.merge_vertices()
     return cut_mesh, -normal
 
 
@@ -298,9 +376,9 @@ def _slice_half(mesh, origin, normal):
     import trimesh
 
     verts, faces = trimesh.intersections.slice_faces_plane(
-        np.asarray(mesh.vertices), np.asarray(mesh.faces), normal, origin
+        mesh.vertices, mesh.faces.astype(np.int64), normal, origin
     )[:2]
-    return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+    return Solid(verts, faces)
 
 
 def _pool(verts, center, view):
@@ -311,7 +389,7 @@ def _pool(verts, center, view):
     under the floor or straight above it: there is no near edge for it to show past."""
     if not (view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6):
         return None
-    lo, hi = verts.min(axis=0), verts.max(axis=0)
+    lo, hi = facing.ends_of(verts)
     ex, ey = (hi - lo)[:2] / 2
     grow = 0.12 * max(ex, ey, 1e-9)
     towards_eye = view[:2] / np.linalg.norm(view[:2]) * 0.16 * max(ex, ey)
@@ -325,6 +403,22 @@ def _pool(verts, center, view):
     ], axis=1)
 
 
+class _Camera:
+    """World points to pixels and depth towards the eye. `rows` says the same to `_native.Scene`."""
+
+    def __init__(self, middle, across, down, towards, x, y):
+        self.rows = np.array([middle, across, down, towards, (x, y, 0)], dtype=np.float64)
+
+    def __call__(self, points):
+        r = np.asarray(points, dtype=np.float64) - self.rows[0]
+        return r @ self.rows[1:3].T + self.rows[4, :2], r @ self.rows[3]
+
+    def from_corner(self, x, y):
+        """The same for a picture that begins at this pixel."""
+        middle, across, down, towards, at = self.rows
+        return _Camera(middle, across, down, towards, at[0] - x, at[1] - y)
+
+
 def _camera(verts, view, width, height, pool=None):
     """(project, scale): world points to pixels and depth towards the eye. The part gets its margin all round, and its shadow,
     `pool`, only has to be whole: the picture moves for it first, and the part gets smaller only when that isn't enough."""
@@ -335,8 +429,7 @@ def _camera(verts, view, width, height, pool=None):
     right /= np.linalg.norm(right)
     up = np.cross(view, right)
     framed = np.asarray(verts, dtype=np.float64)
-    flo, fhi = framed.min(axis=0), framed.max(axis=0)
-    center = (flo + fhi) / 2
+    center = facing.ends_of(framed).mean(axis=0)
     fx, fy = (framed - center) @ right, (framed - center) @ up
     span_x = max(fx.max() - fx.min(), 1e-9)
     span_y = max(fy.max() - fy.min(), 1e-9)
@@ -349,216 +442,174 @@ def _camera(verts, view, width, height, pool=None):
         mid_x = min(max(mid_x, px.max() - room_x / 2 / scale), px.min() + room_x / 2 / scale)
         mid_y = min(max(mid_y, py.max() - room_y / 2 / scale), py.min() + room_y / 2 / scale)
 
-    def project(points):
-        r = np.asarray(points, dtype=np.float64) - center
-        x = (r @ right - mid_x) * scale + width / 2
-        y = height / 2 - (r @ up - mid_y) * scale
-        return np.stack([x, y], axis=1), r @ view
-
-    return project, scale
+    return _Camera(center, right * scale, up * -scale, view, width / 2 - mid_x * scale, height / 2 + mid_y * scale), scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None):
+def _rasterize(pts, depth, faces, visible, w, h):
+    """Per pixel: how near to the eye (-inf where nothing paints) and the face index (-1). A pixel belongs to the nearest face
+    over its middle, and to the first of them where two are equally near.
+
+    Sorting whole triangles back to front instead paints a far wall's long sliver over a near top face whenever their
+    centroids disagree with their pixels, and a pocket floor is exactly that."""
+    near, first = np.empty((h, w)), np.empty((h, w), dtype=np.int32)
+    _native.fill(np.asarray(pts, dtype=np.float64), np.asarray(depth, dtype=np.float64), np.asarray(faces, dtype=np.int64), _flags(visible), near, first)
+    return near, first
+
+
+def _front(seen, w, h):
+    """`_rasterize` for what `Solid.seen` gives."""
+    near, first = np.empty((h, w)), np.empty((h, w), dtype=np.int32)
+    seen.fill(near, first)
+    return near, first
+
+
+def _flags(some):
+    return np.ascontiguousarray(some, dtype=bool).view(np.uint8)
+
+
+class Solid:
+    """Triangles to draw: `points`, and three of them for each triangle in `corners`.
+
+    `body` says which row of `paint` each wears, and without one all wear the only row, or the part's own tones. The creases
+    of a `sculpted` one are its texture. What is drawn with it are its `glass`, [(Solid, color)], and its `sheets`, and
+    `around` marks the triangles that are only shown."""
+
+    def __init__(self, points, corners, paint=None, body=None, sculpted=None, share=None, edged=True):
+        self.points, self.corners = np.ascontiguousarray(points, dtype=np.float64), np.ascontiguousarray(corners, dtype=np.int64)
+        self.paint, self.body, self.sculpted, self.share, self.edged = paint, body, sculpted, share, edged
+        self.glass, self.sheets, self.around = [], [], None
+        self.pieces = []  # the same as several Solids, each with lines of its own where two touch, see `_split`
+
+    @functools.cached_property
+    def skin(self):
+        """The exporter splits corners at face boundaries (crisp normals in the viewer). Creases and silhouettes are only
+        findable once they are welded."""
+        return _native.Skin(self.points, self.corners)
+
+    @functools.cached_property
+    def vertices(self):
+        return np.frombuffer(self.skin.points).reshape(-1, 3)
+
+    @functools.cached_property
+    def faces(self):
+        return np.frombuffer(self.skin.faces, dtype=np.uint32).reshape(-1, 3)
+
+    @functools.cached_property
+    def face_normals(self):
+        return np.frombuffer(self.skin.normals).reshape(-1, 3)
+
+    @property
+    def triangles(self):
+        return self.points[self.corners]
+
+    @property
+    def bounds(self):
+        return facing.ends_of(self.points)
+
+    def seen(self, camera, away=False):
+        """It from one side, for filling, painting and stroking: see `_native.Scene` and `_camera`."""
+        if self.pieces:
+            return Repeated(self.pieces, [(n, (0, 0, 0), 0) for n in range(len(self.pieces))], self.paint).seen(camera, away)
+        return _native.Scene([self._shape()], np.zeros(1, dtype=np.int32), np.zeros((1, 3)), np.zeros(1, dtype=np.int32), camera, away)
+
+    def _shape(self):
+        return self.skin, None if self.body is None else np.ascontiguousarray(self.body, dtype=np.int32), None if self.sculpted is None else _flags(self.sculpted)
+
+
+class Repeated(Solid):
+    """A few shapes, each at many places: [Solid], and [(which of them, how far from there, the row of `paint` its first body wears)].
+    Their corners are joined once for each shape and never with those of the next one, so where two things touch there is a line."""
+
+    def __init__(self, shapes, places, paint):
+        self.shapes, self.places, self.paint = shapes, places, paint
+        self.glass, self.sheets, self.around = [], [], None
+
+    def seen(self, camera, away=False):
+        which, shifts, bodies = zip(*self.places, strict=True)
+        side_by_side(lambda shape: shape.skin, self.shapes)
+        return _native.Scene(
+            [shape._shape() for shape in self.shapes], np.array(which, dtype=np.int32), np.array(shifts, dtype=np.float64).reshape(-1, 3), np.array(bodies, dtype=np.int32), camera, away
+        )
+
+
+    @property
+    def many(self):
+        """How many triangles are at each place."""
+        return [len(self.shapes[which].corners) for which, _, _ in self.places]
+
+
+def one(meshes, sculpted=None):
+    """Several (points, faces) as one Solid, each a body of its own. `sculpted` says which are."""
+    each = lambda values, kind: np.repeat(np.array(values, dtype=kind), [len(faces) for _, faces in meshes])  # noqa: E731
+    return Solid(*_joined(meshes), body=each(range(len(meshes)), np.int32) if len(meshes) > 1 else None, sculpted=each(sculpted, bool) if any(sculpted or ()) else None)
+
+
+def _all_points(mesh, ghost):
+    return np.vstack([one.points for one in (mesh, ghost, *(clear for clear, _ in mesh.glass)) if one is not None])
+
+
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None, sharp=1, window=None):
+    """`window` is the part of the picture that is worked out, and all of it without one."""
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
-    glass, sheets = mesh.metadata.get("glass", ()), mesh.metadata.get("sheets", ())
-    if _face_count(mesh, ghost) > MAX_FACES:
-        mesh, ghost = _within_budget(mesh, ghost, view, w, h)
-    verts = np.asarray(mesh.vertices, dtype=np.float64)
-    faces = np.asarray(mesh.faces, dtype=np.int64)
-    normals = np.asarray(mesh.face_normals, dtype=np.float64)
-
     view = view / np.linalg.norm(view)
-    lo, hi = verts.min(axis=0), verts.max(axis=0)
-    framed = verts if ghost is None else np.vstack([verts, np.asarray(ghost.vertices, dtype=np.float64)])
-    if glass:
-        framed = np.vstack([framed, *(np.asarray(clear.vertices, dtype=np.float64) for clear, _ in glass)])
-    if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
-        framed = bounds
-    center = (framed.min(axis=0) + framed.max(axis=0)) / 2
-    pool = None if shadow is None else _pool(verts, center, view)
-    project, scale = _camera(framed, view, w, h, pool if bounds is None else None)
-
-    pts, depth = project(verts)
-    visible = (normals @ view) > 1e-6
-    paint = mesh.metadata.get("paint")
-    shown = _lifted(paint, page)
-    # A section view re-cuts the faces, and paint for the uncut mesh describes none of them.
-    colors = _colors(normals, shown if paint is not None and len(paint) == len(faces) else None)
-    strokes = _strokes(mesh, visible, paint if paint is not None and len(paint) == len(faces) else None, page)
-
-    depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
-    # The z-buffer's -1 selects the transparent last entry.
-    palette = np.zeros((len(colors) + 1, 4), dtype=np.uint8)
-    palette[:-1, :3] = colors
-    palette[:-1, 3] = 255
-    color = np.take(palette, face_px, axis=0)
-    _round_tones(color, mesh, normals, shown if paint is not None and len(paint) == len(faces) else None, pts, face_px)
+    framed = _all_points(mesh, ghost) if bounds is None else bounds  # a frame of a sequence, framed the same as the rest of it
+    center = facing.ends_of(framed).mean(axis=0)
+    pool = None if shadow is None else _pool(mesh.points, center, view)
+    whole, scale = _camera(framed, view, w, h, pool if bounds is None else None)
+    x0, y0, x1, y1 = np.array(window or (0, 0, width, height)) * ss
+    w, h, project = int(x1 - x0), int(y1 - y0), whole.from_corner(x0, y0)
+    seen = mesh.seen(project.rows)
+    depth_px, face_px = _front(seen, w, h)
+    color = np.empty((h, w, 4), dtype=np.uint8)
+    seen.paint(face_px, _five(_lifted(mesh.paint, page)), color)
     if cap_normal is not None:
-        painted = face_px >= 0
-        depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
-    stroke_width = max(1, int(round(1.2 * ss)))
-    _draw_lines(color, _stroke_lines(pts, depth, *strokes[:2], depth_px, stroke_width, scale), strokes[2], depth_px)
-    _lay(color, sheets, project, view, depth_px, scale)
-    for clear, tint in glass:
-        color = _ghost_over(color, clear, project, view, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
+        depth_px = _cap(color, mesh.seen(project.rows, away=True), depth_px, face_px, cap_normal)
+    kind, tones = _strokes(mesh.paint, page)
+    stroke_width = max(1, int(round(1.2 * ss * sharp)))
+    _draw_lines(color, _stroke_lines(seen, kind, depth_px, stroke_width, scale), tones, depth_px, sharp)
+    _lay(color, mesh.sheets, project, view, depth_px, scale)
+    for clear, tint in mesh.glass:
+        _ghost_over(color, clear, project, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
     if ghost is not None:
-        color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale, ghost_edge)
+        _ghost_over(color, ghost, project, depth_px, stroke_width, scale, ghost_edge)
 
     if pool is not None:
-        gpts, _ = project(pool)
-        under = np.zeros_like(color)
-        _fill_polygon(under, gpts[:, 0], gpts[:, 1], shadow)
-        if ghost is None:
-            # The solid, its strokes and the shadow are all opaque until the box filter.
-            np.copyto(color, under, where=color[..., 3:4] == 0)
-        else:
-            color = _over(color, under)
+        _native.under(color, project(pool)[0], tuple(shadow))
 
     return _halve(color) if ss > 1 else color
 
 
-def _face_count(mesh, ghost):
-    return len(mesh.faces) + (len(ghost.faces) if ghost is not None else 0)
-
-
-def _within_budget(mesh, ghost, view, w, h, framed=None):
-    """(mesh, ghost) coarsened until together they fit under MAX_FACES.
-
-    A whole machine as one assembly runs to millions of triangles, nearly all of
-    them smaller than a pixel of the picture, and drawing each one costs a pass
-    of the rasterizer's loop. Merging every vertex inside a one-pixel cell drops
-    the triangles the picture could not show anyway, so a big part gets drawn
-    rather than refused. The cell grows until the budget holds, which it always
-    does eventually, because a cell the size of the part leaves nothing.
-
-    The part is what the picture is for, so it is coarsened only as far as it
-    needs on its own, and the scenery takes whatever budget is left, or is left
-    out when it cannot fit.
-    """
-    if framed is None:
-        framed = np.asarray(mesh.vertices) if ghost is None else np.vstack([mesh.vertices, ghost.vertices])
-    _, scale = _camera(framed, view, w, h)
-    cell = 1.0 / scale
-    while len(mesh.faces) > MAX_FACES:
-        mesh = _coarsened(mesh, cell)
-        cell *= 2
-    if not len(mesh.faces):
-        raise Unrenderable("no geometry to draw")
-    cell = 1.0 / scale
-    while ghost is not None and _face_count(mesh, ghost) > MAX_FACES:
-        ghost = _coarsened(ghost, cell)
-        ghost = ghost if len(ghost.faces) else None
-        cell *= 2
-    return mesh, ghost
-
-
-def _coarsened(mesh, cell):
-    """The mesh with all the vertices in each `cell`-sized cube merged at their mean, and
-    the triangles that collapsed to a line or a point dropped. Paint follows its faces."""
-    import trimesh
-
-    verts = np.asarray(mesh.vertices, dtype=np.float64)
-    keys = np.floor((verts - verts.min(axis=0)) / cell).astype(np.int64)
-    span = keys.max(axis=0) + 1
-    _, cluster = np.unique((keys[:, 0] * span[1] + keys[:, 1]) * span[2] + keys[:, 2], return_inverse=True)
-    cluster = cluster.reshape(-1)
-    count = np.bincount(cluster)
-    merged = np.stack([np.bincount(cluster, weights=verts[:, i]) for i in range(3)], axis=1) / count[:, None]
-    faces = cluster[np.asarray(mesh.faces)]
-    keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
-    out = trimesh.Trimesh(merged, faces[keep], process=False)
-    for key in ("paint", "sculpted"):
-        per_face = mesh.metadata.get(key)
-        if per_face is not None and len(per_face) == len(mesh.faces):
-            out.metadata[key] = per_face[keep]
-    return out
-
-
-def _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal):
-    """Close an uncapped cut by painting its back faces the tone the cap would take.
+def _cap(color, backs, depth_px, face_px, cap_normal):
+    """Close an uncapped cut by painting its back faces the tone the cap would take. Returns how near everything is then.
 
     A cut mesh with no cap reads as a hollow shell, because every surface the
     camera now looks at through the opening points away from it.
     """
-    back_depth, back_face = _rasterize(pts, depth, faces, ~visible, *painted.shape[::-1])
-    fill = (back_face >= 0) & ~painted
-    if not fill.any():
-        return depth_px, painted
-    color[fill, :3] = _colors(np.asarray([cap_normal], dtype=np.float64))[0]
-    color[fill, 3] = 255
-    depth_px = np.where(fill, back_depth, depth_px)
-    return depth_px, painted | fill
+    back_depth, back_face = _front(backs, *face_px.shape[::-1])
+    fill = (back_face >= 0) & (face_px < 0)
+    color[fill] = (*_five(None)[0].reshape(5, 3)[_tones(np.asarray([cap_normal], dtype=np.float64))[0]], 255)
+    return np.where(fill, back_depth, depth_px)
 
 
 def _over(src, dst):
     """Source-over of two straight-alpha RGBA arrays."""
-    s, d = src.astype(np.float64), dst.astype(np.float64)
-    sa, da = s[..., 3:4] / 255.0, d[..., 3:4] / 255.0
-    out_a = sa + da * (1 - sa)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    rgb = (s[..., :3] * sa + d[..., :3] * da * (1 - sa)) / safe
-    out = np.empty_like(src)
-    out[..., :3] = np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
-    out[..., 3] = np.clip(np.rint(out_a[..., 0] * 255), 0, 255).astype(np.uint8)
-    return out
+    src, dst = (np.ascontiguousarray(one, dtype=np.uint8) for one in (src, dst))
+    return np.frombuffer(_native.over(src, dst), dtype=np.uint8).reshape(src.shape)
 
 
 def _halve(image):
-    """2x2 box mean over premultiplied alpha, which is the anti-aliasing.
-
-    Averaging straight alpha would drag the transparent background's color into
-    every silhouette pixel and fringe the part with black.
-    """
-    h, w = image.shape[0] // 2, image.shape[1] // 2
-    # Flat shading leaves most blocks identical. Compare all four channels
-    # together and do the floating point work only at boundaries.
-    image = np.ascontiguousarray(image[: h * 2, : w * 2])
-    pixels = image.view(np.uint32)[..., 0]
-    first = pixels[::2, ::2]
-    mixed = (first != pixels[::2, 1::2]) | (first != pixels[1::2, ::2]) | (first != pixels[1::2, 1::2])
-    y, x = np.nonzero(mixed)
-    out = image[::2, ::2].copy()
-    out[(out[..., 3] == 0) & (first != 0)] = 0
-    samples = image.reshape(h, 2, w, 2, 4)[y, :, x].reshape(-1, 4, 4).astype(np.float64)
-    samples[..., :3] *= samples[..., 3:4] / 255.0
-    mean = samples.mean(axis=1)
-    alpha = mean[:, 3:4] / 255.0
-    mean[:, :3] /= np.where(alpha > 0, alpha, 1.0)
-    out[y, x] = np.clip(np.rint(mean), 0, 255).astype(np.uint8)
-    return out
+    """2x2 box mean over premultiplied alpha, which is the anti-aliasing."""
+    h, w = image.shape[:2]
+    return np.frombuffer(_native.halve(np.ascontiguousarray(image)), dtype=np.uint8).reshape(h // 2, w // 2, 4)
 
 
 def _flatten(image, ground=PAPER):
     """RGBA down to RGB on an opaque ground."""
-    a = image[..., 3:4].astype(np.float64) / 255.0
-    rgb = image[..., :3].astype(np.float64) * a + np.array(ground, dtype=np.float64) * (1 - a)
-    return np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
+    return np.frombuffer(_native.flat(np.ascontiguousarray(image, dtype=np.uint8), tuple(int(part) for part in ground)), dtype=np.uint8).reshape(*image.shape[:2], 3)
 
 
-def _fill_polygon(canvas, xs, ys, color):
-    """Even-odd scanline fill, the one polygon this renderer draws."""
-    h, w = canvas.shape[:2]
-    y0 = max(int(np.floor(ys.min())), 0)
-    y1 = min(int(np.ceil(ys.max())), h - 1)
-    ax, ay = xs, ys
-    bx, by = np.roll(xs, -1), np.roll(ys, -1)
-    for py in range(y0, y1 + 1):
-        yc = py + 0.5
-        crosses = ((ay <= yc) & (by > yc)) | ((by <= yc) & (ay > yc))
-        if not crosses.any():
-            continue
-        t = (yc - ay[crosses]) / (by[crosses] - ay[crosses])
-        hits = np.sort(ax[crosses] + t * (bx[crosses] - ax[crosses]))
-        for left, right in zip(hits[0::2], hits[1::2]):
-            ia = max(int(np.ceil(left - 0.5)), 0)
-            ib = min(int(np.floor(right - 0.5)), w - 1)
-            if ib >= ia:
-                canvas[py, ia : ib + 1, :3] = color
-                canvas[py, ia : ib + 1, 3] = 255
-
-
-def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, stroke, tint=None):
+def _ghost_over(color, ghost, project, part_depth, stroke_width, scale, stroke, tint=None):
     """The payload composited over the part's picture as a see-through grey.
 
     Depth-tested against the part: where the ghost is nearer it reads at
@@ -567,237 +618,32 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, st
     above it. Its own silhouette and creases get a darker stroke, because a
     round object reads as round by its outline.
     """
-    h, w = part_depth.shape
-    verts = np.asarray(ghost.vertices, dtype=np.float64)
-    faces = np.asarray(ghost.faces, dtype=np.int64)
-    normals = np.asarray(ghost.face_normals, dtype=np.float64)
-    pts, depth = project(verts)
-    visible = (normals @ view) > 1e-6
-    depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
-    painted = face_px >= 0
-    if not painted.any():
-        return color
-    strokes = _stroked_edges(ghost, visible)
-    edge = _stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale) & painted
-    # Only the pixels it covers: a glass of water is a tenth of its picture, and everything else stays as it is.
-    at = np.flatnonzero(painted)
-    nearer, edge = depth_px.reshape(-1)[at] > part_depth.reshape(-1)[at], edge.reshape(-1)[at]
-    alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
-    alpha = np.where(edge, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
-    src = np.where(edge[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
-    out = color.copy()
-    dst = out.reshape(-1, 4)[at].astype(np.float64)
-    dst_a = dst[:, 3:4] / 255.0
-    out_a = alpha + dst_a * (1 - alpha)
-    safe = np.where(out_a > 0, out_a, 1.0)
-    dst[:, :3] = (src * alpha + dst[:, :3] * dst_a * (1 - alpha)) / safe
-    dst[:, 3] = out_a[:, 0] * 255
-    out.reshape(-1, 4)[at] = np.clip(np.rint(dst), 0, 255).astype(np.uint8)
-    return out
+    seen = ghost.seen(project.rows)
+    near, first = _front(seen, *part_depth.shape[::-1])
+    lines = _stroke_lines(seen, np.zeros(1, dtype=np.int16), near, stroke_width, scale) if ghost.edged else np.full(near.shape, -1, dtype=np.int16)
+    face, edge = (ghost.share or GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0), (0.85, 0.35 if tint is None else 0.0)
+    _native.glaze(color, part_depth, near, first, lines, np.array([GHOST if tint is None else tint, stroke], dtype=np.float64), np.array([face, edge]))
 
 
-def _rasterize(pts, depth, faces, visible, w, h):
-    """Per pixel: depth towards the eye (-inf where nothing paints) and the face index (-1).
-
-    A z-buffer: small triangles in batches by size, big ones a block at a time, to the same
-    pixels as drawing each alone. Sorting whole triangles back to front
-    paints a far wall's long sliver over a near top face whenever their
-    centroids disagree with their pixels, and a pocket floor is exactly that.
-    """
-    zbuf = np.full((h, w), -np.inf, dtype=np.float64)
-    fbuf = np.full((h, w), -1, dtype=np.int64)
-    shown = np.nonzero(visible)[0]
-    xs, ys = pts[faces[shown], 0], pts[faces[shown], 1]
-    # Only a pixel's middle is ever painted, and most triangles of a big model fall between
-    # two of them. A hair of room keeps one whose edge runs exactly through a middle.
-    covers = np.ones(len(shown), dtype=bool)
-    for side in (xs, ys):
-        covers &= np.ceil(side.min(axis=1) - 0.5 - 1e-6) <= np.floor(side.max(axis=1) - 0.5 + 1e-6)
-    shown, xs, ys = shown[covers], xs[covers], ys[covers]
-    left = np.maximum(np.floor(xs.min(axis=1)).astype(np.int64), 0)
-    right = np.minimum(np.ceil(xs.max(axis=1)).astype(np.int64), w - 1)
-    top = np.maximum(np.floor(ys.min(axis=1)).astype(np.int64), 0)
-    bottom = np.minimum(np.ceil(ys.max(axis=1)).astype(np.int64), h - 1)
-    tile = np.maximum(right - left, bottom - top) + 1
-    small = (left <= right) & (top <= bottom) & (tile <= BATCHED[-1])
-    big = np.flatnonzero(~small & (left <= right) & (top <= bottom))
-    for at in range(0, len(big), 256):
-        pick, x0, y0, x1, y1 = _blocks(xs, ys, big[at : at + 256], left, top, right, bottom)
-        for of in range(0, len(pick), (1 << 20) // (BLOCK * BLOCK)):
-            now = slice(of, of + (1 << 20) // (BLOCK * BLOCK))
-            _rasterize_batch(pts, depth, faces, shown[pick[now]], x0[now], y0[now], x1[now], y1[now], BLOCK, zbuf, fbuf)
-    done = ~small
-    for size in BATCHED:
-        batch = ~done & (tile <= size)
-        if not batch.any():
-            continue
-        done |= batch
-        # A chunk at a time, so a million small triangles never holds more than a few
-        # million samples at once.
-        rows, chunk = np.nonzero(batch)[0], (1 << 20) // (size * size)
-        for at in range(0, len(rows), chunk):
-            pick = rows[at : at + chunk]
-            _rasterize_batch(pts, depth, faces, shown[pick], left[pick], top[pick], right[pick], bottom[pick], size, zbuf, fbuf)
-    return zbuf, fbuf
+def _draw_lines(color, lines, tones, depth_px, sharp=1):
+    """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is."""
+    _native.draw_lines(lines, depth_px, np.array(tones, dtype=np.uint8).reshape(-1, 3), round(CROWD_CELL * sharp), round(CROWD_BORDER * sharp), color)
 
 
-def _blocks(xs, ys, rows, left, top, right, bottom):
-    """The boxes of these triangles cut into BLOCK-pixel squares, without those a triangle
-    does not reach: (triangle, first x, first y, last x, last y). A long thin triangle leaves
-    nearly all of its box empty, and a big assembly's walls are thousands of them."""
-    across = (right[rows] - left[rows]) // BLOCK + 1
-    count = across * ((bottom[rows] - top[rows]) // BLOCK + 1)
-    of = np.repeat(np.arange(len(rows)), count)
-    n = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
-    pick = rows[of]
-    x0, y0 = left[pick] + n % across[of] * BLOCK, top[pick] + n // across[of] * BLOCK
-    x1, y1 = np.minimum(x0 + BLOCK - 1, right[pick]), np.minimum(y0 + BLOCK - 1, bottom[pick])
-    x, y = xs[pick], ys[pick]
-    turn = np.sign((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (y[:, 1] - y[:, 0]) * (x[:, 2] - x[:, 0]))
-    reached = np.ones(len(pick), dtype=bool)
-    for a, b in ((0, 1), (1, 2), (2, 0)):
-        # How far inside this edge the block's best corner is, with a hair of room for rounding.
-        dx, dy = (x[:, b] - x[:, a]) * turn, (y[:, b] - y[:, a]) * turn
-        best = dx * (np.where(dx > 0, y1, y0) + 0.5 - y[:, a]) - dy * (np.where(dy > 0, x0, x1) + 0.5 - x[:, a])
-        reached &= best >= -1e-6 * (np.abs(dx) + np.abs(dy)) * BLOCK
-    return pick[reached], x0[reached], y0[reached], x1[reached], y1[reached]
-
-
-def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
-    """Draw many triangles that each fit a `size`-pixel tile into the z-buffer at once.
-
-    The same arithmetic per triangle on every pixel of its tile, whatever its size. Where two triangles cover a pixel the nearer one wins, and on an exact
-    tie the lower face index, which is what drawing them one at a time in order does.
-    """
-    w = zbuf.shape[1]
-    tri = faces[fis]
-    x, y, z = pts[tri, 0][:, :, None, None], pts[tri, 1][:, :, None, None], depth[tri]
-    step = np.arange(size)
-    gx = (x0[:, None, None] + step[None, None, :]) + 0.5
-    gy = (y0[:, None, None] + step[None, :, None]) + 0.5
-    w0 = (x[:, 1] - x[:, 0]) * (gy - y[:, 0]) - (y[:, 1] - y[:, 0]) * (gx - x[:, 0])
-    w1 = (x[:, 2] - x[:, 1]) * (gy - y[:, 1]) - (y[:, 2] - y[:, 1]) * (gx - x[:, 1])
-    w2 = (x[:, 0] - x[:, 2]) * (gy - y[:, 2]) - (y[:, 0] - y[:, 2]) * (gx - x[:, 2])
-    area = w0 + w1 + w2
-    corner = area[:, 0, 0][:, None, None]
-    ahead = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
-    behind = (w0 <= 0) & (w1 <= 0) & (w2 <= 0)
-    inside = np.where(corner > 0, ahead, behind) & (np.abs(corner) >= 1e-9)
-    inside &= (step[None, None, :] <= (x1 - x0)[:, None, None]) & (step[None, :, None] <= (y1 - y0)[:, None, None])
-    which, row, col = np.nonzero(inside)
-    if not len(which):
-        return
-    # Only interpolate covered pixels. Empty tiles include edge-on triangles
-    # with zero area, and their depth is never read.
-    at = (which, row, col)
-    gz = (w1[at] * z[which, 0] + w2[at] * z[which, 1] + w0[at] * z[which, 2]) / area[at]
-    pixel = (y0[which] + row) * w + (x0[which] + col)
-    face = fis[which]
-    # Per pixel, the nearest sample and then the lowest face: sorted, the first of each run.
-    order = np.lexsort((face, -gz, pixel))
-    pixel, gz, face = pixel[order], gz[order], face[order]
-    first = np.ones(len(pixel), dtype=bool)
-    first[1:] = pixel[1:] != pixel[:-1]
-    pixel, gz, face = pixel[first], gz[first], face[first]
-    zflat, fflat = zbuf.reshape(-1), fbuf.reshape(-1)
-    wins = (gz > zflat[pixel]) | ((gz == zflat[pixel]) & (face < fflat[pixel]))
-    zflat[pixel[wins]] = gz[wins]
-    fflat[pixel[wins]] = face[wins]
-
-
-def _draw_lines(color, lines, tones, depth_px):
-    """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is.
-
-    How crowded a spot is gets counted in cells and not in pixels: this is drawn for every build, and a fade needs no more."""
-    h, w = lines.shape
-    at = np.flatnonzero(lines >= 0)
-    if not len(at):
-        return
-    y, x = np.divmod(at, w)
-    cell = CROWD_CELL
-    down, across = -(-h // cell), -(-w // cell)
-    spot = (y // cell) * across + x // cell
-    solid = depth_px > -np.inf
-    lined = _around(np.bincount(spot, minlength=down * across).reshape(down, across) / cell**2)
-    filled = _around(solid[cell // 2 :: cell, cell // 2 :: cell], (down, across))
-    calm, busy = CROWDED
-    much = (1 - (1 - CROWDED_LEAST) * np.clip((lined / np.maximum(filled, 0.15) - calm) / (busy - calm), 0, 1)).reshape(-1)[spot]
-    stroke = np.array(tones, dtype=np.uint8)[lines.reshape(-1)[at]]
-    flat = color.reshape(-1, 4)
-    faint = np.flatnonzero(much < 1)
-    # Beside the page, and not beside a small hole that the page shows through.
-    faint = faint[(filled.reshape(-1)[spot[faint]] > 0.75) | _inside(solid, y[faint], x[faint])]
-    pixel, share = at[faint], much[faint][:, None]
-    stroke[faint] = np.rint(flat[pixel, :3] * (1 - share) + stroke[faint] * share)
-    flat[at, :3] = stroke
-    flat[at, 3] = 255
-
-
-def _inside(solid, y, x, reach=3):
-    """Which of these pixels have the part all round them."""
-    h, w = solid.shape
-    out = solid[y, x]
-    for dy in (-reach, 0, reach):
-        for dx in (-reach, 0, reach):
-            out = out & solid[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)]
-    return out
-
-
-def _around(cells, shape=None):
-    """The mean of each cell's surroundings, CROWD_REACH to each side. Outside the picture is nothing."""
-    size, n = shape or cells.shape, 2 * CROWD_REACH + 1
-    total = np.zeros((size[0] + n, size[1] + n))
-    total[CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[0], CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[1]] = cells
-    total = total.cumsum(axis=0).cumsum(axis=1)
-    return (total[n:, n:] - total[:-n, n:] - total[n:, :-n] + total[:-n, :-n]) / n**2
-
-
-def _stroke_mask(pts, depth, edges, zbuf, width, scale):
-    """Boolean (h, w) of the edge stroke: crease and silhouette samples the z-buffer has in front."""
-    return _stroke_lines(pts, depth, edges, np.zeros(len(edges), dtype=np.int16), zbuf, width, scale) >= 0
-
-
-def _stroke_lines(pts, depth, edges, kind, zbuf, width, scale):
-    """(h, w) of the `kind` each stroked pixel has, the highest where some meet, and -1 beside the strokes. All kinds at once,
-    because a picture of many things has dozens."""
-    h, w = zbuf.shape
-    lines = np.full((h, w), -1, dtype=np.int16)
-    if not len(edges):
-        return lines
-    slack = 3.0 / scale
-    a, b = edges[:, 0], edges[:, 1]
-    pa, pb = pts[a], pts[b]
-    # Every edge sampled about once a pixel along its length, all edges in one array.
-    n = np.maximum(2, np.ceil(np.hypot(*(pb - pa).T)).astype(np.int64) + 1)
-    edge = np.repeat(np.arange(len(edges)), n)
-    i = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
-    # np.linspace's own arithmetic, so a sample lands on the same pixel the per-edge version put it on.
-    t = i * (1.0 / (n[edge] - 1))
-    t[i == n[edge] - 1] = 1.0
-    ix = np.clip((pa[edge, 0] + (pb[edge, 0] - pa[edge, 0]) * t).astype(np.int64), 0, w - 1)
-    iy = np.clip((pa[edge, 1] + (pb[edge, 1] - pa[edge, 1]) * t).astype(np.int64), 0, h - 1)
-    z = depth[a][edge] + (depth[b][edge] - depth[a][edge]) * t
-    keep = z >= zbuf[iy, ix] - slack
-    pixel, on = iy[keep] * w + ix[keep], kind[edge[keep]]
-    flat = lines.reshape(-1)
-    for one in np.unique(on):  # upwards, so the highest stays
-        flat[pixel[on == one]] = one
-    thin = lines.copy()
-    r = int(np.ceil(width / 2))
-    for dx in range(-r, r + 1):
-        for dy in range(-r, r + 1):
-            if dx * dx + dy * dy > (width / 2) ** 2 + 0.25 or not (dx or dy):
-                continue
-            to = lines[max(dy, 0) : h + min(dy, 0), max(dx, 0) : w + min(dx, 0)]
-            np.maximum(to, thin[max(-dy, 0) : h + min(-dy, 0), max(-dx, 0) : w + min(-dx, 0)], out=to)
+def _stroke_lines(seen, kind, zbuf, width, scale):
+    """(h, w) of the line each stroked pixel has, the highest where some meet, and -1 beside the strokes: along creases sharper than
+    EDGE_ANGLE_DEG and silhouettes, where the z-buffer has nothing in front. `kind` is the line of each body, all at once, because a
+    picture of many things has dozens."""
+    lines = np.empty(zbuf.shape, dtype=np.int16)
+    seen.stroke(kind, zbuf, math.cos(math.radians(EDGE_ANGLE_DEG)), 3.0 / scale, width, lines)
     return lines
 
 
 class Shot:
-    """(node name, mesh) pairs to draw, in place of a GLB of them."""
+    """(node name, mesh) pairs to draw, in place of a GLB of them, or a `Repeated`. `used` frames them as `in_use.around` says."""
 
-    def __init__(self, meshes):
-        self.meshes = list(meshes)
+    def __init__(self, meshes, used=None):
+        self.meshes, self.used = meshes if isinstance(meshes, Repeated) else list(meshes), used
 
 
 class _Picture:
@@ -855,8 +701,18 @@ def _split(glb_bytes, scene=False):
     design gives is drawn like the part (or only what `scene` says yes to, by its name), and what it calls clear is in the part's `glass` as [(mesh, color)]."""
     import trimesh
 
-    parts, context, paint, sculpted, glass, sheets, around = [], [], [], [], [], [], []
+    if isinstance(glb_bytes, Shot) and isinstance(glb_bytes.meshes, Repeated):
+        return glb_bytes.meshes, None
+    parts, context, paint, sculpted, glass, sheets, around, whose = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
+
+    def add(name, points, faces, wears, rough=False, only_shown=False):
+        whose.append(name.partition("@")[2])  # the piece of an assembly that it belongs to
+        parts.append((points, faces))
+        paint.append(wears)
+        sculpted.append(rough)
+        around.append(only_shown)
+
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
             if not len(mesh.faces):
@@ -864,77 +720,76 @@ def _split(glb_bytes, scene=False):
             if "picture" in mesh.metadata:
                 sheets.append((np.array(mesh.vertices, dtype=np.float64), mesh.metadata["picture"]))
                 continue
+            beside = mesh.metadata.get("beside")
+            if beside == "place" or beside and (glb_bytes.used or {}).get("clear"):
+                through = Solid(mesh.vertices, mesh.faces, share=mesh.metadata.get("share", in_use.CLEAR_SHARE), edged=beside != "place")
+                glass.append((through, _hex(in_use.PATCH if beside == "place" else in_use.GRAY)))
+                continue
             # As a GLB would hold them, so the picture is the same either way.
-            parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
-            paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
-            sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
+            add(name, np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, _paint_of(name), bool(mesh.metadata.get("sculpted")))
     elif isinstance(loaded, trimesh.Scene):
-        worn = tints.worn([loaded.graph[node][1] for node in loaded.graph.nodes_geometry])
+        worn = tints.worn(tints.surfaces(loaded))
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
             geom = loaded.geometry.get(geom_name)
             if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
                 continue
-            look = (geom.metadata.get("look") or {}) if scene else {}
-            if look and callable(scene) and not all(scene(row.get("name") or "") for row in geom.metadata.get("placed") or ()):
+            about, its = geom.metadata, in_use.placed(geom, transform)
+            rough = about.get("sculpted")
+            look = (about.get("look") or {}) if scene else {}
+            if look and callable(scene) and not all(scene(row.get("name") or "") for row in about.get("placed") or ()):
                 look = {}
             if look.get("clear"):
                 own = _paint_of(geom_name)
-                glass.append((geom.copy().apply_transform(transform), _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
-                continue
-            if look:
-                parts.append(geom.copy().apply_transform(transform))
-                paint.append(np.tile(_hex(look["color"]), (len(geom.faces), 1)))
-                around.append((sum(len(p.faces) for p in parts[:-1]), len(geom.faces)))
-                sculpted.append(np.zeros(len(geom.faces), dtype=bool))
-                continue
-            if geom_name.split("@")[0] == "context":
-                context.append(geom.copy().apply_transform(transform))
-                continue
-            parts.append(geom.copy().apply_transform(transform))
-            paint.append(np.tile(_paint_of(worn.get(geom_name, geom_name)), (len(geom.faces), 1)))
-            sculpted.append(np.full(len(geom.faces), bool(geom.metadata.get("sculpted"))))
+                clear = Solid(*its, sculpted=np.ones(len(geom.faces), dtype=bool) if rough is True else None, share=look.get("share"), edged=about.get("beside") != "place")
+                glass.append((clear, _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
+            elif look:
+                add(geom_name, *its, _hex(look["color"]), only_shown=True)
+            elif geom_name.split("@")[0] == "context":
+                context.append(its)
+            else:
+                add(geom_name, *its, _paint_of(worn.get(geom_name, geom_name)), bool(rough))
     elif isinstance(loaded, trimesh.Trimesh):
-        parts.append(loaded)
+        add("", loaded.vertices, loaded.faces, np.array([OWN] * 3))
     if not parts and glass:
-        parts = [glass.pop(0)[0]]
-    if not parts:
+        mesh = glass.pop(0)[0]
+    elif not parts:
         raise Unrenderable("no geometry to draw")
-    mesh = parts[0] if len(parts) == 1 else trimesh.util.concatenate(parts)
-    if len(parts) > 1:
-        _spent(*parts)
-    if not len(mesh.faces):
-        raise Unrenderable("no geometry to draw")
-    ghost = None if not context else (context[0] if len(context) == 1 else trimesh.util.concatenate(context))
-    # The exporter splits vertices at face boundaries (crisp normals in the
-    # viewer); creases and silhouettes are only findable once they are welded.
-    mesh.merge_vertices()
-    if paint and any((p != OWN).any() for p in paint):
-        mesh.metadata["paint"] = np.concatenate(paint)
-    if any(s.any() for s in sculpted):
-        mesh.metadata["sculpted"] = np.concatenate(sculpted)
-    if ghost is not None:
-        ghost.merge_vertices()
-    for clear, _ in glass:
-        clear.merge_vertices()
-    if glass:
-        mesh.metadata["glass"] = glass
-    if around:  # which faces are only shown, for the side it is looked at from
-        mesh.metadata["around"] = np.zeros(len(mesh.faces), dtype=bool)
-        for start, many in around:
-            mesh.metadata["around"][start:start + many] = True
-    if sheets:
-        mesh.metadata["sheets"] = sheets
-    return mesh, ghost
+    else:
+        many = [len(faces) for _, faces in parts]
+        each = lambda values, kind: np.repeat(np.array(values, dtype=kind), many)  # noqa: E731
+        mesh = Solid(*_joined(parts))
+        if any((wears != OWN).any() for wears in paint) or len(set(whose)) > 1:
+            mesh.paint, mesh.body = np.array(paint), each(range(len(parts)), np.int32)
+        if any(sculpted):
+            mesh.sculpted = each(sculpted, bool)
+        if len(set(whose)) > 1:
+            mesh.pieces = _pieces(parts, whose, sculpted)
+        if any(around):  # which faces are only shown, for the side it is looked at from
+            mesh.around = each(around, bool)
+    mesh.glass, mesh.sheets = glass, sheets
+    return mesh, Solid(*_joined(context)) if context else None
 
 
-def _spent(*meshes):
-    """Give back what these hold. A mesh points at itself, so it otherwise waits for the
-    garbage collector, and the pages of a big assembly's instructions came to 5 GB of them."""
-    for mesh in meshes:
-        if mesh is not None:
-            mesh._cache.clear()
-            mesh._data.clear()
+def _pieces(parts, whose, sculpted):
+    """The pieces of an assembly as shapes of their own. What is painted on one or set into it stays one with it."""
+    own = {}
+    for n, piece in enumerate(whose):
+        own.setdefault(piece, []).append(n)
+    out = []
+    for rows in own.values():
+        shape = one([parts[n] for n in rows], [sculpted[n] for n in rows])
+        shape.body = np.repeat(np.array(rows, dtype=np.int32), [len(parts[n][1]) for n in rows])
+        out.append(shape)
+    return out
+
+
+def _joined(meshes):
+    """Several (points, faces) as one."""
+    if len(meshes) == 1:
+        return meshes[0]
+    first = np.cumsum([0, *(len(points) for points, _ in meshes)])
+    return np.concatenate([points for points, _ in meshes]), np.concatenate([faces + at for (_, faces), at in zip(meshes, first)])
 
 
 def _hex(color):
@@ -959,59 +814,6 @@ def _paint_of(node):
 HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100), "hardware-rubber": (40, 40, 44), "hardware-bulb": (240, 214, 150)}
 
 
-def _round_tones(color, mesh, normals, paint, pts, face_px):
-    """Let the border between two tones run through the triangles of a curved surface. By whole triangles it had teeth:
-    a bowl's wall looked as if dark splinters stuck in it."""
-    if not len(mesh.face_adjacency):
-        return
-    import trimesh
-
-    faces, tones = np.asarray(mesh.faces, dtype=np.int64), _tones(normals)
-    pairs = np.asarray(mesh.face_adjacency)
-    pairs = pairs[np.asarray(mesh.face_adjacency_angles) < np.radians(ROUND_DEG)]
-    split = pairs[tones[pairs[:, 0]] != tones[pairs[:, 1]]]
-    if not len(split):
-        return
-    # Only what is near such a border: the triangles that touch it, and those around them for how the surface bends there.
-    near = np.zeros(len(pts), dtype=bool)
-    near[faces[split]] = True
-    touching = near[faces].any(axis=1)
-    near[faces[touching]] = True
-    curved = np.flatnonzero(near[faces].any(axis=1))
-    place = np.full(len(faces), -1)
-    place[curved] = np.arange(len(curved))
-    pairs = place[pairs]
-    # Each surface by itself, so a sharp rim doesn't bend the wall below it.
-    surface = trimesh.graph.connected_component_labels(pairs[(pairs >= 0).all(axis=1)], node_count=len(curved))
-    _, corner = np.unique(surface.repeat(3).astype(np.int64) * len(pts) + faces[curved].ravel(), return_inverse=True)
-    corner = corner.reshape(-1)
-    # Each triangle counts by its angle at the corner, or a flat wall in two triangles would pull twice as hard as one in one.
-    corners = np.asarray(mesh.vertices)[faces[curved]]
-    sides = np.roll(corners, -1, axis=1) - corners
-    sides /= np.maximum(np.linalg.norm(sides, axis=2), 1e-12)[..., None]
-    angle = np.arccos(np.clip(-(sides * np.roll(sides, 1, axis=1)).sum(axis=2), -1, 1))
-    weights = (normals[curved][:, None] * angle[..., None]).reshape(-1, 3)
-    bent = np.stack([np.bincount(corner, weights[:, i]) for i in range(3)], axis=1)
-    bent = (bent / np.maximum(np.linalg.norm(bent, axis=1), 1e-12)[:, None])[corner].reshape(-1, 3, 3)
-    crossed = touching[curved] & (_tones(bent.reshape(-1, 3)).reshape(-1, 3) != tones[curved, None]).any(axis=1)
-    row = np.full(len(faces) + 1, -1)
-    row[curved[crossed]] = np.flatnonzero(crossed)
-    at = np.flatnonzero(row[face_px.reshape(-1)] >= 0)
-    if not len(at):
-        return
-    face = face_px.reshape(-1)[at]
-    y, x = np.divmod(at, face_px.shape[1])
-    a, b, c = (pts[faces[face, i]] for i in range(3))
-    ab, ac, ap = b - a, c - a, np.stack([x + 0.5, y + 0.5], axis=1) - a
-    area = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
-    area = np.where(np.abs(area) < 1e-9, 1e-9, area)
-    v = (ap[:, 0] * ac[:, 1] - ap[:, 1] * ac[:, 0]) / area
-    w = (ab[:, 0] * ap[:, 1] - ab[:, 1] * ap[:, 0]) / area
-    way = np.einsum("ij,ijk->ik", np.stack([1 - v - w, v, w], axis=1), bent[row[face]])
-    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-12)[:, None]
-    color.reshape(-1, 4)[at, :3] = _colors(way, None if paint is None else paint[face])
-
-
 def _tones(normals):
     """Which of the five tones: front, side, top, chamfer, under."""
     nz = normals[:, 2]
@@ -1021,17 +823,14 @@ def _tones(normals):
     return np.where(nz < -0.3, 4, tones)
 
 
-def _colors(normals, paint=None):
-    """One tone per face, chosen by where the face points, in the color of its body."""
-    tones = _tones(normals)
-    lut = np.array([FRONT, SIDE, TOP, CHAMFER, UNDER], dtype=np.uint8)
-    out = lut[tones].astype(np.float64)
+def _five(paint):
+    """What each of these paints looks like in the five tones of `_tones`, (k, 15). Without any it is the part's own."""
+    out = np.tile(np.array([FRONT, SIDE, TOP, CHAMFER, UNDER], dtype=np.float64), (1 if paint is None else len(paint), 1, 1))
     if paint is not None:
-        text = paint[:, 0] == TEXT
-        out[text] = np.array(TEXT_TONES, dtype=np.float64)[tones[text]]
+        out[paint[:, 0] == TEXT] = TEXT_TONES
         own = paint[:, 0] >= 0
-        out[own] = paint[own] * np.array(SHADES)[tones[own]][:, None]
-    return np.clip(np.round(out), 0, 255).astype(np.uint8)
+        out[own] = paint[own][:, None] * np.array(SHADES)[:, None]
+    return np.clip(np.round(out), 0, 255).astype(np.uint8).reshape(-1, 15)
 
 
 def _light(color):
@@ -1070,45 +869,17 @@ def _line_of(tone, page):
     return _seen_on(page, tone, tuple(int(v) for v in (tone + (255 - tone) * EDGE_LIFT if dark else tone * EDGE_SHADE)))
 
 
-def _strokes(mesh, visible, paint, page=None):
-    """(edges, the line each is drawn in, the lines' colors): each piece's in its own, and the darkest line last, which wins
-    where two pieces meet. A lighter one would put a halo round a black panel in a white case."""
+def _strokes(paint, page=None):
+    """(the line that each paint's edges are drawn in, the lines' colors): the darkest line last, which wins where two pieces meet. A
+    lighter one would put a halo round a black panel in a white case."""
     if paint is None:
-        edges = _stroked_edges(mesh, visible)
-        return edges, np.zeros(len(edges), dtype=np.int16), [EDGE]
-    edges, owner = _edges_and_faces(mesh, visible)
-    tones, kind = np.unique((paint[owner].astype(np.int64) + 2) @ (1 << 18, 1 << 9, 1), return_inverse=True)
-    rows = [np.array([tone >> 18, tone >> 9 & 511, tone & 511]) - 2 for tone in tones]
-    lines = [_line_of(row, page) for row in rows]
+        return np.zeros(1, dtype=np.int16), [EDGE]
+    tones, its = np.unique(paint, axis=0, return_inverse=True)  # those of the same paint share a line
+    lines = [_line_of(tone, page) for tone in tones]
     order = sorted(range(len(lines)), key=lambda i: -_light(lines[i]))
     place = np.empty(len(order), dtype=np.int16)
     place[order] = np.arange(len(order))
-    return edges, place[kind.reshape(-1)], [lines[i] for i in order]
-
-
-def _stroked_edges(mesh, visible):
-    """(k, 2) vertex pairs of the edges to stroke."""
-    return np.unique(_edges_and_faces(mesh, visible)[0], axis=0)
-
-
-def _edges_and_faces(mesh, visible):
-    """The edges to stroke, as vertex pairs, and a face each one is seen on: a crease sharper than EDGE_ANGLE_DEG
-    between two visible faces, or a silhouette (one face towards the eye, the other away)."""
-    if not len(mesh.face_adjacency):
-        return np.zeros((0, 2), dtype=np.int64), np.zeros(0, dtype=np.int64)
-    pairs = np.asarray(mesh.face_adjacency)
-    edges = np.asarray(mesh.face_adjacency_edges)
-    angles = np.degrees(np.asarray(mesh.face_adjacency_angles))
-    a_vis = visible[pairs[:, 0]]
-    b_vis = visible[pairs[:, 1]]
-    sharp = (angles > EDGE_ANGLE_DEG) & a_vis & b_vis
-    # A sculpted surface's creases are texture: stroked, they read as scratches.
-    sculpted = mesh.metadata.get("sculpted")
-    if sculpted is not None and len(sculpted) == len(mesh.faces):
-        sharp &= ~(sculpted[pairs[:, 0]] | sculpted[pairs[:, 1]])
-    silhouette = a_vis != b_vis
-    seen = sharp | silhouette
-    return np.sort(edges[seen], axis=1), np.where(a_vis, pairs[:, 0], pairs[:, 1])[seen]
+    return place[its.reshape(-1)], [lines[i] for i in order]
 
 
 # A 5x7 uppercase font, drawn by hand for this file: the only text a picture
@@ -1178,18 +949,57 @@ def _text(strip, message, x, y, color=LABEL):
 def encode_png(array):
     """PNG bytes for an (h, w, 3) or (h, w, 4) uint8 array, byte-for-byte repeatable.
 
+    Nearly every picture has a few dozen flat colors and what the edges between them are mixed to. Those get a palette of 256, in which a
+    rare mixture can be a hair another one (`_native.palette`), and are less than two thirds as large. With at most 16, two pixels share a
+    byte. What is left, like one with a photo in it, keeps every color. All of it takes zlib's slowest level, because pictures travel to
+    nurb.app, to phones and to agents, and nothing quicker that was tried is as small.
+
     zlib and struct rather than an imaging library, because this module has to
     stay importable without OCCT or Pillow in the environment.
     """
     array = np.ascontiguousarray(array, dtype=np.uint8)
+    if array.ndim != 3 or array.shape[2] not in (3, 4):
+        raise ValueError(f"expected (h, w) with 3 or 4 channels, got {array.shape}")
     h, w, channels = array.shape
-    color_type = {3: 2, 4: 6}.get(channels)
-    if color_type is None:
-        raise ValueError(f"expected 3 or 4 channels, got {channels}")
-    raw = array.reshape(h, w * channels)
-    body = zlib.compress(_scanlines(raw), 9)
-    header = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
+    chunks, color_type, bits = [], {3: 2, 4: 6}[channels], 8
+    if few := _native.palette(array):
+        colors = np.frombuffer(few[0], dtype=np.uint8).reshape(-1, 4)
+        array, color_type = np.frombuffer(few[1], dtype=np.uint8).reshape(h, w), 3
+        if len(colors) <= 16:
+            array, bits = np.pad(array, ((0, 0), (0, w % 2))), 4
+            array = array[:, ::2] << 4 | array[:, 1::2]
+        chunks.append(_chunk(b"PLTE", colors[:, :3].tobytes()))
+        # How opaque each is, up to the last that isn't quite.
+        if len(clear := np.flatnonzero(colors[:, 3] < 255)):
+            chunks.append(_chunk(b"tRNS", colors[: clear[-1] + 1, 3].tobytes()))
+    header = struct.pack(">IIBBBBB", w, h, bits, color_type, 0, 0, 0)
+    body = _deflated(_scanlines(array.reshape(h, -1)))
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + b"".join(chunks) + _chunk(b"IDAT", body) + _chunk(b"IEND", b"")
+
+
+PIECE = 1 << 18
+
+
+def _deflated(data):
+    """What `zlib.compress` says at its slowest level, in pieces that several cores work on. Each begins with what came before it at hand, so together they are as
+    small as one, and how large a piece is never depends on the computer, so neither do the bytes."""
+    starts = range(0, max(len(data), 1), PIECE)
+
+    def one(at):
+        more = {"zdict": data[max(0, at - (1 << 15)) : at]} if at else {}
+        press = zlib.compressobj(9, zlib.DEFLATED, -15, **more)
+        return press.compress(data[at : at + PIECE]) + press.flush(zlib.Z_FINISH if at == starts[-1] else zlib.Z_SYNC_FLUSH)
+
+    return b"\x78\xda" + b"".join(side_by_side(one, starts)) + struct.pack(">I", zlib.adler32(data))
+
+
+def side_by_side(work, items):
+    """What `work` says of each. For what lets go of the GIL, as zlib, the compiled part and large numpy arrays do."""
+    hands = min(8, len(items), os.cpu_count() or 1)
+    if hands < 2:
+        return [work(item) for item in items]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=hands) as pool:
+        return list(pool.map(work, items))
 
 
 def _chunk(kind, data):
@@ -1204,4 +1014,4 @@ def _scanlines(raw):
     every run into deltas: the notch composite came out 33% larger with the
     usual minimum-sum heuristic than with plain zeros.
     """
-    return b"".join(b"\x00" + raw[y].tobytes() for y in range(raw.shape[0]))
+    return np.concatenate([np.zeros((len(raw), 1), dtype=np.uint8), raw], axis=1).tobytes()

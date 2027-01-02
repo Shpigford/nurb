@@ -4,7 +4,9 @@ import json
 import pathlib
 import sqlite3
 
-from nurb import checks, db, engine_run, failures, reports
+import pytest
+
+from nurb import builder, checks, db, engine_run, failures, reports
 
 
 def said(capfd):
@@ -65,14 +67,30 @@ def test_a_crash_names_the_functions_above_the_part_and_not_below(tmp_path, capf
             "Fatal Python error: Segmentation fault",
             "Current thread 0x1 (most recent call first):",
             '  File "/venv/build123d/topology/three_d.py", line 10 in fillet',
+            f'  File "{reports.NURB / "recall.py"}", line 250 in step',
             f'  File "{reports.NURB / "polish.py"}", line 20 in polish',
             f'  File "{part}", line 5 in box',
             f'  File "{reports.NURB / "builder.py"}", line 30 in _build',
         ]
     )
-    reports.worker_crashed(dump, -11, tmp_path / "scratch")
+    found = reports.crash_site(dump, tmp_path / "scratch")
+    assert found["part"] == "line 5 of box.py"
+    reports.worker_crashed(found, -11)
     [one] = said(capfd)
     assert one["tags"] == {"exitcode": -11, "nurb_frame": "nurb.polish.polish", "build123d_frame": "three_d.fillet"}
+
+
+def test_a_fillet_too_large_is_the_designs_own_also_in_an_assembly(tmp_path, capfd):
+    """An assembly's steps run through `recall.step`, and from then on those of every part in that worker (NURB-DESKTOP-27)."""
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    for name, kind, gives in (("shelf", "assembly", "[fillet(box.edges(), 9), Pos(0, 0, 30) * Box(3, 3, 3)]"), ("box", "part", "fillet(box.edges(), 9)")):
+        (parts / f"{name}.py").write_text(f"from nurb import *\n\n@{kind}\ndef {name}():\n    box = Box(20, 20, 4)\n    return {gives}\n")
+        with pytest.raises(ValueError, match="creating a fillet") as failed:
+            builder.build(parts / f"{name}.py")
+        assert "step" in [one.name for one in failed.traceback], "it ran through there"
+        reports.build_failed(failed.value, parts / f"{name}.py")
+    assert said(capfd) == []
 
 
 def test_the_same_fault_is_reported_once(capfd):
@@ -104,8 +122,13 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         conn.execute("DROP TABLE own_boards")
         conn.execute("DROP TABLE places")
         conn.execute("DROP TABLE on_hand")
-        # Eight migrations that add tables and one that only changes data came since, so roll back past all nine.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 9}")
+        conn.execute("DROP TABLE fit_versions")
+        conn.execute("DROP TABLE found")
+        conn.execute("DROP TABLE rooms")
+        conn.execute("DROP TABLE printed_fits")
+        conn.execute("DROP TABLE system_links")
+        # Thirteen migrations that add tables and one that only changes data came since, so roll back past all fourteen.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 14}")
         conn.commit()
     finally:
         conn.close()
@@ -172,7 +195,7 @@ def test_a_file_nurb_may_not_read_is_nurbs_fault_and_is_said_so(tmp_path, monkey
         return pathlib.Path(tmp_path / "gone" / "secret-name").stat()
 
     monkeypatch.setattr(engine_run, "_keep", refused)
-    result = [engine_run._build_in_process(tmp_path, "a", defer_render=True) for _ in range(2)][0]
+    result = [engine_run._build_in_process(tmp_path, "a") for _ in range(2)][0]
     assert failures.said(result["traceback"]) == failures.FAULT
     assert failures.OURS in result["traceback"], "the agent is told not to work around it"
     [one] = said(capfd)
@@ -183,7 +206,7 @@ def test_a_file_nurb_may_not_read_is_nurbs_fault_and_is_said_so(tmp_path, monkey
 def test_a_file_the_part_names_is_the_parts_own_mistake(tmp_path, capfd):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "a.py").write_text("from nurb import *\n\n@part\ndef a(size=10.0):\n    open('/nowhere/at/all')\n")
-    result = engine_run._build_in_process(tmp_path, "a", defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "a")
     assert failures.said(result["traceback"]) == failures.MISTAKE
     assert said(capfd) == []
 
@@ -203,13 +226,14 @@ def test_only_settings_a_shape_can_follow_are_in_the_digest(tmp_path, monkeypatc
     assert checks.settings_digest() != checks.settings_digest()
 
 
-def test_parts_1_43_0_refused_are_built_again(tmp_path, monkeypatch):
+def test_parts_that_failed_for_no_fault_of_theirs_are_built_again(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(engine_run, "_REBUILD", [])
     conn = db.connect(tmp_path / "x.db")
     project = db.create_project(conn, "p")
     errors = {
         "refused": f"PermissionError: [Errno 1] Operation not permitted: '/home/{checks.LOGINS}'",
+        "closed": "the CAD engine stopped during the build (exit code -15)",
         "wrong": "NameError: name 'Bx' is not defined",
     }
     ids = {}
@@ -221,5 +245,40 @@ def test_parts_1_43_0_refused_are_built_again(tmp_path, monkeypatch):
             (db.new_id(), error, db.now(), ids[name]),
         )
     engine_run.rebuild_refused(conn)
-    assert engine_run._REBUILD == [ids["refused"]]
+    assert engine_run._REBUILD == [ids["refused"], ids["closed"]]
     conn.close()
+
+
+@pytest.mark.parametrize("call, says", [
+    ("magnet('6x3', (0, 0, 5))", "magnet() needs where it goes first"),
+    ("fasten(Plane.XY, 'M3', depth=5)", "fasten() needs where it goes first"),
+    ("add_color(body - Box(99, 99, 99), '#ff0000')", "nothing left of the part"),
+    ("add_color(Rectangle(5, 5), '#ff0000', body)", "this part is flat"),
+    ("add_color(body, '#ff0000', body.solids())", "the region is one solid"),
+    ("add_text(body, 'hi', body.faces())", "one flat face"),
+    ("add_text(body, 'hi', Rectangle(5, 5) - Rectangle(9, 9))", "face= is empty"),
+    ("print_in_place(body, None)", "takes solids"),
+    ("measured('width', 30.0)", "takes the name and nothing else"),
+    ("sdf.noise(5, seed=1.5)", "seed is a whole number"),
+    ("show_with(body, None)", "not a NoneType"),
+])
+def test_the_wrong_thing_handed_to_a_helper_is_refused_with_a_sentence_and_is_no_fault_of_nurbs(tmp_path, capfd, call, says):
+    part = tmp_path / "parts" / "box.py"
+    part.parent.mkdir()
+    part.write_text(f"from nurb import *\nfrom nurb import sdf\n\n\n@part\ndef box():\n    body = Box(10, 10, 10)\n    {call}\n    return body\n")
+    with pytest.raises((ValueError, LookupError)) as raised:
+        builder.build(part)
+    assert says in str(raised.value)
+    reports.build_failed(raised.value, part)
+    assert said(capfd) == []
+
+
+def test_a_mistake_in_a_file_that_a_part_uses_is_not_reported(tmp_path, capfd):
+    part = tmp_path / "parts" / "whole.py"
+    part.parent.mkdir()
+    part.write_text("from nurb import *\n\n\n@assembly\ndef whole():\n    return use('leg')\n")
+    (part.parent / "leg.py").write_text("from nurb import *\n\n\n@part\ndef leg():\nreturn Box(1, 1, 1)\n")
+    with pytest.raises(IndentationError) as raised:
+        builder.build(part)
+    reports.build_failed(raised.value, part)
+    assert said(capfd) == []

@@ -44,6 +44,9 @@ def pytest_configure(config):
     """A folder for the builds that all test processes share (tests/once.py)."""
     if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
         os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
+        # What a whole file shares is made before `hermetic_global_config` gives each test its own.
+        os.environ["XDG_CONFIG_HOME"] = os.path.join(os.environ["NURB_TEST_ONCE"], "settings")
+        os.environ.pop("NURB_HOME", None)
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
         import once
 
@@ -52,6 +55,22 @@ def pytest_configure(config):
         import touched
 
         config.pluginmanager.register(touched.Recorder(folder))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config):
+    """More than a minute of tests, as one process would take, have their turn in this computer's queue (scripts/queue.sh). Few start at once."""
+    if "PYTEST_XDIST_WORKER" in os.environ or os.environ.get("CI") or os.environ.get("NURB_QUEUED") or os.environ.get("SLOT_HELD") or config.option.collectonly:
+        return
+    import shares
+
+    if shares.expected(config.args, config.option.keyword) > 60:
+        sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
+        import queued
+
+        sys.path.pop()
+        config.pluginmanager.getplugin("capturemanager").stop_global_capturing()  # or what runs then would write where pytest listens
+        queued.again()
 
 
 def pytest_xdist_auto_num_workers(config):
@@ -145,15 +164,31 @@ def no_board_runs_on():
 
 
 @pytest.fixture(autouse=True)
+def no_real_shops(monkeypatch, request):
+    """A list with a part nurb knows has its page read. In the suite nobody is online, and everybody lives in the US."""
+    from nurb import costs, pages, products, region
+
+    if request.module.__name__ != "test_region":
+        monkeypatch.setattr(region, "country", lambda: "US")
+    monkeypatch.setattr(products, "_held_back", {})
+    monkeypatch.setattr(costs, "OWN_SECONDS", 2)
+    if request.module.__name__ != "test_products":
+        def offline(link):
+            raise pages.Later(link)
+
+        monkeypatch.setattr(products, "_read", offline)
+
+
+@pytest.fixture(autouse=True)
 def no_real_pages(monkeypatch, request):
     """A design names the pages its numbers come from, and nurb opens them. The suite never goes online:
-    test_quotes.py tries the opening itself, against names and pages of its own."""
+    test_quotes.py tries the opening itself and test_read_page.py the reading, against names and pages of their own."""
     from nurb import pages
 
-    def offline(url):
+    def offline(url, seconds=None):
         raise pages.Later(url)
 
-    if request.module.__name__ != "test_quotes":
+    if request.module.__name__ not in ("test_quotes", "test_read_page"):
         monkeypatch.setattr(pages, "read", offline)
 
 
@@ -177,6 +212,21 @@ def no_installed_slicers(monkeypatch, tmp_path, request):
 
 
 @pytest.fixture
+def systems_open(monkeypatch):
+    """Systems are on for this test, and so they are in its build workers: a spare one from another test was started while they were
+    off, and then no part says where it uses a fit."""
+    from nurb import engine_run, systems
+
+    monkeypatch.setattr(systems, "OPEN", True)
+    monkeypatch.setenv("NURB_SYSTEMS", "1")
+    monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+    monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    yield
+    for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+        one._stop()
+
+
+@pytest.fixture
 def installed_slicer(request, monkeypatch):
     if not request.config.getoption("--installed-slicers"):
         pytest.skip("use --installed-slicers to launch a local slicer")
@@ -186,6 +236,7 @@ def installed_slicer(request, monkeypatch):
     if not exe:
         pytest.skip("no compatible slicer installed")
     # A warm worker from an ordinary test still has its isolated environment.
+    monkeypatch.setenv("NURB_INSTALLED_SLICERS", "1")
     worker = engine_run._EngineWorker()
     monkeypatch.setattr(engine_run, "_WORKER", worker)
     try:

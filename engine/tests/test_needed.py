@@ -1,12 +1,12 @@
 """What an electronics project takes, on the stage before any part of it exists."""
 
-import io
 import json
+import time
 
 import pytest
 from PIL import Image
 
-from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, part_pictures, products, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -94,30 +94,53 @@ def test_a_face_that_covers_its_own_pins_is_said(conn, basil):
 
 def test_a_resistor_has_the_stripes_of_its_ohms():
     """It was drawn as loose wires, and nobody found theirs in the drawer by that."""
-    black, brown, red, orange, yellow, _, _, violet, *_ = needed.STRIPES
-    assert needed.stripes("330 ohm resistor") == (orange, orange, brown) and needed.stripes("Resistor, 4.7 kΩ") == (yellow, violet, red)
-    assert needed.stripes("Resistor 10k ohm") == (brown, black, orange) and needed.stripes("Kit resistors") == ()
+    black, brown, red, orange, yellow, _, _, violet, *_ = part_pictures.STRIPES
+    assert part_pictures.stripes("330 ohm resistor") == (orange, orange, brown) and part_pictures.stripes("Resistor, 4.7 kΩ") == (yellow, violet, red)
+    assert part_pictures.stripes("Resistor 10k ohm") == (brown, black, orange) and part_pictures.stripes("Kit resistors") == ()
     for name in ("330 ohm resistor", "Kit resistors"):
         assert needed.picture({"name": name, "note": "", "where": "get", "drawing": "wires"}).startswith(b"\x89PNG")
 
 
-def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
+def test_every_drawing_an_agent_can_name_is_drawn_whole_in_light_and_dark():
     tool = next(t for t in mcp_server.TOOLS if t.name == needed.TOOL)
-    assert set(tool.input_schema["properties"]["things"]["items"]["properties"]["drawing"]["enum"]) == set(needed.DRAWINGS)
-    for row in [*(thing(name, drawing=name) for name in needed.DRAWINGS), thing("Vibration motor"), thing("Screen", face=part_face.clean(SCREEN))]:
-        width, height = needed.size(row)
-        assert width <= needed.WIDEST + 4 and height <= needed.TALLEST + 4
+    assert tool.input_schema["properties"]["things"]["items"]["properties"]["drawing"]["enum"] == list(part_pictures.DRAWN)
+    boards = [part_pictures.board(part_face.clean(SCREEN)), *(part_pictures.board(electronics.known(one).record["face"]) for one in known_parts.names() if "face" in electronics.known(one).record)]
+    several = [part_pictures.named(name) for name in ("3 AA batteries", "Battery holder for 4 AA", "Holder for 2 AAA batteries", "Screw terminal, 3 pins", "JST connector, 4 pins", "White LED", "USB-C to USB-C cable", "Micro USB cable", "Small flat screwdriver")] + [part_pictures.named("Small screws", n) for n in (1, 2, 3, 4)] + [part_pictures.named("Jumper wires", n) for n in (1, 3)]
+    for one in [*(part_pictures.drawn(kind, "Resistor, 330 ohm") for kind in part_pictures.DRAWN), *boards, *several]:
+        width, height = one.size
+        assert width <= part_pictures.WIDE + 4 and height <= part_pictures.HIGH + 4
         for dark in (False, True):
-            image = Image.open(io.BytesIO(needed.picture(row, dark)))
-            assert image.size == (2 * width, 2 * height)
-            left, top, right, bottom = image.getchannel("A").getbbox()
-            assert left > 0 and top > 0 and right < image.width and bottom < image.height, row["name"]
+            left, top, right, bottom = Image.fromarray(one.pixels(width, height, dark)).getchannel("A").getbbox()
+            assert left > 0 and top > 0 and right < 2 * width and bottom < 2 * height, one.kind  # cut off at no side
+
+
+def test_what_is_longer_is_never_drawn_smaller():
+    """At one scale a nut is a dot beside a soldering iron, and at no scale they would be the same. So the order stays, and the steps are gentle."""
+    sizes = [max(part_pictures.Picture((0, 0, long, long / 4), None).size) for long in (5, 10, 20, 50, 100, 200)]
+    assert sizes == sorted(sizes) and sizes[-1] < 2.3 * sizes[0]
+
+
+def test_a_thing_nobody_has_a_picture_of_has_only_its_name(conn, basil):
+    """Never a box with its name on it: that sends nobody to the right drawer."""
+    loader = {"size": [40, 23], "color": "plain", "thick": 8, "pieces": [{"piece": "word", "at": [20, 11.5], "says": "Loader", "high": 3.4, "turned": True}]}
+    half = {"size": [20, 12], "color": "green", "pieces": [{"piece": "shield", "at": [7, 1], "size": [12, 10]}]}
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Program loader", face=loader), thing("Radio module", face=half), thing("Vibration motor"), thing("Screen", face=SCREEN | {"pieces": [*SCREEN["pieces"], {"piece": "screen", "at": [1, 8], "size": [25, 16]}]})])
+    [group] = shown(conn, basil)["groups"]
+    assert ["url" in one for one in group["things"]] == [False, False, False, True]
+
+
+def test_the_parts_nurb_knows_are_never_a_body_with_a_word():
+    for part in known_parts.names():
+        one = {"name": "x", "note": "", "known": part, **({"face": face} if (face := electronics.known(part).record.get("face")) else {})}
+        wires = any(piece["piece"] == "lead" for piece in (face or {}).get("pieces", ()))
+        assert part in part_pictures.KNOWN or not face or part_pictures.tells(face) or wires, part
+        assert needed.shown(one), part
 
 
 def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():
     from concurrent.futures import ThreadPoolExecutor
 
-    rows = [thing(name, drawing=name) for name in needed.DRAWINGS] * 6
+    rows = [thing(name, drawing=name) for name in part_pictures.DRAWN] * 2
     with ThreadPoolExecutor(8) as pool:
         assert all(png.startswith(b"\x89PNG") for png in pool.map(needed.picture, rows))
 
@@ -221,7 +244,7 @@ def test_both_lists_draw_a_thing_the_same_way():
 
     for name in ("driver_cable", "charger", "cable", "cable_to_sockets", "servo_cable"):
         [thing], _ = needed.checked([{"name": known(name).record["name"][:40], "note": "x", "where": "get", "known": name}], [], False, [])
-        assert needed._drawing(thing) is needed.Named(known(name).record["name"]).what is not None, name
+        assert needed.shown(thing).kind == needed.Named(known(name).record["name"]).what.kind, name
 
 
 def test_what_the_design_lost_is_open_until_it_is_there_or_the_design_says_why(conn, basil):
@@ -247,19 +270,26 @@ def test_a_list_for_a_later_wish_says_nothing_of_an_older_design(conn, basil):
     assert [one["name"] for one in needed.list_of(conn, {**old, "id": "another", "created_at": "2099-01-01"})] == ["Tape"]
 
 
+def reads(**prices):
+    """What the pages of these parts say today."""
+    for name, amount in prices.items():
+        page = known_parts.PAGES.get(name) or f"https://www.adafruit.com/product/{name.removeprefix('n')}"
+        products.change(page, name=name, price={"amount": amount, "currency": "USD", "for": 1, "stock": "in"}, read=time.time())
+
+
 def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
+    reads(pico=5, co2=49.95, cable=1.25, n592=2.95, n3284=1.5)
     things = [thing("Raspberry Pi Pico H", known="pico"), thing("CO2 sensor, Adafruit SCD-41", known="co2"), {**thing("2 small cables"), "known": "cable"}, thing("USB-A to Micro USB data cable, 1 m"), thing("Small screws"), thing("Double-sided tape"), thing("USB charger", "house")]
     rows, _ = needed.checked(things, [], False, [])
-    cost, wait, computer = needed.words(rows)
-    assert cost.startswith("About $62 to buy, without shipping and the screws.") and "has no price: Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
+    wait, computer, cost = needed.words(rows)  # the sum is last, because it comes later than the others and nothing may move then
+    assert cost == "About $62 to buy, without shipping and the screws. Prices from today. Not counted: Double-sided tape."  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
     assert "computer with a USB port, once" in computer and "carry data" in computer
     assert wait.startswith("Wait with the screws") and rows[4]["note"] == "Wait: the design says which ones"
-    assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
-
+    assert needed.words([{**thing("Hook"), "note": "x"}]) == [], "what nobody has a price for needs no line"
 
 
 def test_only_a_board_with_a_micro_usb_plug_asks_for_that_cable():
-    assert "micro USB cable" in needed.words([thing("Raspberry Pi Pico H", known="pico")])[-1]
+    assert "micro USB cable" in needed.words([thing("Raspberry Pi Pico H", known="pico")])[0]
     said = needed.words([{**thing("Feather RP2040", "have"), "known": "adafruit_feather_rp2040"}])[-1]
     assert "computer with a USB port" in said and "micro" not in said
 
@@ -272,13 +302,13 @@ def test_the_parts_of_the_plant_all_have_a_price():
     """The chat said $24 and the list $22, because only the guide knew what jumper wires cost. They come 20 in a pack."""
     names = {"pico": "Raspberry Pi Pico H", "soil": "Soil sensor", "pump": "Submersible pump with tube", "driver": "Motor driver", "driver_cable": "Cable for the motor driver", None: "3 jumper wires, pin to socket"}
     rows, _ = needed.checked([*({**thing(name), **({"known": part} if part else {})} for part, name in names.items()), thing("Micro USB data cable")], [], False, [])
-    assert needed.words(rows)[0] == f"About $24 to buy, without shipping. Prices from {known_parts.READ}, in US dollars."
+    reads(pico=5, soil=5.9, pump=2.9, driver=3.95, driver_cable=1.25, n1954=1.95, n592=2.95)
+    assert needed.words(rows)[-1] == "About $24 to buy, without shipping. Prices from today."
 
 
 def test_a_counted_thing_is_drawn_as_often_as_the_list_says():
-    wide = lambda name, many: needed.Named(name, many).what[0]  # noqa: E731
-    assert [wide("Small screws that came with the servo", many)[2] for many in (1, 3, 4, 14)] == [8, 34, 47, 8]
-    assert needed.DRAWINGS["screws"][0] == wide("Small screws", 4)
+    wide = lambda name, many: needed.Named(name, many).what.w  # noqa: E731
+    assert wide("Small screws that came with the servo", 1) < wide("Small screws", 3) < wide("Small screws", 4) == wide("Small screws", None) and wide("Small screws", 14) == wide("Small screws", 1)
     assert needed.Named("Servo arms that came with the servo", 3).pixels(200, 150)[..., 3].any()
 
 
@@ -287,7 +317,7 @@ def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
     names = ("Raspberry Pi Pico H", "Raspberry Pi Pico WH", "2 STEMMA QT cables", "Small 4-pin cable", "Screw board for the Pico", "Qwiic cable to sockets", "Adafruit SCD-41 CO₂ sensor", "Shoelaces")
     assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico_w", "cable", "cable", None, None, "co2", None]
-    assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]
+    assert needed.shown(rows[0]).kind == "plug_to_sockets_4" and rows[1]["face"]["name"] == "Screw board" and needed.shown(rows[2]).kind == "charger"
 
 
 @pytest.mark.parametrize("name, like", [
@@ -295,9 +325,9 @@ def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     ("STEMMA QT cable to male pins", "Cable with four pins"), ("Second small cable, 300 mm", "Small 4-pin cable"), ("Small plug cable", "Small 4-pin cable"), ("2 small cables, 300 mm", "Small 4-pin cable"),
 ])
 def test_a_cable_with_the_small_plug_has_four_wires_whatever_it_is_called(name, like):
-    seen = needed._by_name(name)
-    assert seen is needed._by_name(like) and seen is not needed.DRAWINGS["plug_to_sockets"]
-    assert needed._by_name("Cable, three sockets to a small plug") is needed.DRAWINGS["plug_to_sockets"]
+    seen = part_pictures.named(name).kind
+    assert seen == part_pictures.named(like).kind != "plug_to_sockets"
+    assert part_pictures.named("Cable, three sockets to a small plug").kind == "plug_to_sockets"
 
 
 def test_an_animals_food_takes_the_clock():
@@ -324,3 +354,72 @@ def test_a_piece_of_the_design_is_not_asked_for_the_whole_list_nor_for_power(con
     monkeypatch.setattr(circuit, "is_piece", lambda *_: False)
     stats["making"]["rows"].pop()
     assert [f["rule"] for f in circuit.of_part(conn, whole, stats)["findings"]] == ["no_power"], "it is only begun"
+
+
+def test_the_line_below_a_name_and_the_agents_pick_never_change_what_it_is():
+    """A resistor that "limits what the LED draws" was a gray box, and solder was four colored wires, because the agent has no word for solder."""
+    draws = lambda one: (found := needed.shown(needed.checked([one], [], False, [])[0][0])) and found.kind  # noqa: E731
+    assert draws({**thing("Resistor, 220 ohm"), "note": "Limits what the LED draws"}) == "resistor"
+    for more in ({}, {"drawing": "hookup_wire"}, {"face": SCREEN}):
+        assert draws(thing("Solder, 0.8 mm, with a rosin core", **more)) == "solder"
+    assert draws(thing("Litze, rot", drawing="hookup_wire")) == "hookup_wire", "nurb reads English names, and the agent others"
+    assert draws(thing("Zip ties", drawing="hookup_wire")) == "zip_ties"
+
+
+@pytest.mark.parametrize("name, note", [
+    ("Ceramic capacitor, 100 nF", ""), ("Resistor, 100 ohm", ""), ("100Ω resistor", ""), ("Resistor, 130 ohm", "For the LED"), ("Resistor, 711 ohm", ""), ("Warm white LED strip, 4500 K", ""), ("Gear, 1:100", ""), ("Perfboard, 400 holes", ""), ("Zip ties, 100 pieces", ""), ("Power supply", "326 mA"),
+    ("Coin battery", "For the clock, Adafruit 5189"), ("Cable for the sensor SEN-17374", ""), ("Board with an RP2350", ""), ("Resistor, 4566", ""),
+])
+def test_a_value_is_never_read_as_the_number_of_a_part(name, note):
+    """"100 nF" was taken for the 100 of "Small metal gear motor, 1:100", and the capacitor was kept as that motor, with its price."""
+    from nurb import on_hand
+
+    assert needed._numbered({"name": name, "note": note, "where": "get"}) is None and on_hand.known_as(name) is None
+
+
+@pytest.mark.parametrize("name, note, part", [
+    ("Motion sensor", "SparkFun SEN-17374", "motion"), ("Adafruit 4566", "", "air"), ("Gear motor, 1:100 (4639)", "", "gear_motor"), ("DC motor, 130 size", "", "motor"), ("Breadboard, 400 points", "", "breadboard_alone"), ("Soil sensor, SEN0193", "", "soil"), ("Shake sensor", "Adafruit 2809", "shaking"),
+])
+def test_a_number_that_is_a_shops_still_says_which_part_it_is(name, note, part):
+    assert needed._numbered({"name": name, "note": note, "where": "get"}) == part
+
+
+def test_a_list_that_was_kept_wrongly_is_right_the_next_time_it_is_shown(conn, basil):
+    """Nothing is written again: every picture, sum and comparison reads the list through the same door."""
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Ceramic capacitor, 100 nF"), thing("Gear motor, 1:100", drawing="gear_motor"), thing("PIR eye")])
+    part = db.draft_of(conn, basil)
+    before = needed.of(conn, part)["groups"][0]["things"]
+    motor = electronics.known("gear_motor").record["face"]
+    message, things = needed.latest(conn, part)
+    kept = [{**things[0], "known": "gear_motor", "face": motor}, {**things[1], "known": "gear_motor", "face": motor}, {**things[2], "known": "motion", "note": "SparkFun SEN-17374"}]
+    conn.execute("UPDATE messages SET payload = json_set(payload, '$.things', json(?)) WHERE id = ?", (json.dumps(kept), message))
+    for read in (needed.latest(conn, part)[1], needed.last_shown(conn, basil), needed.list_of(conn, part)):
+        assert [one.get("known") for one in read] == [None, "gear_motor", "motion"] and "face" not in read[0]
+    after = needed.of(conn, part)["groups"][0]["things"]
+    assert after[0]["url"] == before[0]["url"] and after[1]["url"] != before[1]["url"], "the app keeps a picture for a year under its address"
+
+
+def test_two_parts_of_the_same_value_are_not_the_same_part():
+    first = [thing("Ceramic capacitor, 100 nF"), thing("Resistor, 100 ohm"), thing("Resistor, 220 ohm")]
+    assert needed._alike(first[0], "Small metal gear motor for a wheel, 6 V, 1:100 (4639)") == 0 and needed._alike(first[0], "100 ohm resistor") == 0
+    assert needed._alike(first[1], "100 ohm resistor") > needed._alike(first[2], "100 ohm resistor") > 0
+
+
+def test_assemble_shows_the_same_drawing_and_no_screw_as_big_as_a_charger():
+    for name in ("Submersible pump, 3 V (4546)", "Soft tube, 6 mm inside, 30 cm", "Small 5 V fan, 30 mm (3368)", "Holder for 4 AA batteries with a lid and a switch, Pololu 1159"):
+        assert needed.Named(name).rather, name
+    assert not needed.Named("M3 × 8 mm screw").rather, "a design has the very screw"
+    high = lambda name: (rows := needed.Named(name).pixels(150, 84)[..., 3].any(axis=1).nonzero()[0])[-1] - rows[0]  # noqa: E731
+    assert high("M3 × 8 mm screw") < 0.9 * high("USB charger")
+
+
+@pytest.mark.parametrize("name, there", [("Seeed XIAO ESP32C3", True), ("XIAO ESP32C3", True), ("Seeed XIAO", False), ("Case for Seeed XIAO ESP32C3", False), ("Bluetooth module MS50SFB1", False)])
+def test_a_board_nurb_knows_is_drawn_by_its_name_alone(name, there):
+    """The agent wrote only the name, and the board stood there with an empty place until a shop's photo came, which never did."""
+    assert (needed.shown(thing(name)) is not None) == there
+
+
+@pytest.mark.parametrize("name, note, ends", [("Jumper wires", "Socket to socket", ("socket", "socket")), ("Female-female jumper wires", "", ("socket", "socket")), ("Jumper wires", "Pin to socket", ("pin", "socket")), ("Jumper wires", "For the sensor", ("pin", "pin"))])
+def test_the_line_below_says_what_is_at_the_ends_of_a_wire(name, note, ends):
+    assert part_pictures._ends(f"{name}, {note}") == ends
+    assert part_pictures.named(name, below=note).kind == "jumper_wires" and part_pictures.named("Resistor", below="Socket to socket").kind == "resistor"

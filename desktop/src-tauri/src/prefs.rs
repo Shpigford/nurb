@@ -72,6 +72,9 @@ struct AgentPrefs {
     /// a fresh chat rebuild the effort menu before an adapter exists.
     #[serde(default)]
     model_rows: HashMap<String, Vec<ConfigRow>>,
+    /// The model from the agent's own settings that the person was told their account doesn't have.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    told_missing: String,
 }
 
 /// A reopened Antigravity conversation knows only its own model, so its list
@@ -180,6 +183,18 @@ impl PrefStore {
             .insert(category.to_string(), value.to_string());
         normalize_effort(prefs);
         self.file.save(&*agents);
+    }
+
+    /// True the first time only, so nurb says it once and not in every new chat.
+    pub fn tell_missing(&self, agent: &str, model: &str) -> bool {
+        let mut agents = self.agents();
+        let prefs = agents.entry(agent.to_string()).or_default();
+        if prefs.told_missing == model {
+            return false;
+        }
+        prefs.told_missing = model.into();
+        self.file.save(&*agents);
+        true
     }
 
     /// Keep the lists a live session reported, for the next picker to draw.
@@ -301,6 +316,13 @@ mod tests {
                 description: None,
             }],
         }
+    }
+
+    #[test]
+    fn a_missing_model_is_told_once() {
+        let dir = scratch("missing");
+        assert!(PrefStore::load(&dir).tell_missing("codex", "gpt-5.5"));
+        assert!(!PrefStore::load(&dir).tell_missing("codex", "gpt-5.5"));
     }
 
     #[test]

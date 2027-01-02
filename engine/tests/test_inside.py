@@ -80,7 +80,7 @@ def test_the_cable_goes_from_its_pin_through_the_hole_and_through_no_wall():
     (cable,) = seen["cables"]
     points = np.array(cable["points"])
     # OUT is 10 from the left and 3 from the bottom of a board that starts 20 left of the middle.
-    assert abs(points[0][0] + 10) < 0.1 and points[0][1] < -4.8
+    assert abs(points[0][0] + 10) < 0.1 and abs(points[0][1] + 4.8) < 0.05  # on the pin itself
     crossing = next(p for p, q in zip(points, points[1:]) if p[1] <= 16 <= q[1] or p[1] > 15)
     assert np.hypot(crossing[0] - 8, crossing[2] - 22) < 4
     assert cable["color"] == "#e0382b"

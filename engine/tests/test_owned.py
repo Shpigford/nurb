@@ -251,6 +251,8 @@ def test_every_model_on_the_list_is_the_one_make_uses(conn):
     seen = 0
     for tool in owned.common():
         for model in tool.get("models", ()):
+            if model["name"] == owned.ORIGIN:
+                continue  # it is only there to be found, and has a tile of its own
             [row] = owned.shown({**owned.read(), "tools": [{"name": model["name"]}]})["tools"]
             assert row == {"name": model["name"], "is": tool["name"], "model": model["name"], "reach": model["reach"], "sure": model["sure"]}
             found = readers[tool["name"]]({"tools": [{"name": model["name"]}]})
@@ -259,7 +261,22 @@ def test_every_model_on_the_list_is_the_one_make_uses(conn):
                 # What the box shows can be typed back in, and is what the machine reaches to 1/8 in.
                 assert all(-1 < has - says < 3.2 for has, says in zip(found.get("area") or found["mat"], owned.sizes(said)[1], strict=True)), (model["name"], said)
             seen += 1
-    assert seen == 57 + sum(1 + len(m.get("also", ())) for module in (laser, cutter) for m in module.known()["machines"])
+    assert seen == 56 + sum(1 + len(m.get("also", ())) for module in (laser, cutter) for m in module.known()["machines"])
+
+
+def test_a_shaper_origin_is_a_tool_of_its_own_with_a_bit_and_no_area(conn):
+    """Also one that an older nurb saved as a CNC machine, beside a real one, and one somebody only typed."""
+    saved = [{"name": "Shapeoko 4 XL"}, {"name": "Shaper Origin", "bit": "8 mm", "room": "0.2 mm"}]
+    owned._file().parent.mkdir(parents=True, exist_ok=True)
+    owned._file().write_text(json.dumps({"tools": saved, "materials": [], "asked": True}), encoding="utf-8")
+    cnc_row, origin = owned.shown(owned.read())["tools"]
+    assert cnc_row["is"] == "CNC machine" and origin == {**saved[1], "is": "Shaper Origin"}
+    assert "2440" not in json.dumps([owned.shown(owned.read())["tools"], owned.for_agent(owned.read()), owned.common()])
+    assert owned.arrange(["Shaper Origin"])["tools"] == [saved[1]] and cnc.machine_of(owned.read())["origin"]
+    tile = next(tool for tool in owned.common() if tool["name"] == "Shaper Origin")
+    assert tile["usual_bit"] == {"in": "1/4 in", "mm": "6.35 mm"} and "models" not in tile and "takes" not in tile
+    for typed in ("shaper", "Origin", "my Shaper Origin", "shaper-origin"):
+        assert [row["name"] for row in owned.arrange([], f"sander, {typed}")["tools"]] == ["Sander", "Shaper Origin"]
 
 
 def test_the_setup_saves_what_was_ticked_and_asks_nobody_again(conn, project):

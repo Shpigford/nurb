@@ -44,7 +44,7 @@ def test_it_is_one_thing_to_buy_and_to_put_on(tmp_path, hinges, buy, through):
     (tmp_path / "parts").mkdir()
     for name, source in (("door", DOOR), ("cabinet", CABINET)):
         (tmp_path / "parts" / f"{name}.py").write_text((LEAF + source).replace("HINGES", hinges))
-    found = engine_run._build_in_process(tmp_path, "cabinet", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "cabinet", {})
     assert found["error"] is None and not [one for one in found["findings"] if one["rule"] in ("motion", "pieces_overlap")], found["findings"]
     assert {row["name"]: row["count"] for row in found["stats"]["making"]["rows"]}["3 in hinge"] == buy
     plan = instructions.assembly_plan(found["glb_bytes"], "Cabinet", lambda name: name, found["stats"].get("hardware") or ())
@@ -92,7 +92,7 @@ def test_no_screw_of_a_hinge_goes_in_before_the_hinge(tmp_path):
     (tmp_path / "parts").mkdir()
     for name, source in (("top", TOP), ("bench", BENCH)):
         (tmp_path / "parts" / f"{name}.py").write_text(FLAP + source)
-    found = engine_run._build_in_process(tmp_path, "bench", {}, defer_render=True)
+    found = engine_run._build_in_process(tmp_path, "bench", {})
     assert found["error"] is None, found["error"]
     plan = [step for step in instructions.assembly_plan(found["glb_bytes"], "Bench", lambda name: name.capitalize(), found["stats"].get("hardware") or ()) if step["heading"].isdigit()]
     said = [step["text"] for step in plan]

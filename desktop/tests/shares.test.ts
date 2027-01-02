@@ -49,6 +49,11 @@ test("an upload that is refused counts for nothing", async () => {
   assert.equal(SHARES.kept.size, 0);
 });
 
+test("a link holds every kind of design but the large ones, and none from a nurb the site doesn't know", async () => {
+  const taken = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9].map(async (format) => (await post(bucket(), "192.0.2.7", { format })).status));
+  assert.deepEqual(taken, [201, 201, 201, 400, 201, 201, 400, 201, 400]);
+});
+
 test("a home's IPv6 addresses are one connection", () => {
   assert.equal(connection("2001:db8:1:2:aaaa::1"), connection("2001:0DB8:0001:0002:bbbb:1:2:3"));
   assert.notEqual(connection("2001:db8:1:2::1"), connection("2001:db8:1:3::1"));

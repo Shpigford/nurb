@@ -8,6 +8,7 @@
     "dev": "sh scripts/serve.sh",
     "stop": "python3 scripts/stop.py",
     "land": "python3 -u scripts/land.py",
+    "py": "python3 scripts/run_py.py",
     "look": "engine/.venv/bin/python scripts/look.py"
   },
   "workspaces": [

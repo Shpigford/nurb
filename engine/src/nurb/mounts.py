@@ -14,9 +14,9 @@ sizes here are a common small, medium and large, and a size can be written as me
 the strip cannot be pulled out to take the part down.
 """
 
-from build123d import Align, Box, Cone, Cylinder, Location, Plane, Polygon, Pos, Rot, extrude
+from build123d import Align, Box, Cone, Cylinder, Plane, Polygon, Pos, Rot, extrude
 
-from .holes import HARDWARE, LEAD, _bore, _local_up
+from .holes import HARDWARE, LEAD, _bore, _local_up, _placed
 
 _SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
 
@@ -92,10 +92,6 @@ def _record(spec, at):
         placed.append((spec, at))
 
 
-def _place(at):
-    return at if isinstance(at, Location) else Pos(*at)
-
-
 def keyhole(at, screw="#8", lip=2.0, head=None, into=None, length=None):
     """Cut a keyhole the part hangs on a screw by, and record the screw.
 
@@ -110,7 +106,7 @@ def keyhole(at, screw="#8", lip=2.0, head=None, into=None, length=None):
     plus 2.2mm of plastic there. `head` overrides the screw head's diameter in mm. `into` and
     `length` are as for wall_screw_hole.
     """
-    at = _place(at)
+    at = _placed(at, "keyhole()")
     size = wall_screw(screw)
     t = WALL_SCREWS[size]
     head = t["head"] if head is None else float(head)
@@ -145,7 +141,7 @@ def wall_screw_hole(at, screw="#8", depth=10.0, into=None, length=None):
     nurb picks a length that shops have. Give `length` in mm where it may not come through,
     like 20 for a 10mm tab under a cabinet bottom of 18mm.
     """
-    at = _place(at)
+    at = _placed(at, "wall_screw_hole()")
     size = wall_screw(screw)
     t = WALL_SCREWS[size]
     mouth, shaft = t["head"] + 0.4, t["shank"] + SHANK_SLACK
@@ -236,7 +232,7 @@ def _strip_key(size):
 
 
 def _strip(at, size, style, depth):
-    at = _place(at)
+    at = _placed(at, "_strip()")
     key = _strip_key(size)
     length, width = strip_size(key)
     _record(dict(kind="strip", size=key, style=style, depth=float(depth)), at)

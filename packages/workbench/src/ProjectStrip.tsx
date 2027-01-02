@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from "react"
-import { ConfirmDialog, Icon, Menu, useIsDark, type MenuItem } from "@nurb/ui"
+import { ConfirmDialog, Icon, Menu, sizeName, useIsDark, type MenuItem } from "@nurb/ui"
 import { absolute, nothingPrints, type Part } from "./api"
 import { spokenName } from "./cards"
 import DeletePartDialog from "./DeletePartDialog"
@@ -39,8 +39,9 @@ type More = { left: boolean; right: boolean }
  * parts beside it. Each step of the path is a click back up. What can be done to the
  * open part is on its own tile, away from the places to go.
  */
-function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, added, actions }: {
+function ProjectStrip({ project, system, parts, view, size = null, lit, lone, plate, added, actions }: {
   project: string
+  system?: boolean
   /** Every part in the project, the archived ones included. */
   parts: Part[]
   view: FolderView
@@ -150,7 +151,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
 
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : "text-muted"}>{plate.text}</span> : undefined
   const places: MenuItem[] = [
-    { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => go({ kind: "overview" }) },
+    { label: "Overview", icon: system ? "system" : "folder", checked: view.kind === "overview", onSelect: () => go({ kind: "overview" }) },
     ...(prints ? [{ label: "Print plate", icon: "box" as const, checked: view.kind === "plate", trailing: plateNote, onSelect: () => go({ kind: "plate" }) }] : []),
     ...tree.flatMap(({ part, depth }, i) => [
       {
@@ -161,7 +162,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         onSelect: () => openAt(part),
       },
       ...(part.variants ?? []).map((v) => ({
-        label: v.name,
+        label: sizeName(v.name),
         depth: depth + 1,
         checked: part.id === open?.id && size === v.name,
         onSelect: () => openSize(part, v.name),
@@ -219,8 +220,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         </span>
       )
     }
-    const button = <PartTile key={key} group={part.id} name={name} label={name} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
-    return on && !part.archived ? withMenu(key, part.id, button, name, [
+    const button = <PartTile key={key} group={part.id} name={name} label={sizeName(name)} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
+    return on && !part.archived ? withMenu(key, part.id, button, sizeName(name), [
       ...makeAnother(part),
       { label: "Rename…", onSelect: () => setTimeout(() => setRenaming({ size: name })) },
       { label: "Delete…", tone: "danger", separated: true, onSelect: () => setDeleting({ size: name }) },

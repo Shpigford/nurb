@@ -1,8 +1,8 @@
 # holder_filament_spool
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 160.00 x 50.32 x 65.00 mm, 136218.0 mm3, 1 solid, 52 faces
-Slivers: 6 under 1.0mm2, smallest 0.866mm2, 6 accepted
+Size: 160.00 x 50.80 x 65.00 mm, 136413.9 mm3, 1 solid, 50 faces
+Slivers: 5 under 1.0mm2, smallest 0.866mm2, 5 accepted
 Projection: 160.0mm over a 65.0mm back, ratio 2.46 against a 2.5 limit
 Checks: clean
 <!-- /AUTO -->
@@ -63,7 +63,7 @@ is set by a load path rather than by what it holds.
 - Detent dimples in both channels. Lifting a 3kg roll off the bar is a straight-up pull
   on the part, so the anti-lift detent earns its place here more than anywhere else in
   the library.
-- Verified: channel floors at x=-4.2 with y-centers exactly 0 and 25.16, each floor the
+- Verified: channel floors at x=-4.2 with y-centers exactly 0 and 25.4, each floor the
   full 21.06mm span. Flexes 2 to 4 and back with the sliver baseline unchanged. One
   bracket is refused, and the message says why.
 
@@ -93,7 +93,7 @@ min_wall = 1.0
 forward = [-1, 0, 0]
 
 [accepted]
-sliver = 6
+sliver = 5
 ```
 
 ## Don't
@@ -133,7 +133,7 @@ sliver = 6
   `arm_width / 2`, so the fillet needs `arm_height` above that radius, and the tip
   section's diagonal has to stay under the 52mm bore it is meant to pass through. At
   `arm_width` 22 that diagonal is already 51.0mm.
-- **Don't put it on one bracket.** A 22mm bar on a 25.16mm slab leaves a 1.58mm strip
+- **Don't put it on one bracket.** A 22mm bar on a 25.4mm slab leaves a 1.7mm strip
   either side, which cannot carry the 3mm arm-root relief plus the 1mm polish on the
   slab's own corner. The part raises with the arithmetic rather than failing inside the
   chamfer. The load case says the same thing from the other end: a 3kg roll 112mm out on
@@ -155,6 +155,8 @@ sliver = 6
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. Bounding box matches the Fusion v2 exactly (50.32 x 65 x
   160mm, ratio 2.46) and the six-sliver baseline reproduces. The crest changed
   construction: Fusion's `BarRound` was one fillet feature at r = `arm_width` / 2 on both

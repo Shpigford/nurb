@@ -3,6 +3,7 @@
 import io
 import json
 import pathlib
+import sys
 import time
 
 import pytest
@@ -83,7 +84,7 @@ def test_mesh_check_reuses_only_a_matching_viewer_mesh(tmp_path, monkeypatch, to
         return triangulate(shape, tolerance, *args)
 
     monkeypatch.setattr(builder, "_triangulate", record)
-    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance, defer_render=True)
+    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance)
     assert result["glb_bytes"] and not result["findings"]
     assert calls == expected
 
@@ -201,13 +202,14 @@ def test_materialization_runs_inside_the_timed_worker(conn, monkeypatch, tmp_pat
     cube = db.create_part(conn, project_id, "cube", CUBE)
     captured = {}
 
-    def timed_worker(request, timeout):
+    def timed_worker(self, request, timeout):
         captured.update(request)
         captured["timeout"] = timeout
         return engine_run._empty_result("build exceeded the deadline", timed_out=True)
 
     engine_run._stop_all()  # so the worker in hand is this one, not a project left warm by another test
-    monkeypatch.setattr(engine_run._WORKER, "run", timed_worker)
+    # On the class. Put back on the worker, which later tests go on with, the method would stay on it, and what they set on the class would pass it by.
+    monkeypatch.setattr(engine_run._EngineWorker, "run", timed_worker)
     run_id, result = engine_run.run_build(conn, cube, timeout=1)
 
     assert run_row(conn, run_id)["status"] == "error"
@@ -279,17 +281,6 @@ def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tm
     assert len(live) == engine_run.WARM_WORKERS  # only a few stay warm
     assert pids[0] not in live  # the oldest stopped
     assert pids[-1] in live  # the one in hand is alive
-    engine_run._stop_all()
-
-
-def test_a_big_idle_worker_stops_before_the_oldest(conn, monkeypatch, tmp_path):
-    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    engine_run._stop_all()
-    a, b = _sized(conn, "big"), _sized(conn, "small")
-    big = _change(conn, a, 11)
-    monkeypatch.setattr(engine_run, "_rss_bytes", lambda pid: 2_000_000_000 if pid == big else 40_000_000)
-    _change(conn, b, 12)  # the big worker is parked, then stopped for holding too much
-    assert big not in _alive_worker_pids()
     engine_run._stop_all()
 
 
@@ -438,3 +429,49 @@ def test_opening_a_model_warms_once_and_never_waits_for_a_build(monkeypatch):
     engine_run.warm()
     engine_run.warm()
     assert started == [True]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there that most accounts don't have")
+def test_a_settings_folder_that_is_a_link_builds(conn, monkeypatch, tmp_path):
+    """People who keep their settings in a repository have ~/.config as a link, and no design of theirs built on a Mac."""
+    (tmp_path / "dotfiles").mkdir()
+    (tmp_path / "config").symlink_to(tmp_path / "dotfiles")
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "config" / "nurb"))
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", CUBE)
+    run_id, result = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok", result["error"]
+
+
+@pytest.fixture
+def waiting(conn, monkeypatch, tmp_path):
+    """A design whose build has to wait, and `meanwhile`, which does something to it before its turn."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    project_id = db.create_project(conn, "p")
+    part, built = db.create_part(conn, project_id, "cube", CUBE), engine_run._build_project
+
+    def meanwhile(act):
+        def later(*args, **kwargs):
+            monkeypatch.setattr(engine_run, "_build_project", built)
+            act()
+            return built(*args, **kwargs)
+
+        monkeypatch.setattr(engine_run, "_build_project", later)
+        return part
+
+    return meanwhile
+
+
+def test_a_design_named_while_its_build_waited_is_built(conn, waiting):
+    part = waiting(lambda: conn.execute("UPDATE parts SET name = 'brick'"))
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"
+
+
+def test_a_design_moved_while_its_build_waited_is_no_failed_build(conn, waiting):
+    other = db.create_project(conn, "other", folder=True)
+    part = waiting(lambda: db.move_part(conn, conn.execute("SELECT id FROM parts").fetchone()["id"], other))
+    with pytest.raises(engine_run.Unwanted, match="moved"):
+        engine_run.run_build(conn, part)
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"

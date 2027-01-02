@@ -1,4 +1,4 @@
-import { downloadDir, join } from "@tauri-apps/api/path";
+import { join } from "@tauri-apps/api/path";
 import { invoke } from "@tauri-apps/api/core";
 import { exists, writeFile } from "@tauri-apps/plugin-fs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -11,7 +11,7 @@ export function numbered(name: string, n: number): string {
 
 // A download lands in the system Downloads directory, never over an earlier one.
 export async function writeDownload(name: string, blob: Blob): Promise<string> {
-  const dir = await downloadDir();
+  const dir = await invoke<string>("downloads_folder");
   let path = await join(dir, name);
   for (let n = 2; await exists(path); n++) path = await join(dir, numbered(name, n));
   await writeFile(path, new Uint8Array(await blob.arrayBuffer()));

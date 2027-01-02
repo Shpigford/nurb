@@ -6,7 +6,7 @@ const FILES = import.meta.glob<string>("./tool-pictures/*.png", { eager: true, q
 const HEIGHT = { 28: 28, 40: 40, 56: 42, 96: 72 } as const;
 
 /** A tool or a material, drawn for exactly this size: the lines are too thin or too thick at any other.
- *  12 tools and a cutting service at 40 and 28, that service and the ten tools in the setup at 96 and 56 too, and six materials at 40 and 28. */
+ *  13 tools and a cutting service at 40 and 28, that service and the twelve tiles of the setup at 96 and 56 too, and six materials at 40 and 28. */
 export default function ToolPicture({ tool, size, tape, className }: { tool: string; size: keyof typeof HEIGHT; /** The letters on a toolbox, from `tapes`, for a tool without a drawing of its own. */ tape?: string; className?: string }) {
   const theme = useIsDark() ? ".dark" : "";
   const taped = tape && tool === "other" && (size === 28 || size === 40);

@@ -13,6 +13,7 @@ mod background;
 mod claude;
 mod crash;
 pub mod dialogs;
+mod downloads;
 mod dictation;
 #[cfg(windows)]
 mod credentials;
@@ -32,6 +33,7 @@ mod login;
 mod naming;
 mod on_hand;
 mod export_settings;
+mod texts;
 mod hardware;
 mod gemini;
 mod own_model;
@@ -46,6 +48,7 @@ mod private_window;
 mod process;
 mod provision;
 mod sessions;
+mod share_menu;
 mod spacemouse;
 mod supervisor;
 mod turns;
@@ -57,7 +60,7 @@ use std::path::PathBuf;
 use supervisor::{ServeInfo, Supervisor};
 use tauri::{AppHandle, Manager, RunEvent, State};
 
-pub use process::managed_child;
+pub use process::{clean_environment, managed_child};
 
 /// Whether this is the Intel build on a Mac with an Apple chip, which macOS translates as it runs.
 pub(crate) fn translated() -> bool {
@@ -74,6 +77,13 @@ pub(crate) fn translated() -> bool {
     false
 }
 
+fn videos_need_the_deb() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::videos_need_the_deb();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 #[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
@@ -83,6 +93,8 @@ fn platform_info() -> serde_json::Value {
         // On Linux only the AppImage can replace itself; a .deb is updated by
         // downloading the next one.
         "selfUpdates": !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some(),
+        // An AppImage can't use video plugins that are newer than its own web view.
+        "videosNeedDeb": videos_need_the_deb(),
         // An Intel nurb asks for the next Intel nurb by itself. On an Apple chip that would
         // go on until macOS no longer runs either, so there it asks for the other one.
         "updateTarget": translated().then_some("darwin-aarch64"),
@@ -150,13 +162,11 @@ struct EngineFailure {
     file: Option<engine_files::FileFault>,
 }
 
-/// The tail of the serve's own log, for the screen that says the engine did
-/// not start. Bounded so a runaway log cannot flood the page.
+/// What the serve said last, for the screen that says the engine did not start.
+/// Bounded so a runaway log cannot flood the page.
 #[tauri::command]
 fn serve_log(app: AppHandle) -> String {
-    let text = std::fs::read_to_string(app.state::<Supervisor>().home().join("serve.log"))
-        .unwrap_or_default();
-    log_tail(&text, 4000).to_string()
+    log_tail(&app.state::<Supervisor>().said(), 4000).to_string()
 }
 
 fn log_tail(text: &str, keep: usize) -> &str {
@@ -581,7 +591,10 @@ pub fn run() {
     }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
-    linux::use_system_look();
+    {
+        linux::use_system_look();
+        linux::use_system_videos();
+    }
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
@@ -599,6 +612,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
         .manage(acp::Chats::new())
+        .manage(acp::Described::default())
         .manage(claude::Drivers::new())
         .manage(agents::Logins::new())
         .manage(provision::Provisioner::new())
@@ -657,9 +671,13 @@ pub fn run() {
                     window.with_webview(|web| {
                         extern "C" {
                             fn nurb_attach_viewer_touch(web: *mut std::ffi::c_void);
+                            fn nurb_full_frame_rate(web: *mut std::ffi::c_void);
                         }
                         // with_webview lends the WKWebView on the main thread.
-                        unsafe { nurb_attach_viewer_touch(web.inner()) };
+                        unsafe {
+                            nurb_attach_viewer_touch(web.inner());
+                            nurb_full_frame_rate(web.inner());
+                        }
                     })?;
                 }
             }
@@ -718,7 +736,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
+            texts::write_texts,
             hardware::scan_hardware,
+            downloads::downloads_folder,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,
@@ -746,6 +766,7 @@ pub fn run() {
             people::people_picture,
             people::people_sign_out,
             people::people_now,
+            people::people_add,
             people::people_ask,
             on_hand::on_hand_connect,
             on_hand::on_hand_disconnect,
@@ -756,6 +777,7 @@ pub fn run() {
             serve_info,
             serve_log,
             phone::open_in_slicer,
+            share_menu::share_video,
             project_dir,
             library_chat,
             take_v1_folders,

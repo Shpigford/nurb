@@ -66,7 +66,7 @@ def test_unreachable_printer_does_not_blame_or_send_the_code(monkeypatch, error)
         raise error()
 
     monkeypatch.setattr(asyncio, "open_connection", connect)
-    config = bambu.connection("192.168.0.2", "TEST", "example")
+    config = bambu.connection("127.0.0.1", "TEST", "example")
     with pytest.raises(ValueError, match="access code wasn’t sent") as exc:
         asyncio.run(anext(bambu.reports(config)))
     assert config["credential"] not in str(exc.value)
@@ -193,7 +193,7 @@ def test_serial_checked_before_login_and_deltas_only_from_our_topic(monkeypatch)
             return reader, writer
 
         monkeypatch.setattr(asyncio, "open_connection", connect)
-        config = bambu.connection("192.168.0.2", "TEST", "example")
+        config = bambu.connection("127.0.0.1", "TEST", "example")
         with pytest.raises(ValueError, match="serial number"):
             await anext(bambu.reports({**config, "serial": "OTHER"}))
         with pytest.raises(ValueError, match="certificate changed"):

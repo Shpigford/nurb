@@ -257,7 +257,7 @@ def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, m
     answer = client.post(f"/api/parts/{part}/instructions", json={})
     assert answer.status_code == 200, answer.text
     assert len(instructions.hardware_pieces(seen[0])) == 8
-    assert len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 6
+    assert len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 7  # the upper floor has a step of its own, once there are walls to hold it
 
 
 def test_an_agents_page_boxes_the_hardware_it_names(shed, tmp_path):

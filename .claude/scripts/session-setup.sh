@@ -66,7 +66,7 @@ NEED=""
 if [ ! -x node_modules/.bin/vite ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   NEED="$NEED npm"
 fi
-if [ ! -x engine/.venv/bin/python ] || [ engine/uv.lock -nt engine/.venv/.nurb-synced ]; then
+if [ ! -x engine/.venv/bin/python ] || [ -n "$(find engine/uv.lock engine/pyproject.toml engine/native -name target -prune -o -type f -newer engine/.venv/.nurb-synced -print)" ]; then
   NEED="$NEED uv"
 fi
 if [ ! -f engine/src/nurb/workbench/index.html ]; then
@@ -91,6 +91,13 @@ else
   fi
   note "- deps: installed$NEED. Log: $LOG"
 fi
+
+# Python of one's own joins this computer's queue, or stays short (scripts/turn.py).
+for packages in engine/.venv/lib/python*/site-packages; do
+  [ ! -d "$packages" ] || cat > "$packages/nurb_turn.pth" <<'PTH'
+import os, sys; turn = os.path.join(sys.prefix, "..", "..", "scripts", "turn.py"); os.path.exists(turn) and exec(compile(open(turn, encoding="utf-8").read(), turn, "exec"), {"__name__": "turn", "__file__": turn})
+PTH
+done
 
 if [ "$JSON" -eq 1 ]; then
   python3 - "$NOTES" <<'PY'

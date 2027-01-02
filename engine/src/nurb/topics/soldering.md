@@ -24,7 +24,7 @@ covers: every design with a board, a sensor or a motor: what is soldered, how a 
     wire((pump, "red"), (batteries, "red"), "red", solder=True)                        # two bare ends
 ```
 
-**Parts nurb knows:** `known("pico", soldered=True)` is a Pico without its pins, $4.00. With `soldered=True` these have holes at their edge, beside their plugs: `air`, `clock`, `co2`, `daylight`, `shaking`, `scale`, `knob`, `motion`, `button`, `beeper`, `lights`. `soil`, `fan` and `driver_cable` come with bare wires, because the plug at that end is cut off. Whatever has bare wires already, like `pump` or `door`, stays as it is, and the pins of `servo_cable` and `cable_to_pins` go straight into the holes. The program is the same.
+**Parts nurb knows:** `known("pico", soldered=True)` is a Pico without its pins. With `soldered=True` these have holes at their edge, beside their plugs: `air`, `clock`, `co2`, `daylight`, `shaking`, `scale`, `knob`, `motion`, `button`, `beeper`, `lights`. `soil`, `fan` and `driver_cable` come with bare wires, because the plug at that end is cut off. Whatever has bare wires already, like `pump` or `door`, stays as it is, and the pins of `servo_cable` and `cable_to_pins` go straight into the holes. The program is the same.
 
 ```python
 PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=True), known("lights")

@@ -48,20 +48,29 @@ import {
   inches,
   UnitContext,
   sizeIn,
+  partInside,
+  useIsDark,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { approvalCaption } from "./ApproveBuild"
 import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
-import { MotionControls, usePlayback, useSweep } from "./MotionBar"
+import { MotionControls, RunGoal, usePlayback, useSweep } from "./MotionBar"
+import { usePlayedRuns } from "./usePlayedRuns"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
+import HoldsWhere, { type AnswerSize } from "./HoldsWhere"
 import LookedUp from "./LookedUp"
+import PickJoint from "./PickJoint"
+import { ASK } from "./SystemMade"
+import SystemOffer from "./SystemOffer"
+import FirstSet from "./FirstSet"
+import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -99,7 +108,11 @@ import {
   type Finished,
   type Project,
   type SliceResult,
+  wholePicture,
+  type SystemOf,
+  sayFinished,
 } from "./api"
+import { systemPicture } from "./systemPublishing"
 import { useFinished } from "./useFinished"
 import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
 import { RevisionCompare } from "./RevisionCompare"
@@ -107,7 +120,7 @@ import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
 import { comesOver, useComingOver } from "./place"
-import type { Mark } from "./mine"
+import { makesIt, type Mark } from "./mine"
 import { doingOf, progressLine, useProgress, type Doing } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
@@ -124,6 +137,9 @@ import { sideCalled, sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
+import SystemOverview from "./SystemOverview"
+import Refit from "./Refit"
+import { PRINTS, plateOnly, useRefit } from "./usePrints"
 import NameField from "./NameField"
 import { fileStem } from "./projectFiles"
 import ProjectStrip, { type FolderView, type StripActions } from "./ProjectStrip"
@@ -137,16 +153,20 @@ import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
+import { useMovesAhead } from "./useMoves"
 import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
+import FitsRow, { fitsRow, onBase } from "./FitsRow"
+import { needsOf, NeedsRow } from "./needs"
 import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
 import CncView, { cncRows, useCnc } from "./CncView"
 import CutterView, { cutterRows, useCutter } from "./CutterView"
+import LeatherView, { leatherRows, useLeather } from "./LeatherView"
 import LaserView, { laserRows, useLaser } from "./LaserView"
 import MakeTabs from "./MakeTabs"
 import SheetView, { sheetRows, useSheets } from "./SheetView"
@@ -163,6 +183,7 @@ const BOARDS = {
 // and only that one. Reading and claiming the key in one step means two builds
 // landing together cannot both think they were first.
 const FIRST_BUILD_KEY = "nurb-first-build"
+const NONE: never[] = []
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 
@@ -209,11 +230,17 @@ export interface PublishDesign {
   buildId?: string
   picture: string | null
   unit: "in" | "mm"
+  /** It is put together out of pieces, so its page can have steps and a video. */
+  assembles: boolean
+  /** nurb can show how. Not for what is sewn or folded by hand. */
+  films: boolean
   /** What the engine is busy with. */
   doing: Doing | null
   sendLink?: () => void
   /** It has a public link already. */
   shared: boolean
+  /** Somebody else's system that it is made for, whose page it goes on. */
+  system?: { id: string; title: string; license: "CC-BY-4.0" | "CC-BY-NC-4.0" | null }
   onAgent?: (text: string) => void
   onMake?: () => void
 }
@@ -225,8 +252,42 @@ export interface PublishView {
   leave: () => void
   button: (design: PublishDesign) => ReactNode
   screen: (design: PublishDesign) => ReactNode
-  /** What nurb asks once, after they put it together or its print finished. */
-  question: (design: PublishDesign, made: { part: Part; after: "steps" | "print"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
+  /** What nurb asks once, after they put it together, its print finished, or a day after they saved a file to make it from. */
+  question: (design: PublishDesign, made: { part: Part; after: "steps" | "print" | "saved"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
+  /** Its address, once, after they published it for the first time. */
+  address: (design: PublishDesign) => ReactNode
+}
+
+/** A project that is a system, and publishing all of it. */
+export interface SystemDesign {
+  projectId: string
+  title: string
+  /** Somebody else's, that the parts here are made for, and which of these are the person's own. */
+  theirs: (NonNullable<SystemOf["theirs"]> & { own: string[] }) | null
+  /** Changes with every build in it. */
+  state: string
+  /** The picture of all of it. */
+  whole: string | null
+  /** Its designs don't fit one another: it is no system, and its page shows each of them. */
+  many: boolean
+  thumb: (part: string) => string | null
+  onAgent?: (text: string) => void
+}
+export interface PublishSystemView {
+  /** Changes whenever one of its parts may stand somewhere else. */
+  stands: string
+  onProject: (id: string | null) => void
+  look: () => void
+  open: boolean
+  leave: () => void
+  button: (design: SystemDesign) => ReactNode
+  /** In place of the part's own button while it can go on the system's page, else null. */
+  part: (design: SystemDesign, part: string) => ReactNode
+  /** Under a part of one's own for somebody else's system: the way onto its page, or how it stands there. */
+  beside: (design: SystemDesign, part: string, /** The build on the screen. */ build: string) => { shows: ReactNode; /** It isn't there yet, so the header has no button of its own for it. */ alone: boolean } | null
+  /** On the overview: what is new on the page of one's own system, or in somebody else's. */
+  news: (design: SystemDesign) => ReactNode
+  screen: (design: SystemDesign) => ReactNode
 }
 
 export function conversationHidden(): boolean {
@@ -339,14 +400,18 @@ export default function PartView({
   onSuggestExportSettings,
   onPointAt,
   onSay,
+  onAnswerSize,
   pickedFeature,
   onPickFeature,
   onOpenInSlicer,
   onShowFolder,
+  onShareVideo,
   wifiDoor = null,
   onCopyText,
   onOpenLink,
   publish,
+  publishSystem,
+  instead,
   marks,
   onStartFrom,
 }: {
@@ -425,6 +490,8 @@ export default function PartView({
   onPointAt?: (text: string) => void
   /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
   onSay?: (text: string) => void
+  /** Takes the size typed on the stage to the agent, as the card in the chat does. */
+  onAnswerSize?: AnswerSize
   /** The sentence about the feature clicked on the part, which the chat holds for the next message.
    * The host clears it when that message goes, and the light on the part goes with it. */
   pickedFeature?: string | null
@@ -433,12 +500,17 @@ export default function PartView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Shows a folder that the engine made on this computer. */
   onShowFolder?: (path: string) => void
+  /** Opens the Mac's own Share menu for a video that was saved. */
+  onShareVideo?: (path: string) => void
   /** What the app has for a board that goes online. A browser has none. */
   wifiDoor?: WifiDoor | null
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
   publish?: PublishView
+  publishSystem?: PublishSystemView
+  /** Something to look at first, in place of what is on the stage: an answer that a message waits for. */
+  instead?: ReactNode
   /** Which designs others can see on nurb.app, by id. */
   marks?: Record<string, Mark>
 }) {
@@ -454,6 +526,13 @@ export default function PartView({
         onPointAt(text)
       }
     : undefined
+  const asking = useRef(ask)
+  asking.current = ask
+  useEffect(() => {
+    const heard = (event: Event) => asking.current?.((event as CustomEvent<string>).detail)
+    window.addEventListener(ASK, heard)
+    return () => window.removeEventListener(ASK, heard)
+  }, [])
   useEffect(() => {
     if (projectId && !overview) saveHidden(CONVERSATION_HIDDEN_KEY, chatHidden)
   }, [chatHidden, projectId, overview])
@@ -527,7 +606,8 @@ export default function PartView({
   const free = useRef<HTMLDivElement>(null)
   const printCard = useRef<HTMLElement>(null)
   const handCard = useRef<HTMLElement>(null)
-  const covers = useMemo(() => [printCard, handCard], [])
+  const besideCard = useRef<HTMLDivElement>(null)
+  const covers = useMemo(() => [printCard, handCard, besideCard], [])
   const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateAsked, setPlateOpen] = useState(false)
@@ -549,6 +629,19 @@ export default function PartView({
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
   }
+  // Which prints still go on after the fit changed. The line in the chat leads here from any part.
+  const { refit, say: sayPrints } = useRefit(project)
+  const misfits = refit?.parts.filter((one) => one.verdict === "again").length
+  const toPrints = useRef(() => {})
+  toPrints.current = () => {
+    showFolderView({ kind: "overview" })
+    void sayPrints({ closed: false }).catch(() => {})
+  }
+  useEffect(() => {
+    const go = () => toPrints.current()
+    window.addEventListener(PRINTS, go)
+    return () => window.removeEventListener(PRINTS, go)
+  }, [])
   // Anything a plate was laid out from changes with any active part's latest run or archive state.
   const buildKey = activeParts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
@@ -580,15 +673,17 @@ export default function PartView({
   const showValue = useRef<(name: string, value: Params[string], variant: string | null, saved?: boolean) => void>(() => {})
   const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
   const build = part?.build ?? null
-  const hardware = build?.stats?.hardware ?? []
-  const pegboard = build?.stats?.pegboard ?? []
-  const printSettings = build?.stats?.print_settings ?? []
+  // The same empty list each time. A new one is new hardware to whoever compares, and Assemble drew every picture again for it.
+  const hardware = build?.stats?.hardware ?? NONE
+  const pegboard = build?.stats?.pegboard ?? NONE
+  const printSettings = build?.stats?.print_settings ?? NONE
   const savedHardware = project?.hardware ?? null
   const listed = project?.on_hand
   const ownedList = useMemo(() => (projectId && listed ? { projectId, list: listed, door: onHandDoor } : null), [projectId, listed, onHandDoor])
   // There is always one list, so nurb's own can't be added to while the other one is connected.
   const manageHardware = isConnected(listed) ? undefined : onManageHardware
   const runId = build?.id ?? null
+  useMovesAhead(build?.status === "ok" && !build.checking && build.stats?.assembles ? (part?.id ?? null) : null, runId, values)
   // The shape is new and the checks have not come back. Nothing on the page may judge it yet.
   const checking = !!build?.checking
   // The wait a person sees ends when the shape at these values is on the stage.
@@ -612,15 +707,40 @@ export default function PartView({
   const [linking, setLinking] = useState(false)
   const lastPlace = useRef<HTMLDivElement>(null)
   const publishPart = part && !libraryOpen ? part.id : null
-  useEffect(() => publish?.onPart(publishPart), [publishPart])
+  // Again once there is somebody to tell: the site can answer after the design is open.
+  useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
+  const dark = useIsDark()
+  const systemHere = (project?.system || project?.designs) && !libraryOpen ? project.id : null
+  useEffect(() => publishSystem?.onProject(systemHere), [systemHere, !publishSystem])
+  // Another part, or a new shape of one.
+  useEffect(() => { if (systemHere) publishSystem?.look() }, [buildKey])
+  useEffect(() => publishSystem?.leave(), [part?.id, overviewKey])
   const { finished, say: sayMade } = useFinished(publishPart)
   // A new build is another design than the one that was sent.
-  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
+  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id, publishSystem?.stands])
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
+    // Whoever is getting this part printed stays with it.
+    if (part) onSelectPart?.(part.name)
     setOpen("print")
   }
+  // nurb asked which one fits, so its test print comes up, once.
+  const askedFit = useRef(project?.asks_fit?.id)
+  const askedIn = useRef(projectId)
+  const [fitClosed, setFitClosed] = useState<string | null>(null)
+  // The test print somebody says they have, also when no file of it went out from here.
+  const [fitSaid, setFitSaid] = useState<string | null>(null)
+  useEffect(() => {
+    const asks = project?.asks_fit
+    const news = askedIn.current === projectId && asks && asks.id !== askedFit.current
+    askedIn.current = projectId
+    askedFit.current = asks?.id
+    if (!news) return
+    setFitClosed(null)
+    setOpen("design")
+    onSelectPart?.(asks.part)
+  }, [projectId, project?.asks_fit?.id])
   const openAssemble = () => {
     stopShowing.current()
     setFault(null)
@@ -665,10 +785,11 @@ export default function PartView({
   const verdict = verdictOf(shownBuild)
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
-  // What a person sees of the checks: the failures. A warning is the agent's to act on.
+  // What a person sees of the checks: the failures. A warning is the agent's to act on, but for an old clip that will crack:
+  // nothing of its design changed, so no agent is at work on it, and as a failure it would keep them from every other change.
   // Electronics grow wire by wire, so while an agent works on them nothing is wrong yet.
   const wiring = !elsewhere && !!who
-  const problems = useMemo(() => findings.filter((f) => f.severity === "fail" && !(wiring && (f.label === "wiring" || f.rule === "plug_blocked"))), [findings, wiring])
+  const problems = useMemo(() => findings.filter((f) => (f.severity === "fail" || f.rule === "snap_cracks") && !(wiring && (f.label === "wiring" || f.rule === "plug_blocked"))), [findings, wiring])
   // A picked problem is a place in one build's list, so another build lets it go.
   useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
@@ -693,6 +814,13 @@ export default function PartView({
   const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
   const needed = bare ? part?.needed : undefined
   const lookedUp = bare ? part?.looked_up : undefined
+  // A test print somebody saved a file of. A new test is another question.
+  const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
+  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name || fitSaid === part.name)
+  // Only what is drawn, once nobody works on it any more.
+  const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
+  const systemOffer = viewing ? undefined : part?.system_offer
+  const base = bare ? part?.base : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -766,6 +894,12 @@ export default function PartView({
     setValues(part?.overrides ?? {})
   }, [part?.revision_id])
 
+  // A measurement or shared file changed: of all the parts that follow, the engine builds the one on the stage first.
+  const outdated = part?.build?.stale ? part.id : null
+  useEffect(() => {
+    if (outdated) void openPart(outdated).catch(() => {})
+  }, [outdated])
+
   useEffect(() => {
     if (!part) return
     const { id, not_saved: left } = part
@@ -837,7 +971,7 @@ export default function PartView({
         setBuildError(null)
         return
       }
-      sendParams(partId, next, 75, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
+      sendParams(partId, next, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
     },
     [part?.id, part?.revision_id, sendParams, cancelBuild, setBuilding, setBuildError, values]
   )
@@ -868,9 +1002,18 @@ export default function PartView({
     [part?.id, part?.revision_id, cancelBuild, setBuilding, setBuildError]
   )
 
-  const save = useCallback(
+  const keep = useCallback(
     async (filename: string, blob: Blob) => (onSaveFile ? onSaveFile(filename, blob) : browserDownload(filename, blob)),
     [onSaveFile]
+  )
+  /** The same for a file of the part that is open, which may be one to make it from. */
+  const save = useCallback(
+    async (filename: string, blob: Blob) => {
+      const where = await keep(filename, blob)
+      if (makesIt(filename)) sayMade({ saved: true })
+      return where
+    },
+    [keep, sayMade]
   )
 
   /** What a file of what is on the page is called: a saved size says which. */
@@ -909,14 +1052,14 @@ export default function PartView({
       try {
         // The sliders hold the assembly's values only while the assembly is on screen.
         const { blob, filename } = await exportInstructions(target.id, target.id === part?.id ? values : {})
-        const where = await save(filename, blob)
+        const where = await keep(filename, blob)
         activity({ id, title, detail: where ? `Saved to ${where}` : `Saved ${filename}`, tone: "done" })
       } catch (failure) {
         activity({ id, title, detail: failure instanceof Error ? failure.message : "The instructions did not finish.", tone: "fail" })
         throw failure
       }
     },
-    [parts, part?.id, values, save]
+    [parts, part?.id, values, keep]
   )
 
   // What the bar is doing to the part. A build takes a moment, and so does a part's own state
@@ -1026,7 +1169,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
-  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
+  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor, part?.name ?? null)
   const showCode = () => {
     openAssemble()
     setToCode(true)
@@ -1034,6 +1177,7 @@ export default function PartView({
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
+  const needs = needsOf(part, project?.system, parts)
   const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
@@ -1225,6 +1369,7 @@ export default function PartView({
     try {
       const { blob, note } = await exportPart(part.id, "3mf", values)
       await onOpenInSlicer(filename, blob, slicer.app)
+      sayMade({ saved: true })
       const detail = note ? `Saved to Downloads. ${note}` : "Saved to Downloads"
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "done" })
     } catch (failure) {
@@ -1232,7 +1377,7 @@ export default function PartView({
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "fail" })
       throw failure
     }
-  }, [part?.id, values, slicer, onOpenInSlicer])
+  }, [part?.id, values, slicer, onOpenInSlicer, sayMade])
 
   const onCamera = useCallback(
     (state: CameraState) => {
@@ -1321,10 +1466,12 @@ export default function PartView({
   }, [note])
   const ready = currentBuild && !picking && !apart
   const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
+  const runs = usePlayedRuns(currentBuild && !part?.archived ? build?.played : undefined)
+  const tracks = useMemo(() => (runs.length || motion ? [...runs, ...(motion ?? [])] : undefined), [runs, motion])
   // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
   // In a section cut it only moves: the cut stays open and stays the tool.
   const swings = tool === "move" || tool === "section"
-  const played = usePlayback(runId, tool === null || swings ? motion : undefined, swings)
+  const played = usePlayback(runId, tool === null || swings ? tracks : undefined, swings)
   const playback = played && { ...played, seek: (...at: Parameters<typeof played.seek>) => {
     if (at[2] && tool !== "section") setTool("move")
     played.seek(...at)
@@ -1359,7 +1506,7 @@ export default function PartView({
       }
     : undefined
   const position = playback && playback.track.positions[playback.frame] !== playback.track.at
-    ? `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
+    ? playback.track.run ? undefined : `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
   if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
@@ -1369,7 +1516,7 @@ export default function PartView({
     "measure",
     "section",
     ...(pieces.length >= 2 ? ["apart" as const] : []),
-    ...(motion ? ["move" as const] : []),
+    ...(tracks ? ["move" as const] : []),
     ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
     "label",
   ]
@@ -1385,7 +1532,7 @@ export default function PartView({
   // Edges and faces are the kernel's own, on a part that is one shape as it was built. A mesh has
   // none, a part cut for the bed is drawn in pieces, and while an agent works the part is its to change.
   const handy = currentBuild && !checking && !designer && !part?.archived && !part?.fixed_copy && !project?.needs_approval &&
-    !Array.isArray(build?.stats?.meshes) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
+    !build?.stats?.meshes?.some((file) => typeof file === "string" || !file.solid) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
   const onHand = (spot: HandSpot | null, piece: Piece | null) => {
     if (byHand.edit?.step === "saving") return
     if (byHand.edit) byHand.close()
@@ -1793,7 +1940,7 @@ export default function PartView({
                 ? () => {
                     setChosen(null)
                     pickFeature(chosenAt.current)
-                    ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
+                    ask(`Change the ${partInside(clicked.part)}: `)
                   }
                 : undefined
             }
@@ -1903,7 +2050,7 @@ export default function PartView({
     />
   ) : null
   const strip = (stripShown || sizesOnly) && project ? (
-    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
+    <ProjectStrip key={project.id} project={project.name} system={!!project.system} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
   const publishable: PublishDesign | null = publish && part && build?.glb_url && !viewing && !isFitTest(part.name)
@@ -1914,15 +2061,34 @@ export default function PartView({
         picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
         // The site says a print in mm, whoever made it.
         unit: part.unit === "in" && part.build?.stats?.making?.rows.some((row) => row.how !== "bought") ? "in" : "mm",
+        assembles: canAssemble,
+        films: !build.stats?.no_film,
         doing: progress ? doingOf(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,
+        system: project?.system?.theirs && !part.origin ? { id: project.system.theirs.system, title: project.system.theirs.title, license: project.system.theirs.license } : undefined,
         onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
         onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
       }
     : null
-  const question = (after: "steps" | "print") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
-  const publishing = !!publish?.open && !!publishable && !libraryOpen
+  const question = (after: "steps" | "print" | "saved") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
+  const systemDesign: SystemDesign | null = publishSystem && project && (project.system || project.designs) && !libraryOpen
+    ? {
+        projectId: project.id,
+        title: project.name,
+        theirs: project.system?.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
+        state: buildKey,
+        whole: project.system?.picture ? wholePicture(project.id, project.system.picture, dark) : project.designs ? systemPicture(project.id, project.designs) : null,
+        many: !project.system,
+        thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? `${absolute(url)}${dark ? "&theme=dark" : ""}` : null },
+        onAgent: ask ? (text) => { publishSystem.leave(); ask(text) } : undefined,
+      }
+    : null
+  const ofSystem = systemDesign && part && publishable ? publishSystem!.part(systemDesign, part.id) : null
+  const joined = systemDesign?.theirs && part && publishable && !viewing && runId ? publishSystem!.beside(systemDesign, part.id, runId) : null
+  const publishingAll = !!publishSystem?.open && !!systemDesign
+  const systemButton = systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen)) ? publishSystem!.button(systemDesign) : ofSystem
+  const publishing = publishingAll || (!!publish?.open && !!publishable && !libraryOpen)
 
   const headerEl = (
     <FloatingHeader
@@ -1954,7 +2120,7 @@ export default function PartView({
                     onClick={() => showFolderView({ kind: "overview" })}
                     className="chrome -mx-1 flex max-w-[220px] items-center gap-1.5 rounded-[2px] px-1 text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent max-sm:max-w-[22vw]"
                   >
-                    <Icon name="folder" />
+                    <Icon name={project.system ? "system" : "folder"} />
                     <span className="truncate">{project.name}</span>
                   </button>
                 }
@@ -2041,7 +2207,7 @@ export default function PartView({
                 tall
                 label="What to do with the part"
                 value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
-                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                onValueChange={(next) => (publish?.leave(), publishSystem?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
                 options={[
                   { value: "design", label: "Design" },
                   { value: "print", label: mixed ? "Make" : "Print" },
@@ -2051,7 +2217,9 @@ export default function PartView({
             </div>
           ) : null}
           {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
-          {publish && publishable ? (
+          {systemButton ? (
+            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{systemButton}</div></div>
+          ) : publish && publishable && (!joined?.alone || publish.open) ? (
             <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
           ) : null}
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
@@ -2077,7 +2245,7 @@ export default function PartView({
   )
 
   if (publishing) {
-    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publish.screen(publishable)}</Stage>
+    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publishingAll ? publishSystem!.screen(systemDesign!) : publish!.screen(publishable!)}</Stage>
   }
 
   const working = viewing ? null : (
@@ -2092,6 +2260,42 @@ export default function PartView({
       onStop={onStopDesigner}
     />
   )
+
+  // What a project's overview and a system's both take.
+  const home: Omit<ComponentProps<typeof SystemOverview>, "project" | "system" | "unit"> | null = project && {
+    marks: marks,
+    exportProps: {
+                  dragRegion,
+                  suggest: onSuggestExportSettings, choose: onChooseExportFolder, save: keep, onMade: (ids) => ids.forEach((id) => void sayFinished(id, { saved: true }).catch(() => {})), manage: onManagePrinters,
+                  plate: () => showFolderView({ kind: "plate" }),
+                },
+    projectId: project.id,
+    needsApproval: project.needs_approval,
+    walled: project.walled,
+    parts: parts,
+    onOpen: (name) => onSelectPart?.(name),
+    onNewPart: onNewPart,
+    onMovePart: onMovePart,
+    onRenamed: onPartRenamed,
+    saved: project.hardware ?? null,
+    onManageHardware: manageHardware,
+    onPlate: onSelectPart && (() => showFolderView({ kind: "plate" })),
+    onMake: onSelectPart && ((name, way) => {
+                  cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
+                  openPrint()
+                  onSelectPart(name)
+                }),
+    onOrderBoard: onSelectPart && ((name) => {
+                  openAssemble()
+                  setToBoard(true)
+                  onSelectPart(name)
+                }),
+    counts: project.plate?.parts,
+    onCopy: onCopyText,
+    printer: !!bedOf(project),
+    plateKey: JSON.stringify([buildKey, project.printer, project.plate ?? null]),
+    onSettings: onOpenProject,
+  }
 
   return (
     <UnitContext.Provider value={unit}>
@@ -2122,7 +2326,9 @@ export default function PartView({
         </>
       ) : null}
 
-      {part && viewing && history.comparing ? (
+      {instead ? (
+        <StageColumn><div className="relative min-h-0 min-w-0 flex-1">{instead}</div></StageColumn>
+      ) : part && viewing && history.comparing ? (
         <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} unit={part.unit} history={history} camera={camera} strip={strip} />
       ) : folderBoard && project ? (
         plateOpen ? (
@@ -2133,7 +2339,7 @@ export default function PartView({
             parts={activeParts.filter((p) => !p.assembly)}
             buildKey={JSON.stringify([buildKey, project.printer])}
             settingsKey={JSON.stringify(project.plate ?? null)}
-            save={save}
+            save={keep}
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
             onLayout={setPlateLaid}
@@ -2148,43 +2354,36 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
-            <FolderOverview
-              key={project.id}
-              folder={project.name}
-              marks={marks}
-              exportProps={{
-                dragRegion,
-                suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
-                plate: () => showFolderView({ kind: "plate" }),
-              }}
-              projectId={project.id}
-              needsApproval={project.needs_approval}
-              walled={project.walled}
-              parts={parts}
-              onOpen={(name) => onSelectPart?.(name)}
-              onNewPart={onNewPart}
-              onMovePart={onMovePart}
-              onAsk={ask}
-              onRenamed={onPartRenamed}
-              saved={project.hardware ?? null}
-              onManageHardware={manageHardware}
-              onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
-              onMake={onSelectPart && ((name, way) => {
-                cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
+            {refit && !refit.closed ? (
+              <Refit
+                refit={refit}
+                parts={activeParts}
+                onSay={sayPrints}
+                onOpen={(name) => onSelectPart?.(name)}
+                onPrint={onSelectPart && (async (ids) => {
+                  await plateOnly(project.id, activeParts, project.plate, ids)
+                  showFolderView({ kind: "plate" })
+                })}
+              />
+            ) : project.first_set ? (
+              <FirstSet set={project.first_set} parts={parts} onNewPart={home?.onNewPart} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
                 openPrint()
-                onSelectPart(name)
-              })}
-              onOrderBoard={onSelectPart && ((name) => {
-                openAssemble()
-                setToBoard(true)
-                onSelectPart(name)
-              })}
-              counts={project.plate?.parts}
-              onCopy={onCopyText}
-              printer={!!bedOf(project)}
-              plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
-              onSettings={onOpenProject}
-            />
+                onSelectPart?.(test.name)
+              }} onAnswer={(test) => {
+                setFitClosed(null)
+                setOpen("design")
+                onSelectPart?.(test.name)
+              }} />
+            ) : home && (project.system
+              ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} onAsk={ask}
+                  onTest={onSelectPart && ((name, answer) => {
+                    setFitClosed(null)
+                    setFitSaid(answer ? name : null)
+                    if (answer) setOpen("design")
+                    else openPrint()
+                    onSelectPart(name)
+                  })} />
+              : <FolderOverview key={project.id} folder={project.name} canBeSystem={!!project.systems} onAsk={ask} {...home} />)}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2192,6 +2391,7 @@ export default function PartView({
           ref={awayStage}
           key={part.id}
           part={part}
+          needs={needs}
           projectId={projectId ?? ""}
           named={nameOf}
           values={values}
@@ -2206,6 +2406,7 @@ export default function PartView({
           onDesign={() => setOpen("design")}
           desk={desk}
           onShowFolder={onShowFolder}
+          onShareVideo={onShareVideo}
           fault={fault}
           toCode={toCode}
           toBoard={toBoard}
@@ -2215,7 +2416,7 @@ export default function PartView({
             if (!wires) setOpen("design")
           }}
           onAsk={part.archived ? undefined : ask}
-          onKeepFile={onKeepFile ?? save}
+          onKeepFile={onKeepFile ?? keep}
           onOpenLink={onOpenLink}
           onMake={() => openPrint()}
           onShopping={project?.folder ? () => showFolderView({ kind: "overview" }) : undefined}
@@ -2300,7 +2501,12 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{part.which_fits?.fits.some((one) => one.export_id && !one.chosen) ? (
+                // The file is theirs now, and the answer is what it was printed for.
+                <StageNotice plain>
+                  Printed it? <button type="button" className="text-accent-ink underline underline-offset-2" onClick={() => { setFitClosed(null); setOpen("design") }}>Say which one fits</button>
+                </StageNotice>
+              ) : null}{looseAway}
             </>
           }
           save={async (filename, blob) => {
@@ -2311,12 +2517,15 @@ export default function PartView({
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer && (async (...file) => {
             await onOpenInSlicer(...file)
+            sayMade({ saved: true })
             printed()
           })}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
           // Pieces that still go together aren't the thing yet.
           onHanded={assembles(part) ? undefined : (name) => sayMade({ file: name ?? `${fileName.current}.3mf` })}
           after={question("print")}
+          needs={needs}
+          onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
           onDesign={() => setOpen("design")}
         />
       ) : (
@@ -2330,8 +2539,16 @@ export default function PartView({
           style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {needed ? (
+        {askFit ? (
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} onHome={onSelectPart && (() => showFolderView({ kind: "overview" }))} />
+        ) : systemOffer ? (
+          <SystemOffer offer={systemOffer} />
+        ) : joints ? (
+          <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
+        ) : needed ? (
           <ThingsNeeded needed={needed} />
+        ) : base ? (
+          <HoldsWhere thing={base} onAnswer={onAnswerSize} wait={!!designer} />
         ) : lookedUp ? (
           <LookedUp found={lookedUp} />
         ) : glbUrl || drawing ? (
@@ -2343,6 +2560,7 @@ export default function PartView({
             covers={covers}
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
+            inUse
             sketch={sketch ?? handSketch}
             change={change}
             gridfinity={!!shownBuild?.stats?.gridfinity}
@@ -2498,7 +2716,7 @@ export default function PartView({
             ) : null}
           </div>
         )}
-        {glbUrl ? (
+        {glbUrl && !askFit ? (
           <StageTools
             ref={tools}
             viewItems={[
@@ -2534,7 +2752,8 @@ export default function PartView({
                 pickTool("hang")
               },
             }))}
-            motion={playback ? <MotionControls playback={playback} /> : null}
+            motion={playback ? <MotionControls playback={playback} onPlay={sweep} /> : null}
+            caption={playback?.track.run ? <RunGoal playback={playback} /> : null}
             shown={show ? {
               title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
               found: foundThere(show, motion, unit),
@@ -2552,7 +2771,7 @@ export default function PartView({
         {glbUrl && hidden.length > 0 && !viewing && !show ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex">
             <span className="min-w-24 flex-1" />
-            <div role="status" className="panel chrome pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
+            <div role="status" className="panel pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
               <Icon name="eye-slash" className="text-ink-soft" />
               <span className="text-label min-w-0 truncate font-normal text-ink-soft">{hiddenNote(pieces, hidden)}</span>
               <button
@@ -2570,7 +2789,7 @@ export default function PartView({
         <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${byHand.edit && !viewing ? "pr-[260px]" : ""}`}>
           {strip}
           {part?.archived && !viewing ? (
-            <div role="status" aria-label="Archived part" className="panel chrome flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
+            <div role="status" aria-label="Archived part" className="panel flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
               <span className="flex min-w-[140px] flex-col">
                 <span className="text-label whitespace-nowrap text-ink">Archived</span>
                 <span className="text-caption truncate text-muted">
@@ -2617,10 +2836,10 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp ? (
+        {drawing && !needed && !lookedUp && !joints && !base ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
-              ? "A rough sketch shows up here first. The real part can take several minutes."
+              ? "The first picture shows up here soon. The finished part can take several minutes."
               : who === null
                 ? "Rough sketch. Send a message in the chat to carry on."
                 : "Rough sketch. Sizes and details come with the real part."}
@@ -2632,12 +2851,12 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
-      {alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
+      {instead ? null : alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
         <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
           setFault(wires)
           setOpen("assemble")
         }} onLook={showCode} onAsk={ask} />
-      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      ) : part && !askFit && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}
@@ -2677,6 +2896,8 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? (onBase(shownBuild?.stats?.fits) ? project.system?.base?.name : null) ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} own={part && spokenName(part)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <NeedsRow needs={needs} onPrint={canPrint && !making ? () => openPrint() : undefined} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
@@ -2704,6 +2925,10 @@ export default function PartView({
               </div>
             </>
           }
+          // A system has a button and a page of its own, and a piece is asked about with what it is part of. Behind the library nobody would see it.
+          beside={publish && publishable && !libraryOpen && !project?.system && !byHand.edit ? <>{part.assembly ? null : question("saved")}{publish.address(publishable)}</> : undefined}
+          besideRef={besideCard}
+          after={joined?.shows}
           // Nothing to press before there is a part to make.
           actions={viewing || canPrint ? (
             <div className="flex w-full gap-2">
@@ -2712,7 +2937,8 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : restoreSaid(viewing)}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                // The one thing to press is the way onto the page, while there is one.
+                <Button variant={joined?.alone ? "ink" : "accent"} size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
                   {making ? "Make this" : "Print this part"}
                 </Button>
               )}
@@ -2853,12 +3079,12 @@ const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys
 /** What is not on the stage, for the line that brings it back. */
 function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
-  if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
+  if (left.length === 1 && hidden.length > 1) return `Showing only ${partInside(left[0].part)}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 
 /** What is on the stage: a sheet by saw, by router, by laser or on a cutting machine's mat, and which of those, from 0, or what is ordered. No way is whichever comes first. */
-type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter" | "order"; n: number }
+type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter" | "leather" | "order"; n: number }
 type CutTab = Cut & { label: string; tool: string }
 const FIRST_CUT: Cut = { n: 0 }
 
@@ -2869,9 +3095,10 @@ const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"
     Array.from({ length: count }, (_, n) => ({ way, n, tool, label: count < 2 ? name : ways > 1 ? `${name}, sheet ${n + 1}` : `Sheet ${n + 1}` }))
   return [
     ...(sheetRows(making).length ? sawn.map((thing, n) => ({ way: "sheet" as const, n, tool: saw, label: `${thing === "board" ? "Board" : "Sheet"} ${n + 1}` })) : []),
-    ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "router", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
+    ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "shaper-origin", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
     ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
     ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
+    ...(leatherRows(making).length ? [{ way: "leather" as const, n: 0, tool: "other", label: "Leather" }] : []),
     ...(orderRows(making).length ? [{ way: "order" as const, n: 0, tool: "cutting-service", label: "Order" }] : []),
   ]
 }
@@ -2889,6 +3116,7 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const cnc = useCnc(rest.part, rest.values, cncRows(rest.making).length > 0)
   const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
   const cutter = useCutter(rest.part, rest.values, cutterRows(rest.making).length > 0)
+  const leather = useLeather(rest.part, rest.values, leatherRows(rest.making).length > 0)
   const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
   const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
@@ -2904,6 +3132,7 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const show = (i: number) => onShow(all[i] ?? null)
   const tabs = <MakeTabs tabs={strip} shown={all.indexOf(on)} onShow={show} />
   if (on.way === "order") return <OrderView {...rest} order={order} alone={all.length === 1} tabs={tabs} />
+  if (on.way === "leather") return <LeatherView {...rest} leather={leather} tabs={tabs} />
   if (on.way === "cnc") return <CncView {...rest} cnc={cnc} shown={on.n} tabs={tabs} />
   if (on.way === "cutter") return <CutterView {...rest} cutter={cutter} shown={on.n} tabs={tabs} />
   return on.way === "sheet" ? <SheetView {...rest} sheets={sheets} shown={on.n} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={on.n} tabs={tabs} />

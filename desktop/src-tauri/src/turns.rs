@@ -53,7 +53,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn cancel(&self, session: &str);
     fn close(&self, session: &str);
     fn answer(&self, session: &str, request: u32, option: String) -> Result<(), String>;
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn model(&self, agent: &str, session: &str) -> Option<String>;
@@ -201,8 +201,9 @@ pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 
 enum Job {
     Post { path: String, body: Value },
-    /// The agent stopped working, so what it sketched is no longer about to be.
-    Ended(Value),
+    /// Bookkeeping that nobody in the chat asked for, so a refusal isn't said there: a turn that ended, or the link to a
+    /// part that has another name by now. An engine on another computer may be older and not know the route.
+    Quiet { path: String, body: Value },
     Flush(oneshot::Sender<()>),
 }
 
@@ -528,6 +529,12 @@ impl Project {
         !matches!(self.live().status.phase, Phase::Idle | Phase::Restoring)
     }
 
+    /// Whether the message that starts this part is here, waiting or just sent.
+    pub(crate) fn starts(&self, part: &str) -> bool {
+        let live = self.live();
+        live.status.queue.iter().chain(&live.status.current).any(|message| message.new_part && message.chat_id.as_deref() == Some(part))
+    }
+
     pub(crate) fn waiting(&self) -> usize {
         self.live().status.queue.len()
     }
@@ -599,7 +606,7 @@ impl Project {
                     }
                 }
                 let body = json!({ "part_name": part.part_name, "turn_id": live.turn_id });
-                let _ = self.jobs.send(Job::Post { path: self.path("part-links"), body });
+                let _ = self.jobs.send(Job::Quiet { path: self.path("part-links"), body });
             }
         }
         let driver = live.status.agent.as_deref() == Some("claude");
@@ -788,7 +795,7 @@ impl Project {
             // One that never reached the agent leaves what the library's is drawing alone.
             if matches!(end, End::Done | End::Failed(_)) && live.turn_id.as_ref() == Some(&message.id) {
                 let said = json!({ "turn": message.id, "chat_id": live.status.chat_id, "completed": completed });
-                let _ = self.jobs.send(Job::Ended(said));
+                let _ = self.jobs.send(Job::Quiet { path: self.path("turn-ended"), body: said });
             }
             let clear = completed || matches!(end, End::Repeated);
             let failed = !clear && !live.stopped;
@@ -802,7 +809,24 @@ impl Project {
                     live.status.trouble = trouble.or(live.status.trouble.take());
                 }
                 End::Failed(trouble) => {
-                    let retry = trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
+                    let refused = trouble.as_ref().is_some_and(|said| said.contains(crate::acp::MODEL_REFUSED));
+                    live.extras.refused = refused;
+                    // Claude goes on with the same conversation on another model.
+                    if refused && live.status.agent.as_deref() == Some("codex") {
+                        // Codex has the old model sum up the conversation before another one goes on with it, and
+                        // that is turned down as well. So the next model starts a session of its own.
+                        live.epoch += 1;
+                        live.resume = None;
+                        if live.answered.is_some() {
+                            // It starts without the earlier messages, like another agent would.
+                            live.switched_from = live.status.agent.clone();
+                        }
+                        if let Some(session) = live.status.session.take() {
+                            self.host.close(&session);
+                        }
+                        self.host.select(&self.id, message.chat_id.as_deref().unwrap_or(PROJECT_CHAT), None);
+                    }
+                    let retry = refused || trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
                     live.status.retry = retry;
                     if !retry {
                         live.switched_from = None;
@@ -947,7 +971,7 @@ impl Project {
             return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
         }
         if !message.files.is_empty() {
-            if let Err(refused) = self.host.check_files(&agent, message.files.clone()).await {
+            if let Err(refused) = self.host.check_files(&self.id, &agent, message.files.clone()).await {
                 return End::Unsent(Some(refused));
             }
         }
@@ -968,7 +992,13 @@ impl Project {
             }
         }
         if stored {
-            let pinned = self.live().extras.model.clone();
+            let mut live = self.live();
+            // The account turned the pinned model down, and the person chose this one for the same message.
+            if std::mem::take(&mut live.extras.refused) && live.extras.model.is_some() {
+                live.extras.model = self.host.model(&agent, &session);
+            }
+            let pinned = live.extras.model.clone();
+            drop(live);
             if pinned.is_some() && self.host.model(&agent, &session) != pinned {
                 return End::Failed(Some("Your model changed during sign-in. Send the message again to use this model.".into()));
             }
@@ -1200,6 +1230,10 @@ impl Project {
             if live.epoch == epoch {
                 live.resume = None;
                 live.told = None;
+                if resume.is_some_and(|asked| asked != session) {
+                    // The old conversation could not go on, so this one has to read the saved part first.
+                    live.switched_from = Some(agent.to_string());
+                }
                 live.status.session = Some(session.clone());
                 live.tell_status();
                 None
@@ -1536,9 +1570,8 @@ async fn write_down(project: Weak<Project>, mut waiting: mpsc::UnboundedReceiver
                     project.live().log(ChatEvent::Note { text: error }, None);
                 }
             }
-            // An engine on another computer may be older and have no sketches to end.
-            Job::Ended(body) => {
-                let _ = project.host.post(project.path("turn-ended"), body).await;
+            Job::Quiet { path, body } => {
+                let _ = project.host.post(path, body).await;
             }
             Job::Flush(done) => {
                 let _ = done.send(());
@@ -1593,7 +1626,8 @@ impl Turns {
             if live.status.queue.iter().any(pinned) || live.status.current.as_ref().is_some_and(pinned) {
                 return Err("Wait for the agent to finish your message, then try again.".into());
             }
-            if !refreshing_key && live.status.retry && live.last.as_ref().is_some_and(pinned) {
+            // After a refusal, another model is what gets the message answered.
+            if !refreshing_key && live.status.retry && !live.extras.refused && live.last.as_ref().is_some_and(pinned) {
                 return Err("Sign in to the same model to retry your message, or start a new conversation before switching.".into());
             }
         }
@@ -1658,8 +1692,8 @@ impl Host for AppHost {
         crate::acp::respond_permission(&self.0, session, request, option)
     }
 
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
-        Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
+        Box::pin(crate::acp::read_attachments(self.0.clone(), project.to_string(), files, agent == "claude", crate::phone::using_remote(&self.0)))
     }
 
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {

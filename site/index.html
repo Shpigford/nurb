@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nurb: describe it, make it with the tools you have</title>
-<meta name="description" content="nurb is a free app. Say what you want to make, and it designs it with an AI like ChatGPT, for the tools you own. Or make what other people have designed and shared.">
+<meta name="description" content="nurb is a free app. Say what you want to make, and it designs it with an AI like ChatGPT, for the tools you own. Make one thing, or your own system of parts that all fit together.">
 <meta property="og:title" content="nurb: describe it, make it with the tools you have">
 <meta property="og:description" content="A free app that designs what you describe, for the tools you own. You get the cut list, the files and the steps.">
 <meta property="og:url" content="https://nurb.app/">
@@ -73,6 +73,48 @@
   #whale { position: relative; }
   .crank { position: absolute; width: 44px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .crank:active { cursor: grabbing; }
+  /* The shade is the lamp's switch. Its light falls behind the shade and onto what stands under it. */
+  .bulb { position: absolute; z-index: 1; left: 59.7%; top: 21%; width: 40.3%; height: 43%; padding: 0; border: 0; border-radius: 30% 30% 12% 12%; background: none; cursor: pointer; }
+  .glow { position: absolute; left: 38%; top: 57%; width: 83.7%; height: 60%; opacity: 0; pointer-events: none; transition: opacity .18s; clip-path: polygon(27% 0, 73% 0, 100% 84%, 88% 94%, 50% 100%, 12% 94%, 0 84%); background: linear-gradient(rgba(255, 210, 94, .85), rgba(255, 210, 94, .28) 70%, rgba(255, 210, 94, .12)); }
+  .bulb[aria-pressed="true"] ~ .glow { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
+
+  /* ---- a system of your own ---- */
+  .own { position: relative; display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 32px; padding: 40px; border-radius: 12px; background: var(--stage); }
+  .own .say { display: flex; flex-direction: column; justify-content: center; gap: 28px; min-width: 0; }
+  .ways { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .ways li { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 108px; padding: 12px 16px 12px 12px; border: 1px solid var(--panel-edge); border-radius: 6px; background: var(--ground); font-size: 15px; line-height: 21px; color: var(--ink-soft); }
+  .ways li.yes { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .ways b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+  .ways img { display: block; width: 100%; height: auto; }
+  .own .ask-ways { margin-bottom: 12px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); }
+  .own .set { position: relative; align-self: center; }
+  .own { overflow: hidden; }
+  #tiles { position: relative; }
+  .own .joins { transition: opacity .3s; }
+  .own .set picture img { display: block; width: 100%; height: auto; }
+  .own .joins { position: absolute; right: 0; bottom: 0; width: 184px; font-size: 15px; line-height: 21px; color: var(--on-stage-muted); }
+  .own .joins b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+  .own .joins::before { content: ""; position: absolute; left: 20px; bottom: calc(100% + 6px); width: 1px; height: 78px; background: var(--ink); }
+  .own .joins::after { content: ""; position: absolute; left: 17px; bottom: calc(100% + 82px); width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+  .around { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 640px); align-items: center; gap: 64px; padding-top: 32px; }
+  .around .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+  .sec .around h3 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.025em; }
+  .around p { max-width: 480px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  .around .said { max-width: 420px; margin-top: 8px; font-size: 18px; color: var(--ink); }
+  .around .pic { padding: 36px 40px; border-radius: 12px; }
+  .around .pic img { width: 100%; }
+  @media (max-width: 1180px) { .own { grid-template-columns: 300px minmax(0, 1fr); padding: 28px; } .ways li { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; } .own .joins { position: static; margin: 16px 0 0 auto; } .own .joins::before, .own .joins::after { display: none; } .around { gap: 40px; } }
+  @media (max-width: 900px) {
+    .own { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 20px 16px 24px; }
+    .own .say { gap: 20px; }
+    .own .said { align-self: flex-start; }
+    .ways li { min-height: 88px; }
+    .own .joins { width: auto; margin: 16px 0 0; }
+    .around { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 24px; }
+    .sec .around h3 { font-size: 26px; line-height: 31px; }
+    .around .pic { padding: 20px 16px; }
+  }
 
   /* ---- yours to change ---- */
   .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
@@ -362,7 +404,7 @@
       <p class="also on-desk on-win">Also for <a href="#start">Mac</a> and <a href="/linux">Linux</a>.</p>
       <p class="also on-desk on-linux">Also for <a href="#start">Mac</a> and <a href="/windows">Windows</a>.</p>
       <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Your <a href="/ios">iPhone</a> can connect to it.</span></p>
-      <p class="too">You can also <a href="/projects">make what others have designed</a>, and share your own.</p>
+      <p class="too">You can also make <a href="#systems">your own system of parts</a>, or <a href="/projects">what others have designed</a>.</p>
     </div>
     <div class="apart" id="lamp">
       <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" fetchpriority="high" alt="A desk lamp pulled apart: birch arms and a round birch base, an orange cone for a shade, black knobs and bolts, and a steel disc"></picture>
@@ -412,7 +454,47 @@
   </div>
 </section>
 
-<section class="wrap sec" id="how">
+<section class="wrap sec" id="systems">
+  <div class="head">
+    <h2>Make your own system of parts that fit together.</h2>
+    <p class="lead">Say what it’s for. nurb shows you a few ways the parts can hold together, and you pick one. Every part you ask for after that is made to fit, and nurb checks that it does.</p>
+  </div>
+  <div class="own">
+    <div class="say">
+      <p class="said">“I want my own system of tiles for my desk.”</p>
+      <div>
+        <p class="ask-ways">How should the tiles join together?</p>
+        <ul class="ways">
+          <li class="yes"><img src="pictures/system-way-1.webp" width="312" height="145" loading="lazy" alt=""><span><b>Puzzle edges</b>Drop in from above. Lift one straight up to move it.</span></li>
+          <li><img src="pictures/system-way-2.webp" width="312" height="171" loading="lazy" alt=""><span><b>Bridge keys</b>Small keys join flat edges.</span></li>
+          <li><img src="pictures/system-way-3.webp" width="312" height="168" loading="lazy" alt=""><span><b>Side snap</b>Clicks together from the side.</span></li>
+        </ul>
+      </div>
+      <a class="plans" href="/plans/desk-tiles">Get the plans for these tiles</a>
+    </div>
+    <div class="set">
+      <div id="tiles"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-desk-dark-small.webp 960w, pictures/system-desk-dark.webp 1803w" sizes="(max-width: 900px) calc(100vw - 72px), (max-width: 1180px) calc(100vw - 490px), 828px"><img src="pictures/system-desk.webp" srcset="pictures/system-desk-small.webp 960w, pictures/system-desk.webp 1803w" sizes="(max-width: 900px) calc(100vw - 72px), (max-width: 1180px) calc(100vw - 490px), 828px" width="1803" height="1289" loading="lazy" alt="Gray tiles with small square pegs, locked into each other. On them stand a pen cup, a small dish, a tray with yellow notes, a phone on its stand, a cable holder and headphones on their stand"></picture></div>
+      <p class="joins"><b>Others can add parts</b>Like this headphone stand.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div><h3>Ask for the next part</h3><p>“Now a holder for my cables.” nurb designs it for your system and checks that it goes on.</p></div>
+    <div><h3>Print one small test</h3><p>It tries a few gaps, each with a number. Say which one fits best, and all your parts follow.</p></div>
+    <div><h3>Share it</h3><p>Publish your system on nurb.app. Others can print it, and put parts of their own on its page.</p><a class="go" href="/projects/systems">See systems people share</a></div>
+  </div>
+  <div class="around">
+    <div class="copy">
+      <h3>Or build it around something you own.</h3>
+      <p>A pegboard, a rail, a drawer. Say what it is or send a photo, and nurb asks for the sizes it needs. Then all your holders go on the same way.</p>
+      <p class="said">“I want my own system of holders for the pegboard in my garage.”</p>
+      <a class="plans" href="/plans/pegboard-holders">Get the plans for these holders</a>
+      <p>Already have Gridfinity in a drawer? <a class="go" href="/plans/gridfinity">Make parts that fit it</a>.</p>
+    </div>
+    <div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/system-wall-dark-small.webp 720w, pictures/system-wall-dark.webp 1443w" sizes="(max-width: 900px) calc(100vw - 72px), 560px"><img src="pictures/system-wall.webp" srcset="pictures/system-wall-small.webp 720w, pictures/system-wall.webp 1443w" sizes="(max-width: 900px) calc(100vw - 72px), 560px" width="1443" height="1096" loading="lazy" alt="A pegboard with a hammer, two pliers, three screwdrivers and six hex keys, each in a holder that hangs in the holes and is held by white pins and locking keys"></picture></div>
+  </div>
+</section>
+
+<section class="wrap sec on" id="how">
   <div class="head">
     <h2>Change anything by asking.</h2>
     <p class="lead">You see your design in 3D. Tell nurb what should be different, and watch it change. You don’t have to learn any design software.</p>
@@ -561,6 +643,7 @@
       <a href="/rules">House rules</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a class="maker" href="https://partstash.com" title="A library of the parts you own, by the maker of nurb">Partstash<span>, a library of the parts you own, by the maker of nurb</span></a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
@@ -571,16 +654,24 @@
   const others = () => import('/others.js').then(({ fill }) => fill(document.getElementById('others'))).catch(() => {});
   if (document.readyState === 'complete') others(); else addEventListener('load', others);
 
-  // The two drawings that move wait until the page is done and they come into view. Without them,
+  // The lamp can be switched on.
+  const lamp = document.querySelector('.all .desk .cast');
+  const bulb = Object.assign(document.createElement('button'), { type: 'button', className: 'bulb', title: 'Switch the lamp on or off' });
+  bulb.setAttribute('aria-label', 'Desk lamp');
+  bulb.setAttribute('aria-pressed', 'false');
+  bulb.addEventListener('click', () => bulb.setAttribute('aria-pressed', bulb.getAttribute('aria-pressed') === 'false'));
+  lamp.querySelector('picture').before(bulb, Object.assign(document.createElement('span'), { className: 'glow' }));
+
+  // The three drawings that move wait until the page is done and they come into view. Without them,
   // with reduced motion or to save data, the pictures stay as they are and nothing is missing.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
-    const near = (id, start) => new IntersectionObserver((seen, watch) => {
+    const near = (id, start, room = 200) => new IntersectionObserver((seen, watch) => {
       if (!seen.some((one) => one.isIntersecting)) return;
       watch.disconnect();
       const box = document.getElementById(id);
       import('/motion.js').then((motion) => motion[start](box)).catch(() => {});
-    }, { rootMargin: '200px' }).observe(document.getElementById(id));
-    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); };
+    }, { rootMargin: `${room}px` }).observe(document.getElementById(id));
+    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); near('tiles', 'tiles', 900); };
     if (document.readyState === 'complete') begin(); else addEventListener('load', begin);
   }
 </script>

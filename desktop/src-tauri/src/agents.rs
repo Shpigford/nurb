@@ -226,6 +226,8 @@ pub struct AgentStatus {
     account: Option<String>,
     /// Extra detail worth showing ("max plan"), when the check provides it.
     detail: Option<String>,
+    /// What is in the way of good work although it is set up: a model of their own that holds too little.
+    warning: Option<String>,
     note: &'static str,
     /// The vendor's installer command, for agents the app finds but the user
     /// installs. The rail hides uninstalled agents; the help modal uses this.
@@ -271,6 +273,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
                 logged_in: auth.logged_in,
                 account: auth.account,
                 detail: auth.detail,
+                warning: if agent == AgentKind::Own { crate::own_model::load().and_then(|choice| crate::own_model::lacks(&choice)) } else { None },
                 note: agent.subscription_note(),
                 install: agent.install_command(),
             }
@@ -286,6 +289,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
             logged_in: None,
             account: None,
             detail: None,
+            warning: None,
             note: agent.subscription_note(),
             install: agent.install_command(),
         }));

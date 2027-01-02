@@ -80,8 +80,7 @@ const toPrint = async (row = true) => {
   await userEvent.click(await screen.findByRole("radio", { name: "Print" }))
   if (row) await userEvent.click(await screen.findByRole("button", { name: / mm$/, expanded: false }))
 }
-// Each size test renders the whole app and waits out a debounce, a request and a
-// rebuild. A loaded CI runner has taken over a second for that chain, so the waits
+// Each size test renders the whole app and waits out a request and a rebuild. A loaded CI runner has taken over a second for that chain, so the waits
 // below allow five, and the tests get room for two of them.
 describe("sizes", { timeout: 15000 }, () => {
   const width = { name: "width", kind: "float" as const, default: 80 }
@@ -100,18 +99,15 @@ describe("sizes", { timeout: 15000 }, () => {
     fireEvent.blur(box)
   }
 
-  it("posts the whole value map once, after the debounce", async () => {
+  it("posts the whole value map once, and at once", async () => {
     state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }, width], overrides: { wall: 3 }, build: wide })
     install({ ...saved, "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
     const box = await field()
-    vi.useFakeTimers()
     type(box, 81)
-    act(() => void vi.advanceTimersByTime(40))
-    expect(sent("/params")).toHaveLength(0)
-    act(() => void vi.advanceTimersByTime(200))
-    vi.useRealTimers()
-    await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
+    expect(sent("/params")).toHaveLength(1)
+    await act(async () => {})
+    expect(sent("/params")).toHaveLength(1)
     expect(sent("/params")[0].body).toEqual({ values: { width: 81, wall: 3 }, attempt: expect.any(String), typed: ["width"] })
   })
 
@@ -675,13 +671,13 @@ describe("print time", () => {
     await userEvent.clear(x)
     await userEvent.type(x, "270")
     await userEvent.clear(y)
-    await userEvent.type(y, "270")
+    await userEvent.type(y, "270,5")
     await userEvent.clear(z)
     await userEvent.type(z, "270")
     await userEvent.click(screen.getByRole("button", { name: "Add printer" }))
 
     await waitFor(() => expect(sent("/api/printers/custom")).toHaveLength(1))
-    expect(sent("/api/printers/custom")[0].body).toEqual({ label: "My 270", bed: [270, 270, 270] })
+    expect(sent("/api/printers/custom")[0].body).toEqual({ label: "My 270", bed: [270, 270.5, 270] })
     await waitFor(() => expect(sent("/api/projects/p2/printer")).toHaveLength(1))
     expect(sent("/api/projects/p2/printer")[0].body).toEqual({ profile: "custom_my_270" })
   })

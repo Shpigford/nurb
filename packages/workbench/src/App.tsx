@@ -7,6 +7,7 @@ import PartView from "./PartView"
 import Transcript from "./Transcript"
 import { projectChat } from "./projectChat"
 import { useProject } from "./useProject"
+import { useWhole } from "./useWhole"
 
 export default function App() {
   const initial = useMemo(readSelection, [])
@@ -28,6 +29,7 @@ export default function App() {
   }, [])
 
   const { project, missing } = useProject(projectId)
+  const { choose } = useWhole({ projectId, project, open: partName, show: setPartName, link: initial })
 
   useEffect(() => {
     void loadProjects()
@@ -80,7 +82,10 @@ export default function App() {
       earlierChats={chat?.history}
       opening={Boolean(projectId) && !project}
       partName={partName}
-      onSelectPart={setPartName}
+      onSelectPart={(name) => {
+        if (projectId) choose(projectId, name)
+        setPartName(name)
+      }}
       onPartRenamed={(was, name) => setPartName((open) => (open === was ? name : open))}
       header={{
         start: (
@@ -95,6 +100,7 @@ export default function App() {
                 onChange={(e) => {
                   setProjectId(e.target.value)
                   setPartName(null)
+                  choose(e.target.value, null)
                 }}
                 className="text-label -mx-1 max-w-[180px] max-sm:max-w-[16vw] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
               >
@@ -117,7 +123,7 @@ export default function App() {
             <p className="text-caption text-muted">The agent talks here through the nurb connection.</p>
           }
         >
-          <Transcript messages={messages} />
+          <Transcript messages={messages} onStage={part?.base?.need?.id} />
         </ChatPanel>
       }
     />

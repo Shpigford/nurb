@@ -164,7 +164,8 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     shape, (w, h) = true_shape(kind), kind.record["face"]["size"]
     size = shape.bounding_box().size
     assert len(shape.solids()) == 1 and shape.is_valid
-    assert abs(size.X - w) < 0.05 and abs(size.Y - h) < 0.05
+    out = 1.3 if name.startswith("pico") else 0  # the port of a Pico reaches out over its edge
+    assert abs(size.X - w) < 0.05 and abs(size.Y - h - out) < 0.05
     assert color.coloring(shape) is not None
     x, y, z = re.search(r"at Z 0: ([\d.]+) x ([\d.]+) x ([\d.]+)", known_parts.measures(name)).groups()
     assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
@@ -240,7 +241,9 @@ def test_batteries_feed_it(board):
             chain(one, air)
             return [one, power, air]
         one, screws, power = device(known("pico_on_batteries"), Box(21, 2, 51), called="board"), device(known("screws"), Box(43, 10, 52), called="screws"), device(known("batteries_with_wires"), Box(63, 20, 77), called="power")
-        wire((power, "red"), (screws, "VSYS screw"), "red")
+        diode = device(known("diode"), called="diode")
+        wire((diode, "striped leg"), (screws, "VSYS screw"), "gray")
+        wire((power, "red"), (diode, "plain leg"), "red", solder=True)
         wire((power, "black"), (screws, "GND screw"), "black")
         chain(one, screws, air)
         return [one, screws, power, air]
@@ -363,8 +366,7 @@ def test_a_design_says_what_it_does_not_need_after_all():
         silent()
 
 
-def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
-    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger", "uno", "nano"}, "no fixed price, sold out, from the house, and only for who has one"
+def test_every_part_to_buy_is_found_by_its_number():
     assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}
 
 

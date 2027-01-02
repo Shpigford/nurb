@@ -7,7 +7,7 @@ import json
 import re
 import secrets
 
-from . import db, edit, engine_run, photo_readings, raster, requirements, spec
+from . import db, edit, engine_run, mcp_server, photo_readings, raster, requirements, spec
 
 _KEY = secrets.token_bytes()
 STALE = "The part changed during review. I left the newer version alone."
@@ -93,16 +93,16 @@ def _passes(checks, findings):
 def review(conn, project, turn, name, sent):
     state = _current(conn, project, turn, name, sent.get("review_key"), sent.get("agent"))
     if not state or ("stamp" in sent and sent["stamp"] != state[3]):
+        # In the chat of one part the agent made another: that one is not looked at here, and nobody changed it.
+        if (user := db.asked(conn, project)) and user["part"] and user["part"] != name:
+            return {"note": ""}
         # A build that failed has its own message, and nobody changed anything.
         part = next((p for p in db.parts_of(conn, project) if p["name"] == name), None)
         run = part and db.latest_run(conn, part["id"], part["current_revision_id"])
         return {"note": "" if run and run["status"] == "error" else STALE}
     part, run, evidence, stamp = state
     if "stamp" not in sent:
-        png = run["render"]
-        if not png:
-            with engine_run.store_released():
-                png = raster.composite(run["glb"])
+        png = mcp_server._render_of(conn, run)
         return dict(stamp=stamp, evidence=evidence, png=base64.b64encode(png).decode("ascii"))
 
     verdict = sent.get("verdict")

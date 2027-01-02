@@ -1,0 +1,31 @@
+[package]
+name = "nurb-native"
+# The wheel has nurb's version. This one never changes.
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3: one file for Python 3.13 and every later one.
+pyo3 = { version = "0.30.1", default-features = false, features = ["macros", "abi3-py313"] }
+# What rolls, falls and stacks, for `play.rs`. Without its parallel part: each case has one core, and the cases run side by side.
+# `enhanced-determinism` takes sines and powers from Rust and not from the system, so every computer gets the same run.
+rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "thin"
+# Not stripped: what Rust's strip tool leaves on a Mac is a file that macOS 27 refuses to load.
+strip = "none"
+# What goes wrong in here is an error in Python, never the end of the process.
+panic = "unwind"
+# An index past the end or a number that got too big stops with an error in a release too.
+overflow-checks = true
+
+[profile.release.package."*"]
+overflow-checks = false

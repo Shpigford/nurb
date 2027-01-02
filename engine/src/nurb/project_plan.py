@@ -8,13 +8,12 @@ so it lies on a light page and on a dark one. One with wires on it comes a secon
 
 import concurrent.futures
 import functools
-import io
 import os
 import re
 
 import numpy as np
 
-from . import cnc, cutlist, cutter, drawers, instructions, laser, ordered, progress, project_pages, published_plan, raster, sheets, wiring_picture, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, instructions, laser, ordered, progress, project_pages, published_plan, raster, sheets, wiring_picture, wiring_steps, wiring_words
 from .canvas import Canvas, box
 
 ROOM = 360, 252  # what a step's picture gets on a phone, in points
@@ -81,9 +80,8 @@ def png(pixels):
     """Flat colors take a quarter of the room with a palette, and nobody sees the difference."""
     from PIL import Image
 
-    out = io.BytesIO()
-    Image.fromarray(np.ascontiguousarray(pixels)).quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(out, "PNG", optimize=True)
-    return out.getvalue()
+    few = Image.fromarray(np.ascontiguousarray(pixels)).quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    return raster.encode_png(np.asarray(few.convert("RGB" if pixels.shape[2] == 3 else "RGBA")))
 
 
 def seen(shot, view, dark, room=ROOM, tall=TALL, page=None):
@@ -96,7 +94,7 @@ def seen(shot, view, dark, room=ROOM, tall=TALL, page=None):
         return shot.pixels(*tall, dark, scale=SHARP)
     if hasattr(shot, "drawn"):
         return shot.drawn(*size, dark)
-    return drawers.call("pointed_out", *shot, view, *size, dark=dark, clear=True) if isinstance(shot, tuple) else drawers.call("frame", shot, view, *size, shadow=None, page=page)
+    return raster.pointed_out(*shot, view, *size, dark=dark, clear=True) if isinstance(shot, tuple) else raster.frame(shot, view, *size, shadow=None, page=page)
 
 
 # What a page can have a drawing of. Any other tool is named beside them.
@@ -203,7 +201,7 @@ def _steps(design, draw, names):
             continue
         title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
         title, rest = _headed(title.rstrip("."), rest)
-        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper")]))
+        say = " ".join(filter(None, [step.get("wrong"), rest, step.get("more"), step.get("on_paper")]))
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
             say = once(say, wiring_words.captions(shot.table.map, shot.n)[0])

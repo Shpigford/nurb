@@ -1,0 +1,4 @@
+[rail_height]
+value = 30.0
+unit = "mm"
+how = "a pretend rail"

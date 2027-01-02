@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
-import { BuildStats } from '../types';
+import { BuildStats, MadeFrom } from '../types';
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
-export declare function meshNames(paths: string[]): string;
+export declare function meshNames(files: MadeFrom[]): string;
 /** How big the part is, and in how many pieces it prints. */
 export declare function PartSize({ stats, unit, building, now, room, line, onChooseJoint }: {
     stats?: BuildStats | null;

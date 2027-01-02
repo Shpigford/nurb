@@ -66,7 +66,7 @@ def slots(solid, half, flat, along):
 
 
 def held(solid, half, others, way):
-    """How a thing with no screw is held: {"how": "pins" | "slots" | "walls" | "clip" | None, "many", "by": the index in
+    """How a thing with no screw is held: {"how": "pins" | "slots" | "hole" | "walls" | "clip" | None, "many", "by": the index in
     `others` of what keeps it from coming out again or None, the first when several do at once, "loose": can it fall out or slide about, "way": the side it
     really comes from}. `half` is the piece it goes into, and one of `others`."""
     axis = int(np.argmax(np.abs(way)))
@@ -83,6 +83,8 @@ def held(solid, half, others, way):
     elif max(free) <= TIGHT:
         if flat == axis and (many := pins(solid, half, flat)) > 1:
             how = "pins"
+        elif abs(np.subtract(*np.delete(wide, axis))) < 0.3 and np.delete(wide, axis).max() < 15:
+            how = "hole"  # as thick as it is wide, like a pin
         elif flat != axis and wide[flat] < 7 and (many := slots(solid, half, flat, 3 - flat - axis)):
             how = "slots"
         else:
@@ -102,6 +104,7 @@ def words(found, many, by, closes):
         "clip": f"Press {them} in until {'they click' if many else 'it clicks'}.",
         "pins": f"{it} go{'' if many else 'es'} onto the {n} little pins.",
         "slots": f"{it} slide{s} into the {'slot' if found['many'] == 1 else f'{n} slots'}.",
+        "hole": f"{it} go{'' if many else 'es'} into the hole there.",
         "walls": f"{it} fit{s} between the little walls there.",
     }.get(found["how"], "")
     if found["loose"]:
@@ -167,9 +170,7 @@ def _depths(meshes, view, bounds, size=160):
     mesh = raster._split(raster.Shot(meshes))[0]
     view = view / np.linalg.norm(view)
     project, _ = raster._camera(_corners(bounds.min(axis=0), bounds.max(axis=0)), view, size, size)
-    points, depth = project(np.asarray(mesh.vertices, dtype=np.float64))
-    faces = np.asarray(mesh.faces, dtype=np.int64)
-    near, painted = raster._rasterize(points, depth, faces, (np.asarray(mesh.face_normals) @ view) > 1e-6, size, size)
+    near, painted = raster._front(mesh.seen(project.rows), size, size)
     return np.where(painted >= 0, near, -np.inf)
 
 
@@ -190,13 +191,13 @@ class Spot:
         reach = float(np.ptp(_corners(low, high) @ along))
         return way * (reach * 1.12 + 5) / slope
 
-    def drawn(self, width, height, dark=False):
+    def drawn(self, width, height, dark=False, sharp=1):
         """The picture, closer than the others: it shares its page, and its edge may cut off a bit of the shadow."""
         wide, tall = round(width * CLOSER), round(height * CLOSER)
         left, top = (wide - width) // 2, (tall - height) // 2
-        return self._drawn(wide, tall, dark)[top:top + height, left:left + width]
+        return self._drawn(wide, tall, dark, sharp)[top:top + height, left:left + width]
 
-    def _drawn(self, width, height, dark):
+    def _drawn(self, width, height, dark, sharp):
         view = self.eye.view()
         low, high = _box(self.thing)
         away = self._away(view)
@@ -207,7 +208,7 @@ class Spot:
         near = _corners(np.maximum(box_low, low - room), np.minimum(box_high, high + room))
         framed = np.vstack([near, _corners(low, high), _corners(low, high) + away])
         shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed, page=raster.PAGE[dark])  # noqa: E731
+        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed, page=raster.PAGE[dark], sharp=sharp)  # noqa: E731
         project = raster._camera(framed, view, width, height)[0]
         if self.lifted is not None:
             out = layer(self.there, shadow)
@@ -216,7 +217,7 @@ class Spot:
             out = self._beam(out, project, view, away)
             ends, _ = project(np.array([(low + high) / 2 + away, (low + high) / 2]))
             edge, _ = project(_corners(low, high) + away)
-            return _arrow(out, *_between(ends, edge))
+            return _arrow(out, *_between(ends, edge, sharp))
         out = self._beam(layer([*self.there, *self.thing], shadow), project, view, 0)
         if self.screws:
             pulled = []
@@ -272,20 +273,24 @@ def _marked(picture, mask, color):
     """The spot in a color of its own, with a line round it."""
     from PIL import Image, ImageFilter
 
-    inner = Image.fromarray(mask)
     size = max(3, round(picture.shape[1] / 200) | 1)
-    line = np.asarray(inner.filter(ImageFilter.MaxFilter(size)), dtype=float) - np.asarray(inner.filter(ImageFilter.MinFilter(size)), dtype=float)
+    line = np.zeros(mask.shape)
+    if mask.any():
+        # Only round the spot: these filters are slow, and most of the picture is empty.
+        near = tuple(slice(max(int(at.min()) - 2 * size, 0), int(at.max()) + 2 * size + 1) for at in np.nonzero(mask))
+        inner = Image.fromarray(np.ascontiguousarray(mask[near]))
+        line[near] = np.asarray(inner.filter(ImageFilter.MaxFilter(size)), dtype=float) - np.asarray(inner.filter(ImageFilter.MinFilter(size)), dtype=float)
     much = np.maximum(mask / 255 * 0.38, np.clip(line / 255, 0, 1))[..., None]
     over = np.concatenate([np.broadcast_to(np.array(color, dtype=float), (*mask.shape, 3)), much * 255], axis=2).astype(np.uint8)
     return raster._over(over, picture)
 
 
-def _between(ends, edge):
+def _between(ends, edge, sharp):
     """Where the arrow begins, just outside the thing, and where it ends, in the middle of the spot."""
     start, end = ends
     way = (end - start) / max(float(np.linalg.norm(end - start)), 1e-6)
     out = float(((edge - start) @ way).max())
-    return start + way * min(out + 4, float(np.linalg.norm(end - start)) * 0.72), end
+    return start + way * min(out + 4 * sharp, float(np.linalg.norm(end - start)) * 0.72), end
 
 
 def _arrow(picture, start, end, wide=1.0):

@@ -38,10 +38,12 @@ Android opens a pairing link straight in the app only when `https://nurb.app/.we
 ## Tests and device checks
 
 ```sh
-./gradlew testDebugUnitTest lintDebug assembleDebug
+../scripts/queue.sh build ./gradlew testDebugUnitTest lintDebug assembleDebug
 # With an emulator or phone attached:
-./gradlew connectedDebugAndroidTest
+../scripts/queue.sh test ./gradlew connectedDebugAndroidTest
 ```
+
+`queue.sh` takes a turn in your computer's queue for heavy jobs if it has one, and otherwise just runs the command.
 
 Protocol tests consume the same deterministic Noise fixture as iOS and verify encrypted framing, pairing validation and tamper rejection. Viewer tests cover the supported GLB mesh, camera behavior and allocation bounds. Outbox tests cover interrupted sends, acknowledged messages, lost messages and transcript reconciliation. The instrumented smoke test opens a bundled part, uses PixelCopy to verify that the native GL surface contains the model, and checks Activity recreation and navigation. A paired-desktop check additionally exercises live library loading, chat-driven changes, photos, measurement answers and 3MF export.
 

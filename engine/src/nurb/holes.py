@@ -247,10 +247,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     the whole part, in the part or in an assembly, but not one made of a piece before
     it is joined, and not a mirror(): mirror the part's source instead.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "fasten()")
     key = str(size).strip().upper()
     if key not in FASTENERS:
         raise ValueError(
@@ -322,6 +319,24 @@ def insert_stock(key, saved=True):
 
     mine = saved_insert(key) if saved else None
     return mine or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
+
+
+def _placed(at, who):
+    """Where something goes in, from what a design said: a Location, or a bare point."""
+    from build123d import Location
+
+    if isinstance(at, Location):
+        return at
+    try:
+        point = [] if isinstance(at, str) else [float(v) for v in at]
+    except (TypeError, ValueError):
+        point = []
+    if len(point) not in (2, 3):
+        raise ValueError(
+            f"{who} needs where it goes first, then the rest: a point like (x, y, z), or Pos(x, y, top) * Rot(180, 0, 0) for one that goes down "
+            f"into a top face. It got {type(at).__name__} {str(at)[:60]!r} there"
+        )
+    return Pos(*point)
 
 
 def _local_up(at):
@@ -621,7 +636,7 @@ def insert_findings(shape, placed):
             Cylinder(inner + wall, length - lead, align=_SEATED) - Cylinder(inner, length - lead, align=_SEATED)
         )
         try:
-            missing = 1 - inside(ring, shape)
+            missing = 1 - inside(ring, shape, inner)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:
@@ -637,14 +652,16 @@ def insert_findings(shape, placed):
 def place_findings(shape, placed):
     """Each screw, insert or nut that is recorded where the part has no hole for it. The record stays where the
     call said, so moving the cutter afterwards leaves the hardware list, the pictures and the steps behind."""
-    from .checks import WARN, Finding
+    import numpy as np
+
+    from .builder import _moved
+    from .checks import WARN, Finding, _within
     from .meshpart import Mesh
     from .mounts import WALL_SCREWS
 
     if isinstance(shape, Mesh):  # it can't be asked about one point
         return []
-    bodies, lost = shape.solids(), []
-    filled = lambda at, *spot: any(body.is_inside((at * Pos(*spot)).position) for body in bodies)  # noqa: E731
+    found = []
     for spec, at in placed:
         if spec["kind"] == "wall_screw" and spec["seat"] == "countersink":
             across = WALL_SCREWS[spec["size"]]["head"]
@@ -652,10 +669,22 @@ def place_findings(shape, placed):
             across = spec.get("od") or FASTENERS[spec["size"]]["nut_flats" if spec["kind"] == "nut" else "clearance"]
         else:
             continue
-        # Close around the shaft, all the way down: a screw through a circuit board only reaches its post further on.
-        reach = max(3, int(spec.get("length") or spec.get("depth") or 0))
         ring = [(math.cos(a) * (across / 2 + 0.7), math.sin(a) * (across / 2 + 0.7)) for a in (k * math.pi / 4 for k in range(8))]
-        if all(filled(at, 0, 0, z) for z in (1, 2, 3)) or not any(filled(at, x, y, z) for z in range(1, reach + 1) for x, y in ring):
+        found.append((spec, at, ring))
+    if not found:
+        return []
+
+    def spots(at, around, depths):
+        return _moved(np.array([(x, y, z) for z in depths for x, y in around], dtype=float), at.wrapped)
+
+    # All of them in one question: three spots down the middle and eight around each.
+    near = np.concatenate([spots(at, [(0, 0), *ring], (1, 2, 3)) for _, at, ring in found])
+    lost = []
+    for (spec, at, ring), there in zip(found, _within(shape, near).reshape(-1, 3, 9)):
+        middle, close = there[:, 0].all(), there[:, 1:].any()
+        # Close around the shaft, all the way down: a screw through a circuit board only reaches its post further on.
+        reach = int(spec.get("length") or spec.get("depth") or 0)
+        if middle or not (close or reach > 3 and _within(shape, spots(at, ring, range(4, reach + 1))).any()):
             lost.append((spec, at))
     if not lost:
         return []
@@ -702,16 +731,16 @@ def _goes_through(pin, part):
     a, b = (k for k in range(3) if k != along)
     if size[along] < 1.5 * max(size[a], size[b]) or not hasattr(part, "solids"):
         return False
-    bodies, mid = part.solids(), tuple(box.center())
+    from .checks import _within
+
+    mid = tuple(box.center())
+    spots = []
     for step in (0.2, 0.35, 0.5, 0.65, 0.8):
         for wide in (0.3, 0.5):  # a bolt's head is as wide as its box, and its shaft about half of that
-            around = 0
             for k in range(8):
                 at = list(mid)
                 at[along] = mid[along] + (step - 0.5) * size[along]
                 at[a] += math.cos(k * math.pi / 4) * (size[a] * wide + 0.8)
                 at[b] += math.sin(k * math.pi / 4) * (size[b] * wide + 0.8)
-                around += any(body.is_inside(tuple(at)) for body in bodies)
-            if around == 8:
-                return True
-    return False
+                spots.append(at)
+    return bool(_within(part, spots).reshape(-1, 8).all(axis=1).any())

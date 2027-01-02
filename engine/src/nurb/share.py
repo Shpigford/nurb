@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import db, fit_tests, making, programs, sandbox, share_dependencies
+from . import db, fit_tests, making, programs, sandbox, share_dependencies, systems
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -33,6 +33,22 @@ MIXED = 2
 WIRED = 3
 # One whose meshes lie in files beside it (see `published.whole`). Only a published project has those, never a link.
 LARGE = 4
+# One with leather, whatever else is in it. A nurb from before it has none of these words. A published one can have meshes
+# beside it too.
+LEATHER = 5
+# One that says how it goes together with others (`systems.py`), whatever else is in it. A nurb from before has no such words.
+# A published one can have meshes beside it too.
+FITTED = 6
+# The page of a whole project with many designs (`many_designs.py`). None of them is in it, each has a page of its own, so a nurb that
+# would open only this file has to say that it needs an update.
+MANY = 7
+# One with words that nurb's functions have since 1.62, whatever else is in it: a nurb from before fails on them in every build.
+# A published one can have meshes beside it too. A word that comes later needs a number of its own.
+WORDS_62 = 8
+NEW_WORDS = {"snap_arm": "opens", "snap_cover": "often", "snap_frame": "often", "cable_clip": "material"}
+NEWEST = WORDS_62
+WITH_MESHES = (LARGE, LEATHER, FITTED, WORDS_62)  # what can have files beside it
+LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
@@ -116,6 +132,12 @@ def bundle(conn, part, run, values):
         why = Incomplete(f"Cannot include {issues[0]}.")
         why.what = list(dict.fromkeys(issues))
         raise why
+    if systems.OPEN and systems.files_with({m["name"]: m["source"] for m in modules}):
+        from . import fit_versions, system_desk
+
+        # Somebody else's file has their numbers, whatever the parts here were built with last.
+        now = {} if system_desk.other(conn, part["project_id"]) else fit_versions.now(conn, part["project_id"])
+        modules = [m | {"source": fit_versions.numbered(m["source"], now)} if not m["name"].startswith("base_") else m for m in modules]
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
@@ -123,7 +145,7 @@ def bundle(conn, part, run, values):
     # Only what this design runs on its boards. wiring.py stays: it is written again from the wires.
     carried = list(dict.fromkeys(name for one in sources for name in programs.needed(one, code)))
     return {
-        "format": WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
+        "format": WORDS_62 if any(map(_has_new_words, sources)) else FITTED if any(map(systems.used_in, sources)) else LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
         **({"making": ways} if ways else {}),
@@ -164,19 +186,42 @@ def _has_electronics(source):
     )
 
 
+def wired(shared):
+    """Has this design electronics? Its format says so only as long as nothing else in it asks for a newer one."""
+    return any(_has_electronics(one["source"]) for one in (shared, *(shared.get("modules") or ()), *(shared.get("parts") or ())))
+
+
+def _has_leather(source):
+    """Does this source call nurb's own words for leather? Not a function of its own by such a name."""
+    return "leather" in source and any(call.func.id in LEATHER_WORDS for call in _calls(source))
+
+
+def _has_new_words(source):
+    """Does this source say a word to one of nurb's functions that a nurb before 1.62 doesn't take, or carry a job?"""
+    if "nurb.jobs" in source and any(isinstance(n, ast.ImportFrom) and n.module == "nurb.jobs" or isinstance(n, ast.Import) and any(a.name == "nurb.jobs" for a in n.names) for n in ast.walk(ast.parse(source))):
+        return True
+    return any(word in source for word in NEW_WORDS) and any(said.arg == NEW_WORDS.get(call.func.id) for call in _calls(source) for said in call.keywords if said.arg)
+
+
+def _calls(source):
+    """The calls by a plain name that isn't a function of the design's own, so it is nurb's or the kernel's."""
+    tree = list(ast.walk(ast.parse(source)))
+    own = {n.name for n in tree if isinstance(n, ast.FunctionDef)}
+    own |= {a.asname or a.name for n in tree if isinstance(n, ast.ImportFrom) and not (n.module or "").startswith("nurb") for a in n.names}
+    return [n for n in tree if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id not in own]
+
+
 def picture(glb):
     """The link preview: the part on the stage color, wide like every link card."""
+    import numpy as np
     from PIL import Image
 
     from . import raster
 
-    png = raster.render(glb, width=1200, height=630, view="iso", shadow=raster.SHADOW)
-    shot = Image.open(io.BytesIO(png)).convert("RGBA")
+    shot = Image.fromarray(raster.frame(glb, "iso", 1200, 630, ghost=False, shadow=raster.SHADOW, scene=True))
     ground = Image.new("RGBA", shot.size, (0xE5, 0xF0, 0xFB, 255))
     ground.alpha_composite(shot)
-    out = io.BytesIO()
-    ground.convert("RGB").save(out, "PNG", optimize=True)
-    return out.getvalue()
+    return raster.encode_png(np.asarray(ground.convert("RGB")))
 
 
 LONG = 1600  # pixels of a cutout's longer side, at least
@@ -186,16 +231,12 @@ def cutout(glb):
     """The thing by itself, for a page with a ground of its own, light or dark: nothing behind it and nothing under it,
     seen as every other, and cropped to it. A shown thing whose color the design gives belongs to it, like the pot of a plant
     that is watered. A plain one is only there to check against, and a desk or a wall is where it goes."""
-    from . import raster
+    from . import in_use, raster
     from .instructions import PLACES
 
-    def drawn(side):
-        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=lambda name: not PLACES.search(name))
-        rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
-        return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
-
-    # Small once, to see how much of the frame it fills.
-    return raster.encode_png(drawn(round(400 * (LONG + 60) / max(drawn(400).shape[:2]))))
+    # The longer side of what is drawn takes all but the margins of a square.
+    side = math.ceil(LONG / (1 - 2 * raster.PAD))
+    return raster.encode_png(raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=True if in_use.told(glb) else lambda name: not PLACES.search(name), drawn_only=True))
 
 
 MOVED = "This link has just become a page of its own. Open it once more."
@@ -279,9 +320,10 @@ def peek(link, projects=False):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link, projects)
-    if shared.get("format") == LARGE:
+    beside = any(isinstance(one, dict) and "file" in one for one in shared.get("files") or ())
+    if shared.get("format") == LARGE or shared.get("format") in WITH_MESHES and beside:
         raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
-    if shared.get("format") not in (FORMAT, MIXED, WIRED):
+    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER, FITTED, WORDS_62):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
@@ -299,7 +341,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED, MANY, WORDS_62):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -397,9 +439,11 @@ def host():
     return urllib.parse.urlsplit(HOST).netloc.lower()
 
 
-def land(conn, shared, origin=None):
+def land(conn, shared, origin=None, origins=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
-    `db.add_origin`). Returns (project id, part name)."""
+    `db.add_origin`), and `origins` the same for parts of it that are from somewhere else, by their names. Returns (project id, part name)."""
+    if isinstance(shared, dict) and shared.get("format") == MANY:
+        raise ShareError("this project has many designs, and this link opens only one. Open it in the nurb app, under Find.")
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -423,7 +467,7 @@ def land(conn, shared, origin=None):
             )
         source = {"title": shared.get("title") or name, **(origin or {})}
         for entry in [*parts, shared]:
-            db.add_origin(conn, _add_part(conn, project_id, entry), source)
+            db.add_origin(conn, _add_part(conn, project_id, entry), {**source, **(origins or {}).get(entry["name"], {})})
     return project_id, name
 
 

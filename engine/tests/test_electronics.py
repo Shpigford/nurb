@@ -51,7 +51,7 @@ def project(tmp_path, **parts):
 
 
 def build(root, name):
-    return engine_run._build_in_process(root, name, {}, defer_render=True)
+    return engine_run._build_in_process(root, name, {})
 
 
 @pytest.fixture
@@ -133,6 +133,9 @@ def eyes(two=True):
     assert said["programs"][0]["signals"] == {"eye_cs": "board.D1", "eye_dc": "board.D2"}
     assert [join.get("wire") for join in said["joins"]] == ["Jumper wire, socket to socket"] * 2 + [None]
     assert {"how": "bought", "name": "Jumper wire, socket to socket", "count": 2} in found["stats"]["making"]["rows"]
+    record = found["stats"]["_circuit"]
+    twice = circuit.told(circuit.clean({**record, "programs": {"board": "look", "eye": "look"}}))
+    assert "one_board_each" in [one["rule"] for one in twice["findings"]] and "one_board_each" not in [one["rule"] for one in said["findings"]]
 
 
 ALARM = '''from nurb import *
@@ -182,7 +185,9 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     assert built["circuit"]["findings"] == [] and built["findings"] == []
     assert "3 wire soil.VCC > clue.3V red through back" in built["circuit"]["joins"]
     read = json.loads(mcp_server.dispatch(conn, "get_project", {"project_id": project_id}, BASE).content[0].text)
-    assert next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"] == built["circuit"]
+    # As the build answered nurb could still be looking at the screws, and by now it may be done with that.
+    told = lambda circuit: {key: value for key, value in circuit.items() if key not in ("not_ready", "before_you_answer")}  # noqa: E731
+    assert told(next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"]) == told(built["circuit"])
     [said] = circuit.of_project(conn, project_id)
     assert said.pop("part") == "thirsty_plant" and said.pop("stale") is False
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
@@ -205,7 +210,7 @@ def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_pa
 
 def test_links_are_opened_only_when_somebody_here_wrote_or_approved_them(conn, tmp_path, monkeypatch):
     opened, heard = [], []
-    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V and draws 100 mA. " * 9)
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or {"text": "It needs 3 V and draws 100 mA. " * 9})
     monkeypatch.setattr(db, "listeners", [lambda *event: heard.append(event)])
     design = """from nurb import *
 from nurb.electronics import *
@@ -245,6 +250,24 @@ def lamp():
     assert rules(project_id) == [] and len(opened) == 1
 
 
+def test_a_page_that_comes_while_somebody_asks_for_it_is_not_opened_again(tmp_path, monkeypatch):
+    """The page was written between the look for it and the wish for it, and a maker's site was asked twice."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    link, opened = "https://maker.example/pump", []
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or {"text": "It needs 3 V. " * 20})
+    pages.allow(link)
+    real = pages._load
+
+    def slow(file, *more):
+        if file.name == "allowed.json" and pages._written(link) is None:
+            pages._write(pages._file(link), {"url": link, "state": "ok", "text": "It needs 3 V. " * 20})
+        return real(file, *more)
+
+    monkeypatch.setattr(pages, "_load", slow)
+    record = {"devices": {"pump": {"sources": [("3 V", link, "needs 3 V")]}}}
+    assert pages.looked(record, "p") == {(link, "needs 3 V"): "found"} and not pages.waiting("p") and opened == []
+
+
 def test_a_design_without_electronics_says_nothing(tmp_path):
     source = "from nurb import *\n\n@assembly\ndef pair():\n    return [Box(10, 10, 10), Pos(20, 0, 0) * Box(10, 10, 10)]\n"
     found = build(project(tmp_path, pair=source), "pair")
@@ -259,5 +282,5 @@ def test_agents_hear_of_it_and_the_words_for_it_stay_an_import_of_their_own():
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
     assert "wire(a, b, color" in text  # its own, and not the wire of build123d
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10200
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10300  # with the number of a pin in its maker's drawing in each signature
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])

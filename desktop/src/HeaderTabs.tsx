@@ -10,6 +10,8 @@ export type TabView = {
   renamable: boolean;
   // A project's tab, which holds all its parts and shows whichever is on screen.
   folder: boolean;
+  // That project is a system.
+  system: boolean;
   // The open part, when it is the only one in its project and so nothing else on the page names it.
   only: string | null;
   // The part's last render, or null until it has one.
@@ -164,7 +166,7 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
                     />
                   ) : tab.folder ? (
                     <span className={clsx("grid size-5 shrink-0 place-items-center", !selected && "opacity-80 group-hover:opacity-100")}>
-                      <Icon name="folder" />
+                      <Icon name={tab.system ? "system" : "folder"} />
                     </span>
                   ) : null}
                   <Name
@@ -234,8 +236,10 @@ function Name({ text, className }: { text: string; className: string }) {
   return (
     <span className={clsx("text-label relative min-w-0 overflow-hidden", className)}>
       <span className="invisible whitespace-nowrap">{text}</span>
-      <span className="@container absolute inset-0">
-        <span className="block truncate @max-[25px]:hidden">{text}</span>
+      {/* It asks for 25 px, or for all of itself when it is shorter. Without that room it wraps under the first line, where nothing shows. */}
+      <span className="absolute inset-0 flex flex-wrap content-start overflow-hidden">
+        <span className="h-full w-0" />
+        <span className="max-w-max min-w-0 flex-[1_1_25px] truncate">{text}</span>
       </span>
     </span>
   );
@@ -259,6 +263,8 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
       onFocus={(e) => e.currentTarget.select()}
       onBlur={() => finish(draft.trim() || null)}
       onKeyDown={(e) => {
+        // 229 is a key that an input method takes, like the Enter that picks Japanese characters.
+        if (e.keyCode === 229) return;
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") finish(null);
       }}

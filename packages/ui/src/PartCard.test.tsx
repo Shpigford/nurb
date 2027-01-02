@@ -24,6 +24,14 @@ describe("PartCard", () => {
     expect(seen).toEqual(["open"])
   })
 
+  it("draws the check only for a build that came to an end while the card was there", () => {
+    const { container, rerender } = render(<PartCard part={built} onOpen={() => {}} />)
+    expect(container.querySelector("[data-drawn]")).toBeNull()
+    rerender(<PartCard part={{ ...built, status: "building" }} onOpen={() => {}} />)
+    rerender(<PartCard part={built} onOpen={() => {}} />)
+    expect(container.querySelector("[data-drawn]")).toBeTruthy()
+  })
+
   it("says whether others can see it in place of the revision", () => {
     render(<PartCard part={{ ...built, folder: "Hallway", mark: { says: "Public, older version", seen: true } }} onOpen={() => {}} />)
     expect(screen.getByText("Public, older version")).toBeTruthy()

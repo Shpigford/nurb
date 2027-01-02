@@ -26,7 +26,8 @@ import uuid
 
 import mcp_types as types
 
-from . import db, inventory, private_line, step_tools, workshop
+from . import db, inventory, part_names, private_line, step_tools, workshop
+from .platform_support import patiently
 
 _SAYS = json.loads(pathlib.Path(__file__).with_name("on_hand.json").read_text(encoding="utf-8"))
 # A debug app signs in to a pretend one, which it names to the engine it starts.
@@ -85,7 +86,7 @@ def _write(**news):
         _file().parent.mkdir(parents=True, exist_ok=True)
         scratch = _file().with_suffix(".tmp")
         scratch.write_text(json.dumps(said), encoding="utf-8")
-        os.replace(scratch, _file())
+        patiently(lambda: os.replace(scratch, _file()))
     db.changed("workshop", "workshop", None)
 
 
@@ -558,8 +559,7 @@ def known_as(name):
     """nurb's own name for a part of theirs, by the number of a shop, a board's name or its kind."""
     from . import known_parts
 
-    number = shop_number(name)
-    if number and (found := known_parts.by_number().get(re.sub(r"\D", "", number))):
+    if found := known_parts.numbered(name):
         return found
     return next((known for known, says in KNOWN if says.search(name)), None)
 
@@ -652,7 +652,7 @@ def answers(library):
             if not takes:
                 raise private_line.No(f"Nothing on this list is counted from your parts in {NAME} yet.")
             row = conn.execute("SELECT title, name FROM parts WHERE id = ?", (design,)).fetchone()
-            name = (row["title"] or row["name"].replace("_", " ").capitalize()) if row else db.get_project(conn, project_id)["name"]
+            name = part_names.called(row) if row else db.get_project(conn, project_id)["name"]
             return {"id": id_there(design), "name": name[:120], "parts": takes}
 
     def change(about):

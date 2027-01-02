@@ -1,5 +1,8 @@
 from nurb import *
 
+# Seat and clip: SKÅDIS T-Clip System, copyright Line Arc Line, drawn anew by nurb.
+# License: CC BY 4.0, printables.com/model/256896-skadis-t-clip-system
+
 
 @part
 def tool_holder(

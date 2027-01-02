@@ -7,12 +7,14 @@ lies or stands, one move of the hand each, and a sentence says that place. What 
 order has words for that.
 """
 
+import functools
 import re
 
 import numpy as np
 
-from . import board_bench, seat, step_tools, wiring_arm, wiring_words
+from . import board_bench, ropes, seat, step_tools, wiring_arm, wiring_words
 from .circuit import SERVO
+from .inside import SLACK
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
@@ -32,7 +34,7 @@ UP = np.array([0, 0, 1.0])
 def order(table, blocks, things, joins, way_of):
     """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None, how the power gets in or None, how the glass looks while it is filled). The steps are None when the design doesn't say what closes it or where a piece goes."""
     case = _Case(table, blocks, things, joins, way_of)
-    return case.steps(), case.lifts, case.power, {"with": case.water, "raises": case.lifted}
+    return case.clear(case.steps()), case.lifts, case.power, {"with": case.water, "raises": case.lifted}
 
 
 def stood(blocks):
@@ -51,6 +53,7 @@ class _Case:
         self.on = None  # what the box is put on
         self.seen = set()  # the shown things that a step has brought into the picture
         self.ends = set()  # the pieces that are closed on each other
+        self.beside = set()  # what goes on once the box is closed, in an order that was worked out without the box
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
         self.arms = {on: it for called, device in table.record["devices"].items() if "arm" in device and (it := self.armed(called, device["arm"])) for on in [it["on"]]}
@@ -72,6 +75,10 @@ class _Case:
                     self.solid[i] = _closed(self.meshes(i))
             self.kept[key] = _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < TOUCH or bool(self.stuck(a, b))
         return self.kept[key]
+
+    def sits(self, a, b):
+        """Do they really touch, and not only come close?"""
+        return self.touch(a, b) and _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < 0.1
 
     def stuck(self, a, b):
         """The tape between something and what is only shown, like a box on somebody's jar. It is as thick as it is."""
@@ -144,7 +151,9 @@ class _Case:
         on_it += stand(shut)
         later = [i for i, b in rest.items() if not b["thing"] and self.printed(i)]
         # A tray that something stands on goes on like any piece, with its screws, before the jar is in the way.
-        then = on_it + ([] if not rest else (None if self.standing(later) else self.around(rest, bool(carried))) or self.way_of(rest)) + stand(later)
+        around = None if not rest or self.standing(later) else self.around(rest, bool(carried))
+        self.beside = set() if around else set(rest)
+        then = on_it + ([] if not rest else around or self.way_of(rest)) + stand(later)
         then += self.magnets(then)
         self.nowhere(inside)
         for it in self.arms.values():  # one that a servo turns, like a head with eyes in it, goes onto the shaft instead
@@ -162,7 +171,9 @@ class _Case:
             first[0]["apart"] = list(small)[-1]
             first = self.packed(small) + first
         steps = self.set_down(first, carried, then)
-        return self.with_arms(steps, len(steps) - len(carried) - len(then)) if self.arms else steps
+        steps = self.with_arms(steps, len(steps) - len(carried) - len(then)) if self.arms else steps
+        self.lay(steps, *self.boxed)
+        return steps
 
     def set_down(self, first, carried, then=()):
         """All steps. A wall or a desk is not in the picture before the box gets there."""
@@ -320,6 +331,8 @@ class _Case:
         # Each half gets what is screwed to it while it lies open: once the box is closed nobody reaches those screws.
         halves = self.halves(ends, [self.boards, *tucked, *behind])
         side = {half: way if half == hold or half not in shuts else -way for half in ends}  # where each lies open
+        # One in the middle of a stack carries things on the side away from the boards, like motors on the lid of their box.
+        side.update({half: way for half, ids in halves.items() if ids and all(np.array_equal(side[half], -way) and self.blocked(i, half, -way, 0.3) and not self.blocked(i, half, way, 0.3) for i in [i for i in ids if self.bought(i)] or ids)})
         units = self.units(halves, side)
         deep = lambda i, out: float(self.span(i).mean(axis=0) @ out)  # noqa: E731
         for half, ids in halves.items():
@@ -329,10 +342,13 @@ class _Case:
         for i, (on, from_) in units.items():
             steps += self.lying(i, on, from_, f"Take {self.name(i)}.", steps)
         for half in [i for i in ends if i != hold and halves[i]] + [hold]:
-            more = {"more": f"Put it right beside {self.name(last)}, so that no wire pulls."} if last and half == hold else {}
-            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, its {'open' if half == hold else 'inner'} side towards you.", steps, units, **more)
+            more = {"more": f"The wires go over to {self.name(last)}, so keep the two close together."} if last and half == hold else {}
+            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, shown=half in shuts and side[half] is way, **more)
             if half != hold:
-                brings[half] = last = half
+                brings[half] = half
+                # A key or a window has no wires, so nothing goes over to a half that holds only those.
+                if any(j == self.boards or self.device(j) for i in halves[half] for j in (i, *units.get(i, ((), None))[0])):
+                    last = half
         boards = next(step for step in steps if self.boards in step["ids"])
         boards["looks"] = hang if through not in shuts else {}
         if self.boards in halves[hold]:
@@ -341,10 +357,6 @@ class _Case:
         self.table.lies = [it for it in self.table.lies if (it.points[0] > near[0] - 2).all() and (it.points[0] < near[1] + 2).all()]
         within = {self.table.devices[p] for i in {i for step in steps for i in step["ids"]} for p in self.blocks[i]["leaves"] if p in self.table.devices}
         self.table.lies = [it for it in self.table.lies if not (it.leaves and within.issuperset(it.ends))]
-        walls = [solid for i in line if i != self.boards and (solid := _closed(self.meshes(i)))]
-        # One that runs through a wall doesn't lie like that, and neither do the others between these two.
-        wrong = {frozenset(it.ends) for it in self.table.lies if (wire := _closed([it.tube])) and any((wire ^ wall).volume() > 8 for wall in walls)}
-        self.table.lies = [it for it in self.table.lies if frozenset(it.ends) not in wrong]
         several = len(self.blocks[self.boards]["leaves"]) > 1
         kept = f"{'Their' if several else 'Its'} wires stay on." if not hang and through is None else ""
         port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
@@ -383,7 +395,7 @@ class _Case:
             if self.boards not in halves[hold]:
                 how["more"] = f"{out['more']} {how['more']}"
             steps.append(self.closes(i, f"Put {self.name(i)} on {self.name(hold)}, over the opening.", -way, i in brings, **how))
-        self.lay(steps, None if through in halves and through != hold else hold, {i for half in halves if half != hold for i in halves[half]})
+        self.boxed = None if through in halves and through != hold else hold, {i for half in halves if half != hold for i in halves[half]}, {i for step in steps for i in step["ids"]}
         return steps, {i for step in steps for i in step["ids"]}
 
     def open_try(self, there, way):
@@ -401,14 +413,41 @@ class _Case:
         # The same box in both, and only the plug moves.
         return [{**seen, "page": wiring_words.early(self.table.map)}, {**seen, "page": {k: v for k, v in unplug.items() if k not in ("pictures", "printed")}, "pulls": self.power["out"] * PULLED}]
 
-    def lay(self, steps, hold, brought):
+    def clear(self, steps):
+        """The same steps, with what is beside the box coming from where it really gets to its place: a wheel goes onto its shaft
+        from the side, however free it is above it."""
+        there, aside = [], {}
+        for step in steps or ():
+            if "apart" in step:
+                aside[step["apart"]], there = there, []
+            if "brings" in step:
+                there += aside.pop(step["brings"][0], [])
+            for i in step["ids"]:
+                before = [j for j in there if j not in step["ids"]]
+                shut = lambda way, i=i, before=before: any(self.blocked(i, j, way) for j in before)
+                if i in self.beside and i in step["ways"] and shut(step["ways"][i]):
+                    (low, high), (its_low, its_high) = _span([m for j in before for m in self.meshes(j)]), self.span(i)
+                    far = lambda way, low=low, high=high, its_low=its_low, its_high=its_high: float(np.where(way > 0, high - its_low, its_high - low) @ np.abs(way))
+                    sides = sorted((sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), key=far)
+                    step["ways"][i] = next((way for way in (UP, *sides, -UP) if not shut(way)), step["ways"][i])
+            there += step["ids"]
+        return steps
+
+    def lay(self, steps, hold, brought, box):
         """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place.
-        One that goes out through `hold`, from a thing that is `brought` on another piece, waits until the two are together."""
+        One that goes out through `hold`, from a thing that is `brought` on another piece, waits until the two are together. One that
+        leaves the `box` lies in its place once that much of it is there, and one to a thing that comes later, like the eyes of a head, waits for that."""
+        from .wiring_steps import wire
+
         home = {self.table.devices[p]: i for step in steps for i in step["ids"] for p in self.blocks[i]["leaves"] if p in self.table.devices}
         groups = {}
         for it in self.table.lies:
             groups.setdefault(frozenset(it.ends), []).append(it)
-        there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home} for ends in groups}
+        on, loose = {}, {}  # {the key of a wire whose other end is still free: [(it, from its first end, its way, what it lies on)]}
+        there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home and (home[d] in box or not any(it.leaves for it in its))} for ends, its in groups.items()}
+        # What comes after the box hangs on its cable all the while, so that comes out before the box closes and is led along.
+        late = {ends: next(iter(blocks - box)) for ends, blocks in waits.items() if blocks - box and blocks & box}
+        self.late, led = {id(it) for ends in late for it in groups[ends]}, False
         for ends, blocks in waits.items():
             if hold is not None and blocks & brought and any(it.leaves for it in groups[ends]):
                 blocks.add(hold)
@@ -417,11 +456,12 @@ class _Case:
                 other = set().union(*aside.values())
                 over = [ends for ends, blocks in waits.items() if blocks <= there | other]
                 step["hides"] = [f"{'-'.join(sorted(ends))} from {i}" for ends in over for i in waits[ends]]
-                step["between"] = lambda by, over=over, other=other, out=step["from"]: [_hangs(it, home.get(it.ends[0]) not in other, out, by) for ends in over for it in groups[ends]]
+                step["between"] = lambda by, over=over, there=frozenset(there), comes=frozenset(other), other=other: self.spans([(it, home.get(it.ends[0]) not in other) for ends in over for it in groups[ends]], there, comes, by)
             if "apart" in step:
                 aside[step["apart"]], there = there, set()
             comes = {*step["ids"], *(aside.pop(step["brings"][0]) if "brings" in step else ())}
-            there, out, hang = there | comes, step["brings"][1] if "brings" in step else step.get("from", UP), []
+            stood = there
+            there, hang, new = there | comes, [], {}
             for ends, blocks in list(waits.items()):
                 if blocks <= there:
                     del waits[ends]
@@ -429,12 +469,123 @@ class _Case:
                     step["settles"] = [*step.get("settles", []), *(f"{'-'.join(sorted(ends))} from {i}" for i in blocks)]
                     if blocks - comes:
                         hang += [(it, home.get(it.ends[0]) in comes) for it in groups[ends]]
-                    if (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
+                    if ends not in late and (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
                         step["more"] = " ".join(filter(None, [step.get("more"), said]))
                 elif step["ids"] and (i := step["ids"][0]) in blocks and i != hold:
-                    step["looks"] = {**step.get("looks", {}), f"{'-'.join(sorted(ends))} from {i}": [_hangs(it, home.get(it.ends[0]) == i, out) for it in groups[ends]]}
+                    new[f"{'-'.join(sorted(ends))} from {i}"] = [(it, home.get(it.ends[0]) == i) for it in groups[ends]]
+                    on[f"{'-'.join(sorted(ends))} from {i}"] = i
+                    if ends in late and (said := self.spare(ends, groups[ends], False)):
+                        step["more"] = " ".join(filter(None, [step.get("more"), said]))
             if hang:
-                step["between"] = lambda by, hang=hang, out=out: [_hangs(it, not first, out, by) for it, first in hang]
+                step["between"] = lambda by, hang=hang, stood=frozenset(stood), comes=frozenset(comes): self.spans([(it, not first) for it, first in hang], stood, comes, by)
+            for key in step.get("settles", ()):
+                loose.pop(key, None)
+            # One that lies there already is laid anew when what comes would be in it. Nobody works that out before a picture needs it.
+            moved = {key: rows for key, rows in loose.items() if on[key] in there}
+            # One that is led along is laid from its own way again when something comes to where that is, and never stays under it.
+            for key, rows in moved.items():
+                if id(rows[0][0]) in self.late and comes and self.passes(rows, comes):
+                    moved[key] = [(it, first, None) for it, first, _ in rows]
+                    if led and "Lead the cable" not in (step.get("more") or ""):
+                        step["more"] = " ".join(filter(None, [f"Lead the cable of {self.name(late[frozenset(rows[0][0].ends)])} through its opening.", step.get("more")]))
+            if not led and "under the rim" in (step.get("more") or "") and (out := [i for ends, i in late.items() if ends in waits]):
+                step["more"] = " ".join([*(f"Let {self.name(i)} hang out on its cable." for i in dict.fromkeys(out)), step["more"]])
+                led = True
+            hung = [(key, it, first, None) for key, its in new.items() for it, first in its] + [(key, it, first, way) for key, its in moved.items() for it, first, way in its]
+            for led_along in (False, True):  # apart, so the others needn't be laid anew with it
+                rows = [row for row in hung if (id(row[1]) in self.late) is led_along]
+                ways = functools.cache(lambda rows=rows, there=frozenset(there): self.lies_loose([row[1:] for row in rows], there))
+                for key in dict.fromkeys(key for key, *_ in rows):
+                    loose[key] = [(it, first, lambda n=n, ways=ways: ways()[n]) for n, (mine, it, first, _) in enumerate(rows) if mine == key]
+                    tubes = [wire(way, it.color, it.points[0 if first else -1], it.r) for it, first, way in loose[key]]
+                    if key in new:
+                        step["looks"] = {**step.get("looks", {}), key: tubes}
+                    else:
+                        step["settles"], step["rests"] = [*step.get("settles", []), key], {**step.get("rests", {}), key: tubes}
+
+    def passes(self, rows, ids):
+        """Do these wires run through where these are?"""
+        low, high = _span([m for i in ids for m in self.meshes(i)])
+        return any(((it.points > low) & (it.points < high)).all(axis=1).any() for it, *_ in rows)
+
+    def solids(self, ids):
+        """What these are together, to lay a wire on, with the screws and the tape that hold them."""
+        import manifold3d
+
+        there = {p for i in ids for p in self.blocks[i]["leaves"]}
+        holds = [("holds", n) for n, item in enumerate(self.joins) if item["through"] and there.issuperset(item["through"])]
+        for key in holds:
+            if key not in self.solid:
+                item = self.joins[key[1]]
+                self.solid[key] = _closed(item.get("meshes") or [item["mesh"]])
+        return manifold3d.Manifold.batch_boolean([one for one in (*(self.whole(i) for i in sorted(ids)), *(self.solid[key] for key in holds)) if one is not None], manifold3d.OpType.Add)
+
+    def lies_loose(self, rows, ids):
+        """[the way of each wire whose other end is still free, or None] on what is there: it falls from its contact to the middle, and lies
+        there. One that has a way already keeps it, or starts from that when something is in it now."""
+        rows = [(it, first, way and way()) for it, first, way in rows]
+        (low, high), ways, solid = _span([m for i in ids for m in self.meshes(i)]), [], self.solids(ids)
+        if all(way is not None and ropes.clear(way, it.r, solid) for it, _, way in rows):
+            return [way for *_, way in rows]
+        middle, inner = (low + high) / 2, (high - low) / 2 - 5
+        for it, first, way in rows:
+            points = it.points if first else it.points[::-1]
+            if way is None and (it.tied or id(it) in self.late):
+                way = points  # its loop is tied already, or it is led out, and only the end hangs free
+            if way is None:
+                long = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+                off, start = points[1] - points[0], points[0]
+                off, over = off / np.linalg.norm(off), (middle - start) * (1, 1, 0)
+                over = over / max(np.linalg.norm(over), 1e-6)
+                # Laid out as flat as there is room for, towards the middle if it can be, so it comes down in one long bend.
+                for by, to in ((by, to) for to in (0.15, 0.5, 1.2, 4) for by in np.radians((0, 35, -35, 75, -75))):
+                    way = self.laid_out(start, off, np.array([over[0] * np.cos(by) - over[1] * np.sin(by), over[0] * np.sin(by) + over[1] * np.cos(by)]), to, long, middle, inner)
+                    if (ropes.tube(way[2::4], 1.0) ^ solid).is_empty():
+                        break
+            ways.append(way)
+        # Nothing holds it, so a hand lays it inside, off the rim.
+        lay = lambda some, those: ropes.lie(some, [(2, 0)] * len(some), solid, [rows[n][0].r for n in those], floor=float(low[2]), inside=(middle, inner), tied=[_tied(*rows[n][:2]) for n in those])  # noqa: E731
+        found = lay(ways, range(len(ways)))
+        # Where something is over it now, it comes out by the way it has in the finished thing, which is free.
+        if shut := [n for n, way in enumerate(found) if way is None]:
+            for n, way in zip(shut, lay([np.array(rows[n][0].points if rows[n][1] else rows[n][0].points[::-1]) for n in shut], shut)):
+                found[n] = way
+        return found
+
+    def laid_out(self, start, off, ahead, rise, long, middle, inner):
+        """A loose wire as a hand lays it before it lets go: off its contact, over the things to one side, and round before the rim."""
+        way, turn = [start, start + off * 1.5, start + off * 3, start + off * 4.5], np.radians(17)
+        for _ in range(int(max(long - 4.5, 12) / ropes.STEP)):
+            for sign in (0, 1, 1, 1):
+                ahead = np.array([ahead[0] * np.cos(turn * sign) - ahead[1] * np.sin(turn * sign), ahead[0] * np.sin(turn * sign) + ahead[1] * np.cos(turn * sign)])
+                there = way[-1][:2] + ahead * 12  # as far as it needs to turn back
+                if (np.abs(there - middle[:2]) < inner[:2]).all() or not (np.abs(way[-1][:2] - middle[:2]) < inner[:2]).all():
+                    break
+            way.append(way[-1] + np.array([*ahead, rise]) / np.hypot(1, rise) * ropes.STEP)
+        return np.array(way)
+
+    def spans(self, rows, stood, comes, by):
+        """The wires between what stands there and what is in the hand, this far `by` from its place."""
+        from .wiring_steps import wire
+
+        ways = functools.cache(lambda: self.spanned(rows, stood, comes, np.asarray(by, dtype=float)))
+        return [wire(lambda n=n: ways()[n], it.color, it.points[0 if first else -1], it.r) for n, (it, first) in enumerate(rows)]
+
+    def spanned(self, rows, stood, comes, by):
+        """[the points of each of those, or None for one that is too short for it or can't be there]."""
+        solid, up, out, ways, long = self.solids(stood) + self.solids(comes).translate(tuple(map(float, by))), by / np.linalg.norm(by), [None] * len(rows), {}, []
+        under = min(float((np.asarray(mesh.vertices) @ up).min()) for i in comes for _, mesh in self.meshes(i))
+        for n, (it, first) in enumerate(rows):
+            way = it.points if first else it.points[::-1]
+            far = float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) + SLACK
+            # What lies on the piece in the hand is lifted with it, and what is below it stays.
+            way = way + by * np.clip((way @ up - under) / 3 + 0.5, 0, 1)[:, None]
+            if np.linalg.norm(way[-1] - way[0]) < far * 0.95:
+                ways[n] = way
+                long.append(max(far - SLACK, float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum())))
+        for n, way in zip(ways, ropes.lie(list(ways.values()), [(2, 2)] * len(ways), solid, [rows[n][0].r for n in ways], long=long, tied=[_tied(*rows[n]) for n in ways]) if ways else ()):
+            out[n] = way
+        return out
 
     def spare(self, ends, wires, closing):
         """What to do with the rest of the cable between these two, or nothing when it is no longer than its way."""
@@ -443,7 +594,7 @@ class _Case:
             return "Loop the spare cable beside the board." if any("arm" in self.table.record["devices"][d] for d in ends) else ""
         cm = max(5, round(spare / 50) * 5)
         much = f"About {cm} cm ({round(cm / 2.54)} inches) of cable is left over"
-        return f"{much}: lay it in a loop, as in the picture." if wires[0].loop and not closing else f"{much}. Loop it beside the board."
+        return f"{much}: lay it flat in a loop where there is room." if wires[0].loop and not closing else f"{much}. Loop it beside the board."
 
     def opens(self, hold, axis, line, through, middle):
         """(the piece that holds the boards, what closes it, the way they come off) along one axis, or None when nothing closes it there."""
@@ -459,10 +610,13 @@ class _Case:
         shuts = [i for i in shuts if i == through or (wide(i) > 0.4 * wide(hold)).any() or any(self.screwed(i, j) for j in (hold, *others) if j != i)]
         return (hold, shuts, way) if shuts else None
 
-    def lying(self, i, on, way, said, before, units=(), **more):
-        """The steps that put things on a piece while it lies open on the table, apart from what these steps have there already."""
+    def lying(self, i, on, way, said, before, units=(), shown=False, **more):
+        """The steps that put things on a piece while it lies open on the table, apart from what these steps have there already.
+        `shown`: the words name the side of the first of them."""
         apart = next((step["ids"][0] for step in reversed(before) if "takes" in step), None)
-        steps = [self.step([i], said, way, takes=True, **more, **({} if apart is None else {"apart": apart}))]
+        first = self.held(on[0], i, way) if shown and on else None
+        up = way if first is None else first["way"]
+        steps = [self.step([i], said, up, takes=True, **more, **({} if apart is None else {"apart": apart}))]
         eyes = {}
         for j in on:
             what = "the boards" if j == self.boards and len(self.blocks[j]["leaves"]) > 1 else self.name(j)
@@ -477,6 +631,9 @@ class _Case:
                 by = found["by"]
                 if held := seat.words(found, what.endswith("s"), by and self.name(by), by in self.ends):
                     step["more"] = held
+            if from_ @ up < -0.5:
+                step["more"] = " ".join(filter(None, [f"Turn {self.name(i)} over first.", step.get("more")]))
+            up = from_
             front = self.table.record["devices"].get(self.device(j), {}).get("front")
             if front and what.endswith(" lights"):  # from behind they are a plain board
                 step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))
@@ -523,6 +680,8 @@ class _Case:
         while more := {i: of[j] for i in loose if i not in of for j in of if self.screwed(i, j)}:
             of.update(more)
         of.update({i: ends[0] for i in loose if i not in of and self.touch(i, ends[0])})
+        # A printed piece that sits in another piece of the box goes in there, however close it comes to a board.
+        of.update({i: on for i in loose if i not in of and self.printed(i) and (on := next((end for end in ends[1:] if self.sits(i, end)), None)) is not None})
         while more := {i: ends[0] if ends[0] in on else on[0] for i in loose if i not in of and (on := [of[j] for j in of if self.touch(i, j)])}:
             of.update(more)
         return {end: [i for i in loose if of.get(i, ends[0]) == end] for end in ends}
@@ -742,12 +901,12 @@ class _Case:
 
     def blocked(self, i, j, way, much=0.02):
         """Does j stand in i's way when it moves this way, with more than this share of it?"""
-        from .instructions import _in_the_way, once
+        from .instructions import _in_the_way
 
         key = i, j, tuple(way)
         if key not in self.kept:
             two = {k: self.blocks[k] for k in (i, j)}
-            self.kept[key] = once("blocked", lambda: _in_the_way(two, [way])[0][i, j], two[i]["meshes"], two[j]["meshes"], key[2])
+            self.kept[key] = _in_the_way(two, [way])[0][i, j]
         return self.kept[key] > much
 
     # ---- what stands round it
@@ -1051,24 +1210,12 @@ def _below(meshes, top, span):
     return _cut(meshes, [(-UP, -top)], lambda parts: min(parts, key=lambda p: float(np.linalg.norm(np.reshape(p.bounding_box(), (2, 3)).mean(axis=0) - middle))))
 
 
-def _hangs(it, first, out, by=None):
-    """A wire that comes out of the box to the side somebody looks in from, from its first or its other end. The thing at its
-    far end is in the hand, this far `by` from its place, or not in the picture yet."""
-    from .wiring_steps import _curve, _tube
-
-    def near(points):
-        far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
-        mine = points[(far < 12) & (far <= far[-1] / 2)]
-        return [*mine[:-1][:: max(1, len(mine) // 3)], mine[-1]]
-
-    here, there = near(it.points if first else it.points[::-1]), near(it.points[::-1] if first else it.points)
-    fall = UP * 10 if abs(out[2]) < 0.7 else np.array([0, 10.0, 0])
-    if by is None:
-        rest = [here[-1] + out * 14, here[-1] + out * 30 - fall * 0.5, here[-1] + out * 50 - fall * 1.6]
-    else:
-        there = [p + by for p in there]
-        rest = [here[-1] + out * 14, (here[-1] + there[-1]) / 2 + out * 14 - fall, *there[::-1]]
-    return _tube(_curve([*here, *rest]), 0.75, it.color)
+def _tied(it, first):
+    """Where the tied loop of a wire is, from the end it is laid from."""
+    if it.tied is None or first:
+        return it.tied
+    long = float(np.linalg.norm(np.diff(it.points, axis=0), axis=1).sum())
+    return long - it.tied[1], long - it.tied[0]
 
 
 def _cut(meshes, planes, pick=None):

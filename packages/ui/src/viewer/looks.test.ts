@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Vector3 } from "three"
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import { buildPartGroup, frameScene, isScene, palette, seeThrough } from "./scene"
+import { aroundMade, buildPartGroup, frameScene, isScene, ISO, lookingFrom, palette, SEATED, seeThrough, standUp, turnOf } from "./scene"
 
 const node = (name: string, look?: object, at = 0) => {
   const mesh = new Mesh(new BoxGeometry(10, 10, 10), new MeshBasicMaterial())
@@ -52,4 +52,35 @@ it("opens a scene with all of it in view and the stage filled", () => {
   expect(across).toBeGreaterThan(0.8)
   expect(across).toBeLessThan(0.86)
   expect(seen.max.y - seen.min.y).toBeLessThan(1.6)
+})
+
+it("stands a hook up the way the engine says, on its bit of wall, and what covers it is see-through", () => {
+  const box = (name: string, depth: number) => {
+    const mesh = new Mesh(new BoxGeometry(60, 80, depth), new MeshBasicMaterial())
+    mesh.name = name
+    return mesh
+  }
+  const scene = new Group()
+  const far = box("context", 10)
+  far.geometry.translate(0, -2000, 40)
+  scene.add(box("part", 6), box("context", 10), far)
+  const part = buildPartGroup(scene, new Plane(new Vector3(0, 0, 1), 1e6), palette)
+  // Up is +Y in the design, and the side it prints on goes to the back.
+  const stands = { turn: [1, 0, 0, 0, 0, -1, 0, 1, 0], clear: true, patch: { on: "wall" as const, points: [[0, 0, -3], [50, 0, -3], [0, 60, -3]], faces: [[0, 1, 2]], color: "#64748b", share: 0.2 } }
+  standUp(part, stands)
+  const beside = part.children.filter((mesh) => mesh.name === "context") as Mesh<BoxGeometry, MeshStandardMaterial>[]
+  expect(beside.map(({ material }) => material.opacity)).toEqual([0.4, 0.4, 0.2])
+  const up = new Vector3(0, 1, 0).applyQuaternion(turnOf(stands))
+  expect([up.x, up.y, up.z].map(Math.round)).toEqual([0, 0, 1])
+  // Something two meters long doesn't push the hook out of the picture.
+  part.updateMatrixWorld(true)
+  const seen = aroundMade(part, new Box3().setFromObject(part)).getSize(new Vector3())
+  expect(seen.y).toBeLessThan(160)
+})
+
+it("opens on the side its pictures are taken from", () => {
+  expect(lookingFrom(ISO, null)).toBe(ISO)
+  const stands = { turn: [], clear: false, from: [-0.7, -0.75, 0.6] }
+  expect(lookingFrom(ISO, stands).toArray()).toEqual(stands.from)
+  expect(lookingFrom(SEATED, stands).x).toBe(-SEATED.x)
 })

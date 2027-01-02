@@ -23,7 +23,7 @@ def robot_insides(head_turn=0.0):
     deck = Pos(0, 0, 24.0) * use("motor_deck")
     pin = Pos(19.0, 18.4, 17.1) * use("wake_pin")
     plate = Pos(0, 0, 38.7) * use("battery_plate")
-    holder = head * Pos(0, 0, 31.4) * use("face_holder")
+    holder = head * Pos(0, 0, 30.6) * use("face_holder")
 
     robot = device(ROBOT, Pos(0, 62.6, 12.0) * Rot(0, 0, 90) * true_shape(ROBOT), called="robot", front="+Z", top="-X")
     # its shaft is round and not as deep as its body
@@ -38,7 +38,9 @@ def robot_insides(head_turn=0.0):
     cells = device(CELLS, Pos(0, 75.8, 41.0) * true_shape(CELLS), called="cells", front="+Z", top="+Y")
     eyes = device(EYES, head * Pos(0, -7.6, 49.25) * Rot(90, 0, 0) * true_shape(EYES), called="eyes", front="-Y", top="+Z")
 
-    tapes = [made(add_color(Pos(s * 7.0, 75.0, 30.4) * Box(7, 1, 8), "#3f6fb0"), "bought", "Tape") for s in (-1, 1)]
+    # Up the end of each motor and on along the deck, so it holds the one to the other until the battery plate is on.
+    strip = Pos(0, 75.25, 30.6) * Box(7, 0.5, 8.4) + Pos(0, 69.5, 26.65) * Box(7, 12, 0.5)
+    tapes = [made(add_color(Pos(s * 7.0, 0, 0) * strip, "#3f6fb0"), "bought", "Tape") for s in (-1, 1)]
     aa = [made(add_color(Pos(x, 75.8, 51.0) * Rot(90, 0, 0) * Cylinder(7.2, 50.5), "#3a9a4a"), "bought",
                "Rechargeable AA battery (NiMH)") for x in (-24, -8, 8, 24)]
     board_screws = [_screw(x, y, 13.6) for x, y in _BOARD_SCREWS]

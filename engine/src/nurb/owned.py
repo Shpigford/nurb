@@ -15,6 +15,7 @@ import re
 import tempfile
 
 from . import checks
+from .platform_support import patiently
 
 # What the card in the chat offers, in its order, and the facts worth keeping about each.
 # `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
@@ -32,7 +33,10 @@ COMMON = (
     {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
     {"name": "Cricut", "group": FILE, "takes": "Mat size"},
     {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
+    # A CNC router held in the hand: no models to pick and no area, only its bit.
+    {"name": "Shaper Origin", "group": FILE, "bit": True},
 )
+ORIGIN = COMMON[-1]["name"]
 KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
 SAID = {'"': "in", "″": "in", "”": "in", "inch": "in", "inches": "in", "'": "ft", "′": "ft", "’": "ft", "foot": "ft", "feet": "ft"}
@@ -76,7 +80,7 @@ def _write(have):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as sink:
             json.dump(have, sink, ensure_ascii=False, indent=1)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         os.unlink(scratch)
         raise
@@ -284,6 +288,7 @@ def ticked(tools, other):
     """What somebody ticked, a name or a row, and what they typed beside it, as rows."""
     rows = [{"name": tool} if isinstance(tool, str) else tool for tool in tools if tool != PRINTER]
     typed = [name.strip(" .") for name in re.split(r",|;|\n|\band\b", other)]
+    typed = [ORIGIN if re.fullmatch(r"((my|a|the) )?(shaper|origin|shaper\W*origin)", name, re.I) else name for name in typed]
     rows += [{"name": name} for name in typed if name and not re.search(r"\bprinter\b|^(no|none|nope|nothing|nothing else|n/a)$", name, re.I)]
     once = {}
     for row in rows:
@@ -371,11 +376,13 @@ def common():
     machines = {
         "Laser cutter": [(name, m["area"], True) for m in laser.known()["machines"] for name in (m["name"], *m.get("also", ()))],
         "Cricut": [(name, [side * UNITS["in"] for side in m["mat"]], False) for m in cutter.known()["machines"] for name in (m["name"], *m.get("also", ()))],
-        "CNC machine": [(m["name"], m["area"], m["sure"]) for m in cnc.known()["machines"]],
+        # Somebody may look for theirs among these, and picking it ticks its own tile.
+        "CNC machine": [(m["name"], None if m["name"] == ORIGIN else m["area"], m["sure"]) for m in cnc.known()["machines"]],
     }
     order = lambda model: [int(bit) if bit.isdigit() else bit for bit in re.split(r"(\d+)", model["name"].casefold())]  # noqa: E731
-    rows = {name: sorted(({"name": model, "label": model, "reach": _reach(mm), "sure": sure} for model, mm, sure in models), key=order) for name, models in machines.items()}
-    return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {})} for tool in COMMON]
+    rows = {name: sorted(({"name": model, "label": model, **({"reach": _reach(mm)} if mm else {}), "sure": sure} for model, mm, sure in models), key=order) for name, models in machines.items()}
+    bit = {unit: f"{cnc._bit_said(cnc.known()['bit'], unit)} {unit}" for unit in ("in", "mm")}
+    return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {}), **({"usual_bit": bit} if tool["name"] == ORIGIN else {})} for tool in COMMON]
 
 
 def models_of(name):
@@ -400,6 +407,8 @@ def _machine(row):
 
     for name, module in (("Laser cutter", laser), ("Cricut", cutter), ("CNC machine", cnc)):
         found = module.machine_of({"tools": [row]})
+        if found and found.get("origin"):
+            return ORIGIN, {"model": None, "mm": None, "sure": True}
         if found:
             model = found["model"]
             return name, {"model": model["name"] if isinstance(model, dict) else model, "mm": found.get("area") or found["mat"], "sure": not found["guess"]}
@@ -419,7 +428,7 @@ def shown(have):
             # A Maker 4 is cut like a Maker, and keeps the name it was picked by.
             listed = next((m["name"] for tool in common() if tool["name"] == name for m in tool["models"] if m["name"].casefold() == row["name"].casefold()), None)
             known["model"] = listed or found["model"]
-        if name and (found["model"] or row.get("takes")):
+        if name and found["mm"] and (found["model"] or row.get("takes")):
             known |= {"reach": _reach(found["mm"]), "sure": found["sure"]}
         tools.append({**row, **known})
     return {"tools": tools, "materials": have["materials"], "common": common(), "units": have["units"], "unit": sheets.said_unit(have) or sheets.shown_in(have), "printer": printer(), "printers": [{"name": row["name"], "reach": _reach(row["bed"])} for row in machines.listed()], "has_printer": have["printer"], "asked": have["asked"], "dismissed": have["dismissed"]}

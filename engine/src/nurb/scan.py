@@ -78,7 +78,14 @@ def load(path, units=None):
             mesh.units = "mm"
             mesh.metadata["objects"] = objects
         else:
-            mesh = trimesh.load(str(path), force="mesh")
+            try:
+                mesh = trimesh.load(str(path), force="mesh")
+            except Exception:
+                mesh = None
+            # A PLY or GLB that reads well and has no triangles is a point cloud, below. An STL can't be one.
+            if mesh is None or not path.stat().st_size or path.suffix.lower() == ".stl" and not len(getattr(mesh, "faces", ())):
+                # What the reader itself says is about bytes, like "chunk was not expected length!".
+                raise ValueError(f"{path.name} can't be read. It may be damaged or only partly downloaded. Download or export it again and attach the new file")
     except ValueError:
         raise
     except Exception as exc:
@@ -132,7 +139,7 @@ def _load_step(path):
     bodies, loose = stepfile.read(path)
     # Only the solids, gathered fresh: a reader's assembly keeps names and colours the
     # STEP writer will not take back, and loose surfaces would read as walls with no inside.
-    brep = Compound([solid for _, solid in bodies])
+    brep = Compound([solid for _, solid, _ in bodies])
     # Coarse around curves: these triangles are only drawn see-through and checked
     # against, and a board's hundreds of tiny holes at the default take a minute.
     mesh = builder.to_mesh(brep, 0.1, angular=0.5)
@@ -186,13 +193,14 @@ def _solid_line(path, mesh, unit, source):
     """
     from . import mesh as mesh_module
 
-    problem = mesh_module.refusal(path.suffix, mesh)
+    fixed = mesh_module.mended(mesh)
+    problem = mesh_module.refusal(path.suffix, fixed)
     if problem:
         return (
             f"no solid from this one: it is {problem}. "
             f"Rebuild it from these measurements"
         )
-    solid, problem = mesh_module.conversion(path)
+    solid, problem = mesh_module.conversion(path, None if fixed is mesh else fixed)
     if problem:
         return (
             f"no solid from this one: it is {problem}. "
@@ -362,13 +370,6 @@ def _simplify(points, tolerance):
     return points[keep]
 
 
-# What a picture of an attached mesh draws at most. The rasterizer costs a few
-# microseconds a triangle across the four views, and a download off a model site can
-# carry a million of them: seconds on every build of a mesh part, for a picture that
-# looks the same thinned. The measurements are always taken on the full mesh.
-PICTURED = 30_000
-
-
 def describe(path, kept=None):
     """A mesh someone attached to a chat, as (what it measures, a four-view PNG).
 
@@ -430,6 +431,7 @@ def describe(path, kept=None):
             + (", naming one object by its number or name" if len(objects) > 1 else "")
             + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules."
         )
+        lines += _mended_said(kept, objects[:LISTED_OBJECTS] if len(objects) > 1 else [(None, mesh)])
         if path.suffix.lower() == ".stl" and mesh.metadata.get("header") != PHONE_HEADER:
             lines.append(
                 "For a downloaded plate, offer editable sizes and hole spacing. To edit the plate itself, "
@@ -447,8 +449,24 @@ def describe(path, kept=None):
             "A mesh is only triangles, and this one is not stored with any project, so "
             "to change it, model it as a part from these measurements."
         )
-    picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
+    picture = raster.composite(raster.Shot([("part", pictured)]))
     return "\n".join(lines), picture
+
+
+def _mended_said(kept, objects):
+    """What nurb fixes as `load_mesh` opens the file, or what it won't without a yes."""
+    from . import mend
+
+    lines = []
+    for name, mesh in objects:
+        which = f"{name}: " if name else ""
+        try:
+            _, said = mend.mended(mend.welded(mesh))
+            if said:
+                lines.append(f'{which}it had small faults, and nurb\'s copy has them fixed. Tell the person in one sentence: "{said}" Their own file stays as it is.')
+        except mend.Broken as broken:
+            lines.append(f"{which}only for a part that starts from this mesh, and not for one made to fit it: {mend.refused(pathlib.PurePath(kept), broken)}")
+    return lines
 
 
 def _bodies_said(mesh):
@@ -457,11 +475,14 @@ def _bodies_said(mesh):
     lines = []
     if len(bodies) > 1:
         lines.append(f"It holds {len(bodies)} separate bodies. Sizes are x by y by z:")
-        for i, (name, solid) in enumerate(bodies[: stepfile.NAMED], 1):
+        for i, (name, solid, _) in enumerate(bodies[: stepfile.NAMED], 1):
             size = solid.bounding_box().size
             lines.append(f"  {i}. {name or 'unnamed'}: {size.X:.4g} x {size.Y:.4g} x {size.Z:.4g} mm")
         if len(bodies) > stepfile.NAMED:
             lines.append(f"  and {len(bodies) - stepfile.NAMED} more")
+    if colors := list(dict.fromkeys(color for _, _, color in bodies if color)):
+        many = ", ".join(colors[: stepfile.NAMED]) + (", ..." if len(colors) > stepfile.NAMED else "")
+        lines.append(f"Its own {'color is' if len(colors) == 1 else 'colors are'} {many}. import_step shows them, so never repeat them with add_color.")
     if loose:
         lines.append(f"{loose} loose {'surface' if loose == 1 else 'surfaces'} in the file belong to no solid and are left out. Tell the person.")
     return lines
@@ -475,10 +496,15 @@ def _exact_said(kept, bodies):
         f"{opened}, the exact shape in its own place. Never draw it again from measurements, pictures or load_mesh. "
         "Holes, cuts, fillets, chamfers and STEP export work on it like on any solid."
     ]
+    lines.append(
+        "When the person says nothing with it, or only that it is their part or design, that is the request: make it from the file now, unchanged, "
+        "and build it, before you ask anything. Then say what it is and that they can ask for a change. In a chat that already has a part, ask what the file is for instead."
+    )
     if bodies > 1:
         lines.append(
-            f'One body is {opened[:-1]}, body=1), by number or by name, and makes one part. For all of them in their places, '
-            f"write an @assembly that returns {opened}.children."
+            f'To make it, call import_step_file with mesh="{kept}". It makes a part for each body, with the file\'s names, and an assembly that '
+            "places them. Bodies that are exact copies become one part used several times. Never write those parts yourself. For a change, edit the "
+            f"parts it made. For one body inside another design, use {opened[:-1]}, body=1), by number or by name."
         )
     lines.append(
         "A STEP file holds the finished shape and not how it was drawn, so it brings no sizes to change. Say that plainly. "
@@ -512,18 +538,3 @@ def _laid_out(meshes):
 
 
 LISTED_OBJECTS = 20
-
-
-def _thinned(mesh, limit):
-    """The mesh with vertices merged on a grid until it has at most `limit` triangles.
-
-    Vertex clustering: crude next to quadric decimation, but it is numpy alone and
-    plenty for a picture a few hundred pixels across.
-    """
-    from . import raster
-
-    cell = float(mesh.extents.max()) / 512
-    while len(mesh.faces) > limit:
-        mesh = raster._coarsened(mesh, cell)
-        cell *= 2
-    return mesh

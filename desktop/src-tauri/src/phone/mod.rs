@@ -272,7 +272,7 @@ impl Desk for AppDesk {
         use tauri_plugin_opener::OpenerExt;
         let app = self.app.clone();
         Box::pin(async move {
-            let folder = app.path().download_dir().map_err(|error| trouble("not_saved", &error.to_string()))?;
+            let folder = crate::downloads::folder(&app).map_err(|error| trouble("not_saved", &error))?;
             let path = download(&folder, &name, &file).map_err(|error| trouble("not_saved", &format!("Your computer could not save the file: {error}")))?;
             let path = path.to_string_lossy().into_owned();
             // Where a script has to see what would open, without a slicer coming up.
@@ -445,7 +445,7 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
     if using_remote(&app) { return Err("Open the exported 3MF from Downloads in your local slicer.".into()); }
     #[cfg(not(target_os = "linux"))]
     use tauri_plugin_opener::OpenerExt;
-    let folder = app.path().download_dir().map_err(|error| error.to_string())?;
+    let folder = crate::downloads::folder(&app)?;
     let file = slicer_export(&folder, Path::new(&path))?;
     let serve = serve(&app).await.ok_or("nurb is still starting on your computer.")?;
     let (status, bytes) = tokio::time::timeout(Duration::from_secs(15), ask(serve.port, "GET", "/api/printers", None))

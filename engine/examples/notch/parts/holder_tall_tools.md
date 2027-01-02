@@ -1,7 +1,7 @@
 # holder_tall_tools
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 27.00 x 125.80 x 55.00 mm, 74038.3 mm3, 1 solid, 109 faces
+Size: 27.00 x 127.00 x 55.00 mm, 75667.9 mm3, 1 solid, 109 faces
 Slivers: 4 under 1.0mm2, smallest 0.866mm2, 4 accepted
 Projection: 27.0mm over a 55.0mm back, ratio 0.49 against a 2.5 limit
 Checks: clean
@@ -36,7 +36,7 @@ identified and grabbed. Retention is gravity. Lift straight up to remove.
   reveal above the block, so the block top and the pocket mouths sit at z=-6. The block
   bottom is the bed footprint; nothing runs to the plate only to satisfy printing, so
   there is no corbel.
-- **Six slots need five brackets.** The row is `6 x 17 + 5 x 3 = 117mm` on a 125.8mm
+- **Six slots need five brackets.** The row is `6 x 17 + 5 x 3 = 117mm` on a 127mm
   plate, leaving 4.4mm end walls by expression. `bracket_count` flexes up cleanly and
   the end walls simply grow; below 5 the end wall goes negative, so the part raises
   rather than building a broken row.
@@ -60,8 +60,8 @@ identified and grabbed. Retention is gravity. Lift straight up to remove.
 - Load is a few hundred grams at roughly 12mm of centroid, and the projection ratio is
   0.49, well inside the no-gusset band. Detent dimples in all five channels, since
   removal is a straight upward lift.
-- Verified: channel floors at x=-4.2 with y centers exactly 0, 25.16, 50.32, 75.48 and
-  100.64, every floor the full 21.06mm span. Flexes 5 to 6 to 7 to 5 with the four-face
+- Verified: channel floors at x=-4.2 with y centers exactly 0, 25.4, 50.8, 76.2 and
+  101.6, every floor the full 21.06mm span. Flexes 5 to 6 to 7 to 5 with the four-face
   sliver baseline unchanged, and rejects 4, 3 and 2.
 - Print bottom down. Every pocket wall is vertical and every pocket floor faces up, so
   the part is self-supporting with no bridge in it.
@@ -126,6 +126,8 @@ sliver = 4
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. The bounding box matches Fusion v4 exactly
   (125.8 x 55 x 27mm) and the four-face sliver baseline reproduces. Fusion's
   `ChannelTool`, `CombWeb`, `PocketArray` and `DetentDimplesArray` are a loop and an

@@ -11,14 +11,17 @@ import copy
 import re
 from dataclasses import dataclass
 
-WAYS = ("sheet", "cnc", "laser", "cutter", "bought", "ordered")
+from . import leather_known
+
+WAYS = ("sheet", "cnc", "laser", "cutter", "leather", "bought", "ordered")
 # The ones cut flat at home, which share one run of letters.
-CUT = ("sheet", "cnc", "laser", "cutter")
+CUT = ("sheet", "cnc", "laser", "cutter", "leather")
 # What a person does about each, in the order they do it. None is a print.
-ORDER = ("sheet", "cnc", "laser", "cutter", None, "ordered", "bought")
+ORDER = ("sheet", "cnc", "laser", "cutter", "leather", None, "ordered", "bought")
 # The color of a piece nobody gave one, when it is not a print: wood, then metal.
 WOOD = "#dcb582"
 METAL = "#8e9299"
+LEATHER = "#a86f42"
 WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
 
 # The color a material's own name says, the longer names first, for vinyl, card and felt.
@@ -84,7 +87,7 @@ def made(solid, how, name, material=None, grain=None):
 
     how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "cnc" for one cut on
         the person's own CNC router. "laser" for one cut on their own laser. "cutter" for vinyl, iron-on, card, felt and the like, cut on their own
-        cutting machine, such as a Cricut. "bought" for a finished thing from a shop, like a screw or a caster.
+        cutting machine, such as a Cricut. "leather" for a piece from leather() and the calls like it. "bought" for a finished thing from a shop, like a screw or a caster.
         "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
         "#8 × 2 in wood screw". What is in the package of another thing says so, like "Tube, comes with
@@ -100,18 +103,20 @@ def made(solid, how, name, material=None, grain=None):
     if how not in WAYS:
         if how == "printed":
             raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
-        raise ValueError(f'made() needs how="sheet", "cnc", "laser", "cutter", "bought" or "ordered", not {how!r}')
+        raise ValueError(f'made() needs how="sheet", "cnc", "laser", "cutter", "leather", "bought" or "ordered", not {how!r}')
     if not isinstance(name, str) or not name.strip():
         raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
     if how == "bought" and material is not None:
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
-        like = {"sheet": "3/4 in plywood", "cnc": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl"}.get(how, "3 mm mild steel")
+        like = {"sheet": "3/4 in plywood", "cnc": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl", "leather": "vegetable-tanned leather"}.get(how, "3 mm mild steel")
         raise ValueError(f'made({name!r}) needs its material, like material="{like}"')
     if grain is not None and (how != "sheet" or grain not in GRAINS):
         raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
     if getattr(solid, "volume", 0) <= 0:
         raise ValueError(f"made({name!r}) needs a solid")
+    if (how == "leather") != hasattr(solid, "hide"):
+        raise ValueError(f'made({name!r}): "leather" is for the pieces that leather(), leather_fold(), leather_mold() and leather_gusset() make, and those are always "leather", however they are cut')
     if getattr(solid, "_nurb_scene", None) is not None:
         raise ValueError("made() is for one piece, not an assembly: mark each piece it returns")
     if hasattr(solid, "_nurb_instances"):
@@ -190,7 +195,11 @@ def leaves(shape):
 def _every(shape):
     from . import builder
 
-    return [{"piece": piece, "name": name, "solid": solid, "made": of(solid)} for piece, name, solid in builder.printed_parts(shape)]
+    sets, places = builder.in_place(shape._nurb_scene), set(shape._nurb_scene.places)
+    return [
+        {"piece": piece, "name": name, "solid": solid, "made": of(solid), "prints": piece in places or any(not at or piece.startswith(f"{at}.") for at in sets)}
+        for piece, name, solid in builder.printed_parts(shape)
+    ]
 
 
 def gluing(shape):
@@ -210,8 +219,39 @@ ALONG = re.compile(r"\bcomes? with the\b", re.I)
 
 def loose(one):
     """A solid that nothing prints and nobody said how to get: drawn in the assembly itself, or
-    a part changed there after use(), which is no longer the part that prints."""
-    return one["made"] is None and not hasattr(one["solid"], "_nurb_instances")
+    a part changed there after use() that changed.py can't follow. What prints in place is printed, whoever drew it."""
+    return one["made"] is None and not one["prints"]
+
+
+def drawn(shape):
+    """The rows of `leaves` for what an assembly only draws, without made() or obstacle(): a phone, or a key somebody meant to
+    print. nurb can't tell which, so `findings` names them."""
+    return [one for one in _every(shape) if _drawn(one)]
+
+
+def _drawn(one):
+    # What was a printed part has a finding of its own, and a posed body prints with the rest of its part.
+    return loose(one) and not hasattr(one["solid"], "_nurb_lost") and not hasattr(one["solid"], "_nurb_posed")
+
+
+def only_drawn(shape):
+    """Their names, for the agent."""
+    return _named(shape, drawn(shape))
+
+
+def _named(shape, rows):
+    """What to call these rows of `leaves`, each kind once with how many there are: by its own name, and by the assembly that draws it."""
+    count = {}
+    for one in rows:
+        scene, *below = shape._nurb_scene, *map(int, one["piece"].split("."))
+        for n in below[:-1]:
+            scene = ([h.solid for h in scene.hinges] + scene.statics)[n]._nurb_scene
+        key = _spoken(one["solid"]), _plain(scene.name), len(below) > 1
+        count[key] = count.get(key, 0) + 1
+    return [
+        (f"{name} in {where}" if inside else name) + (f" ({n})" if n > 1 else "") if name else f"{n} pieces of {where}" if n > 1 else f"a piece of {where}"
+        for (name, where, inside), n in count.items()
+    ]
 
 
 def size(solid):
@@ -368,6 +408,7 @@ def _sheet_rows(found, cut):
     """{piece: letter and size} for what is cut from sheet: one letter for every panel that is
     the same, the longest first, as somebody writes it on the wood and finds it in the steps."""
     from . import cutter_read, panels
+    from .leather_known import alike as same_leather
 
     kinds = []
     for one in found:
@@ -375,7 +416,7 @@ def _sheet_rows(found, cut):
             continue
         mark = one["made"]
         key = mark.name, mark.material, grain(mark), mark.how
-        same = next((kind for kind in kinds if kind["key"] == key and (cutter_read.alike(kind["read"], read) if mark.how == "cutter" else panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
+        same = next((kind for kind in kinds if kind["key"] == key and (cutter_read.alike(kind["read"], read) if mark.how == "cutter" else same_leather(kind["read"], read) if mark.how == "leather" else panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
         if same:
             same["pieces"].append(one["piece"])
         else:
@@ -481,13 +522,17 @@ def to_cut(found, cut, rows, how="sheet"):
     return [out[key] for key in sorted(out, key=lambda k: (len(k), k))]
 
 
-def summary(found, rows, glues=()):
+def summary(found, rows, glues=(), more=()):
     """What the page needs before anything is laid out: how many prints there are, and a row
     for everything else, the same ones in the same order as the steps list them. `glues` is `glue` of
     the same build, a row to buy for each kind, with a count of 0, which is "some". A panel comes
-    without its size: that is a number somebody cuts to, and only the checked plan gives those."""
+    without its size: that is a number somebody cuts to, and only the checked plan gives those. `more` are rows to buy
+    that no piece stands for, like the hide leather is cut from."""
     listed, along = {}, []
-    for row in rows.values():
+    seams = {one["piece"] for one in found if hasattr(one["solid"], "_nurb_seam")} if more else ()
+    for piece, row in rows.items():
+        if piece in seams:
+            continue  # thread is bought by its length
         if row["how"] == "bought" and ALONG.search(row["called"]):
             along.append(row["called"])
             continue
@@ -496,12 +541,21 @@ def summary(found, rows, glues=()):
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
     for group in glues:
         listed.setdefault(("bought", group["glue"].lower()), {"how": "bought", "name": group["glue"], "count": 0})
+    for name in more:
+        listed.setdefault(("bought", name.lower()), {"how": "bought", **leather_known.counted(name)})
     way = {how: n for n, how in enumerate(ORDER)}
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),
         "rows": [{k: v for k, v in row.items() if k != "called"} for row in sorted(listed.values(), key=lambda row: (way.get(row["how"], 9), len(row.get("letter", "")), row.get("letter", "")))],
         **({"along": along} if along else {}),
     }
+
+
+def by_hand(stats):
+    """Is this a thing that is sewn out of leather, or folded out of sheets with lines to fold on? nurb doesn't know how that moves."""
+    rows = (stats.get("making") or {}).get("rows", ())
+    sewn = "_leather" in stats and not stats["making"]["printed"] and all(row["how"] in ("leather", "bought") for row in rows)
+    return sewn or any(row.get("scores") for row in stats.get("_cutter") or ())
 
 
 def named_color(material):
@@ -514,25 +568,70 @@ def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
     if mark.how == "cutter" and (said := named_color(mark.material)):
         return said
+    if mark.name.startswith("Waxed thread"):
+        return "#ead9b8"
+    if mark.how == "leather":
+        return named_color(mark.material) or LEATHER
     return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 
 def findings(shape):
-    """A piece drawn in a mixed assembly that nobody will print, cut or buy."""
+    """A piece that an assembly draws itself and nobody will print, cut or buy."""
     from .checks import WARN, Finding
 
     pieces = leaves(shape) or ()
-    found = [one for one in pieces if loose(one)]
+    out = _lost(shape)
+    found = drawn(shape) if getattr(shape, "_nurb_scene", None) is not None else []
     if not found:
-        return _unglued(shape, pieces or gluing(shape) or ())
-    names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
+        return [*out, *_unglued(shape, pieces or gluing(shape) or ())]
+    names = _named(shape, found)
+    if not pieces:
+        return [*out, only_shown(shape, found), *_unglued(shape, gluing(shape) or ())]
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    return [Finding(
+    return [*out, Finding(
         "how_made", WARN,
-        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. A printed part is cut in its own file: changed after use(), it is no longer the part that prints",
+        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. If nobody has to make it, it is an obstacle()",
         plain=f"nurb doesn't know how these are made yet: {said}",
-        value=float(len(found)),
+        value=float(len(found)), pieces=(tuple(one["piece"] for one in found),),
     ), *_unglued(shape, pieces)]
+
+
+def only_shown(shape, rows, for_person=False):
+    """That these rows of `leaves` don't print, though nothing in the design says how they are made."""
+    from .checks import WARN, Finding
+
+    said = ", ".join(_named(shape, rows))
+    return Finding(
+        "not_printed", WARN,
+        f"{said}: drawn in the assembly itself, so shown and not on the print plate. What is printed needs a part file and use(), or print_in_place() around "
+        "every piece when they print together. What is only there goes in obstacle(), and what is bought, cut or ordered in made()",
+        plain=f"Only shown, not printed: {said}. To print it, ask to make it a part of its own",
+        value=float(len(rows)), for_person=for_person,
+    )
+
+
+def _lost(shape):
+    """Printed parts that an assembly changed so much that nothing says how they lie on the bed any more: see changed.py."""
+    from .checks import WARN, Finding
+
+    lost = [solid for one in _every(shape) if hasattr(solid := one["solid"], "_nurb_lost") and not one["prints"]] if getattr(shape, "_nurb_scene", None) is not None else []
+    if not lost:
+        return []
+    names = list(dict.fromkeys(" and ".join(_plain(name) for name in solid._nurb_lost) for solid in lost))
+    said = ", ".join(names)
+    return [Finding(
+        "not_printed", WARN,
+        f"{said}: shown in the assembly and not on the print plate. After use() it was mirrored, scaled, made again or joined to something else, so nurb "
+        "can't tell how it prints. Do that in the part's own file, with a keyword such as mirrored=True that use() sets, or give what is joined a part file of its own. "
+        "If nobody has to print it, wrap it in obstacle()",
+        plain=f"{said} won't print, because the assembly changed it too much. Ask to make it a part of its own",
+        value=float(len(lost)),
+    )]
+
+
+def _plain(name):
+    name = name.replace("_", " ")
+    return name[:1].upper() + name[1:]
 
 
 def _unglued(shape, found):
@@ -623,7 +722,7 @@ def nothing_printed(stats):
 def no_file(name, shape):
     """Why there is no print file: none of it is printed."""
     mark = of(shape)
-    ways = {"sheet": "cut from sheet", "cnc": "cut on a CNC router", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "bought": "bought", "ordered": "ordered"}
+    ways = {"sheet": "cut from sheet", "cnc": "cut on a CNC router", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "leather": "cut from leather", "bought": "bought", "ordered": "ordered"}
     if mark is not None:
         return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
     return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."

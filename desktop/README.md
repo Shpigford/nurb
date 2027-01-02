@@ -4,7 +4,7 @@ A Tauri shell around nurb: project rail, agent chat column, and the live viewer 
 
 ## Dev setup
 
-Rust toolchain, Node 22+, uv, and Xcode command line tools on macOS. The [Windows guide](WINDOWS.md) covers the MSVC toolchain, native installer, platform permissions and verification. On macOS:
+Rust toolchain, Node 22.18+, uv, and Xcode command line tools on macOS. The [Windows guide](WINDOWS.md) covers the MSVC toolchain, native installer, platform permissions and verification. On macOS:
 
 ```
 npm install            # at the repo root: it is an npm workspace, and the lockfile lives there

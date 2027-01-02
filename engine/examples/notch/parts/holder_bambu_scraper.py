@@ -11,6 +11,7 @@ from system import (
     POCKET_WIDTH,
     channels,
     detent_dimples,
+    hang,
     polish_edges,
     span,
 )
@@ -18,6 +19,8 @@ from system import (
 # Material that has to survive beside a dovetail. Below this the plate edge prints as a
 # sliver rather than a wall, which is what a 47mm plate did on the first fit print.
 MIN_WEB = 1.0
+
+TITLE = "Bambu scraper holder"
 
 
 @part
@@ -95,6 +98,7 @@ def holder_bambu_scraper(
         item_depth, slab_width, item_height
     )
     back = slab - channels(bracket_count, item_height) - detent_dimples(bracket_count)
+    back = hang(back, bracket_count)
 
     # One cavity, blind. `floor_thick` of solid under it is what keeps a razor blade
     # inside the part, and it is the reason the pocket is not a through slot.

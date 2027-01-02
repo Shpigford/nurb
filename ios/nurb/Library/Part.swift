@@ -38,6 +38,9 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
     var steps: Bool?
     /// Where somebody is who is building it.
     var place: StepPlace?
+    /// "Needs 2 pins and 2 locking keys": what a part of a system can't be used without, in the computer's words.
+    /// Nil when there is nothing, and from an older computer.
+    var needs: String?
 
     struct Link: Codable, Hashable, Sendable {
         let url: String
@@ -146,6 +149,53 @@ struct PartDetail: Codable, Sendable {
 /// The whole library, and what the first screen shows of it.
 struct Library: Codable, Equatable, Sendable {
     var parts: [Part] = []
+    /// What the card of each project shows. Nil from an older computer, and then it shows the newest part.
+    var projects: [Face]?
+
+    struct Face: Codable, Equatable, Sendable {
+        let id: String
+        /// The parts on its card, one to four, the main thing first.
+        let main: [String]
+        let system: System?
+        /// Whether a part can be started in it from here. Nil from a computer that can't do that yet.
+        var new: New?
+
+        enum New: String, Codable, Sendable {
+            case yes
+            /// Somebody else's code, and nobody said yes to it on the computer.
+            case trust
+
+            /// A word this app doesn't know is no yes.
+            init(from decoder: Decoder) throws {
+                self = .init(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .trust
+            }
+        }
+
+        struct System: Codable, Equatable, Sendable {
+            /// The parts that count, without the test print.
+            let members: [String]
+            /// All of it in place. Nil while nothing in it is built.
+            let picture: String?
+            let pictureDark: String?
+        }
+    }
+
+    func face(of project: String) -> Face? { projects?.first { $0.id == project } }
+
+    /// The parts on a project's card.
+    func main(of project: String) -> [Part] {
+        let named = face(of: project)?.main.compactMap(part) ?? []
+        return named.isEmpty ? Array(parts(in: project).prefix(1)) : named
+    }
+
+    /// How many parts a project has: the ones its page lists, or the members of a system.
+    func count(of project: String) -> Int { face(of: project)?.system?.members.count ?? parts(in: project).count }
+
+    /// Whether the library and the project's page list it. A piece is reached through what it is in, unless it is a part
+    /// of its system by itself and only shown together with others.
+    private func listed(_ part: Part) -> Bool {
+        part.assembly == nil || face(of: part.project.id)?.system?.members.contains(part.id) == true
+    }
 
     enum Card: Identifiable, Hashable {
         case part(Part)
@@ -188,7 +238,7 @@ struct Library: Codable, Equatable, Sendable {
     /// The first screen: loose parts, and one card for each project. A part inside an
     /// assembly is reached through the assembly.
     var cards: [Card] {
-        let shown = parts.filter { $0.assembly == nil }
+        let shown = parts.filter(listed)
         let loose = shown.filter { !$0.project.folder }.map(Card.part)
         let projects = Dictionary(grouping: shown.filter(\.project.folder), by: \.project.id).values
             .map { Card.project($0[0].project, sorted($0)) }
@@ -196,11 +246,22 @@ struct Library: Codable, Equatable, Sendable {
     }
 
     func parts(in project: String) -> [Part] {
-        sorted(parts.filter { $0.project.id == project && $0.assembly == nil })
+        sorted(parts.filter { $0.project.id == project && listed($0) })
     }
 
     func pieces(of part: Part) -> [Part] {
         sorted(parts.filter { $0.project.id == part.project.id && $0.assembly == part.slug })
+    }
+
+    /// The part whose conversation this one is in: its assembly's for a piece.
+    func talker(of part: Part) -> String { whole(of: part)?.id ?? part.id }
+
+    /// The conversation about a part, about one that was only just asked for, or by the project's id about all
+    /// of it. With an older computer all of a project share one.
+    func talk(in project: String, about part: String?, begun: Bool) -> Talk {
+        guard let part, face(of: project)?.new != nil else { return Talk(chat: project) }
+        // The empty part that a system's first message started goes away with its name, and what was said is the project's own then.
+        return Talk(chat: project, part: self.part(part).map(talker) ?? (begun ? part : project))
     }
 
     /// What a piece belongs to.

@@ -9,7 +9,7 @@ import time
 import pytest
 from mcp import Client
 
-from nurb import db, going_online, mcp_server
+from nurb import db, going_online, mcp_server, systems
 
 TOOLS_FILE = pathlib.Path(mcp_server.TOOLS_FILE)
 
@@ -37,6 +37,7 @@ def test_every_tool_is_there_once():
 @pytest.mark.anyio
 async def test_the_served_tools_are_the_file(conn, monkeypatch):
     monkeypatch.setattr(going_online, "OPEN", False)  # what a switch adds is in its own tests
+    monkeypatch.setattr(systems, "OPEN", False)
     server = mcp_server.make_server(conn, "http://127.0.0.1:0")
     async with Client(server, raise_exceptions=True) as client:
         result = await client.list_tools()
@@ -145,7 +146,7 @@ async def test_a_call_waiting_for_the_build_lock_uses_its_arrival_deadline(
 def test_every_tool_in_the_file_has_a_handler_or_a_phase():
     # The file is the runtime source, so the served list cannot drift from it; what
     # can drift is the dispatcher. Every name must be implemented or scheduled.
-    names = {tool.name for tool in [*mcp_server.TOOLS, mcp_server.on_hand.TOOL]}  # that one is served only while a list is connected
+    names = {tool.name for tool in [*mcp_server.TOOLS, mcp_server.on_hand.TOOL, mcp_server.system_tools.TOOL, mcp_server.around.TOOL, *mcp_server.system_start.TOOLS, *mcp_server.from_parts.TOOLS, mcp_server.stand_ins.TOOL, mcp_server.refit.TOOL, mcp_server.wholes.TOOL]}  # these are served only while they have something to do
     assert names == set(mcp_server.HANDLERS) | set(mcp_server.LATER)
     assert not set(mcp_server.HANDLERS) & set(mcp_server.LATER)
 

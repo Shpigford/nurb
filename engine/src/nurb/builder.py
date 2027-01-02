@@ -1,6 +1,7 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
 import atexit
+import collections
 import contextlib
 import copy
 import functools
@@ -11,11 +12,13 @@ import pathlib
 import re
 import sys
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
 
 from . import board_paint, making, progress, text, tints
+from .sides import Z_UP
 
 
 class BuildError(Exception):
@@ -58,6 +61,13 @@ def of_a_project(module):
     return bool(file) and not _roots.isdisjoint(_parents(file))
 
 
+def forget():
+    """Forget every project's own modules, so that a changed shared file, or one that it imports, is read again."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
+            del sys.modules[name]
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
@@ -67,9 +77,7 @@ def load(path):
     # rebuild, and one a part imported while its function ran, after the last load,
     # cannot answer another project's `from system import`. Never nurb itself, and
     # never a part module still loading (an assembly placing a sibling pops its own).
-    for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
-            del sys.modules[name]
+    forget()
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
@@ -167,13 +175,18 @@ def recording(path):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import LOOKS
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
     from .making import MARKS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from .systems import FITS
+    from . import fit_rooms
     from .measurements import STEPPED
+    from .mesh import MENDED
     from .meshpart import ROOT
     from .polish import LOG
     from .printsettings import PRINT, Print
@@ -187,26 +200,34 @@ def recording(path):
     log = LOG.set([])
     by_hand = DONE.set([])
     marks = MARKS.set(set())
+    looks = LOOKS.set(set())
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    hooks = HOOKS.set(set())
     threads = THREADS.set(set())
     channels = CHANNELS.set([])
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
+    fits = FITS.set([])
+    mended = MENDED.set({})
     grid = USED.set([])
     built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
-        yield
+        with fit_rooms.recording(path):
+            yield
     finally:
         SNAPS.reset(snaps)
+        HOOKS.reset(hooks)
         THREADS.reset(threads)
         CHANNELS.reset(channels)
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
+        FITS.reset(fits)
+        MENDED.reset(mended)
         USED.reset(grid)
         BUILT.reset(built)
         HARDWARE.reset(hardware)
@@ -214,6 +235,7 @@ def recording(path):
         LOG.reset(log)
         DONE.reset(by_hand)
         MARKS.reset(marks)
+        LOOKS.reset(looks)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)
@@ -231,11 +253,16 @@ def build(path, overrides=None, draft=False):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import keep_looks
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from . import fit_rooms
+    from .systems import FITS, settled
+    from .mesh import MENDED
     from .polish import LOG
     from .printsettings import PRINT
 
@@ -246,6 +273,7 @@ def build(path, overrides=None, draft=False):
             # Nothing is left to carry hardware, settings or a frame, and build123d
             # 0.12 on refuses to give an empty shape a location. The solids rule reports it.
             return shape, params, ms
+        keep_looks(shape)
         if LOG.get():
             shape._nurb_polish = LOG.get()
         if DONE.get():
@@ -259,6 +287,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if HOOKS.get() and shape is not None:
+            shape._nurb_seat_hooks = sorted(HOOKS.get())
         if THREADS.get() and shape is not None:
             shape._nurb_threads = sorted(THREADS.get())
         if CHANNELS.get() and shape is not None:
@@ -268,6 +298,11 @@ def build(path, overrides=None, draft=False):
         if PEGBOARDS.get() and shape is not None:
             # In the frame the part was built in, like the hardware.
             shape._nurb_pegboards = list(PEGBOARDS.get())
+        if FITS.get() and shape is not None:
+            shape._nurb_fits = settled(shape, FITS.get())
+        if MENDED.get() and shape is not None:
+            shape._nurb_mended = MENDED.get()
+        fit_rooms.keep(shape)
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         if BUILT.get() and shape is not None:
@@ -387,7 +422,7 @@ def _leaves(solid, piece, name, at=None):
     at = solid.location if at is None else at * solid.location
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, inner in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts), at)
+        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts) or scene.alone, at)
 
 
 def printed_parts(shape):
@@ -396,7 +431,7 @@ def printed_parts(shape):
     scene = shape._nurb_scene
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
-        yield from _leaves(solid, str(i), _part_name(solid, parts))
+        yield from _leaves(solid, str(i), _part_name(solid, parts) or scene.alone)
 
 
 def printing(scene):
@@ -411,10 +446,15 @@ def printing(scene):
             continue
         whole = next((at for at in sets if place.startswith(f"{at}.")), None)
         if whole is None:
-            out.append((instance, place))
+            cut = scene.cut.get(id(instance.solid))
+            out += [
+                (replace(instance, solid=piece, piece=f"{instance.piece}.{n}".lstrip("."), cut=True), place) for n, piece in enumerate(cut, 1)
+            ] if cut else [(instance, place)]
         elif (sets[whole], whole) not in out:
             out.append((sets[whole], whole))
-    return out
+    # Pieces drawn in a smaller assembly itself have no instance to stand for them, and print together all the same.
+    drawn = [(whole, at) for at, whole in sets.items() if (whole, at) not in out]
+    return sorted(out + drawn, key=lambda one: [] if one[1] == "stand" else [int(n) for n in one[1].split(".")]) if drawn else out
 
 
 def in_place(scene, at=""):
@@ -433,7 +473,13 @@ def lies(instance):
     """The settings one printed piece is judged with and laid on the bed by: its card's."""
     from . import checks
 
-    return instance.ctx or checks.card_or_default(instance.path)
+    ctx = instance.ctx or checks.card_or_default(instance.path)
+    return replace(ctx, up=Z_UP) if instance.cut else ctx
+
+
+def called(instance):
+    """What one printed piece of an assembly is called: its part, and which piece of it."""
+    return pathlib.Path(instance.path).stem + (f" piece {instance.piece}" if instance.piece else "")
 
 
 def made_like(leaf, bodies):
@@ -474,6 +520,7 @@ def _build(path, overrides, draft):
 
     params = describe(defn, kwargs)
 
+    from .color import follow
     from .measurements import STEPPED
 
     started = time.perf_counter()
@@ -481,7 +528,7 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
-    from . import reading, sdf
+    from . import fit_rooms, reading, sdf
 
     writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
@@ -491,6 +538,8 @@ def _build(path, overrides, draft):
         if isinstance(shape, sdf.Field):
             shape = shape.mesh()
         making.settled(shape)
+        follow(shape)
+        shape = fit_rooms.loose(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
@@ -539,13 +588,19 @@ def _build(path, overrides, draft):
 class _Facets:
     """One shape's triangles where it was modeled, before anything placed it."""
 
-    def __init__(self, points, faces, flats):
+    def __init__(self, points, faces, flats, owner=None, off=None):
         self.points = points  # (n, 3), split at every B-rep face
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.owner = owner  # (m,), which B-rep face each triangle is of
+        self.off = off  # how far the triangles of each B-rep face lie off it, 0 where it is flat
         self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
+        self.body = None  # and what it can be asked about other shapes near it: see `gaps.Body`
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
+
+    def __getstate__(self):
+        return {**vars(self), "manifold": None, "body": None}  # made again when they are asked for
 
 
 # Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed
@@ -558,6 +613,17 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 
 COARSE = 0.1  # mm, what the page is drawn at
+FILE = 0.01  # mm, and a 3MF
+STL_ANGLE = 0.2  # rad, and a 3MF has 0.1
+
+def drawn_as(shape, points, faces):
+    """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
+    a piece of leather with its stitch holes, whose solid has none. They are where the shape is before it is moved, and
+    go with it wherever it goes. Returns the shape."""
+    points = np.asarray(points, dtype=float)
+    held = shape._nurb_drawn = _Facets(points, np.asarray(faces, dtype=np.int64), [])
+    held.of = hashlib.blake2b(points.tobytes() + held.faces.tobytes(), digest_size=16).digest(), COARSE, 0.1
+    return shape
 
 
 def _angle_decides(shape):
@@ -581,6 +647,8 @@ def _facets_of(shape, tolerance, angular):
     from nanocct.BinTools import BinTools
     from nanocct.BRepTools import BRepTools
 
+    if (own := getattr(shape, "_nurb_drawn", None)) is not None:
+        return own
     if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
         tolerance = COARSE  # the same triangles, which the page has drawn already
     key = (shape.wrapped.TShape(), shape.wrapped.Orientation(), tolerance, angular)
@@ -611,27 +679,41 @@ def _facet(shape, tolerance, angular):
     """
     from build123d import GeomType
     from nanocct.BRep import BRep_Tool
+    from nanocct.BRepLib import BRepLib
     from nanocct.BRepTools import BRepTools
+    from nanocct.GeomLib import GeomLib_IsPlanarSurface
     from nanocct.TopAbs import TopAbs_Orientation
     from nanocct.TopLoc import TopLoc_Location
 
     # Triangles left by a finer request would answer this one, and then what a part looks
     # like would depend on what had been asked about it before.
     BRepTools.Clean_s(shape.wrapped)
-    shape.mesh(tolerance, angular)
+    every = shape.faces()
+    plates = _plates(every, tolerance, angular)
+    if not plates:
+        shape.mesh(tolerance, angular)
+    BRepLib.UpdateDeflection_s(shape.wrapped)  # each face says what it was asked for until this measures it
     points, faces, flats, offset = [], [], [], 0
+    off = np.zeros(len(every))
     # Never off bounding_box() in here: that call quietly destroys the cached triangulation,
     # at shape and face level both, and the symptom is an empty mesh with no error anywhere.
-    for face in shape.faces():
+    for at, face in enumerate(every):
+        if at in plates:
+            nodes, triangles = plates[at]
+            flats.append((offset, len(nodes), tuple(face.normal_at(face.center()))))
+            points.append(nodes)
+            faces.append(triangles + offset)
+            offset += len(nodes)
+            continue
         loc = TopLoc_Location()
         poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
         if poly is None:  # a face OCCT declined to triangulate takes no vertices with it
+            points.append(np.zeros((0, 3)))
+            faces.append(np.zeros((0, 3), dtype=np.int64))
             continue
         nodes = np.array(poly.MapNodeArray(), dtype=np.float64).reshape(-1, 3)
         if not loc.IsIdentity():
-            at = loc.Transformation()
-            turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
-            nodes = nodes @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
+            nodes = _moved(nodes, loc)
         triangles = np.array(poly.MapTriangleArray(), dtype=np.int64).reshape(-1, 3) - 1
         if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
             triangles = triangles[:, [0, 2, 1]]
@@ -640,11 +722,14 @@ def _facet(shape, tolerance, angular):
                 flats.append((offset, len(nodes), tuple(face.normal_at(face.center()))))
         except Exception:
             pass
+        # A loft's flat sides are flat too, and the kernel measures those along their lines, which are spaced unevenly.
+        if not GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face.wrapped), 1e-6).IsPlanar():
+            off[at] = poly.Deflection()
         points.append(nodes)
         faces.append(triangles + offset)
         offset += len(nodes)
-    if not points:
-        return _Facets(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), [])
+    if not offset:
+        return _Facets(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), [], np.zeros(0, dtype=np.int64), off)
     owner = np.repeat(np.arange(len(points)), [len(n) for n in points])
     points, faces = np.concatenate(points), np.concatenate(faces)
     # OCCT duplicates a node where a face meets itself (a cylinder's seam), and which
@@ -659,7 +744,102 @@ def _facet(shape, tolerance, angular):
     # OCCT can emit a triangle whose nodes are distinct indices at the same xyz (a zero-area
     # needle). Named alike now, they show.
     a, b, c = faces.T
-    return _Facets(points, faces[(a != b) & (b != c) & (c != a)], flats)
+    real = (a != b) & (b != c) & (c != a)
+    return _Facets(points, faces[real], flats, owner[faces[real, 0]], off)
+
+
+MANY_HOLES = 24
+
+
+def _plates(faces, tolerance, angular):
+    """The flat faces with many holes, by their place in the list, as (points, triangles) of their own, once all others have
+    theirs from the kernel. Empty where there are none, or when one of them has to be left to the kernel after all.
+
+    The kernel puts one corner after the other into a flat face and looks for its triangle among all that are there, so its
+    time grows with the square of the holes: 11 s for one side of a plate with 625 of them. The corners are known from the
+    walls of the holes, and to cut the outline between them takes a tenth of a second."""
+    from build123d import Compound, GeomType
+
+    crowded = [i for i, face in enumerate(faces) if face.geom_type == GeomType.PLANE and len(face.wires()) > MANY_HOLES]
+    if not crowded:
+        return {}
+    others = [face for i, face in enumerate(faces) if i not in set(crowded)]
+    if not others:
+        return {}
+    Compound(others).mesh(tolerance, angular)
+    plates = {i: _plate(faces[i]) for i in crowded}
+    return plates if all(plates.values()) else {}
+
+
+def _plate(face):
+    """A flat face cut into triangles between the corners its neighbors have along its edges, or None when they don't make whole outlines."""
+    import manifold3d
+    from nanocct.BRepTools import BRepTools_WireExplorer
+
+    way = np.array(tuple(face.normal_at(face.center())))
+    side = np.cross(way, np.eye(3)[np.abs(way).argmin()])
+    side /= np.linalg.norm(side)
+    flat = np.stack([side, np.cross(way, side)], axis=1)
+    loops, areas = [], []
+    for wire in face.wires():
+        run = []
+        for edge in BRepTools_WireExplorer(wire.wrapped, face.wrapped):
+            points = _along(edge)
+            if points is None or run and np.abs(run[-1][-1] - points[0]).max() > 1e-4:
+                return None
+            run.append(points)
+        if not run or np.abs(run[-1][-1] - run[0][0]).max() > 1e-4:
+            return None
+        loop = np.concatenate([points[:-1] for points in run])
+        x, y = (loop @ flat).T
+        loops.append(loop)
+        areas.append(float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2)
+    outer = int(np.argmax(np.abs(areas)))
+    loops = [loop if (area > 0) == (i == outer) else loop[::-1] for i, (loop, area) in enumerate(zip(loops, areas))]
+    points = np.concatenate(loops)
+    if len(np.unique(np.round(points, 6), axis=0)) < len(points):
+        return None  # two holes touch, so one corner belongs to both outlines
+    triangles = np.asarray(manifold3d.triangulate([loop @ flat for loop in loops], allow_convex=False), dtype=np.int64).reshape(-1, 3)
+    a, b, c = (points @ flat)[triangles].swapaxes(0, 1)
+    sizes = ((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]) / 2
+    whole = 2 * abs(areas[outer]) - sum(map(abs, areas))
+    # Triangles that turn over or lie on each other show in the sum, and the sides that only one triangle has are the outline.
+    if abs(np.abs(sizes).sum() - whole) > 1e-6 * whole + 1e-6 or sizes.min() < -1e-6:
+        return None
+    count = len(points)
+    there, back = (np.sort((triangles[:, one] * count + triangles[:, other]).ravel()) for one, other in (([0, 1, 2], [1, 2, 0]), ([1, 2, 0], [0, 1, 2])))
+    starts = np.cumsum([0, *map(len, loops)])
+    outline = np.concatenate([np.arange(a, b) * count + np.roll(np.arange(a, b), -1) for a, b in zip(starts, starts[1:])])
+    once = len(np.unique(there)) == len(there)
+    return (points, triangles) if once and np.array_equal(np.setdiff1d(there, back), np.sort(outline)) else None
+
+
+def _along(edge):
+    """The points along an edge, the way it runs here, as a face beside it has them. A straight one may have none, and has two ends."""
+    from build123d import Edge, GeomType
+    from nanocct.BRep import BRep_Tool
+    from nanocct.TopAbs import TopAbs_Orientation
+    from nanocct.TopLoc import TopLoc_Location
+
+    at = TopLoc_Location()
+    line, triangles = BRep_Tool.PolygonOnTriangulation_s(edge, at)
+    if line is not None:
+        nodes = np.array(triangles.MapNodeArray(), dtype=np.float64).reshape(-1, 3)
+        points = nodes[[line.Node(i) - 1 for i in range(1, line.NbNodes() + 1)]]
+        if not at.IsIdentity():
+            points = _moved(points, at)
+    elif Edge(edge).geom_type == GeomType.LINE:
+        points = np.array([tuple(Edge(edge).position_at(t)) for t in (0, 1)])
+        return points
+    else:
+        return None
+    return points[::-1] if edge.Orientation() == TopAbs_Orientation.TopAbs_REVERSED else points
+
+
+def _moved(points, location):
+    at = location.Transformation()
+    turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
+    return points @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
 
 
 def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):
@@ -812,11 +992,12 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(name, []).extend(meshes)
         return _nodes_glb(nodes), None
     if scene is None:
-        from .color import bodies, is_clear
+        from .color import bodies, is_clear, look
 
-        split = bodies(shape)
-        if split is None and making.of(shape):
-            split = [(making.color(making.of(shape)), shape)]
+        split = _drawn(bodies(shape), shape)
+        plain = len(split) == 1 and split[0][1] is shape and not making.of(shape)
+        if split == [(None, shape)]:
+            split = None
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
         board = metal.pop("context", [])
@@ -825,11 +1006,15 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         # Where the face had room for another peg: drawn faintly, never printed.
         board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
         apart = _tinted(shape) if split is None and getattr(shape, "_nurb_in_place", None) else None
-        if split is None and not shown and not metal and not board and not apart:
+        if (split is None or plain) and not shown and not metal and not board and not apart and not (split and getattr(shape, "_nurb_hinges", None)):
             from .meshpart import Mesh
 
             mesh = to_mesh(shape, tolerance, up)
-            glb = trimesh.Scene([mesh]).export(file_type="glb")
+            drawn = trimesh.Scene([mesh])
+            if split:
+                drawn = trimesh.Scene()
+                drawn.add_geometry(mesh, node_name=node_name(look(shape), 0), geom_name=node_name(look(shape), 0))
+            glb = drawn.export(file_type="glb")
             # Imported meshes check their original triangles. Print-in-place
             # sets check each body, so neither needs to retain a shaded copy.
             if isinstance(shape, Mesh) or getattr(shape, "_nurb_in_place", None):
@@ -857,7 +1042,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
             looked = [_looked(s, len(named) + k) for k, s in enumerate(shown or [])]
-            plain = [_scenery(s, tolerance, up) for s, said in zip(shown or [], looked) if not said] + board
+            plain = [_told(_scenery(s, tolerance, up), kind="shown", name=getattr(s, "label", "") or getattr(s, "name", ""), **({"scan": True} if _read_in(s) else {})) for s, said in zip(shown or [], looked) if not said] + board
             if plain:
                 out.add_geometry(_merged(plain), node_name="context", geom_name="context")
             for node, body, look in (one for said in looked for one in said or ()):
@@ -870,7 +1055,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     from build123d import Pos
 
     from .color import is_clear, placed_bodies
-    from .snaps import placed_snaps
+    from .snaps import bends, placed_snaps
     from .tclips import way_out
 
     # A placed part keeps its colors and text, as nodes of its own piece.
@@ -879,6 +1064,9 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
+    if not pieces and printing(scene):
+        # Beside something that prints, the steps don't say to print what is only drawn. Where nothing prints, they go by the shapes alone.
+        marked = {place: {"drawn": row["called"]} for place, row in making.told(making.drawn(shape)).items()}
     gluing = making.gluing(shape)
     glued = making.glue_told(shape, gluing) if gluing else {}
     sets = in_place(scene)
@@ -896,9 +1084,12 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 whole["in_place"] = [at, pathlib.Path(sets[at].path).stem if at else ""]
             bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
+            bodies = _drawn(placed_bodies(leaf), leaf)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
             whole.update(way_out(leaf))
+            if springy := bends(leaf):
+                whole["bends"] = springy
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 if clear:
@@ -926,23 +1117,37 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     return _nodes_glb(nodes, looks), None
 
 
+def _drawn(rows, shape):
+    """[(color, solid)] as a piece is drawn: `rows`, what add_color and add_text made of it, or None. A color of None is for
+    `tints` to give."""
+    from .color import look, seen
+
+    made = making.of(shape)
+    if rows is None and made and look(shape) is None:
+        return [(making.color(made), shape)]
+    return seen(rows, shape) or [(None, shape)]
+
+
 def worn(shape):
-    """{place: "#rrggbb"} for the pieces of a design as its picture shows them, chosen or not, by their first number."""
+    """{place: "#rrggbb"} for the pieces of a design that have an automatic color, as its picture shows them, by their first number."""
+    sizes = collections.defaultdict(float)
     if split := getattr(shape, "_nurb_pieces", None):
-        names = [f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}" for i, p in enumerate(split)]
+        sizes |= {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": 0 for i, p in enumerate(split)}
     elif scene := getattr(shape, "_nurb_scene", None):
         from .color import placed_bodies
 
-        parts, names = {pathlib.Path(path).stem for path in scene.uses}, []
+        parts = {pathlib.Path(path).stem for path in scene.uses}
         for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
             piece = _part_name(solid, parts)
             for _, _, leaf in _leaves(solid, str(i), piece):
-                bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
-                names += [f"{node_name(color, i)}@{piece}@{i}" for color, _ in bodies]
+                bodies = _drawn(placed_bodies(leaf), leaf)
+                bought = making.of(leaf) and making.of(leaf).how == "bought"
+                for color, body in bodies:
+                    sizes[f"{node_name(color, i)}@{piece}@{i}"] += 0 if bought else tints.surface(to_mesh(body))
     else:
         return {}
-    said = tints.worn(names)
-    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.BODIES[0]}" for name in names}
+    said = tints.worn(sizes)
+    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.ORANGE}" for name in sizes if name.startswith(("part@", "piece-"))}
 
 
 def _by_body(shape, named):
@@ -1005,6 +1210,11 @@ def _flat(mesh):
     return mesh
 
 
+def _read_in(item):
+    """Whether this is a scan or another mesh from a file, and nothing the design drew itself."""
+    return not hasattr(item, "wrapped")
+
+
 def _scenery(item, tolerance, up):
     """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
     import trimesh
@@ -1053,8 +1263,11 @@ def write_stl(shape, target):
     4.7MB, and the slicer turned the micro-segments into constant braking along the
     walls. A 0.01mm chord error is invisible at FDM scale and cuts the mesh to a
     fraction.
+
+    The triangles are the ones nurb keeps, so a part that was read back from disk
+    gives the same file as the one that was just built, on every processor.
     """
-    from build123d import export_stl
+    import trimesh
 
     from .meshpart import Mesh
 
@@ -1063,7 +1276,8 @@ def write_stl(shape, target):
     if isinstance(shape, Mesh):
         shape.trimesh.export(str(target), file_type="stl")
         return
-    export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.2)
+    points, faces, _ = _triangulate(shape, FILE, (0, 0, 1), STL_ANGLE)
+    trimesh.Trimesh(np.array(points), np.array(faces), process=False).export(str(target), file_type="stl")
 
 
 def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
@@ -1096,7 +1310,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     if scene is None:
         ctx = getattr(shape, "_nurb_side", None)
         return [orient.laid(shape, ctx) if ctx else shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
+    (placed,) = plates([(called(i), orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]
@@ -1244,7 +1458,7 @@ def on_plate(solid, bed):
 def plate_glb(placed, bed, tolerance=0.1):
     """One plate as a GLB: each piece in its own colors, and what hangs off the bed as
     scenery, the node the viewer draws as a stand-in rather than as the part."""
-    from .color import bodies
+    from .color import bodies, seen
 
     nodes = {}
     for solid in placed:
@@ -1252,7 +1466,7 @@ def plate_glb(placed, bed, tolerance=0.1):
             nodes.setdefault("context", []).append(to_mesh(solid, tolerance))
             continue
         # One node per color across the plate: the viewer paints a node by its name.
-        for color, body in bodies(solid) or [(None, solid)]:
+        for color, body in seen(bodies(solid), solid) or [(None, solid)]:
             nodes.setdefault(node_name(color, 0), []).append(to_mesh(body, tolerance))
     return _nodes_glb(nodes)
 
@@ -1349,6 +1563,14 @@ def by_material(plate, materials):
     return out, colors, kinds
 
 
+@functools.cache
+def _lib3mf():
+    """The library that writes them, as build123d's `Mesher` loads it, but once: looking up its 650 functions takes longer than a small file."""
+    import lib3mf
+
+    return lib3mf.Wrapper(str(pathlib.Path(lib3mf.__file__).with_name("lib3mf")))
+
+
 def write_3mf(shape, target, colors=None, pauses=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
@@ -1375,7 +1597,6 @@ def write_3mf(shape, target, colors=None, pauses=None):
     from xml.sax.saxutils import quoteattr
 
     import lib3mf
-    from build123d import Mesher
 
     target = pathlib.Path(target)
     # A list is a plate of separate parts (see print_set), and each one stays its own
@@ -1396,18 +1617,16 @@ def write_3mf(shape, target, colors=None, pauses=None):
     if not plate:
         target.unlink(missing_ok=True)
         raise BuildError(f"{target.stem} has no geometry to export; the build's findings say why")
-    # Mesher is still what owns the lib3mf handle, the millimetre unit and the write,
-    # so the platform's library layout stays build123d's problem. Only its meshing and
-    # its validity gate are skipped.
-    mesher = Mesher()
-    model, identity = mesher.model, mesher.wrapper.GetIdentityTransform()
+    wrapper = _lib3mf()
+    model, identity = wrapper.CreateModel(), wrapper.GetIdentityTransform()
+    model.SetUnit(lib3mf.ModelUnit.MilliMeter)
     palette = {}
     if colors:
         materials = model.AddBaseMaterialGroup()
         material_id = materials.GetResourceID()
         for slot, color in enumerate(colors, start=1):
             if color is not None:
-                rgba = mesher.wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
+                rgba = wrapper.RGBAToColor(*bytes.fromhex(color[1:]), 255)
                 palette[slot] = materials.AddMaterial(color, rgba)
     config = []
     for name, meshes in plate:
@@ -1463,7 +1682,7 @@ def write_3mf(shape, target, colors=None, pauses=None):
     # written later without naming an encoding would then be ASCII.
     language = locale.setlocale(locale.LC_ALL)
     try:
-        mesher.write(str(target))
+        model.QueryWriter("3mf").WriteToFile(str(target))
     finally:
         locale.setlocale(locale.LC_ALL, language)
 
@@ -1475,7 +1694,7 @@ def _welded(shape):
 
     if isinstance(shape, Mesh):
         return shape.trimesh
-    mesh = to_mesh(shape, 0.01)
+    mesh = to_mesh(shape, FILE)
     # A 3MF indexes shared vertices, while `to_mesh` splits them per face to keep the
     # viewer's edges crisp. Rebuilding welds them, which is both what the format wants
     # and a third off the file size.

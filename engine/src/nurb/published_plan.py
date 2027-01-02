@@ -6,7 +6,7 @@ nobody computes a size from it or draws a cut, so a mistake here can't become on
 
 import re
 
-from . import published
+from . import published, published_system
 
 VERSION = 1
 STEPS = 500
@@ -192,6 +192,8 @@ def picture(data, path):
 
 def agree(said, plan, sizes):
     """The plan with the list it belongs to. `sizes` is {path: (wide, high)} in pixels for the pictures that came along."""
+    # A system names some of them itself, for what somebody needs first.
+    sizes = {path: size for path, size in sizes.items() if path in files(plan) or path not in published_system.pictures(said)}
     if files(plan) != set(sizes):
         raise published.Refused("plan", min(files(plan) ^ set(sizes)))
     for name, one in plan["pictures"].items():

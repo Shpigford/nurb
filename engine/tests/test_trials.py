@@ -175,3 +175,34 @@ def test_empty_refusal_cannot_save(conn, part, client):  # noqa: F811
     response = client.post(f"/api/parts/{part['id']}/apply", json={"values": {"width": 21.37}})
     assert response.status_code == 409 and "did not build" in response.text
     assert db.parts_of(conn, part["project_id"])[0]["current_revision_id"] == revision
+
+
+@pytest.mark.parametrize("wide, passes", [(20, True), (18, False)])
+def test_time_that_runs_out_near_a_size_keeps_its_answer(conn, part, monkeypatch, wide, passes):  # noqa: F811
+    """Each neighbor of a big plate takes seconds, and the answer for the plate itself went with them."""
+    real, calls = trials._sample, []
+
+    def slow(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:
+            raise trials.TimedOut("The size check ran out of time. Try again.")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(trials, "_sample", slow)
+    values = {"width": wide, "count": 3}
+    said = trials.check(conn, part, values, explore=True)
+    assert [one["values"] for one in said["samples"]] == [values] and said["passed"] is passes and "ran out" in said["note"]
+    if not passes:
+        calls.clear()
+        with pytest.raises(trials.Refused, match="Not saved") as refused:
+            trials.check(conn, part, values)
+        assert not isinstance(refused.value, trials.TimedOut)
+
+
+def test_a_size_that_never_answers_is_no_answer(conn, part, monkeypatch):  # noqa: F811
+    def never(*args, **kwargs):
+        raise trials.TimedOut("The size check ran out of time. Try again.")
+
+    monkeypatch.setattr(trials, "_sample", never)
+    with pytest.raises(trials.TimedOut):
+        trials.check(conn, part, {}, explore=True)

@@ -10,8 +10,7 @@ import contextlib
 import pathlib
 
 import pytest
-from build123d import Axis, Box, Cylinder, Pos, fillet
-from build123d.topology.shape_core import Shape
+from build123d import Axis, Box, Cylinder, GeomType, Pos, Rot, Torus, fillet
 
 from nurb import checks, engine_run, probe
 from nurb.checks import Context
@@ -34,18 +33,18 @@ def puffy():
 def measured(monkeypatch):
     """Every exact box computed inside the block, as (shape, count) pairs."""
     seen = []
-    original = Shape.bounding_box
+    original = checks._measure_box
 
-    def counting(self, *args, **kwargs):
+    def counting(shape):
         for row in seen:
-            if row[0].wrapped.IsSame(self.wrapped):
+            if row[0].wrapped.IsSame(shape.wrapped):
                 row[1] += 1
                 break
         else:
-            seen.append([self, 1])
-        return original(self, *args, **kwargs)
+            seen.append([shape, 1])
+        return original(shape)
 
-    monkeypatch.setattr(Shape, "bounding_box", counting)
+    monkeypatch.setattr(checks, "_measure_box", counting)
     yield seen
 
 
@@ -71,14 +70,13 @@ def test_a_check_pass_measures_each_face_at_most_once(monkeypatch):
 
 def test_rules_and_inspection_share_face_areas_only_within_a_pass(monkeypatch):
     shape = Box(10, 20, 30)
-    area = Shape.area
+    remembered = checks._remembered
     seen = []
 
-    def measure(face):
-        seen.append(face)
-        return area.fget(face)
+    def remember(face, key, measure):
+        return remembered(face, key, (lambda: seen.append(face) or measure()) if key == ("mass",) else measure)
 
-    monkeypatch.setattr(Shape, "area", property(measure))
+    monkeypatch.setattr(checks, "_remembered", remember)
     for count in (6, 12):
         with checks.shared_spans():
             checks.run(shape, only=["sliver", "min_wall"])
@@ -133,3 +131,27 @@ def test_a_moved_copy_is_its_own_shape_inside_one_pass():
     assert low == pytest.approx((-5, 5))
     assert high == pytest.approx((0, 10))
 
+
+
+@pytest.mark.parametrize("make", [
+    lambda: Torus(9, 2) - Pos(4, 0, 0) * Box(9, 30, 2.5),
+    lambda: Torus(9, 3) & Box(12, 12, 9),
+    lambda: Torus(5, 2),
+    lambda: fillet(Cylinder(8, 6).edges(), 2),
+], ids=["cut", "middle", "whole", "rounded rim"])
+@pytest.mark.parametrize("turn", [Pos(0, 0, 0), Rot(90, 0, 0), Rot(20, 35, 11), Rot(200, 77, 140)])
+def test_the_box_of_a_ring_is_the_one_the_kernel_looks_for(make, turn):
+    shape = Pos(3, -7, 2) * turn * make()
+    rings = [f for f in shape.faces() if f.geom_type == GeomType.TORUS]
+    assert rings
+    for face in (*rings, shape):
+        ours, kernels = checks._box(face), face.bounding_box()
+        assert [*ours.min, *ours.max] == pytest.approx([*kernels.min, *kernels.max], abs=1e-5)
+
+
+def test_triangles_from_before_change_no_box():
+    """The kernel measures an edge by its triangles when it has some, and adds how far off those may be."""
+    shape = Box(60, 200, 20) - Cylinder(20, 30)
+    rim = shape.faces().sort_by(Axis.Z)[-1].inner_wires()[0]
+    shape.mesh(5, 1)
+    assert checks._box(rim).size.X == pytest.approx(40, abs=1e-5)

@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from nurb import db, folder, mcp_server
+from nurb import db, engine_run, folder, mcp_server, systems
 
 NOTCH = pathlib.Path(__file__).parents[1] / "examples" / "notch"
 BASE = "http://127.0.0.1:7373"
@@ -290,7 +290,27 @@ def test_a_failing_build_has_no_picture(conn):
     assert len(result.content) == 1
 
 
-def test_a_build_stores_its_render(conn):
+def test_a_picture_is_drawn_once_an_agent_asks_and_is_of_its_own_build(conn):
+    """Nobody else waits for it. An older build keeps the picture of its own shape."""
+    from nurb import raster
+
+    project_id = new_project(conn)
+    part = db.create_part(conn, project_id, "cube", CUBE)
+    pictures = lambda: [row["render"] for row in conn.execute("SELECT render FROM build_runs ORDER BY started_at")]  # noqa: E731
+    engine_run.run_build(conn, part)
+    assert pictures() == [None]
+    assert len(call(conn, "look", {"project_id": project_id, "part_name": "cube"}).content) > 1
+    first, = pictures()
+    db.add_revision(conn, part, CUBE.replace("Box(", "Pos(0, 0, 9) * Cylinder(4, 30) + Box("))
+    engine_run.run_build(conn, part)
+    assert pictures() == [first, None]
+    call(conn, "look", {"project_id": project_id, "part_name": "cube"})
+    runs = conn.execute("SELECT glb, render, stats FROM build_runs ORDER BY started_at").fetchall()
+    assert runs[0]["render"] == first != runs[1]["render"]
+    assert all(run["render"] == raster.composite(run["glb"], views=raster.views_of(json.loads(run["stats"]))) for run in runs)
+
+
+def test_a_build_an_agent_asks_for_stores_its_render(conn):
     project_id = new_project(conn)
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE})
     row = conn.execute("SELECT render FROM build_runs").fetchone()
@@ -1075,12 +1095,18 @@ def {name}(width=20.0, height=8.0):
 """
 
 
-def test_a_build_names_what_it_repeats_from_a_sibling(conn):
-    """The moment a system is waiting to be lifted, the build that creates it says so."""
+@pytest.mark.parametrize("opened", [False, True])
+def test_a_build_names_what_it_repeats_from_a_sibling(conn, monkeypatch, opened):
+    """The moment a shared file is waiting to be lifted, the build that creates it says so. While systems are open, the note about
+    nurb's one offer takes its place."""
+    monkeypatch.setattr(systems, "OPEN", opened)
     project_id = new_project(conn)
     first = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "bin_a", "source": TWIN.format(name="bin_a")}))
-    assert "repeats" not in first
+    assert "repeats" not in first and "system_note" not in first
     second = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "bin_b", "source": TWIN.format(name="bin_b")}))
+    if opened:
+        assert "offer_system" in second["system_note"] and "repeats" not in second
+        return
     [repeat] = second["repeats"]
     assert repeat["with"] == ["bin_a"] and repeat["statements"] >= 3
     assert "Box(width, 2.0, height)" in repeat["source"]

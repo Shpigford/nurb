@@ -13,6 +13,8 @@ pub(super) struct Extras {
     agent: String,
     calls: u8,
     pub(super) model: Option<String>,
+    /// The account can't use that model, so the next try may use another one.
+    pub(super) refused: bool,
     pub(super) review: bool,
     pub(super) reviewing: bool,
     pub(super) review_key: Option<String>,
