@@ -2811,43 +2811,48 @@ def _on_worker(request, timeout):
 
 def call_off(attempt):
     """Nobody waits for this attempt any more. A share, a download or a saved build goes on."""
-    return _worker_on(attempt) is not None
+    return bool(_workers_on(attempt))
 
 
-def _worker_on(attempt):
+def _workers_on(attempt):
+    """More than one for a change that many parts are checked for, see `family`."""
     with contextlib.suppress(RuntimeError):  # the parked ones changed under this, and whoever waits asks again
-        worker = next((w for w in (_WORKER, *_PARKED.values(), *_BESIDE) if w.call_off(attempt)), None)
-        if worker is not None:
+        found = [w for w in (_WORKER, *_PARKED.values(), *_BESIDE) if w.call_off(attempt)]
+        for worker in found:
             worker.hush(False)  # somebody waits for it to end now
-        return worker
+        return found
+    return []
 
 
 def stop(attempt):
     """Somebody stopped this attempt: it ends now, or before it begins."""
     _STOPPED.append(attempt)
-    worker = _worker_on(attempt)
-    if worker is not None:
+    for worker in _workers_on(attempt):
         worker.stop_by = time.monotonic() + GRACE
 
 
 def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False, project_id=None,
                 attempt=None, on_shape=None):
     """A pre-approved scratch copy. Time in the build queue counts against the trial. With `project_id` the page
-    of that part hears how it goes. `attempt` and `on_shape` are as for a build."""
+    of that part hears how it goes. `attempt` and `on_shape` are as for a build. On a thread with a worker of its own
+    (`beside`) it waits in no queue."""
     request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure,
                    check_mates=check_mates, comparison=comparison, project_id=project_id, attempt=attempt,
                    early=on_shape is not None, on_shape=on_shape)
     tell = _telling(request)
     room = _request_room(request)
-    with store_released(), _in_line(room, attempt, deadline) as worker:
+    own = getattr(_mine, "beside", None)
+    with store_released(), contextlib.nullcontext(own) if own else _in_line(room, attempt, deadline) as worker:
         remaining = deadline - time.monotonic()
         if worker is None or remaining <= 0 or cancelled():
             return None
         try:
-            _ON_IT[room] = name
-            return worker.run({**request, "on_progress": tell}, remaining)
+            if not own:
+                _ON_IT[room] = name
+            return worker.run({**request, "on_progress": tell, **({"alone": True} if own else {})}, remaining)
         finally:
-            _ON_IT.pop(room, None)
+            if not own:
+                _ON_IT.pop(room, None)
             tell(None)
 
 
@@ -2935,7 +2940,7 @@ _opened = threading.Event()
 
 
 # What storing a build adds to it, and how long it took.
-NOT_SAID = ("ms", "_build_key", "_shape", "_request", "_review", "render_error")
+NOT_SAID = ("ms", "_build_key", "_shape", "_card", "_request", "_review", "render_error")
 
 
 def _same(stored, result):
@@ -3058,7 +3063,7 @@ def _build_as_now(conn, row, run, overrides, key, quiet=False):
         # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
         _name_build(conn, row, result, overrides, key)
         with db.transaction(conn):
-            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?) WHERE id=?", (key, result["stats"]["_shape"], stored["id"]))
+            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?, '$._card', ?) WHERE id=?", (key, result["stats"]["_shape"], result["stats"]["_card"], stored["id"]))
         return result, stored["id"]
     if json.loads(stored["stats"]).get("_build_key") != key:
         _name_build(conn, row, result, overrides, key)
@@ -3430,6 +3435,22 @@ def stored_build(conn, part, overrides=None):
     return stored and _result_of(stored)
 
 
+def stood(conn, part, params, overrides=None):
+    """The newest build of this revision at these sizes, or its own, while every file it can read still says the same, and
+    the card that its findings were judged by. A change to another part doesn't count, as it does in `stored_build`. None
+    when it has to be built."""
+    from . import saved_sizes
+
+    stored = _stored(conn, part["current_revision_id"], saved_sizes.shape_key(conn, part, params, overrides or {}))
+    result = stored and _result_of(stored)
+    return result if result and result["stats"].get("_card") == _card_of(conn, part) else None
+
+
+def _card_of(conn, row):
+    card = conn.execute("SELECT card_md FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone()["card_md"]
+    return hashlib.blake2b((card or "").encode(), digest_size=8).hexdigest()
+
+
 def announcing(conn, part, overrides):
     """(run id, `on_shape`) for a check whose build is the one that gets stored, so its shape is on the page at once."""
     run_id, started = db.new_id(), db.now()
@@ -3456,11 +3477,14 @@ def _reusable(conn, row, result):
     return whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
 
 
-def _name_build(conn, row, result, overrides, key):
+def _name_build(conn, row, result, overrides, key=None):
+    """Without a `key` it only says what it was built from, for `stood` and the small pictures."""
     from . import saved_sizes
 
-    result["stats"]["_build_key"] = key
+    if key:
+        result["stats"]["_build_key"] = key
     result["stats"]["_shape"] = saved_sizes.shape_key(conn, row, result["params"], overrides or {})
+    result["stats"]["_card"] = _card_of(conn, row)  # an edit of the card takes its builds along (`db.edit_card`), with what the old one found
 
 
 def run_build(

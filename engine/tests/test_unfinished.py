@@ -205,7 +205,7 @@ def test_a_shared_source_edit_names_what_it_still_checks(conn, rails, monkeypatc
     assert said["still_checking"] == ["bin_a", "bin_b"] and "not a problem with the design" in said["note"]
 
 
-def test_a_failure_there_was_no_time_to_compare_is_said(conn, rails, monkeypatch):
+def test_a_failure_there_was_no_time_to_compare_is_found_by_the_check_after(conn, rails, monkeypatch):
     """The build after the edit fails, and the one before it never answers."""
     real, asked = engine_run.trial_build, []
 
@@ -216,8 +216,10 @@ def test_a_failure_there_was_no_time_to_compare_is_said(conn, rails, monkeypatch
     monkeypatch.setattr(engine_run, "trial_build", trial)
     failed, said = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="70.0"))
     assert not failed, said
-    assert {e["part"]: e["reason"] for e in said["not_compared"]} == dict.fromkeys(("bin_a", "bin_b"), "Too wide for the bracket")
-    assert "still_failing" not in said and "not a problem with the design" not in said["note"]
+    assert said["still_checking"] == ["bin_a", "bin_b"] and "still_failing" not in said
+    bin_a = next(p for p in db.parts_of(conn, rails) if p["name"] == "bin_a")
+    family.finish(conn, bin_a["id"])
+    assert "Too wide for the bracket" in db.latest_run(conn, bin_a["id"])["error"]
 
 
 def test_going_back_out_of_time_goes_back(conn, client, monkeypatch):

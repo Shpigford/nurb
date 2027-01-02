@@ -2,10 +2,11 @@
 
 import json
 import shutil
+import threading
 
 import pytest
 
-from nurb import builder, db, engine_run, family, folder, materialize, variants
+from nurb import builder, crew, db, engine_run, family, folder, materialize, variants
 from test_notch_fit import PARTS, floors
 from test_plate import client, conn  # noqa: F401
 from test_tools import call, message, payload
@@ -160,7 +161,7 @@ from rail import PITCH
 
 @part
 def long():
-    bar = Box(2000, 10, 10)
+    bar = Box(2000 + PITCH, 10, 10)
     return bar + Pos(0, 50, 0) * Box(10, 10, 10) if PITCH > 23 else bar
 """)
     before = family.version(conn, rails)
@@ -169,7 +170,8 @@ def long():
     assert result.is_error and "long: " in message(result) and "2 separate pieces" in message(result), message(result)
     assert family.version(conn, rails) == before
     said = payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))
-    assert [e["part"] for e in said["still_failing"]] == ["long"]
+    (old,) = said["still_failing"]
+    assert old["part"] == "long" and "2022" in old["reason"] and "2020" in old["before"], "one that became worse says both"
     assert db.latest_run(conn, long)["status"] == "ok"
 
 
@@ -215,6 +217,91 @@ def test_a_working_variant_of_a_broken_part_still_refuses(conn, rails):
     result = call(conn, "edit_shared_source", {**edit, "old_string": "PITCH = 20.0\nDOUBLE = PITCH", "new_string": "WIDTH = 20.0\nDOUBLE = WIDTH"})
     assert result.is_error and "aaa (Fixed): " in message(result) and "PITCH" in message(result)
     assert payload(call(conn, "edit_shared_source", {**edit, "new_string": "22.0"}))["changed"]
+
+
+LOOSE = """from nurb import *
+from rail import PITCH
+
+@part
+def {name}():
+    return Box(10, 10, 10) + Pos(PITCH, 0, 0) * Box(10, 10, 10)
+"""
+
+
+def watched(monkeypatch):
+    """(part, the copy of the project it was tried in) for each trial."""
+    real, seen = engine_run.trial_build, []
+    monkeypatch.setattr(engine_run, "trial_build", lambda root, name, *a, **k: seen.append((name, root.name)) or real(root, name, *a, **k))
+    return seen
+
+
+def test_a_part_whose_build_is_stored_is_not_built_as_it_was_before(conn, rails, monkeypatch):
+    loose = db.create_part(conn, rails, "loose", LOOSE.format(name="loose"))
+    engine_run.run_build(conn, loose)
+    db.create_part(conn, rails, "other", "from nurb import *\n\n@part\ndef other():\n    return Box(1, 1, 1)\n")
+    seen = watched(monkeypatch)
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")
+    assert payload(call(conn, "edit_shared_source", edit))["still_failing"][0]["part"] == "loose"
+    assert seen and {where for _, where in seen} == {"after"}
+    # What the edit itself built counts for the next one.
+    seen.clear()
+    assert payload(call(conn, "edit_shared_source", {**edit, "old_string": "22.0", "new_string": "21.0"}))["still_failing"][0]["part"] == "loose"
+    assert {where for _, where in seen} == {"after"}
+    # Its card can accept what was wrong, and another shared file can change what it is, so then it is built again.
+    monkeypatch.undo()
+    seen = watched(monkeypatch)
+    db.edit_card(conn, loose, lambda card: variants.save(card, "Same", {}))
+    assert not call(conn, "edit_shared_source", {**edit, "old_string": "21.0", "new_string": "21.5"}).is_error
+    assert ("loose", "before") in seen
+    engine_run.run_build(conn, loose)
+    seen = watched(monkeypatch)
+    helper = next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")
+    db.add_revision(conn, helper["id"], helper["source"] + "\nMORE = 1")
+    assert not call(conn, "edit_shared_source", {**edit, "old_string": "21.5", "new_string": "22.0"}).is_error
+    assert ("loose", "before") in seen
+
+
+def test_a_stored_assembly_does_not_say_that_its_pieces_fit(conn, rails):
+    """An ordinary build has nothing against fixed pieces that overlap, and the check of a shared edit has."""
+    stuck = db.create_part(conn, rails, "stuck", """from nurb import *
+from rail import PITCH
+
+@assembly
+def stuck():
+    return Box(10, 10, 10), Pos(5, 0, 0) * Box(10, 10, 10)
+""")
+    assert engine_run.run_build(conn, stuck)[1]["glb_bytes"]
+    said = payload(call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")))
+    assert [e["part"] for e in said["still_failing"]] == ["stuck"]
+
+
+def test_many_parts_are_checked_side_by_side(conn, rails, monkeypatch):
+    for n in range(4):
+        db.create_part(conn, rails, f"loose_{n}", LOOSE.format(name=f"loose_{n}"))
+    monkeypatch.setattr(family, "ALONE", 0)
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    here, real, at = threading.get_ident(), engine_run.trial_build, {}
+    helped = threading.Event()
+
+    def trial(root, name, *args, **kwargs):
+        mine = threading.get_ident() == here
+        if mine and at:
+            helped.wait(60)  # so that there is something left for the others
+        made = real(root, name, *args, **kwargs)
+        at[name] = mine
+        if not mine:
+            helped.set()
+        return made
+
+    monkeypatch.setattr(engine_run, "trial_build", trial)
+    edit = dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0")
+    said = payload(call(conn, "edit_shared_source", edit))
+    assert [e["part"] for e in said["still_failing"]] == [f"loose_{n}" for n in range(4)]
+    assert set(at.values()) == {True, False} and "still_checking" not in said
+    assert sizes(conn, rails)[-1] == [32, 10, 10]
+    result = call(conn, "edit_shared_source", {**edit, "old_string": "22.0", "new_string": "70.0"})
+    assert result.is_error and "Too wide for the bracket" in message(result)
+    assert not engine_run._BESIDE
 
 
 def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
