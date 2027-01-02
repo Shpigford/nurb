@@ -70,6 +70,11 @@ def _ours(filename):
     return path.is_relative_to(NURB) and path.name != "when_used.py"  # that only hands a call on to build123d
 
 
+def _hands_on(filename):
+    """recall.py stands round build123d's own functions, so that a design's `fillet` runs through it: what fails below it is the design's."""
+    return _ours(filename) and pathlib.Path(filename).name == "recall.py"
+
+
 def _stack(exc, part_path):
     """(frames, their lines, the index of the person's own last one or None)."""
     part = pathlib.Path(part_path).resolve()
@@ -128,7 +133,7 @@ def build_failed(exc, part_path):
     if last_part is None or isinstance(exc, (PermissionError, SyntaxError)):
         return
     below = frames[last_part + 1 :]
-    helper = next((f for f in below if _ours(f.f_code.co_filename)), None)
+    helper = next((f for f in below if _ours(f.f_code.co_filename) and (f is below[-1] or not _hands_on(f.f_code.co_filename))), None)
     if helper is None:
         return
     innermost = below[-1]
@@ -169,7 +174,7 @@ def crash_site(dump, scratch):
         if path.is_relative_to(scratch):
             found["part"] = f"{rest.rpartition(' in ')[0].strip(', ')} of {path.name}"
             break
-        if found["nurb"] is None and path.is_relative_to(NURB):
+        if found["nurb"] is None and path.is_relative_to(NURB) and not _hands_on(path):
             found["nurb"] = ".".join(["nurb", *path.relative_to(NURB).with_suffix("").parts, name])
         if found["build123d"] is None and "build123d" in path.parts:
             found["build123d"] = f"{path.stem}.{name}"
