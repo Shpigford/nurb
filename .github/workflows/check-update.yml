@@ -1,0 +1,97 @@
+name: check-update
+# Main of Dec 31 with systems open, as a test 1.62.0, tried on three systems. A throwaway branch, it only reads. Unsigned, nothing is published.
+on: { push: { branches: [check-app-162] } }
+permissions: { contents: read, actions: read }
+jobs:
+  build-mac:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: astral-sh/setup-uv@v5
+      - run: |
+          npm ci && npm run build --workspace packages/ui && npm run build --workspace packages/workbench; export NURB_BUILD_TARGET=aarch64-apple-darwin
+          sed -i '' 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
+          cd desktop && npx tauri build --debug --target aarch64-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'; cd src-tauri/target/aarch64-apple-darwin/debug/bundle/macos && tar -czf $GITHUB_WORKSPACE/app.tar.gz nurb.app
+      - uses: actions/upload-artifact@v4
+        with: { name: app-mac, path: app.tar.gz, retention-days: 1, compression-level: 0 }
+  build-linux:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/apt.sh libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: astral-sh/setup-uv@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          npm ci && npm run build --workspace packages/ui && npm run build --workspace packages/workbench && npm run stage --workspace desktop
+          sed -i 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
+          cd desktop && npx tauri build --debug --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'; mkdir $GITHUB_WORKSPACE/o; cp src-tauri/target/debug/bundle/appimage/*.AppImage $GITHUB_WORKSPACE/o/nurb.AppImage; cp src-tauri/target/debug/bundle/deb/*.deb $GITHUB_WORKSPACE/o/nurb.deb
+      - uses: actions/upload-artifact@v4
+        with: { name: app-linux, path: o, retention-days: 1, compression-level: 0 }
+  build-windows:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { NURB_BUILD_TARGET: x86_64-pc-windows-msvc, PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: astral-sh/setup-uv@v5
+        with: { version: "0.12.1" }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: x86_64-pc-windows-msvc }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          git diff --stat
+          npm ci; npm run build --workspace packages/ui; npm run build --workspace packages/workbench; npm run stage --workspace desktop
+          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
+      - shell: pwsh
+        working-directory: desktop
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
+      - shell: bash
+        run: mkdir o; cp desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe o/setup.exe; cp "$RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip" o/
+      - uses: actions/upload-artifact@v4
+        with: { name: app-windows, path: o, retention-days: 1, compression-level: 0 }
+  build-windows-debug:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Again') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { NURB_BUILD_TARGET: x86_64-pc-windows-msvc, PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: astral-sh/setup-uv@v5
+        with: { version: "0.12.1" }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: x86_64-pc-windows-msvc }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          git diff --stat
+          npm ci; npm run build --workspace packages/ui; npm run build --workspace packages/workbench; npm run stage --workspace desktop
+          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
+      - shell: bash
+        run: sed -i 's/^    if identifier != INSTALLED {/    if identifier == INSTALLED || identifier != INSTALLED {/' desktop/src-tauri/src/lib.rs && grep -q "identifier == INSTALLED ||" desktop/src-tauri/src/lib.rs
+      - shell: pwsh
+        working-directory: desktop
+        run: npm run tauri -- build --debug --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
+      - shell: bash
+        run: mkdir o; cp desktop/src-tauri/target/x86_64-pc-windows-msvc/debug/bundle/nsis/*.exe o/setup.exe; cp "$RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip" o/
+      - uses: actions/upload-artifact@v4
+        with: { name: app-windows-debug, path: o, retention-days: 1, compression-level: 0 }
