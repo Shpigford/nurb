@@ -15,7 +15,7 @@ classifiers = [
 ]
 dependencies = [
     "build123d>=0.15.0",
-    "manifold3d>=3.0",
+    "manifold3d>=3.5.5",
     "mcp>=2.2.0",
     "pillow>=11.0",
     "pypdfium2>=5,<6",

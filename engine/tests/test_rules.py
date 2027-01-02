@@ -6,7 +6,7 @@ finding is obvious from the geometry: a known angle, a known count, a known tip.
 
 from math import cos, radians, sin, tan
 
-from build123d import Align, Axis, Box, Cone, Cylinder, Plane, Pos, Rot, extrude, Polygon
+from build123d import Align, Axis, Box, Cone, Cylinder, GeomType, Plane, Pos, Rot, Sphere, extrude, fillet, Polygon
 import pytest
 
 from nurb.checks import FAIL, WARN, Context, run
@@ -889,27 +889,19 @@ def test_a_message_that_is_already_plain_needs_no_twin():
     assert f.said == f.message
 
 
-def test_reused_wall_rays_match_independent_queries_across_a_hole():
-    from build123d import TOLERANCE, Vector
-    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-    from nurb import checks
+def test_lines_through_a_part_match_independent_queries_across_a_hole():
+    from build123d import Vector
+    from nurb import checks, skin
 
     part = Box(30, 30, 10) - Cylinder(5, 12)
-    rays = BRepIntCurveSurface_Inter()
-    rays.Load(part.wrapped, TOLERANCE)
     with checks.shared_spans():
         solid = part.solids()[0]
         for y in (0, 4, 8, 20, 0):
             axis = Axis((-20, y, 0), (1, 0, 0))
-            actual = sorted(checks._wall_hits(rays, axis, 40), key=lambda hit: hit[0].X)
-            expected = sorted(
-                ((Vector(v), f.normal_at(Vector(v))) for f in part.faces() for v in f.intersect(axis).vertices()),
-                key=lambda hit: hit[0].X,
-            )
-            assert actual == expected
-            for x in (0, 15, 20):
-                point = Vector(x, y, 0)
-                assert checks._inside(solid, point) == solid.is_inside(point)
+            expected = sorted((v.X + 20, f.normal_at(Vector(v)).X) for f in part.faces() for v in f.intersect(axis).vertices())
+            assert sorted(skin.through(part, (-20, y, 0), (1, 0, 0), 40)) == [pytest.approx(hit) for hit in expected]
+            points = [Vector(x, y, 0) for x in (0, 15, 20)]
+            assert list(checks._within(part, points)) == [solid.is_inside(p) for p in points]
 
 
 def test_shared_normals_keep_opposite_orientations_distinct():
@@ -943,29 +935,58 @@ def test_curved_normals_match_point_projections_even_at_the_tip():
 
 
 def test_wall_probes_keep_only_points_on_the_trimmed_face():
-    from nurb import checks
+    from nurb import walls
 
     plate = Rot(20, 35, 11) * (Box(30, 30, 6) - Cylinder(5, 12))
     for face in plate.faces():
         points = [face.center(), *(face.position_at(i / 3, j / 3) for i in (1, 2) for j in (1, 2))]
         expected = [(p, face.normal_at(p)) for p in points if face.is_inside(p)]
-        assert checks._probes(face) == expected
+        at, inward = walls.probes([face])
+        for (p, n), a, d in zip(expected, at, inward):
+            assert a == pytest.approx(tuple(p), abs=1e-9) and d == pytest.approx(tuple(-n), abs=1e-9)
+        assert len(at) == len(expected) + (2 * walls.AROUND if face.geom_type == GeomType.CYLINDER else 0)
 
 
-def test_wall_spheres_match_full_distance_on_rotated_planes_and_curves():
-    from build123d import Vector
-    from nurb import checks
+@pytest.mark.parametrize("make", [
+    lambda: Box(30, 30, 6) - Pos(11, 0, 0) * Cylinder(3, 12) - Pos(-9, 0, 2) * Box(8, 20, 6),
+    lambda: Cylinder(12, 8) - Pos(1, 0, 1) * Cylinder(10, 8),
+    lambda: Cone(9, 4, 12) - Cone(7, 3, 12),
+    lambda: fillet((Box(20, 20, 3) - Pos(0, 0, 1) * Box(17, 17, 3)).edges().filter_by(Axis.Z), 1),
+    lambda: Sphere(8) - Pos(0.8, 0, 0) * Sphere(6.5),
+], ids=["plate", "tube", "cone", "tray", "shell"])
+def test_no_wall_is_thinner_than_its_triangles_say(make):
+    """What is skipped for its bound is never measured, so a bound that is too high would lose a wall."""
+    from nurb import walls
+    from nurb.skin import Skin
 
-    move = Pos(17, -2, 6) * Rot(20, 35, 11)
-    part = move * (Box(30, 30, 6) - Cylinder(4, 12))
-    for shape in (part, part.solids()[0]):
-        nearest = checks._wall_query(shape)
-        for x, z in [(9, 2), (4.2, 0), (2, 1), (14, 0), (9, 2)]:
-            center = Vector((move * Pos(x, 0, z)).position)
-            distance = min(face.distance_to(center) for face in part.faces())
-            assert nearest(center, distance - 1e-5) is None
-            hit = nearest(center, distance + 1e-5)
-            assert (hit - center).length == pytest.approx(distance, abs=1e-6)
+    shape = Pos(17, -2, 6) * Rot(20, 35, 11) * make()
+    at, inward = walls.probes(shape.faces())
+    skin = Skin(shape)
+    limit, found = 2.5, 0
+    for p, d, ball, straight in zip(at, inward, *walls.bounds(skin, at, inward, limit)):
+        size = walls.measure(skin, p, d, 0, limit, 0.01)
+        if size is not None:
+            found += 1
+            assert min(ball, straight) <= size + 1e-5
+    assert found
+
+
+@pytest.mark.parametrize("turn", range(0, 360, 45))
+def test_a_hole_too_close_to_the_side_is_found_however_it_is_turned(turn):
+    found = only(Cylinder(20, 10) - Rot(0, 0, turn) * Pos(17.6, 0, 0) * Cylinder(2, 10), "min_wall")
+    assert [f.value for f in found] == [pytest.approx(0.4, abs=0.01)]
+
+
+def test_equal_walls_are_measured_once(monkeypatch):
+    """The exact faces are slow to ask, and a board has the same thin rib in each square."""
+    from nurb import walls
+
+    asked, measure = [], walls.measure
+    monkeypatch.setattr(walls, "measure", lambda *a: asked.append(a) or measure(*a))
+    board = Box(100, 100, 4) - [Pos(x * 10 - 45, y * 10 - 45, 0) * Box(9.2, 9.2, 4) for x in range(10) for y in range(10)]
+    found, = only(board, "min_wall")
+    assert found.value == pytest.approx(0.4)
+    assert len(asked) == 1
 
 
 def test_a_thin_web_in_a_grille_still_fails():
