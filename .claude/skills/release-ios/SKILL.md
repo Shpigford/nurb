@@ -7,6 +7,8 @@ description: Release the nurb iPhone and iPad app. One question, then it bumps t
 
 The phone app versions on its own: `MARKETING_VERSION` in `ios/Configs/Base.xcconfig`, tagged `ios-vX.Y.Z`. It never gets a GitHub release, because a release marked Latest would take over the site's `/releases/latest/download/nurb.dmg`. The Mac app's `/release` is a separate ceremony.
 
+Nothing goes to Apple without the word `--send`. Without it, `ios/bin/testflight` and every command of `ios/bin/appstore` only say what they would do, so look that way first when in doubt.
+
 The person answers one question. Everything else is yours: the PR, its merge, the build, App Store Connect and the submission. Do not hand a step back unless it is in "What only a person can do" below, and do not stop to confirm between steps.
 
 ## 1. Look, then ask once
@@ -48,19 +50,19 @@ Open the PR with `--label full-round`, because only that runs the Mac checks, wa
 ## 3. The build
 
 ```bash
-ios/bin/testflight
+ios/bin/testflight --send
 ```
 
 It archives, checks the archive, uploads, and prints the build number. It takes its turn in this computer's queue by itself, so don't put it in the queue as a whole. It refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. Xcode has to be signed in to the team's Apple account on this Mac, because the App Store Connect key cannot sign for distribution. If it fails, report the error and stop: do not retry an upload blind.
 
-One failure has a known fix. "Provisioning profile ... doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" means an App ID has the App Groups capability with no group in it: `-allowProvisioningUpdates` switches the capability on but never registers or assigns a group, and the App Store Connect API cannot either. In a browser signed in to developer.apple.com, register the group under Identifiers, App Groups (the identifier field already starts with `group.`), then open each App ID that carries it (`app.nurb.ios` and `app.nurb.ios.share` today, and `app.nurb.ios.notify` once `NURB_THINGS` is on), click Configure next to App Groups, tick it and save. Then run `ios/bin/testflight` again. This comes up only when a release adds an app group or a new extension.
+One failure has a known fix. "Provisioning profile ... doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" means an App ID has the App Groups capability with no group in it: `-allowProvisioningUpdates` switches the capability on but never registers or assigns a group, and the App Store Connect API cannot either. In a browser signed in to developer.apple.com, register the group under Identifiers, App Groups (the identifier field already starts with `group.`), then open each App ID that carries it (`app.nurb.ios` and `app.nurb.ios.share` today, and `app.nurb.ios.notify` once `NURB_THINGS` is on), click Configure next to App Groups, tick it and save. Then run `ios/bin/testflight --send` again. This comes up only when a release adds an app group or a new extension.
 
 ## 4. TestFlight
 
 The internal group "Team" gets every build with no step from you. For the people who join through the public link of the group "Beta":
 
 ```bash
-ios/bin/appstore beta --build <N>
+ios/bin/appstore beta --build <N> --send
 ```
 
 Run it once the build has processed (about ten minutes; the command says when no build is ready). It writes what testers read from `[testflight]` in the listing and asks Apple's beta review, which is not the App Store review.
@@ -70,7 +72,7 @@ For TestFlight only, stop here, tag nothing, and report.
 ## 5. The App Store
 
 ```bash
-ios/bin/appstore submit --auto --build <N>     # or --hold
+ios/bin/appstore submit --auto --build <N> --send     # or --hold
 git tag ios-vX.Y.Z origin/main && git push origin ios-vX.Y.Z
 ```
 

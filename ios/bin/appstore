@@ -5,14 +5,18 @@
 """The app's page in App Store Connect, from the files in ios/AppStore.
 
     ios/bin/appstore status    the version there, its build, and what is still missing
-    ios/bin/appstore push      makes the version if it is not there, writes the listing and the
+    ios/bin/appstore push [--send]
+                               makes the version if it is not there, writes the listing and the
                                pictures, and attaches the newest build
-    ios/bin/appstore submit --auto | --hold [--build N]
+    ios/bin/appstore submit --auto | --hold [--build N] [--send]
                                waits for the build, pushes, and sends the version to App Review.
                                --auto puts it on sale when Apple approves it, --hold waits for a
                                person to release it. --build names the build ios/bin/testflight sent
-    ios/bin/appstore beta      gives the newest build to people who join through the TestFlight
+    ios/bin/appstore beta [--build N] [--send]
+                               gives the newest build to people who join through the TestFlight
                                link, after Apple's beta review, which this asks for
+
+Without --send, each of them only reads, and says what it would change.
 
 The version comes from ios/Configs/Base.xcconfig. `submit` is the one command here that people
 outside the team end up seeing, so the /release-ios skill runs it only after a person said yes.
@@ -44,6 +48,10 @@ KEY = pathlib.Path(ENV["APPLE_API_KEY_PATH"]).expanduser().read_text()
 
 
 def ask(method, path, data=None):
+    if method != "GET" and not SEND:
+        return would(method, path, data)
+    if NEW in path:
+        return [{"type": path.split("/")[-1], "id": NEW, "attributes": {"locale": LOCALE}}] if path.endswith("Localizations") else []
     now = int(time.time())
     token = jwt.encode({"iss": ENV["APPLE_API_ISSUER"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}, KEY, "ES256", {"kid": ENV["APPLE_API_KEY"]})
     request = urllib.request.Request(
@@ -56,7 +64,28 @@ def ask(method, path, data=None):
         sys.exit(f"{method} {path}: " + ("; ".join(e.get("detail", e.get("title", "")) for e in said) or str(error)))
 
 
+def would(method, path, data):
+    """Says what would be sent, and hands back a stand-in for what Apple would have made."""
+    made = data if isinstance(data, dict) else {}
+    say(f"{dict(POST='add', PATCH='set', DELETE='delete')[method]} {path.removeprefix('/v1/').replace(NEW, 'the new one')}", made.get("attributes", {}))
+    return {**made, "id": NEW, "attributes": {"appVersionState": "PREPARE_FOR_SUBMISSION", **made.get("attributes", {})}}
+
+
+def say(what, attributes):
+    # Who Apple can call is a person, and what is printed here gets pasted elsewhere.
+    lines = [f"  would {what}", *(f"    {name}" + ("" if name in CONTACT else f": {value!r}") for name, value in attributes.items())]
+    # submit looks the same things up twice.
+    if lines not in SAID:
+        SAID.append(lines)
+        print("\n".join(lines))
+
+
 def patch(thing, **attributes):
+    if not SEND:
+        new = {name: value for name, value in attributes.items() if thing["attributes"].get(name) != value}
+        if new:
+            say(f"change {thing['type']}", new)
+        return {**thing, "attributes": {**thing["attributes"], **attributes}}
     return ask("PATCH", f"/v1/{thing['type']}/{thing['id']}", {"type": thing["type"], "id": thing["id"], "attributes": attributes})
 
 
@@ -84,7 +113,8 @@ def look(make=False):
             "type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": wanted()},
             "relationships": {"app": to("apps", app["id"])}})
         versions.append(version)
-        print(f"Made version {wanted()}")
+        if SEND:
+            print(f"Made version {wanted()}")
     infos = ask("GET", f"/v1/apps/{app['id']}/appInfos")
     info = next((i for i in infos if i["attributes"]["state"] != "READY_FOR_DISTRIBUTION"), infos[0])
     words = ours(ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations"))
@@ -131,6 +161,8 @@ def pictures(words, kind, folder):
     sums = [hashlib.md5(file.read_bytes()).hexdigest() for file in files]
     if [shot["attributes"]["sourceFileChecksum"] for shot in old] == sums:
         return print(f"  {folder}: the {len(files)} pictures are there already")
+    if not SEND:
+        return print(f"  would replace the {len(old)} pictures of {folder} with {len(files)}")
     for shot in old:
         ask("DELETE", f"/v1/appScreenshots/{shot['id']}")
     for file, checksum in zip(files, sums):
@@ -176,14 +208,16 @@ def push():
             print("  The review notes changed here and not there. Fill in the App Review contact, then push again.")
     else:
         ask("POST", "/v1/appStoreReviewDetails", {"type": "appStoreReviewDetails", "attributes": review, "relationships": {"appStoreVersion": to("appStoreVersions", version["id"])}})
-    print("  words, categories and age rating")
+    if SEND:
+        print("  words, categories and age rating")
     for kind, folder in PICTURES.items():
         pictures(words, kind, folder)
     if build := newest(app):
         ask("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build", {"type": "builds", "id": build["id"]})
         print(f"  build {build['attributes']['version']}")
-    print()
-    status()
+    if SEND:
+        print()
+        status()
 
 
 def status():
@@ -224,24 +258,29 @@ def submit(release):
         for _ in range(90):
             build = next(iter(builds(app)), None)
             how = build["attributes"]["processingState"] if build else "NOT_THERE_YET"
-            if how in ("VALID", "FAILED", "INVALID"):
+            if how in ("VALID", "FAILED", "INVALID") or not SEND:
                 break
             print(f"Waiting for Apple to process the build ({how.lower().replace('_', ' ')})", flush=True)
             time.sleep(30)
         if how != "VALID":
-            sys.exit(f"The build is {how.lower().replace('_', ' ')}. Nothing was sent to review.")
+            problem = f"The build is {how.lower().replace('_', ' ')}."
+            if SEND:
+                sys.exit(f"{problem} Nothing was sent to review.")
+            print(problem)
         push()
-        _, _, version, _, _ = look()
+        _, _, version, _, _ = look(make=not SEND)
         patch(version, releaseType=release)
         # New pictures take Apple a few minutes.
         for _ in range(20):
-            missing = lacking(version, look()[4], ask("GET", f"/v1/appStoreVersions/{version['id']}/build"))
+            missing = lacking(version, look()[4], ask("GET", f"/v1/appStoreVersions/{version['id']}/build")) if SEND else []
             if not any("pictures" in what for what in missing):
                 break
             time.sleep(30)
         if missing:
             sys.exit("Nothing was sent to review: " + "; ".join(missing))
     send(app, version)
+    if not SEND:
+        return
     print(f"nurb {wanted()} is with App Review. " + ("It goes on sale when Apple approves it." if release == "AFTER_APPROVAL" else "After approval it waits for a person to release it."))
     print(f"  https://appstoreconnect.apple.com/apps/{app['id']}/distribution")
 
@@ -310,15 +349,19 @@ def write(kind, of, thing, **said):
 
 
 said = sys.argv[1:]
+SEND = "--send" in said
+SAID, NEW = [], "not-there-yet"
 BUILD = said.pop(said.index("--build") + 1) if "--build" in said[:-1] else ""
-said = [word for word in said if word != "--build"]
-if said == ["push"]:
+said = [word for word in said if word not in ("--build", "--send")]
+if said == ["status"]:
+    status()
+elif said == ["push"]:
     push()
 elif said == ["beta"]:
     beta()
-elif said == ["status"]:
-    status()
 elif said in (["submit", "--auto"], ["submit", "--hold"]):
     submit("AFTER_APPROVAL" if said[1] == "--auto" else "MANUAL")
 else:
     sys.exit(__doc__)
+if not SEND and said != ["status"]:
+    print("\nNothing was sent. The same command with --send does it.")
