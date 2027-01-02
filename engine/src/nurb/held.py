@@ -30,7 +30,6 @@ INTO = 8.0  # mm3 of a thing in the plastic round it, more than a rounded corner
 FALLS = 3.0  # mm that a thing which only stands has to move on its way down
 LIFTED = 0.3  # mm, so that it doesn't scrape on what it stands on as it goes over
 ROOMY = 2.5  # times; the largest of nurb's own gadgets, a fox and a timer with a face, come to 2.2
-MOST = 40  # things looked at in one design
 
 WAYS = {"left": (-1, 0, 0), "right": (1, 0, 0), "forward": (0, -1, 0), "back": (0, 1, 0), "down": (0, 0, -1), "up": (0, 0, 1)}
 SIGNS = {"left": "-X", "right": "+X", "forward": "-Y", "back": "+Y", "down": "-Z", "up": "+Z"}
@@ -122,9 +121,9 @@ def look(shape, everything=False, title="", pieces=None):
         return []
     turned = _closed(shape, pieces)
     joined = _joined(getattr(getattr(shape, "_nurb_scene", None), "circuit", None))
-    out = []
-    for group in _groups(pieces, joined)[:MOST]:
-        told = _look(group, pieces, turned)
+    out, known = [], {}
+    for group in _groups(pieces, joined):
+        told = _look(group, pieces, turned, known)
         if told and (everything or told["loose"]):
             out.append(told)
     return out
@@ -312,7 +311,8 @@ def _one(a, b):
 # ---- pushed and tipped ----
 
 
-def _look(group, pieces, turned):
+def _look(group, pieces, turned, known):
+    """`known` has what came out for a thing like this with the same round it: a hundred magnets in a hundred pockets are a few questions."""
     import manifold3d
 
     if any(piece.solid.is_empty() for piece in group):
@@ -338,11 +338,25 @@ def _look(group, pieces, turned):
     walls = [world([p.solid for p in near])] if near else [manifold3d.Manifold()]
     for n in range(max((len(turned.get(id(p), ())) for p in near), default=0)):
         walls.append(world([turned[id(p)][min(n, len(turned[id(p)]) - 1)] if turned.get(id(p)) else p.solid for p in near]))
-    tries = [_shaken(whole, wall, stands) for wall in walls]
+    tries = []
+    for wall in walls:
+        if (alike := (stands, _form(whole.solid, box[0]), _form(wall, box[0]))) not in known:
+            known[alike] = _shaken(whole, wall, stands)
+        tries.append({**known[alike], "name": whole.name, "where": _middle(box)})
     told = min(tries, key=lambda told: (told["loose"], told["most"]))
     if not told["loose"] and sum((whole.solid ^ p.solid).volume() for p in near if p.kind != "holds") > INTO:
         return {**told, "unsure": True}  # it is drawn into the plastic, and what holds it there isn't real
     return told
+
+
+def _form(solid, corner):
+    """The same for two solids of one shape that lie alike from this corner, wherever that is."""
+    points = np.round(np.asarray(solid.to_mesh().vert_properties, dtype=float)[:, :3] - corner, 2) + 0.0
+    return np.unique(points, axis=0).tobytes()
+
+
+def _middle(box):
+    return tuple(round(float(v), 1) for v in box.mean(axis=0))
 
 
 def _fixed(group, near):
@@ -360,7 +374,7 @@ def _fixed(group, near):
 
 def _shaken(whole, wall, stands):
     free = {way: _slide(whole.solid, wall, np.array(line, dtype=float)) for way, line in WAYS.items()}
-    told = {"name": whole.name, "free": free, "tips": None, "falls": None, "fixed": False, "where": tuple(round(float(v), 1) for v in whole.box.mean(axis=0))}
+    told = {"name": whole.name, "free": free, "tips": None, "falls": None, "fixed": False, "where": _middle(whole.box)}
     if stands:
         falls = _falls(whole, wall, free)
         return {**told, "falls": falls, "open": [], "holds": [], "loose": bool(falls), "most": FAR if falls else 0.0}

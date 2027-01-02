@@ -114,3 +114,54 @@ def _blocks(xs, ys, rows, left, top, right, bottom):
         best = dx * (np.where(dx > 0, y1, y0) + 0.5 - y[:, a]) - dy * (np.where(dy > 0, x0, x1) + 0.5 - x[:, a])
         reached &= best >= -1e-6 * (np.abs(dx) + np.abs(dy)) * BLOCK
     return pick[reached], x0[reached], y0[reached], x1[reached], y1[reached]
+
+
+AT_ONCE = 1 << 22  # covered pixels worked out in one go: a few hundred MB at most
+
+
+def depths(x, y, z, tall, wide, first=0, size=None):
+    """(the lowest, the highest) in each pixel of what these triangles cover, inf and -inf where nothing is. `x` and `y` in pixels and `z` are their corners, (n, 3) each. With arrays, each triangle is
+    drawn into a picture of its own, `tall` x `wide` pixels that start at `first` of `size` in all.
+
+    The same pixels and depths as `_rasterize`, without which triangle it was. It goes by rows: where a row enters a triangle and where it
+    leaves it, and between them the depth is a straight line."""
+    size = tall * wide if size is None else size
+    low, high = np.full(size, np.inf), np.full(size, -np.inf)
+    across = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
+    top, bottom = np.maximum(np.ceil(y.min(axis=1) - 0.5), 0), np.minimum(np.floor(y.max(axis=1) - 0.5), np.asarray(tall) - 1)
+    left, right = np.maximum(np.ceil(x.min(axis=1) - 0.5), 0), np.minimum(np.floor(x.max(axis=1) - 0.5), np.asarray(wide) - 1)
+    there = np.flatnonzero((np.abs(across) >= 1e-9) & (top <= bottom) & (left <= right))
+    boxes = np.cumsum((bottom - top + 1)[there] * (right - left + 1)[there])
+    wide, first = np.broadcast_to(wide, len(x)), np.broadcast_to(first, len(x))
+    for part in np.split(there, np.searchsorted(boxes, np.arange(AT_ONCE, boxes[-1] if len(boxes) else 0, AT_ONCE))):
+        if len(part):
+            pixel, deep = _covered(x[part], y[part], z[part], across[part], top[part].astype(np.int64), bottom[part].astype(np.int64), wide[part], first[part])
+            np.minimum.at(low, pixel, deep)
+            np.maximum.at(high, pixel, deep)
+    return low, high
+
+
+def _covered(x, y, z, across, top, bottom, wide, first):
+    """(pixel, how deep) wherever one of these covers the middle of a pixel."""
+    dz1, dz2 = z[:, 1] - z[:, 0], z[:, 2] - z[:, 0]
+    by_x = (dz1 * (y[:, 2] - y[:, 0]) - dz2 * (y[:, 1] - y[:, 0])) / across
+    by_y = (dz2 * (x[:, 1] - x[:, 0]) - dz1 * (x[:, 2] - x[:, 0])) / across
+    start = z[:, 0] - by_x * (x[:, 0] - 0.5) - by_y * (y[:, 0] - 0.5)  # in the middle of pixel 0, 0
+    rows = bottom - top + 1
+    of = np.repeat(np.arange(len(x)), rows)
+    row = np.arange(len(of)) + np.repeat(top - np.cumsum(rows) + rows, rows)
+    enters, leaves = np.full(len(of), np.inf), np.full(len(of), -np.inf)
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        flat = y[:, a] == y[:, b]
+        slope = (x[:, b] - x[:, a]) / np.where(flat, 1, y[:, b] - y[:, a])
+        at = (x[:, a] - y[:, a] * slope)[of] + (row + 0.5) * slope[of]
+        cuts = (np.minimum(y[:, a], y[:, b])[of] <= row + 0.5) & (row + 0.5 <= np.maximum(y[:, a], y[:, b])[of]) & ~flat[of]
+        enters, leaves = np.where(cuts, np.minimum(enters, at), enters), np.where(cuts, np.maximum(leaves, at), leaves)
+    # A hair of room, as an edge can run right through the middles.
+    begin = np.maximum(np.ceil(enters - 0.5 - 1e-9), 0)
+    many = np.minimum(np.floor(leaves - 0.5 + 1e-9), wide[of] - 1) - begin + 1
+    some = np.flatnonzero(many > 0)
+    of, row, begin, many = of[some], row[some], begin[some].astype(np.int64), many[some].astype(np.int64)
+    head = np.cumsum(many) - many
+    step = np.arange(many.sum())
+    return step + np.repeat(first[of] + row * wide[of] + begin - head, many), np.repeat(start[of] + by_x[of] * (begin - head) + by_y[of] * row, many) + step * np.repeat(by_x[of], many)
