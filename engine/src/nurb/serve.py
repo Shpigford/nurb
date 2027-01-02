@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, crew, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, goes_with, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, main_things, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, products, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_on, system_routes, system_sending, system_start, systems, trials, trying, turntable, typed, units, variants, wholes, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1177,6 +1177,7 @@ def _part_build(conn, project_id, part, run):
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], _drawn(shown)) if shown else None,
         **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
+        **({"played": played} if ok and not json.loads(run["overrides"] or "{}") and (played := trying.watched(conn, part)) else {}),
         "label_features": ok and bool(stats.get("_features")),
         "render_url": _render_url(project_id, part["name"], _drawn(shown)) if shown else None,
         "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
@@ -4035,6 +4036,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
 
+    async def part_played(request):
+        """One recorded run of the job a design has to do: see `trying.film`."""
+        asked = request.path_params
+        said = await query(lambda conn: trying.film(conn, _part_row(conn, asked["part_id"]), asked["key"], asked["job"], asked["which"]))
+        return JSONResponse(said or {"error": "there is no such run of this design"}, status_code=200 if said else 404)
+
     async def part_step_shapes(request):
         """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
         row = step_moving.get(request.path_params["run_id"])
@@ -6796,6 +6803,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
         Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
+        Route("/api/parts/{part_id}/played/{key}/{job}/{which}", endpoint=answering(part_played)),
         Route("/api/parts/{part_id}/steps/{run_id}/moves", endpoint=answering(part_step_moves)),
         Route("/api/parts/{part_id}/steps/{run_id}/shapes", endpoint=answering(part_step_shapes)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),

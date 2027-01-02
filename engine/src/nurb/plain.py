@@ -148,7 +148,7 @@ def _board(source, own):
 
 
 WORDS = pathlib.Path(__file__).with_name("plain_words.json")
-STARS = ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf")
+STARS = ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf", "nurb.jobs")
 
 
 def words_now():
@@ -188,7 +188,7 @@ def _inner():
     """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
     `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
     brought = {*_modules("nurb"), *_stars()["words"]["nurb"], *_stars()["words"]["build123d"]}
-    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems")
+    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems") - _vocabulary("nurb.jobs")
 
 
 @functools.cache
@@ -389,7 +389,7 @@ class _Look(ast.NodeVisitor):
             for one in node.names:
                 self.ordinary(name, one.name)
         elif star:
-            if name not in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "math"):
+            if name not in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.jobs", "math"):
                 self.say(f"It takes everything from {name}.")
             if name == "nurb":
                 self.known("sdf", "nurb.sdf")
@@ -600,7 +600,7 @@ class _Look(ast.NodeVisitor):
             stars = [one for one in ast.walk(self.tree) if isinstance(one, ast.ImportFrom) and one.names[0].name == "*" and _names(one.module or "") is None]
             if not made:
                 # A star import from a file of the design could bring anything under this name.
-                return (node.id in BUILTINS or node.id in _vocabulary("nurb") or node.id in _vocabulary("nurb.electronics")) and not any(self.makes(one, node.id) for one in stars)
+                return (node.id in BUILTINS or node.id in _vocabulary("nurb") or node.id in _vocabulary("nurb.electronics") or node.id in _vocabulary("nurb.jobs")) and not any(self.makes(one, node.id) for one in stars)
             if len(made) > 1:
                 return False
             one = made[0]

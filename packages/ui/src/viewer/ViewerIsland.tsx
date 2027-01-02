@@ -19,6 +19,7 @@ import {
 } from "three"
 import type { BufferGeometry, Material, Object3D, WebGLRenderer } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
+import { placeThings, thingsOf, ways } from "./played"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { handSpot, type HandSpot } from "./handEdit"
 import { alike, asSpot, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
@@ -602,7 +603,8 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
   if (!h.part || h.explode || (!playback && !h.previewing)) return
   const was = h.cut.on && props.section ? printedBox(h.part, h.previewing) : null
   pose(h.part, playback)
-  h.previewing = !!playback && playback.track.positions[playback.frame] !== playback.track.at
+  // What is wrong with a design isn't marked while its job is played.
+  h.previewing = !!playback && (!!playback.track.run || playback.track.positions[playback.frame] !== playback.track.at)
   h.marks.visible = !h.previewing && !h.hiding
   for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   showHardware(h)
@@ -626,12 +628,34 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
 /** The path what moves takes, and where pieces meet at this position. */
 function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | undefined) {
   if (!playback && !h.trail.children.length) return
+  const played = h.trail.userData.played as { track: MotionTrack; things: Group } | undefined
+  if (played && played.track === playback?.track && (open || h.previewing) && !h.explode) {
+    placeThings(played.things, played.track, playback.frame)
+    for (const pin of h.trail.userData.pins as Object3D[]) pin.visible = playback.frame === played.track.positions.length - 1
+    return h.render(true)
+  }
+  h.trail.userData.played = undefined
   disposeGroup(h.trail)
   h.trail.clear()
+  if (h.part) h.part.visible = true
   if (!h.part || !playback || h.explode || !(open || h.previewing)) return h.render(true)
   const { track, frame } = playback
   const scale = Math.max(0.6, h.size / 90)
   h.trail.position.copy(h.part.position)
+  if (track.run) {
+    if (track.run.trail !== false) for (const way of ways(track)) if (way.length > 1) h.trail.add(trailMark(way, [], scale))
+    const things = thingsOf(track, palette.context)
+    // It is drawn bent, and may be the shape it had before.
+    if (track.run.bent) h.part.visible = false
+    placeThings(things, track, frame)
+    h.trail.add(things)
+    const pins = (track.run.marks ?? []).map((where) => pinMesh(where, "fail", scale * 1.2, palette))
+    for (const pin of pins) pin.visible = frame === track.positions.length - 1
+    if (pins.length) h.trail.add(...pins)
+    h.trail.userData.pins = pins
+    h.trail.userData.played = { track, things }
+    return h.render(true)
+  }
   const { path } = motionOf(h, track)
   if (path.length) h.trail.add(trailMark(path, track.states, scale))
   const state = track.states[frame]
@@ -2831,7 +2855,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {text}
         </div>
       ))}
-      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => (
+      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => track.run ? null : (
         <MotionHandle
           key={i}
           ref={(els) => {
