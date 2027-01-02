@@ -201,6 +201,8 @@ export interface Part {
   name: string
   /** What the person calls it, exactly as typed; null until they rename it. */
   title?: string | null
+  /** What a file of it is called when it is saved. An older engine doesn't say. */
+  file_name?: string
   kind: string
   /** Hidden from active lists and the print plate without deleting it. */
   archived?: boolean
@@ -989,6 +991,13 @@ export function assembles(part: Part): boolean {
   return (stats?.assembles as boolean | undefined) ?? (!!stats?.hardware?.length || !!stats?.joint || !!part.uses?.length)
 }
 
+/** What the engine calls the file it sent. A name in other letters comes beside a plain one that has lost them. */
+function sentName(res: Response): string | undefined {
+  const header = res.headers.get("Content-Disposition") ?? ""
+  const full = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
+  return full ? decodeURIComponent(full) : /filename="([^"]+)"/.exec(header)?.[1]
+}
+
 /** An assembly's flat-pack instructions as a PDF, drawn by the engine from its build:
  * the parts, a step per part bottom up, and the finished thing. */
 export async function exportInstructions(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
@@ -998,8 +1007,8 @@ export async function exportInstructions(partId: string, values: Params): Promis
     body: JSON.stringify({ values }),
   })
   if (!res.ok) throw await refusal(res, "The instructions did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "instructions.pdf" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "instructions.pdf" }
 }
 
 /** One kind of sheet the panels come from, and what the person has said about theirs. */
@@ -1123,8 +1132,8 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
     body: JSON.stringify({ values, ...what }),
   })
   if (!res.ok) throw await refusal(res, "The laser file did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "laser.svg" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "laser.svg" }
 }
 
 export interface CncSizes {
@@ -1184,8 +1193,8 @@ export async function exportCnc(partId: string, values: Params, sheet: number): 
     body: JSON.stringify({ values, sheet }),
   })
   if (!res.ok) throw await refusal(res, "The CNC file did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "cnc.svg" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "cnc.svg" }
 }
 
 export interface CutterSizes {
@@ -1234,8 +1243,8 @@ export async function exportCutter(partId: string, values: Params, sheet: number
     body: JSON.stringify({ values, sheet }),
   })
   if (!res.ok) throw await refusal(res, "The cutting file did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "cut.svg" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "cut.svg" }
 }
 
 export type LeatherWay = "paper" | "laser" | "cutter" | "die"
@@ -1263,8 +1272,8 @@ export async function exportLeather(partId: string, values: Params, way: Leather
     body: JSON.stringify({ values, way, ...more }),
   })
   if (!res.ok) throw await refusal(res, "The file did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "leather.pdf" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "leather.pdf" }
 }
 
 /** The cut list as a PDF. */
@@ -1275,8 +1284,8 @@ export async function exportCutList(partId: string, values: Params, paper: "lett
     body: JSON.stringify({ values, paper }),
   })
   if (!res.ok) throw await refusal(res, "The cut list did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "cut list.pdf" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "cut list.pdf" }
 }
 
 /** A flat piece a cutting service makes, with every size in words already. */
@@ -1323,10 +1332,7 @@ export async function exportOrder(partId: string, values: Params, { name, paper 
     body: JSON.stringify({ values, name, paper }),
   })
   if (!res.ok) throw await refusal(res, "The file did not finish.")
-  const header = res.headers.get("Content-Disposition") ?? ""
-  // A name in other letters comes beside a plain one that has lost them.
-  const full = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
-  const filename = full ? decodeURIComponent(full) : /filename="([^"]+)"/.exec(header)?.[1]
+  const filename = sentName(res)
   const left = res.headers.get("X-Nurb-Left-Out")
   return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf"), left: left && decodeURIComponent(left) }
 }
@@ -1365,7 +1371,7 @@ export const boardPicture = (part: Part, dark: boolean) => absolute(partUrl(part
 export async function saveOwnBoard(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
   const res = await fetch(base + partUrl(partId, "own-board/save"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values }) })
   if (!res.ok) throw await refusal(res, "The file did not finish.")
-  return { blob: await res.blob(), filename: /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "board.zip" }
+  return { blob: await res.blob(), filename: sentName(res) ?? "board.zip" }
 }
 
 /** Marks a board as ordered. With `back`, the whole project goes back to the day its file was saved. */
@@ -1842,10 +1848,10 @@ export async function exportPlate(
     body: JSON.stringify({ plate, machine_id, ...(nozzle ? { nozzle } : {}) }),
   })
   if (!res.ok) throw await refusal(res, "The download did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  const named = sentName(res)
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? (plate === "all" ? "plate.3mf" : `plate_${plate + 1}.3mf`),
+    filename: named ?? (plate === "all" ? "plate.3mf" : `plate_${plate + 1}.3mf`),
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }
@@ -1915,10 +1921,10 @@ async function file(url: string, body: unknown): Promise<{ blob: Blob; filename:
     body: JSON.stringify(body),
   })
   if (!res.ok) throw await refusal(res, "The download did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  const named = sentName(res)
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? "part.3mf",
+    filename: named ?? "part.3mf",
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }
@@ -3042,6 +3048,6 @@ export async function exportPublishable(partId: string): Promise<{ blob: Blob; f
   const { run_id } = await fetchPublishable(partId)
   const res = await fetch(base + publishUrl(partId, `/${run_id}/files.zip`))
   if (!res.ok) throw await refusal(res, "The files did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? "files.zip" }
+  const named = sentName(res)
+  return { blob: await res.blob(), filename: named ?? "files.zip" }
 }

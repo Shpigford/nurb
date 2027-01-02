@@ -4493,6 +4493,9 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     started = time.monotonic()
     lent_call = False
     try:
+        # The name that the person sees and says, where the file's name belongs.
+        if project_id and isinstance(said := arguments.get("part_name"), str) and not db.PART_NAME.match(said) and (its := db.part_called(conn, project_id, said)):
+            arguments = {**arguments, "part_name": its}
         # Saving under the old name would make a second part and leave the real one unchanged.
         renamed = project_id and db.renamed_to(conn, project_id, arguments.get("part_name"))
         if renamed:

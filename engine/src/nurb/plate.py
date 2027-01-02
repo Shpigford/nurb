@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import checks, db, engine_run, goes_with, machines, making, shared, slicing, systems, variants
+from . import checks, db, engine_run, goes_with, machines, making, part_names, shared, slicing, systems, variants
 
 
 class PlateError(Exception):
@@ -119,7 +119,7 @@ class Plan:
         return _finer(machines.resolve(self.block) if own else self.printers[machine_id], self.block.get("filament") if own else None, self.settings)
 
     def filename(self, project_name, machine_id, index):
-        stem = db.part_name_from(project_name) or "plate"
+        stem = part_names.plain(project_name) or part_names.exported({"title": project_name, "name": "plate"})
         if len(self.printers) > 1 or (machine_id and machine_id != self.default):
             # Distinct display names can collapse to the same portable filename.
             taken = set() if self.default else {"project"}

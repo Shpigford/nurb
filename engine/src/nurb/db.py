@@ -1085,6 +1085,13 @@ def move_design(conn, part_id, project_id):
 
     going = with_pieces([part["name"]])
     going |= {name: True for name, row in rows.items() if fit_tests.is_coupon(row) and going.keys() & set(shared.cut(row["source"]))}
+    there = {row["name"]: row for row in parts_of(conn, project_id)}
+    for name in going:
+        if name in there and part_names.called(there[name]).casefold() != (called := part_names.called(rows[name])).casefold():
+            # Two different parts to the person, and only their files are called the same.
+            with transaction(conn):
+                rename_part(conn, rows[name]["id"], free_name(name, {*there, *(row["name"] for row in parts_of(conn, part["project_id"]))}), title=called)
+                return move_design(conn, part_id, project_id)
     needed = with_pieces([name for name in rows if name not in going])
     copies = {}
     with transaction(conn):
@@ -1113,10 +1120,10 @@ def _copy_part(conn, part, project_id):
 
 
 def _refuse_taken(conn, project_id, part):
-    taken = conn.execute("SELECT archived FROM parts WHERE project_id = ? AND name = ? AND kind = ?", (project_id, part["name"], part["kind"])).fetchone()
+    taken = conn.execute("SELECT archived, title FROM parts WHERE project_id = ? AND name = ? AND kind = ?", (project_id, part["name"], part["kind"])).fetchone()
     if taken is not None:
         what = "an archived part" if taken["archived"] else "a part"
-        raise ValueError(f"that project already has {what} called {part['name']}; rename one of them first")
+        raise ValueError(f"that project already has {what} called {taken['title'] or part['name']}; rename one of them first")
 
 
 def _carry_reads(conn, was, project_id, source, everything):
@@ -1706,6 +1713,46 @@ def rename_part(conn, part_id, name, title=None):
         if rewired != row["source"]:
             add_revision(conn, row["id"], rewired, card_md=row["card_md"], note=f"{old} renamed to {name}")
     return name
+
+
+def free_name(base, taken):
+    name, n = base, 1
+    while name in taken:
+        n += 1
+        name = f"{base}_{n}"
+    return name
+
+
+def call_part(conn, part_id, words):
+    """Call a part what a person typed, in any language. Its file takes a plain name from that, and keeps the one it has when there is none in it.
+    Returns the file's name."""
+    words = " ".join((words or "").split())
+    if not words:
+        raise ValueError("A part needs a name.")
+    if len(words) > NAME_LIMIT:
+        raise ValueError(f"That name is too long. Use at most {NAME_LIMIT} characters.")
+    with transaction(conn):
+        part = conn.execute(
+            "SELECT p.project_id, p.name, r.source FROM parts p LEFT JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (part_id,)
+        ).fetchone()
+        if part is None:
+            raise ValueError(f"no part {part_id!r}")
+        others = conn.execute("SELECT name, title, kind, archived FROM parts WHERE project_id = ? AND id != ?", (part["project_id"], part_id)).fetchall()
+        for one in others:
+            if one["kind"] == "part" and part_names.called(one).casefold() == words.casefold():
+                raise ValueError(f"This project already has {'an archived part' if one['archived'] else 'a part'} called {words}.")
+        base = part_names.file_name(words)
+        if base is None:
+            # The agent's first write takes the title off a part that still has a placeholder's name.
+            base = "my_part" if DRAFT_NAMES.match(part["name"]) else part["name"]
+        # What its own code calls is as good as taken: a part called "Hinge" can have a hinge() in it.
+        taken = {one["name"] for one in others} | set(re.findall(r"\b([a-z]\w*)\s*\(", part["source"] or "")) - {part["name"]}
+        return rename_part(conn, part_id, free_name(base, taken), title=words)
+
+
+def part_called(conn, project_id, words):
+    """The file's name of the part that a person sees under these words, or None."""
+    return next((row["name"] for row in parts_of(conn, project_id) if row["kind"] == "part" and part_names.called(row).casefold() == words.strip().casefold()), None)
 
 
 def renamed_to(conn, project_id, name, within=datetime.timedelta(minutes=15)):

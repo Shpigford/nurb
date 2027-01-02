@@ -1,8 +1,11 @@
-import { partWords, type PartCardPart } from "@nurb/ui"
+import { partInside, partWords, type PartCardPart } from "@nurb/ui"
 import { absolute, type CardPart, type Part } from "./api"
 
 /** What a part is called wherever a person reads it: usb_hub_mount is USB hub mount. */
 export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? partWords(part.name)
+
+/** The same inside a sentence, for one of `parts` by its file's name. Without a title it starts small: "the usb hub mount". */
+export const nameInside = (name: string, parts: { name: string; title?: string | null }[] = []) => parts.find((part) => part.name === name)?.title ?? partInside(name)
 
 /** Print time as people say it: "2 h 10 min", "35 min". */
 export function printTime(seconds: number): string {
