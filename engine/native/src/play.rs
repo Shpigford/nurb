@@ -12,6 +12,8 @@ use crate::meet::Near;
 
 /// A thing that is this far under the design or beside it is gone, in mm.
 const GONE: f32 = 50.0;
+/// Half a side of the table, in mm.
+const SLAB: f32 = 2000.0;
 /// How often a contact swings in one step, by itself.
 const STIFF: f32 = 0.125;
 /// How often is looked where things are, in steps.
@@ -205,6 +207,7 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
     // A contact is a spring that goes by the weight of the lighter one. As Rapier has it, a ball of 5 g sinks 2 mm into a flap of 1.5 g.
     with.contact_softness = SpringCoefficients::new(STIFF / rules.step, 10.0);
     with.static_contact_softness = with.contact_softness;
+    with.normalized_prediction_distance = 0.01;
     with.contact_recycling = false;
     with.contact_clustering = false;
     // Friction and bounce are those of the pair, which the design and the table have.
@@ -216,8 +219,9 @@ pub fn run(stage: &Stage, things: &[Thing], places: &[Place], case: &Case, rules
         ground.push(world.insert_collider(pair(still.clone(), case.grip[0]).build(), None));
     }
     if let Some(table) = stage.table {
-        let shape = SharedShape::halfspace(Vector::Z);
-        ground.push(world.insert_collider(pair(shape, case.grip[0]).translation(Vector::new(0.0, 0.0, table)).build(), None));
+        // A thick slab and not Rapier's endless plane, on which a round foot falls over by itself.
+        let shape = SharedShape::cuboid(SLAB, SLAB, 50.0);
+        ground.push(world.insert_collider(pair(shape, case.grip[0]).translation(Vector::new(0.0, 0.0, table - 50.0)).build(), None));
     }
     let anchor = world.insert_body(RigidBodyBuilder::fixed());
     let mut pieces = Vec::new();

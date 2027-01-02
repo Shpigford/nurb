@@ -101,6 +101,10 @@ engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut r
 engine/src/nurb/ropes.py         how a wire lies: from its contact, as long and as thick as it is, down on what is below it, with its middle in nothing. `inside.lying` asks it for the finished thing and `wiring_case` for each step, and only once a picture is drawn, because it takes seconds. One that can't lie anywhere is left out. `lie` is kept on disk
 engine/src/nurb/phone_steps.py   the steps of Assemble as a phone keeps them for the bench: one sentence, a picture, what to pick up, under names that never mean other bytes
 engine/src/nurb/places.py        where somebody is in those steps, the same on this computer and on their phone: whoever moved last is right, also one who had no signal
+engine/src/nurb/jobs.py          the words for the job a design has to do (`from nurb.jobs import *`): what goes in and what counts. They only write it down, and nurb owns everything else
+engine/src/nurb/trying.py        playing out those jobs, beside the build: when, at which sizes, the last test, what is kept and what an agent hears. It knows nothing of any kind of job. OPEN is the one switch for all of it. A design without a job is asked for one word in its source and nothing else
+engine/src/nurb/job_runs.py      one size of a design with its jobs, in the build worker, and the list of kinds (`KINDS`)
+engine/src/nurb/playing.py       the first kind: what rolls, falls, slides and stacks. A kind is one file with seven functions, `plain`, `shape`, `worth`, `known`, `cases`, `run` and `judge`; each says in a line what it gives. A new kind brings its known answers as tests, because a wrong setting gives a wrong answer and no error: see `tests/test_playing.py`
 engine/src/nurb/reach.py         whether a screwdriver gets to every screw, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
 engine/src/nurb/seat.py          where a board goes in its box: the look into it with the empty spot marked, the same look with the board in its place, and what holds it, measured by how far it can still move
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
@@ -297,7 +301,7 @@ Scaffolders traditionally emit commented placeholder blocks. That is fine for hu
 
 ## The compiled part
 
-`engine/native/` is one small Rust library, `nurb._native`, for loops over pixels, triangles and points that numpy can't do fast. There is no second version of them in Python, because two versions drift apart.
+`engine/native/` is one small Rust library, `nurb._native`, for loops over pixels, triangles and points that numpy can't do fast, and for what rolls and falls (`play.rs`, with Rapier). There is no second version of them in Python, because two versions drift apart.
 
 `uv sync` and `uv run` build it into `src/nurb/`, the first time in 15 seconds, and again only after a change to its files. Somebody without Rust gets it for the build, from maturin. `npm run py`, `npm run look` and `check:changed` look after it too, but the Python in `.venv` started by hand takes what is there. The wheel in the app holds the finished library for one system, made by `desktop/scripts/stage.mjs`, and on a Mac release `sign_wheel.py` signs it.
 

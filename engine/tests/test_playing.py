@@ -75,6 +75,15 @@ def test_a_standing_rod_tips_where_its_weight_leaves_its_foot():
             assert (high < 24) == falls, (which, more)
 
 
+def test_a_round_foot_stands_on_the_table():
+    """On Rapier's own endless plane it goes over by itself."""
+    point = np.array([[9e3, 0, 0], [9e3, 1, 0], [9e3, 0, 1]], float), np.array([[0, 1, 2]], np.uint32)
+    stage = _native.Stage(*point, [], 0.0, *BIG)
+    for r, long in ((7.25, 50), (4, 60), (11.6, 2.3), (30, 90)):
+        end = let(stage, rod(r, long), (0, 0, long / 2 + 0.05), grip=0.3, seconds=2)[0][0]
+        assert end[0][2] == pytest.approx(long / 2, abs=0.05) and end[1] == playing.STILL
+
+
 def test_what_falls_any_way_round_ends_on_a_side_and_never_hangs_in_the_air():
     flat, rng = slope(0, wide=300), np.random.default_rng(3)
     for r, long in ((7.25, 50.5), (11.6, 2.3), (1.5, 20)):
