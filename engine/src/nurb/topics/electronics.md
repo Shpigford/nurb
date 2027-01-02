@@ -3,13 +3,13 @@ covers: things with a board, a motor, a sensor or lights in them: what to buy, h
 
 ## Electronics in a design
 
-The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`.
+The wires are part of the assembly's source. nurb checks them in every build, in `circuit`.
 
 A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
 
 **Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
-**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
+**Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on.
 
 ```python
 # only for a part nurb doesn't know, in parts_used.py, a shared file
